@@ -19,31 +19,42 @@
 +-------------+---------------------------------------------------------------*/
 
 #include "fs08.h"
-#include "fs08.h"
+#include "version.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-static const char *const type_names[] = {"Data",     "Folder", "Program",
-                                         "Text",     "Picture", "Document",
-                                         "Sheet",    "Slides", "Cards"};
-#define TYPE_COUNT 9
+/* The letters of the extensions, .A08 - .Z08 */
+static const char *const type_names[26] = {
+    ['A' - 'A'] = "Source",     ['B' - 'A'] = "Batch file",
+    ['C' - 'A'] = "Cards",      ['D' - 'A'] = "Document",
+    ['E' - 'A'] = "Program",    ['G' - 'A'] = "App",
+    ['H' - 'A'] = "Help",       ['I' - 'A'] = "Picture",
+    ['J' - 'A'] = "Project",    ['K' - 'A'] = "Disk image",
+    ['L' - 'A'] = "Disk list",  ['M' - 'A'] = "Module",
+    ['N' - 'A'] = "Names",      ['O' - 'A'] = "System",
+    ['P' - 'A'] = "Slides",     ['R' - 'A'] = "ROM",
+    ['S' - 'A'] = "Sheet",      ['T' - 'A'] = "Text",
+    ['U' - 'A'] = "Setup memory", ['V' - 'A'] = "Table",
+    ['W' - 'A'] = "Work file",  ['X' - 'A'] = "Index",
+    ['Z' - 'A'] = "Settings",
+};
 
 static int usage(void) {
   fprintf(stderr,
-          "PolyDisk - files on Poly P08 disk images\n"
-          "Usage: polydisk COMMAND disk.img ...\n"
-          "  new disk.img [--hard] [--label NAME]     Create an empty disk\n"
-          "  list disk.img [FOLDER]                   Show the files\n"
-          "  put disk.img FILE [PATH] [--type TYPE]   Copy a file to the disk\n"
-          "  get disk.img PATH [FILE]                 Copy a file from the disk\n"
-          "  folder disk.img PATH                     Create a folder\n"
-          "  delete disk.img PATH                     Delete a file or folder\n"
-          "  rename disk.img PATH NAME                Rename a file or folder\n"
-          "  boot disk.img PROGRAM                    Make it a system disk\n"
-          "  check disk.img                           Look for damage\n"
-          "Types: data, program, text, picture\n");
+          "PolyDisk " POLY_VERSION " - files on Poly P08 disk images\n"
+          "Usage: polydisk COMMAND DISK.K08 ...\n"
+          "  new DISK.K08 [--hard] [--label NAME]     Create an empty disk\n"
+          "  list DISK.K08 [FOLDER]                   Show the files\n"
+          "  put DISK.K08 FILE [PATH]                 Copy a file to the disk\n"
+          "  get DISK.K08 PATH [FILE]                 Copy a file from the disk\n"
+          "  folder DISK.K08 PATH                     Create a folder\n"
+          "  delete DISK.K08 PATH                     Delete a file or folder\n"
+          "  rename DISK.K08 PATH NAME                Rename a file or folder\n"
+          "  boot DISK.K08 PROGRAM                    Make it a system disk\n"
+          "  check DISK.K08                           Look for damage\n"
+          "Every file needs an extension from .A08 to .Z08, see FS08.txt\n");
   return 1;
 }
 
@@ -148,8 +159,11 @@ static int list(const FS08 *fs, const char *path) {
   uint32_t position = 0;
   FS08_Entry entry;
   while (FS08_next(fs, &folder, &position, &entry)) {
-    printf("%-*s  %-7s", FS08_NAME_LENGTH, entry.name,
-           entry.type < TYPE_COUNT ? type_names[entry.type] : "Unknown");
+    const char *type = entry.type == FS08_FOLDER ? "Folder" : NULL;
+    if (entry.type >= 'A' && entry.type <= 'Z') {
+      type = type_names[entry.type - 'A'];
+    }
+    printf("%-*s  %-12s", FS08_NAME_LENGTH, entry.name, type ? type : "Unknown");
     if (entry.type == FS08_FOLDER) {
       printf("\n");
     } else {
@@ -159,45 +173,14 @@ static int list(const FS08 *fs, const char *path) {
   return 0;
 }
 
-static int find_type(const char *name) {
-  for (int i = 0; i < TYPE_COUNT; i++) {
-    if (i != FS08_FOLDER && (name[0] | 0x20) == (type_names[i][0] | 0x20) &&
-        strcmp(name + 1, type_names[i] + 1) == 0) {
-      return i;
-    }
-  }
-  return -1;
-}
-
-static int guess_type(const char *path) {
-  const char *dot = strrchr(file_name(path), '.');
-  if (dot && strcmp(dot, ".txt") == 0) {
-    return FS08_TEXT;
-  }
-  return dot && strcmp(dot, ".bin") == 0 ? FS08_PROGRAM : FS08_DATA;
-}
-
 static int put(FS08 *fs, int argc, char *argv[]) {
   const char *names[2] = {NULL, ""};
   int count = 0;
-  int type = -1;
-  for (int i = 0; i < argc; i++) {
-    if (strcmp(argv[i], "--type") == 0 && i + 1 < argc) {
-      type = find_type(argv[++i]);
-      if (type < 0) {
-        return usage();
-      }
-    } else if (argv[i][0] != '-' && count < 2) {
-      names[count++] = argv[i];
-    } else {
-      return usage();
-    }
+  for (; count < argc && count < 2; count++) {
+    names[count] = argv[count];
   }
-  if (count == 0) {
+  if (argc < 1 || argc > 2) {
     return usage();
-  }
-  if (type < 0) {
-    type = guess_type(names[0]);
   }
 
   /* Into a folder: keep the name of the file */
@@ -221,7 +204,7 @@ static int put(FS08 *fs, int argc, char *argv[]) {
   if (!data) {
     return 1;
   }
-  FS08_Result result = FS08_write(fs, path, type, data, size);
+  FS08_Result result = FS08_write(fs, path, data, size);
   free(data);
   return result == FS08_OK ? 0 : fail(path, FS08_error(result));
 }

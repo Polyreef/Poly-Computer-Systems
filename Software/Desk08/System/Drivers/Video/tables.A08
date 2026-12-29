@@ -1,0 +1,28 @@
+; Video driver - Colours, patterns and styles
+
+; These are for model 1, start.A08 replaces them on model 2
+model_tables:
+
+; For even and odd rows
+fills:
+  .DEF $00, $00 ; Black
+  .DEF $00, $00 ; Blue
+  .DEF $AA, $55 ; Grey
+  .DEF $FF, $FF ; White
+  .DEF $AA, $55 ; Desktop
+  .DEF $FF, $FF ; Bar
+
+; Paper ^ ink, paper
+styles:
+  .DEF $FF, $FF ; Normal
+  .DEF $FF, $00 ; Inverse
+  .DEF $FF, $00 ; Title
+  .DEF $FF, $FF ; Bar
+
+; Of the desktop, for even and odd rows
+patterns:
+  .DEF $AA, $55
+  .DEF $EE, $BB
+  .DEF $11, $44
+  .DEF $00, $00
+model_tables_end:

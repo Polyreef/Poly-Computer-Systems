@@ -1,0 +1,46 @@
+; Cards - Print
+
+; The cards in the list, only the values that are not empty
+print:
+  LOAD X, cur
+  PSH X
+  PUT printing, 1
+  CALL print_start
+  LDI X, 0
+@card:
+  STORE cur, X
+  LOAD Y, shown_count
+  IFSAME X, Y, @end
+  CALL type_clear
+  LOAD Y, fields
+  LDI X, 8
+@height:
+  ADI X, ROW_HEIGHT
+  SUI Y, 1
+  IFNZ Y, @height
+  CALL print_need
+  LDI X, 0
+@field:
+  STORE field, X
+  CALL render_card_field
+  LOAD X, edit
+  IFEQ X, 0, @empty
+  LDI X, ROW_HEIGHT
+  CALL print_line
+@empty:
+  LOAD X, field
+  ADI X, 1
+  LOAD Y, fields
+  IFLESS X, Y, @field
+  LDI X, 8
+  CALL print_feed
+  LOAD X, cur
+  ADI X, 1
+  GOTO @card
+@end:
+  PUT printing, 0
+  POP X
+  STORE cur, X
+  CALL edit_again
+  CALL print_end
+  GOTO loop

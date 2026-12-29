@@ -1,0 +1,169 @@
+; DOS08 - The command line: DOS/Command.E08
+;
+; It is loaded again after every program, so it only remembers what is in
+; DOS_STATE. A buffer for a text starts at the beginning of a page or its half,
+; so a register is enough to go through it.
+;
+; This file starts it and reads the commands, everything else is in its modules,
+; see the end.
+
+.INC "../../API/dos08.A08"
+.INC "../System/state.A08"
+.INC "../../Library/Files/file08_data.A08"
+
+line     = $5000 ; What the user wrote, or a line of a batch file
+argument     = $5080 ; The next word of it
+path     = $5100 ; Selected folder of the disk in path_drive
+leaf     = $5180 ; The last part of a path: a name that may not exist
+from_path = $5200 ; For copying
+to_path  = $5280
+to_name  = $5300
+part     = $5380
+list     = $5400 ; Found files, LIST_BYTES for each
+LIST_END = $6C00
+buffer   = $6C00 ; Until PROGRAM_END
+BUFFER_SECTORS = (PROGRAM_END - buffer) / 512
+BATCH_LINE     = 81 ; A line of a batch file and a 0
+
+LIST_BYTES = 32 ; Name and type
+LIST_MAX   = (LIST_END - list) / LIST_BYTES
+
+PAGE_ROWS = 22 ; DIR and TYPE stop after this many lines
+
+DOS_PROGRAM 32, 0
+
+  LDI X, 0
+  STORE GPU_CTRL, X ; The last program could change these
+  STORE KEY_CTRL, X
+  STORE MOUSE_CTRL, X
+  STORE DISK_CTRL, X
+  STORE SYS_CTRL, X
+  STORE SYS_BANK, X
+  STORE SND_CTRL, X
+  STORE SND_PLAY, X
+  STORE SND_PLAY + SND_VOICE, X
+  STORE SND_PLAY + SND_VOICE * 2, X
+  STORE SND_PLAY + SND_VOICE * 3, X
+  STORE file_mode, X ; No open files
+  STORE file_other, X
+  INT SET_INVERT
+  LDI Z, IRQ_FRAME * 2
+@vector:
+  LOAD X, dos_vector
+  LOAD Y, dos_vector + 1
+  LDI M, IVT >> 8
+  LDR N, Z
+  STM X
+  ADI N, 1
+  STM Y
+  ADI Z, 2
+  IFLT Z, 16, @vector
+  LOAD X, GPU_MODE
+  IFEQ X, 80, @text_mode
+  PUT GPU_MODE, 80
+  INT CLEAR
+@text_mode:
+  LOAD X, dos_first
+  IFNZ X, @first_start
+  LOAD X, dos_run
+  IFEQ X, 0, next_command
+  CALL run_lines
+  GOTO next_command
+
+@first_start:
+  LDI X, 0
+  LDI Z, 0
+@clear:
+  POINT dos_drive
+  LDR O, Z
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, dos_batch_path - dos_drive, @clear
+  STORE dos_first, X
+  STORE dos_batch_path, X
+  LOAD X, dos_system
+  STORE dos_drive, X
+  SAY text_version
+  SAY text_help_hint
+
+  ; The commands in Startup are the first ones
+  LOAD X, dos_system
+  INT FILE_MOUNT
+  TEXT name_startup
+  INT FILE_OPEN
+  IFNZ X, next_command
+  LOAD X, dos_system
+  ADI X, 1
+  STORE dos_batch, X
+  TEXT name_startup
+  STORE2 copy_from
+  TEXT dos_batch_path + DOS_PATH_BYTES
+  CALL copy_text
+
+next_command:
+  LDI T, STACK & $FF
+  LOAD X, dos_batch
+  IFNZ X, @batch
+  CALL new_line
+@ask:
+  CALL print_prompt
+  INT READ_LINE
+  STORE2 copy_from
+  TEXT line
+  CALL copy_text
+  GOTO @run
+@batch:
+  CALL batch_line
+  IFEQ X, 0, next_command
+@run:
+  CALL run_line
+  GOTO next_command
+
+print_prompt:
+  LOAD X, dos_drive
+  CALL print_drive
+  LOAD X, dos_drive
+  CALL drive_path
+  INT PRINT
+  LDI X, '>'
+  INT PUT_CHAR
+  RTS
+
+; Prints "A:\" for drive X
+print_drive:
+  ADI X, 'A'
+  INT PUT_CHAR
+  LDI X, ':'
+  INT PUT_CHAR
+  LDI X, '\\'
+  INT PUT_CHAR
+  RTS
+
+text_version:
+  .DEF "DOS08 version "
+  VERSION VERSION_DOS08
+  .DEF "\n", 0
+text_help_hint: .DEF "HELP shows the commands.\n", 0
+
+entry: .RES 2
+
+;----------------------------------- Modules ----------------------------------
+
+.INC "line.A08"
+.INC "programs.A08"
+.INC "batch.A08"
+.INC "files.A08"
+.INC "screen.A08"
+.INC "../Shared/paths.A08"
+.INC "../../Library/General/types.A08"
+
+.INC "Commands/system.A08"
+.INC "Commands/folders.A08"
+.INC "Commands/files.A08"
+.INC "Commands/dir.A08"
+.INC "Commands/copy.A08"
+.INC "table.A08"
+
+command_end:
+  .RES line - command_end ; An error here means that it is too long

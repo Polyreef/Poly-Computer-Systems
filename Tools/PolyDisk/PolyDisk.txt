@@ -1,47 +1,58 @@
 PolyDisk - Files on Poly P08 disk images
 
     Copies files between the PC and the disks of the P08. The disks have the
-    FS08 file system, see Software/Common08/FS08.txt.
+    FS08 file system, see Software/Library/Files/FS08.txt.
 
     Do not change a disk image while the emulator is using it.
 
 Usage:
 
-    polydisk new disk.img [--hard] [--label NAME]
+    polydisk new DISK.K08 [--hard] [--label NAME]
         Creates an empty floppy disk, or a hard drive with --hard. It never
         replaces a file.
 
-    polydisk list disk.img [FOLDER]
+    polydisk list DISK.K08 [FOLDER]
         Shows the files of the main folder or another one.
 
-    polydisk put disk.img FILE [PATH] [--type TYPE]
+    polydisk put DISK.K08 FILE [PATH]
         Copies a file to the disk. PATH is a folder or a new name. If the file
         already exists there, it is replaced.
-        The types are data, program, text, picture, and document, sheet, slides
-        or cards for Office08. Without --type, .txt is
-        text, .bin is a program and everything else is data.
 
-    polydisk get disk.img PATH [FILE]
+    polydisk get DISK.K08 PATH [FILE]
         Copies a file from the disk.
 
-    polydisk folder disk.img PATH
+    polydisk folder DISK.K08 PATH
         Creates a folder.
 
-    polydisk delete disk.img PATH
+    polydisk delete DISK.K08 PATH
         Deletes a file or an empty folder.
 
-    polydisk rename disk.img PATH NAME
+    polydisk rename DISK.K08 PATH NAME
         Renames a file or a folder.
 
-    polydisk boot disk.img PROGRAM
+    polydisk boot DISK.K08 PROGRAM
         Copies a system disk program (see Software/AUTO/AUTO.txt) to the
         reserved sectors, the files are kept. The program must leave the place
         of the FS08 header empty: 0x1E0 - 0x1F8.
 
-    polydisk check disk.img
+    polydisk check DISK.K08
         Looks for damage.
 
 Paths:
 
-    They start from the main folder, for example: Games/Snake
-    Use quotes if there is a space in them: "My folder/My file"
+    They start from the main folder, for example: Games/Snake.G08
+    Use quotes if there is a space in them: "My folder/My file.T08"
+
+Types:
+
+    The type of a file is its extension, from .A08 to .Z08: see FS08.txt. A file
+    needs one of them, so another file of the PC has to get a new name too:
+
+        polydisk put DISK.K08 notes.txt Notes.T08
+
+    The name of a folder cannot end like that.
+
+Making a whole disk:
+
+    make_disk.sh IMAGE LIST PROGRAMS makes a disk from a list of files, for
+    example Software/DOS08/DOS08.L08. build.sh makes every disk with it.

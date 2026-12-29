@@ -1,0 +1,80 @@
+; Video driver - Addresses on the screen
+
+; Y:Z -= X
+subtract:
+  POINT @borrow
+  JLR Z, X
+  SUB Z, X
+  RTS
+@borrow:
+  SUB Z, X
+  SUI Y, 1
+  RTS
+
+; Y:Z += X
+add:
+  ADD Z, X
+  POINT @carry
+  JLR Z, X
+  RTS
+@carry:
+  ADI Y, 1
+  RTS
+
+; Y:Z, M:N = address of byte Z in row Y, also selects its bank
+draw_address:
+  LDI M, rows_bank >> 8
+  LDR N, Y
+  LDM X
+  STORE GPU_BANK, X
+  LDR N, Y
+  LDI M, rows_low >> 8
+  LDM X
+  LDI M, rows_page >> 8
+  LDM Y
+  ADD Z, X
+  POINT @carry
+  JLR Z, X
+@done:
+  LDR M, Y
+  LDR N, Z
+  RTS
+@carry:
+  ADI Y, 1
+  IFEQ Y, WINDOW_END, @next_bank
+  GOTO @done
+@next_bank:
+  LOAD X, GPU_BANK
+  ADI X, 1
+  STM X
+  LDI Y, VIDEO >> 8
+  GOTO @done
+
+; Z = columns -> bytes
+column_bytes:
+  NOP ; Patched
+  RTS
+
+; The box in bytes: draw_first, draw_count. The other variables for a loop too.
+box_bytes:
+  LOAD Z, box_col
+  CALL column_bytes
+  STORE draw_first, Z
+  LOAD Z, box_w
+  CALL column_bytes
+  STORE draw_count, Z
+  LOAD X, box_row
+  STORE draw_row, X
+  LOAD X, box_h
+  STORE draw_left, X
+  RTS
+
+; Goes to the next row, X is 0 after the last one
+next_row:
+  LOAD X, draw_row
+  ADI X, 1
+  STORE draw_row, X
+  LOAD X, draw_left
+  SUI X, 1
+  STORE draw_left, X
+  RTS

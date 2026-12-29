@@ -1,0 +1,471 @@
+; Paint - Draws pictures in Desk08
+;
+; The picture is black and white on both models: 256x160 pixels, 1 bit for each.
+; Every tool changes the picture in the memory with put, which remembers the
+; changed columns of each row, and flush draws only those on the screen.
+;
+; undo_picture is the picture before the last change. Only the changed rows are
+; copied.
+;
+; A picture file is the number of columns (32) and rows (160), then the rows, 32
+; bytes each: 1 = black, 0 = white.
+
+.OPT ; A shorter program
+
+.INC "../../../API/desk08.A08"
+
+canvas       = $7000 ; 8 rows on a page. The 2 bytes before it are for the file.
+undo_picture = $8400
+UNDO_PAGES   = (undo_picture - canvas) >> 8
+
+; Filled bytes, their neighbours are not checked yet: a ring of 256 addresses, and
+; the new pixels in them
+queue_high = $9800
+queue_low  = $9900
+queue_bits = $9A00
+QUEUE_MAX  = 250 ; A byte can add 4 more
+
+dirty_min = $9B00 ; First and last changed column of each row
+dirty_max = $9C00 ; Nothing has changed if the first is NO_COLUMN
+swatch    = $9D00 ; Picture of a pattern
+pick_memory = $9E00
+
+COLUMNS    = 32
+ROWS       = 160
+FILE_BYTES = COLUMNS * ROWS + 2
+NO_COLUMN  = $FF
+
+DOCUMENT_TYPE   = TYPE_PICTURE
+DOCUMENT_TYPE_2 = DOCUMENT_TYPE
+DOCUMENT_SAVE   = DOCUMENT_TYPE
+
+OP_NOP   = $00 ; For the patches
+OP_NOT_X = $2D
+OP_NOT_Y = $2E
+
+; Places in the window
+CANVAS_COL = 6
+CANVAS_ROW = 4
+TOOLS_ROW  = 4
+INKS_ROW   = 84
+SIZE       = 18 ; Rows of a tool or a pattern, with the space after it
+SAMPLE_ROW = 142
+STATUS_ROW = 166
+
+; The same on the screen, in pixels
+SCREEN_X = CANVAS_COL * 8
+SCREEN_Y = 12 + TITLE_HEIGHT + CANVAS_ROW
+
+PENCIL = 0
+BRUSH  = 1
+ERASER = 2
+LINE   = 3
+FRAME  = 4
+FILLED = 5
+CIRCLE = 6
+FILL   = 7
+TOOLS  = 8
+
+INKS  = 6
+WHITE = 5
+
+; Fills the byte at Y:Z from the pixels in fill_bits, if that is possible
+.MAC FILL_TRY colour
+  LDR M, Y
+  LDR N, Z
+  LDM X
+colour:
+  NOP ; Patched
+  LOAD O, fill_bits
+  AND X, O
+  LDI O, 0
+  IFEQ X, 0, @cannot
+  CALL fill_byte
+@cannot:
+.CAM
+
+; addr = 1 if X < Y, or -1
+.MAC PUT_STEP addr
+  LDI Z, 1
+  POINT @up
+  JLR X, Y
+  LDI Z, $FF
+@up:
+  STORE addr, Z
+.CAM
+
+  APP 0, TYPE_PICTURE
+  .DEF $00, $00, $30
+  .DEF $00, $00, $48
+  .DEF $00, $00, $90
+  .DEF $00, $01, $20
+  .DEF $00, $02, $40
+  .DEF $00, $04, $80
+  .DEF $00, $09, $00
+  .DEF $07, $EF, $00
+  .DEF $18, $1F, $00
+  .DEF $23, $1E, $40
+  .DEF $43, $0C, $20
+  .DEF $40, $00, $10
+  .DEF $4C, $01, $90
+  .DEF $4C, $01, $90
+  .DEF $40, $00, $10
+  .DEF $21, $8C, $20
+  .DEF $11, $8C, $40
+  .DEF $0C, $01, $80
+  .DEF $03, $FE, $00
+  .DEF $00, $00, $00
+  APP_BEGIN
+
+  LDI X, 0
+  STORE tool, X
+  STORE ink, X
+  STORE xor_mode, X
+  STORE dotted, X
+  STORE wide, X
+  CALL clear_dirty
+  CALL start_files
+
+loop:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_CLICK, click
+  IFEQ X, EVENT_KEY, key
+  IFEQ X, EVENT_MENU, @menu
+  IFEQ X, EVENT_CLOSE, quit
+  GOTO loop
+@menu:
+  IFEQ Y, 0, file_menu
+  IFEQ Z, 0, undo
+  IFEQ Z, 1, invert
+  GOTO clear
+
+key:
+  IFEQ Y, 'u', undo
+  IFEQ Y, 'U', undo
+  IFEQ Y, KEY_BACKSPACE, undo
+  SUI Y, '1' ; 1 - 8: tools
+  IFLT Y, TOOLS, @tool
+  GOTO loop
+@tool:
+  LDR X, Y
+  CALL select_tool
+  GOTO loop
+
+click: ; Column Y, row Z
+  IFLT Y, CANVAS_COL, palette
+  SUI Y, CANVAS_COL
+  IFLT Y, COLUMNS, @column
+  GOTO loop
+@column:
+  SUI Z, CANVAS_ROW
+  IFLT Z, ROWS, @start
+  GOTO loop
+@start:
+  LOAD X, click_x + 1 ; The high byte is not needed, 0 - 255 is left
+  SUI X, SCREEN_X
+  STORE start_x, X
+  STORE shown_x, X
+  STORE start_y, Z
+  STORE shown_y, Z
+  CALL begin_change
+  LOAD X, tool
+  CALL use_ink
+  LOAD X, tool
+  IFEQ X, FILL, fill
+  IFLT X, LINE, freehand
+  GOTO shape
+
+; Clicks on the left side: 2 tools or patterns in a row
+palette:
+  IFEQ Y, 0, loop
+  SUI Y, 1
+  IFLT Y, 4, @column
+  GOTO loop
+@column:
+  SHR Y
+  LDI X, 0
+  IFLT Z, TOOLS_ROW, loop
+  IFLT Z, INKS_ROW, @tools
+  SUI Z, INKS_ROW
+  CALL @divide
+  IFLT X, INKS, @ink
+  GOTO loop
+@ink:
+  CALL select_ink
+  GOTO loop
+@tools:
+  SUI Z, TOOLS_ROW
+  CALL @divide
+  IFLT X, TOOLS, @tool
+  GOTO loop
+@tool:
+  CALL select_tool
+  GOTO loop
+@divide: ; X = Z / SIZE * 2 + Y
+  IFLT Z, SIZE, @divided
+  SUI Z, SIZE
+  ADI X, 2
+  GOTO @divide
+@divided:
+  ADD X, Y
+  RTS
+
+.INC "mouse.A08"
+.INC "tools.A08"
+.INC "fill.A08"
+.INC "picture.A08"
+.INC "drawing.A08"
+.INC "files.A08"
+
+.INC "../../../Library/Desk08/filemenu.A08"
+.INC "../../../Library/Desk08/filedata.A08"
+
+;------------------------------------ Texts -----------------------------------
+
+menus:
+  .DEF "File", 0, "New", 0, "Open...", 0, "Save", 0, "Save as...", 0, "-", 0
+  .DEF "Quit", 0, 0
+  .DEF "Edit", 0, "Undo", 0, "Invert", 0, "Clear", 0, 0
+  .DEF 0
+
+window:
+  WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_new, draw, 0
+
+text_new:     .DEF "New picture", 0
+text_save_as: .DEF "Save it with this name:", 0
+text_discard: .DEF "The picture is not saved.\nContinue without saving it?", 0
+
+message_wrong: .DEF "This file is not a picture\nof Paint.", 0
+
+name_temporary: .DEF "Paint new.W08", 0
+
+NAME_LENGTH = 13 ; All of them, with the 0
+tool_names:
+  .DEF "1 Pencil    ", 0
+  .DEF "2 Brush     ", 0
+  .DEF "3 Eraser    ", 0
+  .DEF "4 Line      ", 0
+  .DEF "5 Box       ", 0
+  .DEF "6 Filled box", 0
+  .DEF "7 Circle    ", 0
+  .DEF "8 Fill      ", 0
+text_filling: .DEF "Filling...  ", 0
+
+;----------------------------------- Pictures ---------------------------------
+
+patterns: ; 4 rows each
+  .DEF $FF, $FF, $FF, $FF
+  .DEF $DD, $77, $DD, $77
+  .DEF $AA, $55, $AA, $55
+  .DEF $88, $22, $88, $22
+  .DEF $88, $44, $22, $11
+  .DEF $00, $00, $00, $00
+
+pixel_bits:   .DEF $80, $40, $20, $10, $08, $04, $02, $01
+left_bits:    .DEF $FF, $7F, $3F, $1F, $0F, $07, $03, $01 ; From this pixel
+right_bits:   .DEF $80, $C0, $E0, $F0, $F8, $FC, $FE, $FF ; Until this one
+brush_bits_1: .DEF $F0, $78, $3C, $1E, $0F, $07, $03, $01 ; 4 pixels in 2 bytes
+brush_bits_2: .DEF $00, $00, $00, $00, $00, $80, $C0, $E0
+
+tool_icons:
+  ; Pencil
+  .DEF %00000000, %00000000
+  .DEF %00000000, %00011000
+  .DEF %00000000, %00100100
+  .DEF %00000000, %01000010
+  .DEF %00000000, %10100100
+  .DEF %00000001, %00011000
+  .DEF %00000010, %00001000
+  .DEF %00000100, %00010000
+  .DEF %00001000, %00100000
+  .DEF %00010000, %01000000
+  .DEF %00110000, %10000000
+  .DEF %00101001, %00000000
+  .DEF %00100110, %00000000
+  .DEF %00111100, %00000000
+  .DEF %00110000, %00000000
+  .DEF %00000000, %00000000
+  ; Brush
+  .DEF %00000000, %00000000
+  .DEF %00000000, %00001100
+  .DEF %00000000, %00011110
+  .DEF %00000000, %00111100
+  .DEF %00000000, %01111000
+  .DEF %00000000, %11110000
+  .DEF %00000001, %11100000
+  .DEF %00000010, %11000000
+  .DEF %00000100, %01000000
+  .DEF %00001110, %01000000
+  .DEF %00011111, %10000000
+  .DEF %00111111, %00000000
+  .DEF %00111110, %00000000
+  .DEF %01111000, %00000000
+  .DEF %00000000, %00000000
+  .DEF %00000000, %00000000
+  ; Eraser
+  .DEF %00000000, %00000000
+  .DEF %00000000, %00000000
+  .DEF %00000000, %00000000
+  .DEF %00000001, %11111110
+  .DEF %00000010, %00000110
+  .DEF %00000100, %00001010
+  .DEF %00001000, %00010010
+  .DEF %00010000, %00100100
+  .DEF %00111111, %11001000
+  .DEF %00100000, %01010000
+  .DEF %00100000, %01100000
+  .DEF %00111111, %11000000
+  .DEF %00000000, %00000000
+  .DEF %01111111, %11111110
+  .DEF %00000000, %00000000
+  .DEF %00000000, %00000000
+  ; Line
+  .DEF %00000000, %00000000
+  .DEF %01100000, %00000000
+  .DEF %01110000, %00000000
+  .DEF %00111000, %00000000
+  .DEF %00011100, %00000000
+  .DEF %00001110, %00000000
+  .DEF %00000111, %00000000
+  .DEF %00000011, %10000000
+  .DEF %00000001, %11000000
+  .DEF %00000000, %11100000
+  .DEF %00000000, %01110000
+  .DEF %00000000, %00111000
+  .DEF %00000000, %00011100
+  .DEF %00000000, %00001110
+  .DEF %00000000, %00000110
+  .DEF %00000000, %00000000
+  ; Box
+  .DEF %00000000, %00000000
+  .DEF %00000000, %00000000
+  .DEF %01111111, %11111110
+  .DEF %01111111, %11111110
+  .DEF %01100000, %00000110
+  .DEF %01100000, %00000110
+  .DEF %01100000, %00000110
+  .DEF %01100000, %00000110
+  .DEF %01100000, %00000110
+  .DEF %01100000, %00000110
+  .DEF %01100000, %00000110
+  .DEF %01100000, %00000110
+  .DEF %01111111, %11111110
+  .DEF %01111111, %11111110
+  .DEF %00000000, %00000000
+  .DEF %00000000, %00000000
+  ; Filled
+  .DEF %00000000, %00000000
+  .DEF %00000000, %00000000
+  .DEF %01111111, %11111110
+  .DEF %01111111, %11111110
+  .DEF %01111111, %11111110
+  .DEF %01111111, %11111110
+  .DEF %01111111, %11111110
+  .DEF %01111111, %11111110
+  .DEF %01111111, %11111110
+  .DEF %01111111, %11111110
+  .DEF %01111111, %11111110
+  .DEF %01111111, %11111110
+  .DEF %01111111, %11111110
+  .DEF %01111111, %11111110
+  .DEF %00000000, %00000000
+  .DEF %00000000, %00000000
+  ; Circle
+  .DEF %00000000, %00000000
+  .DEF %00000111, %11100000
+  .DEF %00011100, %00111000
+  .DEF %00110000, %00001100
+  .DEF %00100000, %00000100
+  .DEF %01100000, %00000110
+  .DEF %01000000, %00000010
+  .DEF %01000000, %00000010
+  .DEF %01000000, %00000010
+  .DEF %01000000, %00000010
+  .DEF %01100000, %00000110
+  .DEF %00100000, %00000100
+  .DEF %00110000, %00001100
+  .DEF %00011100, %00111000
+  .DEF %00000111, %11100000
+  .DEF %00000000, %00000000
+  ; Fill
+  .DEF %00000000, %00000000
+  .DEF %00000011, %00000000
+  .DEF %00000100, %10000000
+  .DEF %00000100, %10000000
+  .DEF %00000111, %10000000
+  .DEF %00001010, %01000000
+  .DEF %00010010, %00100000
+  .DEF %00100010, %00011100
+  .DEF %01000000, %00011110
+  .DEF %01100000, %00101110
+  .DEF %01110000, %01000110
+  .DEF %00111000, %10000110
+  .DEF %00011101, %00000110
+  .DEF %00001110, %00000100
+  .DEF %00000100, %00000000
+  .DEF %00000000, %00000000
+
+program_end:
+  .RES canvas - 2 - program_end ; An error here means that the program is too long
+
+;------------------------------------ Data ------------------------------------
+
+.ORG pick_memory + PICK_BYTES
+tool: .RES 1
+ink: .RES 1
+xor_mode: .RES 1 ; put inverts the pixels
+dotted: .RES 1 ; Only every 4th pixel
+wide: .RES 1 ; Lines are drawn with the brush
+start_x: .RES 1 ; Where the button was pressed
+start_y: .RES 1
+shown_x: .RES 1 ; The last position of the mouse that was used
+shown_y: .RES 1
+now_x: .RES 1 ; See read_mouse
+now_y: .RES 1
+held: .RES 1
+line_x: .RES 1
+line_y: .RES 1
+to_x: .RES 1
+to_y: .RES 1
+step_x: .RES 1
+step_y: .RES 1
+minor: .RES 1
+major: .RES 1
+steep: .RES 1
+steps: .RES 1
+line_error: .RES 1
+brush_col: .RES 1
+brush_row: .RES 1
+brush_left: .RES 1
+brush_1: .RES 1
+brush_2: .RES 1
+box_left: .RES 1
+box_right: .RES 1
+box_y: .RES 1
+box_last: .RES 1
+box_first_bits: .RES 1
+box_last_bits: .RES 1
+box_x: .RES 1
+circle_x: .RES 1
+circle_y: .RES 1
+point_x: .RES 1
+point_y: .RES 1
+point_row: .RES 1
+queue_first: .RES 1
+queue_last: .RES 1
+queue_full: .RES 1
+fill_bits: .RES 1
+fill_high: .RES 1 ; Address of the byte
+fill_low: .RES 1
+fill_row: .RES 1
+fill_old: .RES 1
+put_bits: .RES 1
+put_row: .RES 1
+flush_row: .RES 1
+changed_first: .RES 1 ; Rows that are different from undo_picture
+changed_last: .RES 1
+draw_index: .RES 1
+swatch_pattern: .RES 1
+pattern: .RES 4
+paint_end:
+  .RES APP_END - paint_end ; An error here means that it is too long

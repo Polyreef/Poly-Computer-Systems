@@ -1,0 +1,172 @@
+; Builder, assembler - Start
+
+assemble:
+  STORE assemble_t, T
+  PUT pass, 1
+  LDI X, 0
+  STORE run_number, X
+@again:
+  PUT changed, 0
+  CALL all_lines
+  LOAD X, error_count
+  IFNZ X, @failed
+  LOAD X, changed
+  LOAD Y, unknown_constants ; Only these can need another run
+  AND X, Y
+  IFEQ X, 0, @known
+  LOAD X, run_number
+  IFLT X, 6, @again
+@known:
+  PUT pass, 2
+  CALL start_output
+  LOAD X, error_count
+  IFNZ X, @failed
+  CALL all_lines
+  LOAD X, error_count
+  IFNZ X, @delete
+  CALL end_output
+  LOAD X, error_count
+  IFNZ X, @delete
+  LDI X, 0
+  RTS
+@delete:
+  CALL delete_output
+@failed:
+  LDI X, 1
+  RTS
+
+assemble_stop:
+  LOAD T, assemble_t
+  LOAD X, pass
+  IFLT X, 2, @no_output
+  CALL delete_output
+@no_output:
+  LDI X, 2
+  RTS
+
+; One run through every line
+all_lines:
+  STORE run_t, T
+  INC run_number
+  LDI X, 0
+  STORE address, X
+  STORE address + 1, X
+  STORE moved, X
+  STORE moved + 1, X
+  STORE macro_depth, X
+  STORE include_depth, X
+  STORE arg_count, X
+  STORE arg_end, X
+  STORE unknown_constants, X
+  STORE quiet, X
+  LDI X, $80 ; Both bytes always have bit 7, they are in the names
+  STORE scope_last, X
+  STORE scope_last + 1, X
+  STORE scope, X
+  STORE scope + 1, X
+  LDI X, 0
+  CALL open_source ; File 0
+  IFEQ X, 0, next_line
+  PUT name_length, 0
+  FAIL ERROR_FILE
+
+next_line:
+  LOAD X, macro_depth
+  IFNZ X, @macro
+  CALL debug_line
+  CALL read_line
+  IFEQ X, 0, @file_end
+  LDI Z, 0
+  CALL assemble_line
+  GOTO next_line
+@macro:
+  CALL macro_line
+  GOTO next_line
+@file_end:
+  CALL close_source
+  IFNZ X, next_line
+  RTS
+
+; Notes error X, then continues with the next line. In quiet mode, it only goes
+; back to where that was started.
+fail:
+  LDI O, 0
+  LOAD Y, quiet
+  IFEQ Y, 0, @note
+  LOAD T, quiet_t
+  LDI X, 1
+  RTS
+@note:
+  PSH X
+  LOAD X, error_count
+  CALL error_place
+  STORE2 error_at
+  LOAD X, error_count
+  ADI X, 1
+  STORE error_count, X
+  POP X
+  CALL error_put
+  LOAD X, file_now
+  CALL error_put
+  LOAD X, line_number
+  CALL error_put
+  LOAD X, line_number + 1
+  CALL error_put
+  LDI Z, 0
+@name:
+  LOAD X, name_length
+  POINT @end
+  JER X, Z
+  GET X, name_text, Z
+  IFLT X, $80, @character
+  GOTO @skip ; The scope of a local name
+@character:
+  CALL error_put
+@skip:
+  ADI Z, 1
+  IFLT Z, ERROR_NAME, @name
+@end:
+  LDI X, 0
+  CALL error_put
+  LOAD T, run_t
+  LOAD X, macro_depth
+  IFEQ X, 0, @own_scope ; Back to the scope of the file
+  COPY scope, macro_scope
+  COPY scope + 1, macro_scope + 16
+@own_scope:
+  LDI X, 0
+  STORE macro_depth, X
+  STORE arg_count, X
+  STORE arg_end, X
+  LOAD X, error_count
+  IFEQ X, MAX_ERRORS, @enough
+  LOAD X, fatal
+  IFEQ X, 0, next_line
+@enough:
+  RTS
+
+error_put:
+  PSH Z
+  LOAD2 error_at
+  LDR M, Y
+  LDR N, Z
+  STM X
+  ADI Z, 1
+  STORE error_at + 1, Z
+  POP Z
+  RTS
+
+; Y:Z = error X in the list
+error_place:
+  LDR Y, X
+  SHR Y
+  SHR Y
+  SHR Y
+  ADI Y, error_list >> 8
+  LDR Z, X
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  RTS

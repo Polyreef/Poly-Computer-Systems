@@ -1,0 +1,147 @@
+; Cards - Sort
+
+; Sorts all cards by the current field. Every card gets to its place between
+; those before it, the ones with the same value keep their order.
+sort:
+  LOAD X, cards
+  IFLT X, 2, loop
+  LOAD X, cur ; It stays selected
+  CALL page_of
+  STORE copied_page, Y
+  PUT needle, 0
+  LDI X, 1
+@card:
+  STORE card, X
+  GET Y, order, X
+  LOAD X, cur_field
+  CALL get_value
+  LDI X, 0
+  STORE low, X
+  COPY high, card
+@half: ; Between low and high
+  LOAD X, low
+  LOAD Y, high
+  IFSAME X, Y, @place
+  LSR Y, X ; (Y - X) / 2 + X
+  SUB X, Y
+  SHR X
+  ADD X, Y
+  STORE middle, X
+  GET Y, order, X
+  CALL get_probe
+  CALL is_before
+  IFNZ X, @before
+  LOAD X, middle
+  ADI X, 1
+  STORE low, X
+  GOTO @half
+@before:
+  COPY high, middle
+  GOTO @half
+@place:
+  LOAD Y, card
+  GET Z, order, Y
+  STORE new_page, Z
+@move:
+  LOAD X, low
+  IFSAME X, Y, @put
+  LDR X, Y
+  SUI X, 1
+  GET Z, order, X
+  SET order, Y, Z
+  LDR Y, X
+  GOTO @move
+@put:
+  LOAD Z, new_page
+  SET order, Y, Z
+  LOAD X, card
+  ADI X, 1
+  LOAD Y, cards
+  IFLESS X, Y, @card
+  PUT modified, 1
+  CALL filter
+  LDI X, 0
+  LOAD Y, copied_page
+@find:
+  GET Z, order, X
+  IFSAME Z, Y, @found
+  ADI X, 1
+  GOTO @find
+@found:
+  STORE cur, X
+  PUT open, 0
+  CALL show_cur
+  GOTO draw_and_loop
+
+; probe = the current field of the card in page Y
+get_probe:
+  LOAD X, cur_field
+  CALL value_at
+  LDI X, 0
+@next:
+  STORE part, X
+  CALL store_next
+  PSH Y
+  LOAD Y, part
+  SET probe, Y, X
+  POP Y
+  IFEQ X, 0, @end
+  LOAD X, part
+  ADI X, 1
+  IFLT X, VALUE, @next
+@end:
+  RTS
+
+; X is not 0 if edit is before probe. Empty ones are at the end, and 9 is before
+; 10.
+is_before:
+  LOAD X, edit
+  IFEQ X, 0, @no
+  LOAD X, probe
+  IFEQ X, 0, @yes
+  LDI Z, 0
+@digits: ; Which number is longer?
+  GET X, probe, Z
+  CALL is_digit
+  STORE part, X
+  GET X, edit, Z
+  CALL is_digit
+  LOAD Y, part
+  EOR Y, X
+  IFNZ Y, @lengths
+  ADI Z, 1
+  IFNZ X, @digits
+  GOTO @letters
+@lengths:
+  IFEQ Z, 0, @letters ; One of them is not a number
+  IFNZ X, @no ; edit is longer
+  GOTO @yes
+@letters:
+  LDI Z, 0
+@letter:
+  GET X, probe, Z
+  CALL capital
+  STORE part, X
+  GET X, edit, Z
+  CALL capital
+  LOAD Y, part
+  IFLESS X, Y, @yes
+  IFLESS Y, X, @no
+  ADI Z, 1
+  IFNZ X, @letter
+@no:
+  LDI X, 0
+  RTS
+@yes:
+  LDI X, 1
+  RTS
+
+is_digit: ; X = 1 if it is a digit
+  IFLT X, '0', @no
+  IFLT X, '9' + 1, @yes
+@no:
+  LDI X, 0
+  RTS
+@yes:
+  LDI X, 1
+  RTS

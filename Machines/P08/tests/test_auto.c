@@ -154,8 +154,8 @@ static void test_no_disk(P08_Model model) {
   CHECK(on_screen("Drive A     : Empty"));
   CHECK(on_screen("using default settings"));
   CHECK(strcmp(row(23), " Press F1 to enter SETUP") == 0);
-  CHECK(strcmp(row(24), model_2 ? " AUTO5-P08-2-C080-G160-A040"
-                                : " AUTO5-P08-1-C080-G020-A040") == 0);
+  CHECK(strcmp(row(24), model_2 ? " AUTO-1.0-P08-2-C080-G160-A040"
+                                : " AUTO-1.0-P08-1-C080-G020-A040") == 0);
   CHECK(!on_screen("NO SYSTEM DISK"));
   CHECK(wait_for("NO SYSTEM DISK"));
 
@@ -178,14 +178,14 @@ static void test_no_disk(P08_Model model) {
   press('y');
   CHECK(wait_for("NO SYSTEM DISK"));
 
-  insert(1, "hello.img");
+  insert(1, "Release/Disks/Examples/Hello.K08");
   press(' ');
   CHECK(wait_for("Hello! What is your name?"));
 }
 
 static void test_boot(P08_Model model) {
   turn_on(model);
-  insert(0, "hello.img");
+  insert(0, "Release/Disks/Examples/Hello.K08");
   CHECK(wait_for("Drive A     : System disk"));
   CHECK(wait_for("Hello! What is your name?"));
   CHECK(strcmp(row(0), "Hello! What is your name?") == 0);
@@ -205,7 +205,7 @@ static void test_boot(P08_Model model) {
 
   /* The second sector cannot be read: drive B is tried next */
   turn_on(model);
-  insert(0, "hello.img");
+  insert(0, "Release/Disks/Examples/Hello.K08");
   p08.drives[0].data[509] = 8;
   CHECK(wait_for("Starting from drive A"));
   P08_eject_disk(&p08, 0);
@@ -246,7 +246,7 @@ static void test_boot(P08_Model model) {
 
 static void test_disk_write(P08_Model model) {
   turn_on(model);
-  insert(1, "counter.img");
+  insert(1, "Release/Disks/Examples/Counter.K08");
   CHECK(wait_for("Times this disk was started: 1"));
   for (int i = 2; i <= 12; i++) {
     type(" ");
@@ -273,7 +273,7 @@ static void test_hard_drive(P08_Model model) {
   CHECK(wait_for("NO SYSTEM DISK"));
 
   /* It is the last by default: a data disk does not stop it */
-  insert_hard("counter.img");
+  insert_hard("Release/Disks/Examples/Counter.K08");
   memset(image, 0, sizeof(image));
   P08_insert_disk(&p08, 0, image, P08_DISK_SIZE, false);
   P08_reset(&p08);
@@ -283,7 +283,7 @@ static void test_hard_drive(P08_Model model) {
   CHECK(p08.drives[P08_HARD_DRIVE].data[512] == 1);
 
   /* A system disk in drive B is before it */
-  insert(1, "hello.img");
+  insert(1, "Release/Disks/Examples/Hello.K08");
   P08_reset(&p08);
   CHECK(wait_for("Starting from drive B"));
   CHECK(wait_for("What is your name?"));
@@ -399,8 +399,8 @@ static void test_setup(P08_Model model) {
   CHECK(!on_screen("default settings"));
 
   /* Drive B is the first now, the system starts with the new colours */
-  insert(0, "hello.img");
-  insert(1, "counter.img");
+  insert(0, "Release/Disks/Examples/Hello.K08");
+  insert(1, "Release/Disks/Examples/Counter.K08");
   type(" ");
   CHECK(wait_for("Times this disk"));
   CHECK(!model_2 || colour() == 0x72);
@@ -510,7 +510,7 @@ static void test_fault(void) {
 
 static bool expected[200][320];
 
-/* The same line as in mouse.asm: diagonal first, then straight */
+/* The same line as in mouse.A08: diagonal first, then straight */
 static void draw_line(int x, int y, int to_x, int to_y, bool lit) {
   expected[y][x] = lit;
   while (x != to_x || y != to_y) {
@@ -542,7 +542,7 @@ static int wrong_pixels(int mouse_x, int mouse_y) {
 
 static void test_paint(P08_Model model) {
   turn_on(model);
-  insert_hard("mouse.img");
+  insert_hard("Release/Disks/Examples/Mouse.K08");
   wait_for("Starting from drive C");
   frames(90);
   memset(expected, 0, sizeof(expected));
@@ -593,7 +593,7 @@ static void test_paint(P08_Model model) {
 
 static void test_triangle(P08_Model model) {
   turn_on(model);
-  insert(0, "triangle.img");
+  insert(0, "Release/Disks/Examples/Triangle.K08");
   wait_for("Starting from drive A");
   frames(240);
   const uint8_t *vram = model == P08_MODEL_2 ? p08.g160.vram : p08.g020.vram;
@@ -616,7 +616,7 @@ int main(int argc, char *argv[]) {
     return 1;
   }
   folder = argv[1];
-  if (!load("auto.bin", rom, sizeof(rom), &rom_size)) {
+  if (!load("Release/AUTO.R08", rom, sizeof(rom), &rom_size)) {
     return 1;
   }
 

@@ -1,0 +1,184 @@
+; Debugger - Lines
+
+; Reads sector X of the file Debug to info
+read_info:
+  LOAD Y, info_now
+  IFSAME X, Y, @end
+  STORE info_now, X
+  LDR Y, X
+  SHR X
+  LDI Z, $FE
+  AND X, Z
+  LDI Z, 3
+  AND Y, Z
+  GET Z, info_sectors, X
+  STORE IO_SECTOR_H, Z
+  ADI X, 1
+  GET Z, info_sectors, X
+  ADD Z, Y
+  STORE IO_SECTOR_L, Z
+  COPY IO_DRIVE, stub_drive
+  PUT IO_ADDR_H, info >> 8
+  PUT IO_ADDR_L, 0
+  INT READ_SECTOR
+@end:
+  RTS
+
+; Goes through the lines: X = page, Z = 0 at the start. next_record goes to the
+; next one, X is 0 at the end. Y:Z = place of the record: address, line, file.
+first_record:
+  PUT record_page, 0
+  PUT record_low, 0
+this_record:
+  LOAD X, record_page
+  LOAD Y, line_pages
+  IFLESS X, Y, @read
+@none:
+  LDI X, 0
+  RTS
+@read:
+  SHR X
+  ADI X, INFO_LINES
+  CALL read_info
+  LOAD X, record_page
+  LDI Y, 1
+  AND Y, X
+  ADI Y, info >> 8
+  LOAD Z, record_low
+  LDR M, Y
+  LDR N, Z
+  LDM X ; An address is never 0
+  RTS
+next_record:
+  LOAD X, record_low
+  ADI X, 5
+  STORE record_low, X
+  IFLT X, LINES_IN_PAGE * 5, this_record
+  PUT record_low, 0
+  INC record_page
+  GOTO this_record
+
+; Finds the line of the address Y:Z: now_file, now_line, line_start and
+; line_stop. X is 0 if it does not belong to a line.
+find_line:
+  STOREW wanted
+  LDI X, 0
+  STORE has_line, X
+  PUT2 line_stop, APP_END
+  CALL first_page ; The last page that starts before it
+@next:
+  CALL this_record
+  IFEQ X, 0, @end
+  STORE2 record
+  LDR M, Y
+  LDR N, Z
+  LDI O, 1
+  LDM Z
+  LDI O, 0
+  LDR Y, X
+  STOREW place
+  LOADW wanted
+  IFLESS2 place, @after
+  PUT has_line, 1
+  COPY2 line_start, place
+  LOAD2 record
+  LDR M, Y
+  LDR N, Z
+  LDI O, 2
+  LDM Y
+  LDI O, 3
+  LDM Z
+  LDI O, 4
+  LDM X
+  LDI O, 0
+  STORE now_file, X
+  LDI X, 1
+  CALL sub2
+  STOREW now_line
+  LOAD X, record_low
+  ADI X, 5
+  STORE record_low, X
+  IFLT X, LINES_IN_PAGE * 5, @next
+  PUT record_low, 0
+  INC record_page
+  GOTO @next
+@after:
+  COPY2 line_stop, place
+@end:
+  LOADW wanted ; The services are not in the app
+  LOAD X, has_line
+  IFLT Y, APP_START >> 8, @no
+  IFLT Y, APP_END >> 8, @yes
+@no:
+  LDI X, 0
+@yes:
+  RTS
+
+first_page:
+  PUT record_low, 0
+  LDI X, 0
+@next:
+  STORE record_page, X
+  ADI X, 1
+  LOAD Y, line_pages
+  IFLESS X, Y, @maybe
+  RTS
+@maybe: ; Does the next one start before it?
+  SHL X
+  GET Y, page_starts, X
+  ADI X, 1
+  GET Z, page_starts, X
+  STOREW place
+  LOADW wanted
+  IFLESS2 place, @end
+  LOAD X, record_page
+  ADI X, 1
+  GOTO @next
+@end:
+  RTS
+
+; Y:Z = address of the line with the cursor, or of the next one that has one. X
+; is 0 if there is none.
+cursor_address:
+  PUT has_line, 0
+  CALL first_record
+@next:
+  IFEQ X, 0, @end
+  STORE2 record
+  LDR M, Y
+  LDR N, Z
+  LDI O, 4
+  LDM X
+  LDI O, 2
+  LDM Y
+  LDI O, 3
+  LDM Z
+  LDI O, 0
+  LOAD M, view_file
+  EOR X, M
+  IFNZ X, @other
+  LDI X, 1
+  CALL sub2
+  IFLESS2 cursor, @other
+  LOAD X, has_line ; Is it closer than the last one?
+  IFEQ X, 0, @take
+  IFLESS2 place, @take
+  GOTO @other
+@take:
+  STOREW place
+  PUT has_line, 1
+  LOAD2 record
+  LDR M, Y
+  LDR N, Z
+  LDM Y
+  LDI O, 1
+  LDM Z
+  LDI O, 0
+  STOREW found_at
+@other:
+  CALL next_record
+  GOTO @next
+@end:
+  LOADW found_at
+  LOAD X, has_line
+  RTS

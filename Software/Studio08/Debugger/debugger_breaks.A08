@@ -1,0 +1,63 @@
+; Debugger - Breaks
+
+toggle_break: ; At the cursor, or the first instruction after it
+  CALL cursor_address
+  IFEQ X, 0, loop
+  COPY2 cursor, place
+  LDI X, 0
+@find:
+  STORE index, X
+  GET Y, break_high, X
+  LOAD Z, found_at
+  EOR Y, Z
+  GET Z, break_low, X
+  LOAD X, found_at + 1
+  EOR Z, X
+  IOR Y, Z
+  IFEQ Y, 0, @remove
+  LOAD X, index
+  ADI X, 1
+  IFLT X, MAX_BREAKS, @find
+  LDI X, 0
+@free:
+  GET Y, break_high, X
+  IFEQ Y, 0, @here
+  ADI X, 1
+  IFLT X, MAX_BREAKS, @free
+  TEXT text_breaks
+  LDI X, 0
+  INT ASK
+  GOTO loop
+@here:
+  LOADW found_at
+  SET break_high, X, Y
+  SET break_low, X, Z
+  LOAD Y, view_file
+  SET break_file, X, Y
+  LOADW cursor
+  SET break_line_high, X, Y
+  SET break_line_low, X, Z
+  GOTO @show
+@remove:
+  LOAD X, index
+  LDI Y, 0
+  SET break_high, X, Y
+@show:
+  CALL show_cursor
+  CALL draw_source
+  GOTO loop
+
+clear_breaks:
+  CALL no_breaks
+  PUT draw_all, 1
+  CALL draw_source
+  GOTO loop
+
+no_breaks:
+  LDI X, 0
+  LDI Y, 0
+@next:
+  SET break_high, X, Y
+  ADI X, 1
+  IFLT X, MAX_BREAKS, @next
+  RTS

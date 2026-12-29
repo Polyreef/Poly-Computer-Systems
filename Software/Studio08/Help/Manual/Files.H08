@@ -1,0 +1,142 @@
+= Files
+Select a folder first, then use the names in it.
+X is 0 if it worked, or one of these:
+
+! FILE_OK FILE_ERROR FILE_NOT_FOUND FILE_EXISTS
+! FILE_FULL FILE_NO_FS FILE_BAD_NAME FILE_DENIED
+! FILE_NOT_EMPTY FILE_END
+= Results
+0  FILE_OK
+1  FILE_ERROR      The disk cannot be used
+2  FILE_NOT_FOUND
+3  FILE_EXISTS     The name is already used
+4  FILE_FULL       No more space
+5  FILE_NO_FS      The disk is not formatted
+6  FILE_BAD_NAME   Empty, too long, or no type
+7  FILE_DENIED     For example, it is a folder
+8  FILE_NOT_EMPTY  The folder is not empty
+9  FILE_END        No more bytes or entries
+
+= Reading
+= FILE_OPEN - Opens the file at Y:Z
+! FILE_SIZE
+FILE_SIZE is its length, 3 bytes.
+= FILE_READ - Reads X sectors
+To IO_ADDR_H, IO_ADDR_L. A sector is always 512
+bytes, also the last one. The next FILE_READ
+continues. FILE_END: there was nothing left.
+|  TEXT file_name
+|  INT FILE_OPEN
+|  IFNZ X, problem
+|  PUT IO_ADDR_H, buffer >> 8
+|  PUT IO_ADDR_L, buffer & $FF
+|  LDI X, 1
+|  INT FILE_READ
+
+= Writing
+= FILE_CREATE - A new file
+The name at Y:Z must be free, FILE_DELETE first.
+The end of the name is its type, see Types.
+= FILE_WRITE - Writes Y:Z bytes
+From IO_ADDR. Only the last one can be something
+else than a multiple of 512.
+= FILE_CLOSE - The end of the new file
+Without it, the file is lost.
+
+= FILE_DELETE - Deletes the file at Y:Z
+Or an empty folder.
+! FILE_NEW
+= FILE_RENAME - Renames the file at Y:Z
+FILE_NEW is the address of the new name.
+= FILE_SWAP - Changes to the other open file
+Two files can be open, but only one is used. For
+copying: open, swap, create, then read, swap,
+write, swap.
+= FILE_SPACE - Y:Z = free space in K
+
+! FILE_LEFT FILE_STATE FILE_STATE_BYTES
+= The open file
+FILE_LEFT is the length of what was not read
+yet, 3 bytes. To use another file meanwhile,
+keep FILE_STATE_BYTES from FILE_STATE, then put
+them back.
+! FILE_DRIVE FILE_FIRST FOLDER_NOW file_data
+! DISK_BLOCK DISK_TABLE DISK_BLOCKS
+= Where it is on the disk
+For reading sectors without the file services.
+FILE_DRIVE is the drive, FILE_FIRST the first
+block. DISK_BLOCK: sectors in a block,
+DISK_TABLE: first sector of the table,
+DISK_BLOCKS: first sector of block 1. FOLDER_NOW
+is the drive and the first block of the selected
+folder.
+
+= Folders
+= DOS_HOME - Selects the folder of Desk08
+Or of the program, in DOS.
+= FILE_MOUNT - Selects drive X
+! DRIVE_A DRIVE_B DRIVE_C
+DRIVE_A, DRIVE_B or DRIVE_C, and its main
+folder.
+= FOLDER_OPEN - Opens the folder at Y:Z
+".." is the one above.
+= FOLDER_ROOT - Selects the main folder
+= FOLDER_CREATE - Makes a folder
+! FILE_ENTRY ENTRY_NAME ENTRY_TYPE ENTRY_FIRST
+! ENTRY_SIZE ENTRY_BYTES NAME_BYTES FOLDER_NEXT
+= FOLDER_FIRST, FOLDER_NEXT - Lists the files
+FILE_ENTRY has the name (ENTRY_NAME, NAME_BYTES
+with the 0), ENTRY_TYPE, and ENTRY_SIZE with 3
+bytes. Do not use other file services between
+them.
+|  INT FOLDER_FIRST
+|@next:
+|  IFNZ X, @end
+|  CALL show_entry
+|  INT FOLDER_NEXT
+|  GOTO @next
+|@end:
+
+! TYPE_FOLDER TYPE_SOURCE TYPE_BATCH TYPE_CARDS
+! TYPE_DOCUMENT TYPE_PROGRAM TYPE_APP TYPE_HELP
+! TYPE_PICTURE TYPE_PROJECT TYPE_MODULE TYPE_NAMES
+! TYPE_SLIDES TYPE_SHEET TYPE_TEXT TYPE_TABLE
+! TYPE_WORK TYPE_INDEX TYPE_SETTINGS
+! TYPE_DISK TYPE_LIST TYPE_SYSTEM TYPE_ROM
+! TYPE_MEMORY
+= Types
+Every file has an extension: a letter and 08.
+ENTRY_TYPE is this letter, or TYPE_FOLDER.
+A08  TYPE_SOURCE    Assembly
+B08  TYPE_BATCH     Commands for DOS
+C08  TYPE_CARDS     Cards of Office08
+D08  TYPE_DOCUMENT  Document of Write
+E08  TYPE_PROGRAM   Program for DOS
+G08  TYPE_APP       App for Desk08
+H08  TYPE_HELP      Topic of this help
+I08  TYPE_PICTURE   Picture
+J08  TYPE_PROJECT   Project of Studio
+M08  TYPE_MODULE    Part of a program
+N08  TYPE_NAMES     For the Debugger
+P08  TYPE_SLIDES    Slides of Office08
+S08  TYPE_SHEET     Sheet of Office08
+T08  TYPE_TEXT      Text
+V08  TYPE_TABLE     Table, as CSV
+W08  TYPE_WORK      Work file of a program
+X08  TYPE_INDEX     Index of this help
+Z08  TYPE_SETTINGS  Settings
+F, Q and Y are free. These are only on a PC:
+K08  TYPE_DISK      Image of a disk
+L08  TYPE_LIST      What is on a disk
+O08  TYPE_SYSTEM    Start of a system disk
+R08  TYPE_ROM       ROM
+U08  TYPE_MEMORY    Setup memory
+
+= Names
+At most 20 letters with the extension. Capital
+and small ones are the same when a file is
+looked for. For names that the user writes,
+types.A08 in the library has add_type.
+
+> Apps
+> Tutorial 3

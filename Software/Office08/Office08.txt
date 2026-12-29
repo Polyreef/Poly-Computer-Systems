@@ -7,7 +7,7 @@ Office08 - Office apps for Desk08
 Installing:
 
     Desk08 has to be on the hard drive first. Then start its Office08 setup from
-    DOS, with the disk of Office08 (build/P08/office08.img) in drive A:
+    DOS, with the disk of Office08 (Office08.K08) in drive A:
 
         A:
         INSTALL
@@ -83,8 +83,8 @@ Sheet:
     title. There can be 12 values, 9 in a pie. Save picture makes a file for
     Write, Slides or Paint.
 
-    CSV files: a text with values between commas, semicolons or tabs can be
-    opened, and Save as CSV writes one.
+    CSV files (.V08): a text with values between commas, semicolons or tabs can
+    be opened, and Save as CSV writes one.
 
 Slides:
 
@@ -121,8 +121,8 @@ Cards:
 Memory:
 
     A document can use 56K on both models. Model 2 has it in the high memory.
-    Model 1 does not have so much, so the document is in the file "Office swap"
-    on the hard drive, and the parts that are used are in the main memory. The
+    Model 1 does not have so much, so the document is in Office swap.W08 on the
+    hard drive, and the parts that are used are in the main memory. The
     first app that is started makes this file, that takes a few seconds. Some
     commands are slower there, for example inserting a row.
 
@@ -132,42 +132,49 @@ Memory:
 
 Files:
 
-    TYPE_DOCUMENT   The text. $0A ends a paragraph, $01 starts or ends bold
+    .D08 Write      The text. $0A ends a paragraph, $01 starts or ends bold
                     letters, $02 underlined ones. A paragraph can start with
                     $80 + its style: 1 centre, 2 right, 4 large, 8 list, 16
                     picture (the text is its name), 32 new page
-    TYPE_SHEET      1, the widths of the 26 columns, their decimals ($FF: all
+    .S08 Sheet      1, the widths of the 26 columns, their decimals ($FF: all
                     of them), then for every cell: row, column (from 0), length,
                     text
-    TYPE_SLIDES     1, number of slides, 1 if they are dark, then 256 bytes for
+    .P08 Slides     1, number of slides, 1 if they are dark, then 256 bytes for
                     each: layout (0 - 3), effect (0 - 3), 7 texts with 30 bytes
                     (title and lines), name of the picture (21 bytes)
-    TYPE_CARDS      1, number of fields, number of cards, the names, then the
+    .C08 Cards      1, number of fields, number of cards, the names, then the
                     values of each card. A text ends with 0.
 
 Source files:
 
     +----------------+---------------------------------------------------------+
-    | FILE           | CONTENT                                                 |
+    | Write          | write.A08, and its modules: keys, text, selection,      |
+    |                | clipboard, insert, find, mouse, lines, drawing, files,  |
+    |                | print                                                   |
     +----------------+---------------------------------------------------------+
-    | office.asm     | Names and macros, every app includes this               |
-    | write.asm      | Write                                                   |
-    | sheet.asm      | Sheet, with cells.asm (memory of the cells), formula.asm|
-    |                | and its parts: sheet_files, sheet_print, sheet_edit,    |
-    |                | chart                                                   |
-    | slides.asm     | Slides                                                  |
-    | cards.asm      | Cards                                                   |
-    | store.asm      | Document memory, reading and writing files              |
-    | store_start.asm| Prepares it, only used once                             |
-    | chain.asm      | The sectors of a file one after another, stream.asm     |
-    |                | reads and writes them. Studio08 uses them too.          |
-    | words.asm      | Arithmetic with 2 bytes                                 |
-    | parts.asm      | Loads the parts of an app, parts_start.asm finds them   |
-    | type.asm       | Letters with different widths, small_font.asm           |
-    | picture.asm    | Shows and prints pictures                               |
-    | print.asm      | Pages for the printer                                   |
-    | export.asm     | Saving as another type of file                          |
-    | csv.asm        | CSV files                                               |
-    | setup.asm      | Setup, a program for DOS: INSTALL on the disk           |
+    | Sheet          | sheet.A08 with sheet_keys, sheet_editing, sheet_view,   |
+    |                | cells (memory of the cells) and formula. Its parts:     |
+    |                | sheet_files, sheet_print, sheet_edit, chart             |
+    +----------------+---------------------------------------------------------+
+    | Slides         | slides.A08, and its modules: keys, deck, fields,        |
+    |                | drawing, show, print, files                             |
+    +----------------+---------------------------------------------------------+
+    | Cards          | cards.A08, and its modules: keys, card, mouse, records, |
+    |                | find, sort, fields, drawing, print, files               |
+    +----------------+---------------------------------------------------------+
+    | Shared         | What more than one app uses:                            |
+    |  type.A08      | Letters with different widths                           |
+    |  picture.A08   | Shows and prints pictures                               |
+    |  print.A08     | Pages for the printer                                   |
+    |  export.A08    | Saving as another type of file                          |
+    |  csv.A08       | CSV files                                               |
+    +----------------+---------------------------------------------------------+
+    | Setup          | INSTALL on the disk                                     |
+    +----------------+---------------------------------------------------------+
     | Examples       | The example documents                                   |
     +----------------+---------------------------------------------------------+
+    | Office08.L08   | The list of what is on the disk                         |
+    +----------------+---------------------------------------------------------+
+
+    The document memory, the parts of apps and other common routines are in
+    Software/Library.

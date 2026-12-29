@@ -1,0 +1,79 @@
+; ` - An app with a window
+;
+; Press F9 to build and run it, and F1 on any word for help.
+
+.INC "desk08.A08"
+
+  APP 0, APP_NO_FILES
+  .DEF %00000000, %00000000, %00000000
+  .DEF %01111111, %11111111, %11111110
+  .DEF %01000000, %00000000, %00000010
+  .DEF %01111111, %11111111, %11111110
+  .DEF %01000000, %00000000, %00000010
+  .DEF %01000000, %00000000, %00000010
+  .DEF %01000000, %00011000, %00000010
+  .DEF %01000000, %00111100, %00000010
+  .DEF %01000000, %01111110, %00000010
+  .DEF %01000000, %11111111, %00000010
+  .DEF %01000000, %11111111, %00000010
+  .DEF %01000000, %01111110, %00000010
+  .DEF %01000000, %00111100, %00000010
+  .DEF %01000000, %00011000, %00000010
+  .DEF %01000000, %00000000, %00000010
+  .DEF %01000000, %00000000, %00000010
+  .DEF %01111111, %11111111, %11111110
+  .DEF %00000000, %00000000, %00000000
+  .DEF %00000000, %00000000, %00000000
+  .DEF %00000000, %00000000, %00000000
+  APP_BEGIN
+
+  PUT count, 0
+  TEXT menus
+  INT SET_MENUS
+  TEXT window
+  INT WINDOW_OPEN
+
+loop:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_CONTROL, button
+  IFEQ X, EVENT_MENU, quit ; There is only one item
+  IFEQ X, EVENT_CLOSE, quit
+  GOTO loop
+
+quit: ; RTS ends the app
+  RTS
+
+button: ; Y = number of the button, from 0
+  LOAD X, count
+  ADI X, 1
+  STORE count, X
+  TEXT window
+  INT WINDOW_REDRAW
+  GOTO loop
+
+draw: ; Draws what is in the window
+  WRITE 3, 10, text_hello
+  WRITE 3, 26, text_count
+  LDI Y, 0
+  LOAD Z, count
+  INT DRAW_NUMBER
+  RTS
+
+; Made with Windows, change it there:
+window: WINDOW 8, 50, 24, 90, FLAG_CLOSE, window_title, draw, window_controls
+window_title: .DEF "`", 0
+window_controls:
+  CONTROL CONTROL_BUTTON, 3, 50, 9, window_text_1
+  .DEF CONTROL_END
+window_text_1: .DEF "Press", 0
+menus:
+  .DEF "File", 0
+    .DEF "Quit", 0
+  .DEF 0
+  .DEF 0
+; End of Windows
+
+text_hello: .DEF "Hello!", 0
+text_count: .DEF "Clicks: ", 0
+
+count: .RES 1

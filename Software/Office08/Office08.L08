@@ -1,0 +1,16 @@
+# The disk of Office08
+label	Office08
+file	@Office08/Setup.E08	Install.E08
+file	Read me.T08	Read me.T08
+folder	Desk08
+folder	Desk08/Apps
+folder	Desk08/Documents
+file	@Office08/Write.G08	Desk08/Apps/Write.G08
+file	@Office08/Sheet.G08	Desk08/Apps/Sheet.G08
+file	@Office08/Slides.G08	Desk08/Apps/Slides.G08
+file	@Office08/Cards.G08	Desk08/Apps/Cards.G08
+file	Examples/Letter.D08	Desk08/Documents/Office letter.D08
+file	Examples/Budget.S08	Desk08/Documents/Office budget.S08
+file	Examples/Talk.P08	Desk08/Documents/Office talk.P08
+file	Examples/People.C08	Desk08/Documents/Office people.C08
+file	Examples/Chart.I08	Desk08/Documents/Office chart.I08

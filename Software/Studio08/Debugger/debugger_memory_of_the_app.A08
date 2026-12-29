@@ -1,0 +1,210 @@
+; Debugger - Memory of the app
+
+; The app area, the screen, the data of the system and the stack are in the file,
+; the rest is the real memory. X = byte at Y:Z, which does not change.
+app_read:
+  CALL app_place
+  LDM X
+  RTS
+
+app_write: ; X at Y:Z
+  CALL app_place
+  STM X
+  PSH X
+  LOAD X, in_file
+  IFEQ X, 0, @end
+  LOAD X, frame
+  PSH Y
+  LDI Y, 1
+  SET frame_dirty, X, Y
+  POP Y
+@end:
+  POP X
+  RTS
+
+app_place: ; -> M:N
+  PSH X
+  PUT in_file, 1
+  LDR X, Y ; X = number of the sector in the file * 2
+  IFLT Y, APP_START >> 8, @real
+  SUI X, (APP_START >> 8) - BLOCK_APP * 8
+  IFLT Y, APP_END >> 8, @sector
+  LDR X, Y
+  IFLT Y, VIDEO >> 8, @real
+  IFLT Y, (VIDEO >> 8) + 16, @screen
+  SUI X, $F2 - BLOCK_SYSTEM * 8
+  IFLT Y, $F2, @real
+@sector:
+  SHR X
+  PSH Y
+  LOAD Y, frame ; Usually the same as the last time
+  GET Y, frame_tags, Y
+  IFSAME X, Y, @ready
+  PSH Z
+  CALL find_frame
+  POP Z
+@ready:
+  POP Y
+  LDI X, 1
+  AND X, Y
+  PSH Y
+  LOAD Y, frame
+  SHL Y
+  ADD X, Y
+  POP Y
+  ADI X, frames >> 8
+  LDR M, X
+  LDR N, Z
+  POP X
+  RTS
+@screen: ; The bank is $1000 bytes
+  SUI X, VIDEO >> 8
+  PSH Y
+  LOAD Y, app_screen
+  SHL Y
+  SHL Y
+  SHL Y
+  SHL Y
+  ADD X, Y
+  POP Y
+  GOTO @sector
+
+@real:
+  PUT in_file, 0
+  COPY SYS_BANK, app_bank
+  POP X
+  IFEQ Y, SYS_BANK >> 8, @system
+  IFEQ Y, GPU_BANK >> 8, @graphics
+  IFEQ Y, IO_DRIVE >> 8, @io
+@there:
+  LDR M, Y
+  LDR N, Z
+  RTS
+@system: ; These belong to the debugger now
+  IFEQ Z, SYS_BANK & $FF, @bank
+  GOTO @there
+@bank:
+  POINT app_bank
+  RTS
+@graphics:
+  IFEQ Z, GPU_BANK & $FF, @video
+  GOTO @there
+@video:
+  POINT app_screen
+  RTS
+@io:
+  IFLT Z, 5, @transfer
+  GOTO @there
+@transfer:
+  PSH X
+  LDI X, app_io & $FF
+  ADD X, Z
+  LDI M, app_io >> 8
+  LDR N, X
+  POP X
+  RTS
+
+; frame = the place of sector X of the app
+find_frame:
+  PSH Y
+  STORE sector, X
+  LDI Z, 0
+@search:
+  GET Y, frame_tags, Z
+  IFSAME X, Y, @found
+  ADI Z, 1
+  IFLT Z, FRAMES, @search
+  LDI Z, 0 ; The oldest one is replaced
+  LDI X, 255
+  STORE oldest, X
+@age:
+  GET X, frame_ages, Z
+  LOAD Y, oldest
+  IFLESS X, Y, @older
+  GOTO @next
+@older:
+  STORE oldest, X
+  STORE frame, Z
+@next:
+  ADI Z, 1
+  IFLT Z, FRAMES, @age
+  LOAD Z, frame
+  CALL write_frame
+  LOAD Z, frame
+  LOAD X, sector
+  SET frame_tags, Z, X
+  CALL frame_io
+  INT READ_SECTOR
+  LOAD Z, frame
+@found:
+  STORE frame, Z
+  INC clock
+  IFNZ X, @age_ready
+  LDR Y, X
+@forget:
+  SET frame_ages, Y, X
+  ADI Y, 1
+  IFLT Y, FRAMES, @forget
+  LDI X, 1
+  STORE clock, X
+@age_ready:
+  SET frame_ages, Z, X
+  POP Y
+  RTS
+
+write_frame: ; Frame Z, if it has changed
+  GET X, frame_dirty, Z
+  IFEQ X, 0, @end
+  LDI X, 0
+  SET frame_dirty, Z, X
+  CALL frame_io
+  INT WRITE_SECTOR
+@end:
+  RTS
+
+frame_io: ; Prepares the transfer of frame Z
+  LDR X, Z
+  SHL X
+  ADI X, frames >> 8
+  STORE IO_ADDR_H, X
+  PUT IO_ADDR_L, 0
+  COPY IO_DRIVE, stub_drive
+  GET X, frame_tags, Z
+  LDR Y, X
+  SHR X
+  SHR X
+  SHL X
+  LDI Z, 3
+  AND Y, Z
+  GET Z, stub_sectors, X
+  STORE IO_SECTOR_H, Z
+  ADI X, 1
+  GET Z, stub_sectors, X
+  ADD Z, Y
+  STORE IO_SECTOR_L, Z
+  RTS
+
+write_frames:
+  LDI Z, 0
+@next:
+  STORE frame, Z
+  CALL write_frame
+  LOAD Z, frame
+  ADI Z, 1
+  IFLT Z, FRAMES, @next
+  PUT frame, 0
+  RTS
+
+forget_frames:
+  LDI Z, 0
+@next:
+  LDI X, $FF
+  SET frame_tags, Z, X
+  LDI X, 0
+  SET frame_dirty, Z, X
+  SET frame_ages, Z, X
+  ADI Z, 1
+  IFLT Z, FRAMES, @next
+  STORE frame, X
+  STORE clock, X
+  RTS

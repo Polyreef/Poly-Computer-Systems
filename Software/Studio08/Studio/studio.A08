@@ -1,0 +1,250 @@
+; Studio - Source editor and projects, the main app of Studio08
+;
+; The line with the cursor is in current. The lines before it are at the start of
+; the document memory, the lines after it are at the end, and the free memory is
+; between them. So a letter only changes current, and the other lines do not have
+; to be moved until the cursor goes to another line.
+;
+; Lines are numbered from 0 here. All of them end with '\n' in the memory.
+
+.INC "../Shared/studio08.A08"
+
+PARTS = 2 ; 0: files, 1: projects and commands
+
+DOCUMENT_TYPE   = TYPE_SOURCE
+DOCUMENT_TYPE_2 = TYPE_PROJECT
+DOCUMENT_SAVE   = TYPE_PROJECT
+
+ROWS       = 18
+STATUS_ROW = 167
+LINE_MAX   = 240
+
+before_end  = words
+after_start = words + 2
+after_end   = words + 4
+line_number = words + 6
+line_count  = words + 8
+top         = words + 10 ; First line in the window
+marked      = words + 12 ; The other end of the selected lines
+target      = words + 14
+place       = words + 16
+move_from   = words + 18
+move_to     = words + 20
+move_size   = words + 22
+count       = words + 24
+first       = words + 26
+shown_line  = words + 28 ; What the status shows
+shown_count = words + 30
+draw_from   = words + 32
+block       = words + 34 ; How many lines are selected
+returned    = words + 36
+
+old_state   = pick_memory ; For find_session
+
+row_widths = bytes ; Bytes that are not empty
+row_dirty  = bytes + ROWS
+
+  APP 0, APP_NO_FILES
+  .DEF $00, $00, $00
+  .DEF $7F, $FF, $FE
+  .DEF $40, $00, $02
+  .DEF $7F, $FF, $FE
+  .DEF $40, $00, $02
+  .DEF $5E, $00, $02
+  .DEF $40, $00, $02
+  .DEF $47, $BC, $02
+  .DEF $40, $00, $32
+  .DEF $47, $78, $7A
+  .DEF $40, $00, $F2
+  .DEF $5C, $01, $E2
+  .DEF $40, $03, $C2
+  .DEF $47, $07, $82
+  .DEF $40, $0F, $02
+  .DEF $47, $8E, $02
+  .DEF $40, $08, $02
+  .DEF $40, $00, $02
+  .DEF $7F, $FF, $FE
+  .DEF $00, $00, $00
+  APP_BEGIN
+
+  CALL parts_start
+  CALL store_start
+  IFEQ X, 0, @start
+  TEXT text_no_space
+  LDI X, 0
+  INT ASK
+  RTS
+@start:
+  CALL glyph_start
+  LDI X, 0
+  STORE next_event, X
+  STORE selecting, X
+  STORE searched, X
+  GOTO start
+early_end:
+  .RES PART_AREA - early_end ; An error here means that it is too long
+  .ORG PART_AREA + PART_SIZE
+
+start:
+  NEED 1
+  CALL find_session
+  NEED 0
+  CALL start_files
+  LOAD2 session_line
+  CALL go_to_line
+  LOAD X, session_column
+  LOAD Y, current_length
+  IFLESS Y, X, loop
+  GOTO set_column
+
+loop:
+  CALL draw_dirty
+  LOAD X, next_event
+  IFNZ X, @kept
+  CALL draw_status
+  INT WAIT_EVENT
+  GOTO @event
+@kept:
+  LOAD2 next_event + 1
+  PSH X
+  PUT next_event, 0
+  POP X
+@event:
+  IFEQ X, EVENT_KEY, key
+  IFEQ X, EVENT_MENU, menu
+  IFEQ X, EVENT_CLICK, click
+  IFEQ X, EVENT_CLOSE, quit_studio
+  GOTO loop
+quit_studio:
+  NEED 0
+  CALL can_discard
+  IFEQ X, 0, loop
+  NEED 1
+  GOTO leave
+
+menu: ; Menu Y, item Z
+  IFEQ Y, 0, @file
+  NEED 1
+  IFEQ Y, 1, edit_menu
+  IFEQ Y, 2, search_menu
+  IFEQ Y, 3, project_menu
+  GOTO tools_menu
+@file:
+  IFEQ Z, 4, @project
+  IFEQ Z, 5, quit_studio
+  GOTO file_command
+@project:
+  NEED 0
+  CALL can_discard
+  IFEQ X, 0, loop
+  NEED 1
+  GOTO new_project
+
+file_command:
+  NEED 0
+  GOTO file_menu
+
+.INC "studio_projects.A08"
+.INC "studio_keys.A08"
+.INC "studio_lines.A08"
+.INC "studio_view.A08"
+.INC "studio_drawing.A08"
+.INC "studio_files.A08"
+
+.INC "../../Library/Desk08/store.A08"
+.INC "../../Library/Desk08/parts.A08"
+.INC "../Shared/code.A08"
+.INC "../../Library/Desk08/filedata.A08"
+
+;------------------------------------ Texts -----------------------------------
+
+window: WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_new, draw, 0
+
+menus:
+  .DEF "File", 0, "New", 0, "Open...", 0, "Save", 0, "Save as...", 0
+  .DEF "New project...", 0, "Quit", 0, 0
+  .DEF "Edit", 0, "Cut lines", 0, "Copy lines", 0, "Paste lines", 0, "-", 0
+  .DEF "Undo line", 0, "Select all", 0, 0
+  .DEF "Search", 0, "Find...", 0, "Find next", 0, "-", 0
+  .DEF "Go to line...", 0, "Go to name...", 0, 0
+  .DEF "Project", 0, "Build  F8", 0, "Run    F9", 0, "Debug  F5", 0, "-", 0
+  .DEF "This is the main file", 0, 0
+  .DEF "Tools", 0, "Windows", 0, "Icons", 0, "Sounds", 0, "Disk maker", 0
+  .DEF "-", 0, "Help   F1", 0, 0
+  .DEF 0
+
+text_new:     .DEF "Studio", 0
+text_line:    .DEF "Line ", 0
+text_of:      .DEF " of ", 0
+text_spaces:  .DEF "      ", 0
+text_save_first: .DEF "Save this file first.", 0
+text_no_space: .DEF "Studio needs more space\non drive C.", 0
+text_full:     .DEF "The memory is full.", 0
+text_wrong:    .DEF "This is not a text.", 0
+text_too_long: .DEF "The file is too long.", 0
+text_long_line: .DEF "A line of the file is too\nlong for Studio.", 0
+
+; For studio_tools.A08
+text_find:         .DEF "Find:", 0
+text_go_line:      .DEF "Go to line:", 0
+text_go_name:      .DEF "Go to the name:", 0
+text_not_found:    .DEF "It was not found.", 0
+text_no_clipboard: .DEF "The lines cannot be copied,\nthe disk may be full.", 0
+text_project_name: .DEF "Name of the project:", 0
+text_no_project:   .DEF "The project cannot be made.\nIs its name already used?", 0
+text_no_file:      .DEF "The disk may be full.", 0
+text_main_ready:   .DEF "Build and Run will use\nthis file from now on.", 0
+text_no_tool:      .DEF "This tool is not installed.", 0
+
+;------------------------------------ Data ------------------------------------
+
+next_event: .RES 3 ; It came while the lines were drawn
+
+pressed:   .RES 1
+shift:     .RES 1
+selecting: .RES 1
+
+wanted:         .RES 1 ; Where it would be if the lines were long enough
+current_length: .RES 1
+undo_length:    .RES 1
+line_changed:   .RES 1
+cursor_row:     .RES 1
+index:          .RES 1
+spaces:         .RES 1
+old_length:     .RES 1
+
+wanted_row:   .RES 1
+
+searched:     .RES NAME_BYTES
+found_word:   .RES NAME_BYTES
+session_line: .RES 2
+session_column: .RES 1
+job:          .RES 1
+template:     .RES 1
+
+pages:
+  .ORG ((pages + $FF) >> 8) * $100
+current: .RES 256
+undo:    .RES 256
+fetched: .RES 256
+
+program_end:
+  .RES STORE_LIMIT - program_end ; An error here means that it is too long
+
+  .ORG program_end
+.INC "../../Library/Desk08/store_start.A08"
+.INC "../../Library/Desk08/parts_start.A08"
+
+.INC "../Shared/code_start.A08"
+
+  .ORG PART_AREA
+.INC "../../Library/Desk08/filemenu.A08"
+
+text_save_as:   .DEF "Save as:", 0
+text_discard:   .DEF "The changes are not saved.\nContinue without them?", 0
+name_temporary: .DEF "Studio new.W08", 0
+
+  PART 1
+.INC "studio_tools.A08"
+  .ORG APP_END + PART_SIZE - 1
+  .DEF 0 ; The last part is complete in the file too

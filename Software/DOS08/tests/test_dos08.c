@@ -214,7 +214,7 @@ static void insert(int drive, const char *name) {
 /* B is an empty disk */
 static void turn_on(P08_Model model, bool hard_drive) {
   static uint8_t rom[P08_AUTO_ROM_SIZE];
-  size_t size = load("auto.bin", rom, sizeof(rom));
+  size_t size = load("Release/AUTO.R08", rom, sizeof(rom));
   P08_init(&p08, model);
   P08_load_rom(&p08, rom, size);
   P08_insert_disk(&p08, 0, image, sizeof(image), false);
@@ -234,7 +234,7 @@ static void test_commands(P08_Model model) {
   CHECK(strcmp(last_row(), "A:\\>") == 0);
   SHOWS("dir", "3 file(s),");
   CHECK(on_screen("Disk in drive A: DOS08"));
-  SHOWS("VeR", "DOS08 version 1");
+  SHOWS("VeR", "DOS08 version 1.0");
   SHOWS("mem", model == P08_MODEL_2 ? "High memory: 128K" : "High memory: 0K");
   SHOWS("", "A:\\>");
   SHOWS("   help  ", "FORMAT drive:");
@@ -245,11 +245,11 @@ static void test_commands(P08_Model model) {
   SHOWS("dir q:", "There is no such drive.");
   SHOWS("echo Some  \"text\"", "Some  \"text\"");
   SHOWS("type", "Something is missing");
-  SHOWS("type nothing", "There is no such file or folder.");
-  SHOWS("type install", "@FORMAT C: Hard drive");
+  SHOWS("type nothing.t08", "There is no such file or folder.");
+  SHOWS("type install.b08", "@FORMAT C: Hard drive");
   SHOWS("type dos", "This is not possible");
   SHOWS("cd nothing", "There is no such file or folder.");
-  SHOWS("cd install", "This is not a folder.");
+  SHOWS("cd install.b08", "This is not a folder.");
   SHOWS("read me", "There is no such command or program.");
 
   /* Folders */
@@ -280,42 +280,43 @@ static void test_commands(P08_Model model) {
 
   /* Files */
   SHOWS("copy a:\\dos\\* games", "file(s) copied");
-  CHECK(same(0, "DOS/Command", 1, "Games/Command"));
-  CHECK(same(0, "DOS/Sys", 1, "Games/Sys"));
-  SHOWS("copy a:install", "1 file(s) copied");
-  CHECK(same(0, "Install", 1, "Install"));
-  SHOWS("copy install install", "cannot be copied to itself");
-  SHOWS("copy install \"New name\"", "1 file(s) copied");
-  CHECK(same(0, "Install", 1, "New name"));
-  SHOWS("copy \"a:read me\" games\\old\\readme", "1 file(s) copied");
-  CHECK(same(0, "Read me", 1, "Games/Old/readme"));
+  CHECK(same(0, "DOS/Command.E08", 1, "Games/Command.E08"));
+  CHECK(same(0, "DOS/Sys.E08", 1, "Games/Sys.E08"));
+  SHOWS("copy a:install.b08", "1 file(s) copied");
+  CHECK(same(0, "Install.B08", 1, "Install.B08"));
+  SHOWS("copy install.b08 install.b08", "cannot be copied to itself");
+  SHOWS("copy install.b08 \"New name.b08\"", "1 file(s) copied");
+  CHECK(same(0, "Install.B08", 1, "New name.B08"));
+  SHOWS("copy \"a:read me.t08\" games\\old\\readme.t08", "1 file(s) copied");
+  CHECK(same(0, "Read me.T08", 1, "Games/Old/readme.T08"));
   SHOWS("copy nothing games", "There is no such file or folder.");
   SHOWS("copy games\\* other", "This is not a folder.");
-  SHOWS("copy install nothing\\name", "There is no such file or folder.");
-  type("cls\ncopy games\\sys install\n");
+  SHOWS("copy install.b08 nothing\\name.b08", "There is no such file or folder.");
+  RUN("copy games\\edit.e08 install.e08");
+  type("cls\ncopy games\\sys.e08 install.e08\n");
   CHECK(wait_for("already exists. Replace it?"));
   type("n");
-  CHECK(wait_prompt() && same(0, "Install", 1, "Install"));
-  type("cls\ncopy games\\sys install\n");
+  CHECK(wait_prompt() && same(0, "DOS/Edit.E08", 1, "Install.E08"));
+  type("cls\ncopy games\\sys.e08 install.e08\n");
   CHECK(wait_for("already exists. Replace it?"));
   type("y");
-  CHECK(wait_prompt() && same(0, "DOS/Sys", 1, "Install"));
-  SHOWS("ren install games", "This name already exists.");
-  RUN("ren install Program");
-  SHOWS("dir p*", "Program                Program");
+  CHECK(wait_prompt() && same(0, "DOS/Sys.E08", 1, "Install.E08"));
+  SHOWS("ren install.e08 \"new name.b08\"", "This name already exists.");
+  RUN("ren install.e08 Program.E08");
+  SHOWS("dir p*", "Program.E08            Program");
   CHECK(!on_screen("New name"));
-  SHOWS("dir games\\old", "readme                 Text");
+  SHOWS("dir games\\old", "readme.t08             Text");
   SHOWS("del games\\old", "Use RD");
-  RUN("del games\\old\\readme");
-  CHECK(!exists(1, "Games/Old/readme"));
+  RUN("del games\\old\\readme.t08");
+  CHECK(!exists(1, "Games/Old/readme.t08"));
   type("cls\ndel games\\*\n");
   CHECK(wait_for("Delete all of them? (Y/N)"));
   type("n");
-  CHECK(wait_prompt() && exists(1, "Games/Sys"));
+  CHECK(wait_prompt() && exists(1, "Games/Sys.E08"));
   type("cls\ndel games\\*\n");
   CHECK(wait_for("Delete all of them? (Y/N)"));
   type("y");
-  CHECK(wait_prompt() && !exists(1, "Games/Sys") && exists(1, "Games/Old"));
+  CHECK(wait_prompt() && !exists(1, "Games/Sys.E08") && exists(1, "Games/Old"));
   RUN("rd games\\old");
   RUN("rd games");
   CHECK(!exists(1, "Games") && no_damage());
@@ -333,10 +334,10 @@ static void test_commands(P08_Model model) {
   RUN("cd \\");
 
   /* More than a screen */
-  type("cls\ncopy a:\\dos\\command text\n");
+  type("cls\ncopy a:\\dos\\command.e08 text.t08\n");
   frames(10);
   CHECK(wait_prompt());
-  type("type text\n");
+  type("type text.t08\n");
   frames(200);
   CHECK(wait_for("Press a key to continue, Esc to stop"));
   type("\x1B");
@@ -344,7 +345,7 @@ static void test_commands(P08_Model model) {
 
   /* Another disk in the drive */
   RUN("cd 12345678901234567890");
-  insert(1, "dos08.img");
+  insert(1, "Release/Disks/DOS08.K08");
   SHOWS("dir", "Disk in drive B: DOS08");
   CHECK(strcmp(last_row(), "B:\\>") == 0);
   P08_eject_disk(&p08, 1);
@@ -363,8 +364,8 @@ static void test_sizes(P08_Model model) {
   }
   for (int i = 0; i < 8; i++) {
     char name[20];
-    snprintf(name, sizeof(name), "File %d", i);
-    CHECK(FS08_write(&fs, name, FS08_DATA, data, sizes[i]) == FS08_OK);
+    snprintf(name, sizeof(name), "File %d.W08", i);
+    CHECK(FS08_write(&fs, name, data, sizes[i]) == FS08_OK);
   }
   P08_eject_disk(&p08, 1);
   memcpy(buffer, fs.data, P08_DISK_SIZE);
@@ -372,14 +373,14 @@ static void test_sizes(P08_Model model) {
   RUN("dir b:");
   for (int i = 0; i < 8; i++) {
     char line[60];
-    snprintf(line, sizeof(line), " File %d                 Data   %8u", i,
+    snprintf(line, sizeof(line), " File %d.W08             Work file%8u", i,
              (unsigned)sizes[i]);
     CHECK(on_screen(line));
   }
   SHOWS("copy b:*", "8 file(s) copied");
   for (int i = 0; i < 8; i++) {
     char name[20];
-    snprintf(name, sizeof(name), "File %d", i);
+    snprintf(name, sizeof(name), "File %d.W08", i);
     CHECK(same(0, name, 1, name));
   }
   CHECK(no_damage());
@@ -388,11 +389,11 @@ static void test_sizes(P08_Model model) {
   RUN("md b:more");
   for (int i = 0; i < 3; i++) {
     char command[60];
-    snprintf(command, sizeof(command), "copy \"b:file 7\" b:more\\%d", i);
+    snprintf(command, sizeof(command), "copy \"b:file 7.w08\" b:more\\%d.w08", i);
     SHOWS(command, "1 file(s) copied");
   }
-  SHOWS("copy \"b:file 7\" b:more\\last", "The disk is full.");
-  CHECK(!exists(1, "more/last") && !exists(1, "more/DOS new file"));
+  SHOWS("copy \"b:file 7.w08\" b:more\\last.w08", "The disk is full.");
+  CHECK(!exists(1, "more/last.w08") && !exists(1, "more/DOS new.W08"));
   CHECK(no_damage());
 }
 
@@ -400,41 +401,52 @@ static void test_sizes(P08_Model model) {
 
 static void test_programs(P08_Model model) {
   static uint8_t big[2000];
-  size_t size = load("../tests/big.bin", big, sizeof(big));
+  size_t size = load("Tests/Big.E08", big, sizeof(big));
   turn_on(model, false);
   FS08 fs = disk(1);
   FS08_create_folder(&fs, "Big");
-  FS08_write(&fs, "Big/Big", FS08_PROGRAM, big, size);
+  FS08_write(&fs, "Big/Big.E08", big, size);
   FS08_write(
-      &fs, "Text", FS08_TEXT,
-      (const uint8_t *)"@echo One\necho Two\nb:\\big\\big in a batch file"
+      &fs, "Text.B08", (const uint8_t *)"@echo One\necho Two\nb:\\big\\big in a batch file"
                        "\necho Three\n@rem Nothing\n@: Nothing\n@ver",
       85);
+  static uint8_t lines[2000];
+  FS08_write(&fs, "Lines.E08", lines,
+             load("Tests/Run.E08", lines, sizeof(lines)));
   const uint8_t app[] = {0xAD, 0, 0, 0};
-  FS08_write(&fs, "App", FS08_PROGRAM, app, sizeof(app));
+  FS08_write(&fs, "App.E08", app, sizeof(app));
   P08_eject_disk(&p08, 1);
   memcpy(buffer, fs.data, P08_DISK_SIZE);
   P08_insert_disk(&p08, 1, buffer, P08_DISK_SIZE, false);
 
-  SHOWS("b:app", "cannot run in DOS.");
+  SHOWS("b:app", "is not for this version of DOS.");
+
+  /* DOS_VERSION, and DOS_RUN: the lines run after the program */
+  type("cls\nb:lines\n");
+  CHECK(wait_for("Second") && wait_prompt());
+  CHECK(on_screen("Version [16]") && on_screen("First"));
+  CHECK(!on_screen("Wrong") && strcmp(last_row(), "B:\\>") == 0);
+  RUN("a:");
+  CHECK(no_damage());
+
   if (model == P08_MODEL_1) {
     SHOWS("b:\\big\\big", "Not enough memory.");
     CHECK(on_screen("This program needs 160K, this computer has 32K"));
     SHOWS("b:text", "Three");
-    CHECK(on_screen("Not enough memory.") && on_screen("DOS08 version 1"));
+    CHECK(on_screen("Not enough memory.") && on_screen("DOS08 version 1.0"));
     return;
   }
   type("cls\nb:\\big\\big   one \"two\"\n");
   CHECK(wait_for("Arguments: [one \"two\"]"));
   type(" ");
   frames(30);
-  CHECK(wait_prompt() && exists(1, "Big/Not closed"));
+  CHECK(wait_prompt() && exists(1, "Big/Not closed.W08"));
   CHECK(!on_screen("Arguments"));
   RUN("dir");
   CHECK(on_screen("Disk in drive A: DOS08") && no_damage());
 
   /* From its own folder, and in a batch file, which continues after it */
-  RUN("del \"b:\\big\\not closed\"");
+  RUN("del \"b:\\big\\not closed.w08\"");
   RUN("b:");
   RUN("cd big");
   type("cls\n..\\text\n");
@@ -442,10 +454,10 @@ static void test_programs(P08_Model model) {
   CHECK(on_screen("One") && on_screen("echo Two") && !on_screen("echo One"));
   type(" ");
   frames(30);
-  CHECK(wait_for("DOS08 version 1"));
+  CHECK(wait_for("DOS08 version 1.0"));
   CHECK(wait_prompt() && on_screen("echo Three") && !on_screen("Nothing"));
   CHECK(strcmp(last_row(), "B:\\Big>") == 0);
-  CHECK(exists(1, "Big/Not closed") && no_damage());
+  CHECK(exists(1, "Big/Not closed.W08") && no_damage());
 
   /* The disk of DOS is not in the drive when a program ends */
   type("cls\nbig\n");
@@ -472,8 +484,8 @@ static void insert_programs(int what) {
   FS08 fs;
   FS08_format(buffer, P08_DISK_SIZE, "Programs");
   FS08_open(&fs, buffer, P08_DISK_SIZE);
-  size_t size = load("dos08_install.bin", data, sizeof(data));
-  FS08_write(&fs, "Install", FS08_PROGRAM, data, size);
+  size_t size = load("Programs/DOS08/Install.E08", data, sizeof(data));
+  FS08_write(&fs, "Install.E08", data, size);
   if (what & (GAME | LEVELS)) {
     FS08_create_folder(&fs, "Game");
     FS08_create_folder(&fs, "Game/Levels");
@@ -482,21 +494,21 @@ static void insert_programs(int what) {
     data[i] = i * 7 + i / 256;
   }
   if (what & GAME) {
-    FS08_write(&fs, "Game/Levels/One", FS08_DATA, data, sizeof(data));
+    FS08_write(&fs, "Game/Levels/One.W08", data, sizeof(data));
     FS08_create_folder(&fs, "Game/Levels/Old");
-    FS08_write(&fs, "Game/Levels/Old/Zero", FS08_DATA, data, 513);
+    FS08_write(&fs, "Game/Levels/Old/Zero.W08", data, 513);
   }
   if (what & LEVELS) {
-    FS08_write(&fs, "Game/Levels/Two", FS08_DATA, data, 16384);
+    FS08_write(&fs, "Game/Levels/Two.W08", data, 16384);
   }
-  size = load("../tests/big.bin", data, sizeof(data));
+  size = load("Tests/Big.E08", data, sizeof(data));
   if (what & BIG) {
     FS08_create_folder(&fs, "Big");
-    FS08_write(&fs, "Big/Big", FS08_PROGRAM, data, size);
+    FS08_write(&fs, "Big/Big.E08", data, size);
   }
   if (what & GAME) {
     data[3] = 0; /* The same program, but model 1 is enough for it */
-    FS08_write(&fs, "Game/Game", FS08_PROGRAM, data, size);
+    FS08_write(&fs, "Game/Game.E08", data, size);
   }
   P08_insert_disk(&p08, 0, buffer, P08_DISK_SIZE, false);
 }
@@ -519,8 +531,8 @@ static void test_install(P08_Model model) {
   type("y");
   CHECK(wait_for("Ready") && wait_prompt());
   CHECK(on_screen("the computer can start from it."));
-  CHECK(no_damage() && same(0, "DOS/Command", 2, "DOS/Command") &&
-        same(0, "DOS/Format", 2, "DOS/Format"));
+  CHECK(no_damage() && same(0, "DOS/Command.E08", 2, "DOS/Command.E08") &&
+        same(0, "DOS/Format.E08", 2, "DOS/Format.E08"));
   FS08 fs = disk(2);
   CHECK(strcmp(FS08_label(&fs), "Hard drive") == 0);
 
@@ -528,7 +540,7 @@ static void test_install(P08_Model model) {
   P08_eject_disk(&p08, 0);
   type("restart\n");
   frames(300);
-  CHECK(wait_for("DOS08 version 1") && wait_prompt());
+  CHECK(wait_for("DOS08 version 1.0") && wait_prompt());
   CHECK(strcmp(last_row(), "C:\\>") == 0);
   RUN("md Mine");
   P08_insert_disk(&p08, 0, image, sizeof(image), false);
@@ -555,16 +567,16 @@ static void test_install(P08_Model model) {
   CHECK(wait_for("Install Game on drive C? (Y/N)"));
   type("y");
   CHECK(wait_for("is installed. To start it, write Game") && wait_prompt());
-  CHECK(no_damage() && same(0, "Game/Game", 2, "Game/Game") &&
-        same(0, "Game/Levels/One", 2, "Game/Levels/One") &&
-        same(0, "Game/Levels/Old/Zero", 2, "Game/Levels/Old/Zero"));
+  CHECK(no_damage() && same(0, "Game/Game.E08", 2, "Game/Game.E08") &&
+        same(0, "Game/Levels/One.W08", 2, "Game/Levels/One.W08") &&
+        same(0, "Game/Levels/Old/Zero.W08", 2, "Game/Levels/Old/Zero.W08"));
   insert_programs(LEVELS);
   type("cls\ninstall\n");
   CHECK(wait_for("Install more files for Game on drive C? (Y/N)"));
   type("y");
   CHECK(wait_for("the files are installed.") && wait_prompt());
-  CHECK(no_damage() && exists(2, "Game/Levels/One") &&
-        same(0, "Game/Levels/Two", 2, "Game/Levels/Two"));
+  CHECK(no_damage() && exists(2, "Game/Levels/One.W08") &&
+        same(0, "Game/Levels/Two.W08", 2, "Game/Levels/Two.W08"));
 
   /* The game starts from any folder, and DOS returns to the same one */
   P08_eject_disk(&p08, 0);
@@ -576,8 +588,8 @@ static void test_install(P08_Model model) {
     type(" ");
     frames(30);
     CHECK(wait_prompt() && strcmp(last_row(), "C:\\Mine>") == 0);
-    CHECK(exists(2, "Game/Not closed"));
-    RUN("del \"\\game\\not closed\"");
+    CHECK(exists(2, "Game/Not closed.W08"));
+    RUN("del \"\\game\\not closed.w08\"");
   }
   CHECK(no_damage());
 
@@ -585,7 +597,7 @@ static void test_install(P08_Model model) {
   P08_insert_disk(&p08, 0, image, sizeof(image), false);
   type("restart\n");
   frames(300);
-  CHECK(wait_for("DOS08 version 1") && wait_prompt());
+  CHECK(wait_for("DOS08 version 1.0") && wait_prompt());
   SHOWS("game", "There is no such command or program.");
   RUN("c:");
   type("cls\ngame\n");
@@ -597,7 +609,7 @@ static void test_install(P08_Model model) {
   P08_eject_disk(&p08, 0);
   type("restart\n");
   frames(300);
-  CHECK(wait_for("DOS08 version 1") && wait_prompt());
+  CHECK(wait_for("DOS08 version 1.0") && wait_prompt());
 
   /* Not enough memory, but the user can install it for another computer */
   insert_programs(LEVELS | BIG);
@@ -609,18 +621,18 @@ static void test_install(P08_Model model) {
         (model == P08_MODEL_1));
   type("y");
   CHECK(wait_for("Big is installed") && wait_prompt() &&
-        same(0, "Big/Big", 2, "Big/Big") && no_damage());
+        same(0, "Big/Big.E08", 2, "Big/Big.E08") && no_damage());
 }
 
 /* The disk of DOS without Setup, it starts with the prompt */
 static void load_prompt_disk(void) {
   static const char text[] = "@FORMAT C: Hard drive\n@SYS C:\n@ECHO Ready\n";
   FS08 fs;
-  load("dos08.img", image, sizeof(image));
+  load("Release/Disks/DOS08.K08", image, sizeof(image));
   FS08_open(&fs, image, sizeof(image));
-  FS08_delete(&fs, "Startup");
-  FS08_delete(&fs, "Setup");
-  FS08_write(&fs, "Install", FS08_TEXT, (const uint8_t *)text,
+  FS08_delete(&fs, "Startup.B08");
+  FS08_delete(&fs, "Setup.E08");
+  FS08_write(&fs, "Install.B08", (const uint8_t *)text,
              sizeof(text) - 1);
 }
 
@@ -628,7 +640,7 @@ static void load_prompt_disk(void) {
 
 static void start(P08_Model model, bool hard_drive) {
   static uint8_t rom[P08_AUTO_ROM_SIZE];
-  size_t size = load("auto.bin", rom, sizeof(rom));
+  size_t size = load("Release/AUTO.R08", rom, sizeof(rom));
   P08_init(&p08, model);
   P08_load_rom(&p08, rom, size);
   P08_insert_disk(&p08, 0, image, sizeof(image), false);
@@ -676,14 +688,14 @@ static void prepare(bool dos, bool files) {
   FS08_format(hard, sizeof(hard), "My drive");
   FS08_open(&fs, hard, sizeof(hard));
   if (files) {
-    FS08_write(&fs, "Mine", FS08_DATA, data, sizeof(data));
+    FS08_write(&fs, "Mine.W08", data, sizeof(data));
     FS08_create_folder(&fs, "Games");
-    FS08_write(&fs, "Games/Data", FS08_DATA, data, 5000);
+    FS08_write(&fs, "Games/Data.W08", data, 5000);
   }
   if (dos) {
     FS08_create_folder(&fs, "DOS");
-    FS08_write(&fs, "DOS/Command", FS08_PROGRAM, data, 9000);
-    FS08_write(&fs, "DOS/My tool", FS08_PROGRAM, data, 700);
+    FS08_write(&fs, "DOS/Command.E08", data, 9000);
+    FS08_write(&fs, "DOS/My tool.E08", data, 700);
   }
 }
 
@@ -704,16 +716,16 @@ static bool file_is_good(const char *path, uint32_t size) {
 }
 
 static bool files_are_good(void) {
-  return file_is_good("Mine", 30000) && file_is_good("Games/Data", 5000);
+  return file_is_good("Mine.W08", 30000) && file_is_good("Games/Data.W08", 5000);
 }
 
 static bool dos_is_good(void) {
   FS08 fs = disk(2);
-  return same(0, "DOS/Command", 2, "DOS/Command") &&
-         same(0, "DOS/Edit", 2, "DOS/Edit") &&
-         same(0, "DOS/Format", 2, "DOS/Format") &&
-         same(0, "DOS/Sys", 2, "DOS/Sys") && !exists(2, "Setup") &&
-         !exists(2, "Startup") &&
+  return same(0, "DOS/Command.E08", 2, "DOS/Command.E08") &&
+         same(0, "DOS/Edit.E08", 2, "DOS/Edit.E08") &&
+         same(0, "DOS/Format.E08", 2, "DOS/Format.E08") &&
+         same(0, "DOS/Sys.E08", 2, "DOS/Sys.E08") && !exists(2, "Setup.E08") &&
+         !exists(2, "Startup.B08") &&
          memcmp(fs.data, p08.drives[0].data, 0x1E0) == 0 &&
          memcmp(fs.data + 512, p08.drives[0].data + 512, 7 * 512) == 0;
 }
@@ -745,7 +757,7 @@ static void restart(bool lost_space) {
   P08_eject_disk(&p08, 0);
   key('\n');
   CHECK(wait_for("Basic Input/Output System"));
-  CHECK(wait_for("DOS08 version 1") && wait_prompt());
+  CHECK(wait_for("DOS08 version 1.0") && wait_prompt());
   CHECK(strcmp(last_row(), "C:\\>") == 0);
 }
 
@@ -820,7 +832,7 @@ static void test_setup(P08_Model model) {
   CHECK(selected("Upgrade DOS08, and keep my files"));
   key('\n');
   restart(false);
-  CHECK(files_are_good() && file_is_good("DOS/My tool", 700));
+  CHECK(files_are_good() && file_is_good("DOS/My tool.E08", 700));
   fs = disk(2);
   CHECK(strcmp(FS08_label(&fs), "My drive") == 0);
 
@@ -847,28 +859,19 @@ static void test_setup(P08_Model model) {
   CHECK(selected("Yes, delete everything"));
   key('\n');
   restart(false);
-  CHECK(!exists(2, "Mine") && !exists(2, "DOS/My tool"));
+  CHECK(!exists(2, "Mine.W08") && !exists(2, "DOS/My tool.E08"));
 
-  /* The hard drive is full, then there is a file with the name DOS */
+  /* The hard drive is full */
   static uint8_t filler[P08_HARD_SIZE];
   prepare(false, true);
   FS08_open(&fs, hard, sizeof(hard));
-  FS08_write(&fs, "Filler", FS08_DATA, filler, FS08_free_space(&fs) - 9000);
+  FS08_write(&fs, "Filler.W08", filler, FS08_free_space(&fs) - 9000);
   start(model, true);
   CHECK(wait_for("Welcome to Setup."));
   key('\n');
   CHECK(wait_for("There is no DOS"));
   key('\n');
   CHECK(wait_for("The hard drive is full.") && files_are_good() && no_damage());
-  prepare(false, true);
-  FS08_open(&fs, hard, sizeof(hard));
-  FS08_write(&fs, "DOS", FS08_DATA, filler, 100);
-  start(model, true);
-  CHECK(wait_for("Welcome to Setup."));
-  key('\n');
-  CHECK(wait_for("There is no DOS"));
-  key('\n');
-  CHECK(wait_for("There is a file with the name DOS") && files_are_good());
 
   /* The disk is taken out while it is copying, then it is tried again */
   prepare(true, true);
@@ -886,7 +889,7 @@ static void test_setup(P08_Model model) {
   CHECK(wait_for("already on the hard drive."));
   key('\n');
   restart(false);
-  CHECK(files_are_good() && file_is_good("DOS/My tool", 700));
+  CHECK(files_are_good() && file_is_good("DOS/My tool.E08", 700));
 }
 
 /* The power goes out during an upgrade: the files of the user are safe, and
@@ -913,7 +916,7 @@ static void test_power(P08_Model model) {
       C080_step(&p08.cpu);
     }
     bad += !files_are_good() || !no_real_damage() ||
-           !file_is_good("DOS/My tool", 700);
+           !file_is_good("DOS/My tool.E08", 700);
     if (i % 10 == 0) {
       memcpy(hard, p08.drives[2].data, sizeof(hard));
       start(model, true);
@@ -948,7 +951,7 @@ int main(int argc, char *argv[]) {
     test_install(model);
     break;
   default:
-    load("dos08.img", image, sizeof(image));
+    load("Release/Disks/DOS08.K08", image, sizeof(image));
     test_setup(model);
     test_power(model);
   }

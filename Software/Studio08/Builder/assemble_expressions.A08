@@ -1,0 +1,379 @@
+; Builder, assembler - Expressions
+
+; The expression at Z, it has to be the rest of the line
+expression_end:
+  CALL expression
+  GOTO line_end
+
+; value = the expression at Z. unknown is not 0 if it contains a name that has no
+; value yet.
+expression:
+  PUT unknown, 0
+  LDI X, 1
+expression_from: ; X = the loosest operator that belongs to it
+  PSH X
+  CALL parse_value
+@operator:
+  CALL skip_spaces
+  IFEQ X, 0, @end
+  IFEQ X, ',', @end
+  IFEQ X, ')', @end
+  LDI M, classes >> 8
+  LDR N, X
+  LDM Y
+  IFLT Y, $10, @end
+  SUI Y, $10
+  POP X
+  PSH X
+  IFLESS Y, X, @end
+  CHAR X
+  PSH X
+  ADI Z, 1
+  IFEQ X, '<', @double
+  IFEQ X, '>', @double
+@right:
+  LOAD X, value
+  PSH X
+  LOAD X, value + 1
+  PSH X
+  LOAD X, value + 2
+  PSH X
+  LDR X, Y
+  ADI X, 1
+  CALL expression_from
+  POP X
+  STORE left + 2, X
+  POP X
+  STORE left + 1, X
+  POP X
+  STORE left, X
+  POP X
+  PSH Z
+  CALL calculate
+  POP Z
+  GOTO @operator
+@double: ; << is the same as <
+  PSH Y
+  CHAR Y
+  EOR X, Y
+  POP Y
+  IFNZ X, @right
+  ADI Z, 1
+  GOTO @right
+@end:
+  POP X
+  RTS
+
+parse_value:
+  CALL skip_spaces
+  IFLT X, 5, @code
+  LDI M, classes >> 8
+  LDR N, X
+  LDM Y
+  IFEQ Y, 1, @name
+  IFEQ Y, 2, @decimal
+  ADI Z, 1
+  IFEQ X, '(', @group
+  IFEQ X, '-', @minus
+  IFEQ X, '~', @not
+  IFEQ X, '$', @hexadecimal
+  IFEQ X, '%', @binary
+  IFEQ X, $27, @character
+  PUT name_length, 0
+  FAIL ERROR_EXPRESSION
+
+@code:
+  IFEQ X, 0, @missing
+  IFEQ X, 1, @name
+  PSH X
+  ADI Z, 1
+  CHAR Y ; Number of the parameter + $80
+  ADI Z, 1
+  POP X
+  SUI Y, $80
+  IFEQ X, 2, @all
+  IFEQ X, 3, @high
+  ADI Y, ARG_LOW
+  LDI M, args >> 8
+  LDR N, Y
+  LDM X
+  STORE value + 2, X
+  LDI X, 0
+  STORE value + 1, X
+  STORE value, X
+  RTS
+@high:
+  ADI Y, ARG_MIDDLE
+  LDI M, args >> 8
+  LDR N, Y
+  LDM X
+  STORE value + 2, X
+  LDI M, args >> 8
+  LDR N, Y
+  SUI N, ARG_MIDDLE - ARG_HIGH
+  LDM X
+  STORE value + 1, X
+  LDI Y, 0
+  IFLT X, $80, @positive
+  LDI Y, $FF
+@positive:
+  STORE value, Y
+  RTS
+@all:
+  ADI Y, ARG_HIGH
+  LDI M, args >> 8
+  LDR N, Y
+  LDM X
+  ADI N, ARG_MIDDLE - ARG_HIGH
+  LDM Y
+  ADI N, ARG_LOW - ARG_MIDDLE
+  LDM M
+  PSH M
+  STORE value, X
+  STORE value + 1, Y
+  POP X
+  STORE value + 2, X
+  RTS
+
+@missing:
+  PUT name_length, 0
+  FAIL ERROR_MISSING
+
+@group:
+  LDI X, 1
+  CALL expression_from
+  CALL skip_spaces
+  IFEQ X, ')', @closed
+  PUT name_length, 0
+  FAIL ERROR_EXPRESSION
+@closed:
+  ADI Z, 1
+  RTS
+
+@minus:
+  CALL parse_value
+  GOTO negate
+
+@not:
+  CALL parse_value
+  GOTO invert
+
+@name:
+  CALL read_name
+  LOAD X, name_length
+  IFEQ X, 1, @maybe_register
+@look:
+  CALL find_name
+  IFNZ X, @known
+  PUT unknown, 1
+  LDI X, 0
+  STORE value, X
+  STORE value + 1, X
+  STORE value + 2, X
+  LOAD X, pass
+  IFEQ X, 2, @unknown
+@known:
+  RTS
+@unknown:
+  FAIL ERROR_UNKNOWN_NAME
+@maybe_register:
+  LOAD X, name_text
+  CALL register_number
+  IFEQ X, 8, @look
+  FAIL ERROR_REGISTER
+
+@decimal:
+  CALL no_value
+@next_decimal:
+  SUI X, '0'
+  PSH X
+  LOAD X, value
+  LOAD Y, value + 1
+  IOR Y, X
+  IFNZ Y, @long
+  LOAD Y, value + 2
+  IFLT Y, 25, @short ; The result fits in a byte
+@long:
+  LOAD X, value
+  IFLT X, 12, @possible
+  GOTO @bad_number
+@possible:
+  COPY left, value
+  COPY left + 1, value + 1
+  COPY left + 2, value + 2
+  CALL double_value
+  CALL double_value
+  PSH Z
+  CALL add_values
+  POP Z
+  CALL double_value
+  POP X
+  STORE left + 2, X
+  LDI X, 0
+  STORE left + 1, X
+  STORE left, X
+  PSH Z
+  CALL add_values
+  POP Z
+  GOTO @decimal_done
+@short:
+  LDR X, Y
+  SHL Y
+  SHL Y
+  ADD Y, X
+  SHL Y
+  POP X
+  ADD Y, X
+  STORE value + 2, Y
+@decimal_done:
+  ADI Z, 1
+  CHAR X
+  LDI M, classes >> 8
+  LDR N, X
+  LDM Y
+  IFEQ Y, 2, @next_decimal
+  IFEQ Y, 1, @bad_number
+  RTS
+@bad_number:
+  PUT name_length, 0
+  FAIL ERROR_NUMBER
+
+@hexadecimal:
+  CALL no_value
+  CALL digit
+  IFLT X, 16, @next_hexadecimal
+  GOTO @bad_number
+@next_hexadecimal:
+  PSH X
+  LOAD Y, value ; * 16
+  IFLT Y, 16, @fits
+  GOTO @bad_number
+@fits:
+  LOAD X, value + 1
+  CALL @nibbles
+  STORE value, Y
+  LOAD Y, value + 1
+  LOAD X, value + 2
+  CALL @nibbles
+  STORE value + 1, Y
+  LOAD Y, value + 2
+  SHL Y
+  SHL Y
+  SHL Y
+  SHL Y
+  POP X
+  ADD Y, X
+  STORE value + 2, Y
+  ADI Z, 1
+  CALL digit
+  IFLT X, 16, @next_hexadecimal
+@number_end:
+  CHAR X
+  LDI M, classes >> 8
+  LDR N, X
+  LDM Y
+  SUI Y, 1
+  IFLT Y, 2, @bad_number
+  RTS
+@nibbles: ; Y = Y * 16 + X / 16
+  SHL Y
+  SHL Y
+  SHL Y
+  SHL Y
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  ADD Y, X
+  RTS
+
+@binary:
+  CALL no_value
+  IFEQ X, '0', @next_binary
+  IFEQ X, '1', @next_binary
+  GOTO @bad_number
+@next_binary:
+  LDI Y, 1
+  AND X, Y
+  PSH X
+  CALL double_value
+  POP X
+  LOAD Y, value + 2
+  ADD Y, X
+  STM Y
+  ADI Z, 1
+  CHAR X
+  IFEQ X, '0', @next_binary
+  IFEQ X, '1', @next_binary
+  GOTO @number_end
+
+@character:
+  CALL escape
+  PSH X
+  CALL no_value
+  POP Y
+  STORE value + 2, Y
+  IFEQ X, $27, @character_end
+  FAIL ERROR_STRING
+@character_end:
+  ADI Z, 1
+  RTS
+
+; value = 0, X = character at Z
+no_value:
+  LDI X, 0
+  STORE value, X
+  STORE value + 1, X
+  STORE value + 2, X
+  CHAR X
+  RTS
+
+; X = value of the hexadecimal digit at Z, or $FF if it is none
+digit:
+  CHAR X
+  IFLT X, '0', @end
+  IFLT X, '9' + 1, @decimal
+  CALL capital
+  IFLT X, 'A', @end
+  IFLT X, 'F' + 1, @letter
+@end:
+  LDI X, $FF
+  RTS
+@decimal:
+  SUI X, '0'
+  RTS
+@letter:
+  SUI X, 'A' - 10
+  RTS
+
+; X = character at Z in a string, Z is after it
+escape:
+  CHAR X
+  ADI Z, 1
+  IFEQ X, '\\', @code
+  IFEQ X, 0, @bad
+  RTS
+@code:
+  CHAR X
+  ADI Z, 1
+  IFEQ X, 'n', @line
+  IFEQ X, 't', @tab
+  IFEQ X, '0', @zero
+  IFEQ X, '\\', @end
+  IFEQ X, '"', @end
+  IFEQ X, $27, @end
+  PUT name_length, 0
+  FAIL ERROR_ESCAPE
+@bad:
+  PUT name_length, 0
+  FAIL ERROR_STRING
+@line:
+  LDI X, '\n'
+  RTS
+@tab:
+  LDI X, '\t'
+  RTS
+@zero:
+  LDI X, 0
+@end:
+  RTS

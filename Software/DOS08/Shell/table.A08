@@ -1,0 +1,62 @@
+; The command line - The table of the commands
+;
+; A new command: its routine is command_... in a file of the folder Commands, and
+; command.A08 includes that. Then its name and address are added here, with a line
+; in text_help. get_word and need_path give the words after it.
+
+table_start:
+; It fits on one page, so the addresses can be loaded easily
+.ORG (table_start + $FF) & $FF00
+commands:
+  .DEF "HELP", 0
+  WORD command_help
+  .DEF "VER", 0
+  WORD command_ver
+  .DEF "CLS", 0
+  WORD command_cls
+  .DEF "DIR", 0
+  WORD command_dir
+  .DEF "CD", 0
+  WORD command_cd
+  .DEF "MD", 0
+  WORD command_md
+  .DEF "RD", 0
+  WORD command_rd
+  .DEF "COPY", 0
+  WORD command_copy
+  .DEF "DEL", 0
+  WORD command_del
+  .DEF "REN", 0
+  WORD command_ren
+  .DEF "TYPE", 0
+  WORD command_type
+  .DEF "MEM", 0
+  WORD command_mem
+  .DEF "ECHO", 0
+  WORD command_echo
+  .DEF "PAUSE", 0
+  WORD command_pause
+  .DEF "REM", 0
+  WORD command_rem
+  .DEF "RESTART", 0
+  WORD command_restart
+  .DEF 0
+
+text_help:
+  .DEF "DIR [path]         Shows the files\n"
+  .DEF "CD [folder]        Shows or changes the current folder, CD .. goes back\n"
+  .DEF "A: B: C:           Changes the current drive\n"
+  .DEF "TYPE file          Shows a text\n"
+  .DEF "EDIT [file]        Writes a text\n"
+  .DEF "COPY file [path]   Copies files, * means any characters: *.T08\n"
+  .DEF "DEL file           Deletes files\n"
+  .DEF "REN file name      Renames a file or a folder\n"
+  .DEF "MD folder          Creates a folder\n"
+  .DEF "RD folder          Deletes an empty folder\n"
+  .DEF "MEM                Shows the memory\n"
+  .DEF "CLS, VER, RESTART\n"
+  .DEF "ECHO, PAUSE, REM   For batch files: texts that contain commands\n"
+  .DEF "FORMAT drive:      Deletes everything from a disk\n"
+  .DEF "SYS drive:         Copies DOS to a disk\n\n"
+  .DEF "The name of a program starts it. Names with spaces need \"\". A file has a\n"
+  .DEF "type at the end of its name: .T08 is a text, .E08 a program, .B08 commands.", 0

@@ -1,0 +1,14 @@
+DOS08 for the Poly P08
+
+Write a command after A:\> and press Enter. HELP shows them.
+
+SETUP puts DOS on the hard drive.
+
+To install something else, insert its disk, and write:
+
+A:
+INSTALL
+
+Then its name starts it, for example GAME.
+
+EDIT NAME writes a text, EDIT NAME.B08 a batch file.

@@ -1,0 +1,81 @@
+= Apps
+An app runs alone, the desktop comes back when
+it ends. Its file is a program with this start:
+
+|.INC "desk08.A08"
+|
+|  APP 0, APP_NO_FILES
+|  .RES 60 ; Or the icon
+|  APP_BEGIN
+|  RTS
+
+! APP_START APP_END APP_CODE
+= Its memory
+From $5200 (APP_START) until $9FFF, 19.5K. The
+first instruction is at APP_CODE, after the
+header. The last bytes can be used for buffers.
+
+! APP_BANKS APP_TYPE APP_ICON APP_HEADER
+! ICON_HEIGHT APP_NO_FILES APP_VERSION
+= Its header
+"G", the version of Desk08 (APP_VERSION), the
+high memory that it needs (APP_BANKS),
+the type of its files (APP_TYPE), and the icon
+(APP_ICON): 20 rows of 3 bytes, 1 is black. The
+tool Icons can draw it. APP_NO_FILES: it does
+not open files.
+
+= Opening files
+If its type is TYPE_TEXT for example, Files
+starts it for a text.
+! document
+= document - Name of the file to open
+A text with 0 at its end, empty if there is
+none. CALL document_folder selects its folder.
+! document_folder desktop_state
+! DESKTOP_STATE_BYTES
+= document_folder - Selects the open folder
+In document.A08, X is FILE_... The folder that
+is open in Files, or Documents. The system keeps
+it in desktop_state.
+|  CALL document_folder
+|  IFNZ X, problem
+|.INC "document.A08"
+
+= RUN - Starts another app
+Y:Z is its name in the selected folder. It only
+returns if that is not possible.
+
+! return_app
+= return_app - The app to come back to
+Write the name of your app here before RUN, then
+it starts again when the other one ends.
+! app_message
+= app_message - 4 bytes for the next app
+RUN does not change them. For example, what it
+has to do, or its result.
+
+! ticks ticks_high
+= ticks - The clock
+1 more in every frame, 60 a second. ticks_high
+is 1 more when ticks starts again from 0.
+
+! SETTINGS_SIGN SETTINGS_COLOUR SETTINGS_PATTERN
+! SETTINGS_DOUBLE SETTINGS_CHECK SETTINGS_SOUND
+! DEFAULT_COLOUR DEFAULT_PATTERN DEFAULT_DOUBLE
+! SETUP double_click
+= SET_SETTINGS - Look of the system
+X is the colour, Y the pattern, Z the frames for
+a double click. The app Settings also keeps
+them, in the SETTINGS_... bytes.
+
+! KEEP_VECTOR system_data SYSTEM_DATA_BYTES
+= system_data - What Desk08 shares with the apps
+SYSTEM_DATA_BYTES with everything that has a
+name in desk08.A08: ticks, document, mouse_x...
+The rest of its memory is private. KEEP_VECTOR
+is only for debuggers.
+
+> Events
+> Windows & menus
+> Memory

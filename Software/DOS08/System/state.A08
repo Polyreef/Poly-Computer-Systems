@@ -1,0 +1,18 @@
+; DOS08 - The private memory of the system. Only the parts of DOS include this.
+
+file_table  = $F200 ; Of file08.A08
+file_buffer = $F400
+
+; What DOS remembers while a program is running. It is at the place of the code
+; that starts DOS, until the end of the first sector. dos_system, dos_drive,
+; dos_paths and dos_arguments in it are for the programs too, see system08.A08.
+DOS_STATE  = $E0C0
+dos_first  = DOS_STATE     ; Not 0 until the command line has started once
+dos_run    = DOS_STATE + 1 ; Not 0 if there are lines from DOS_RUN
+dos_vector = DOS_STATE + 2 ; 2 bytes: the handler of the unused interrupts
+dos_batch  = dos_arguments + DOS_LINE_BYTES ; Batch file: its drive + 1, or 0
+dos_line   = dos_batch + 1 ; 2 bytes: place of its next line
+dos_batch_path = dos_line + 2 ; Its folder, then its name: 78 bytes
+
+; The lines for DOS_RUN are here while the command line is loaded
+RUN_LINES = $9F00

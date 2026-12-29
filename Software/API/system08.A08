@@ -1,0 +1,74 @@
+; System08 - What DOS08 offers to every program, also to the apps of Desk08
+;
+; This file does not add any bytes to the program. dos08.A08 and desk08.A08
+; include it. Programs can only use what is in the folder API: everything else in
+; $E000 - $FFFF belongs to the systems, and can change. See API.txt.
+
+.INC "common08.A08"
+
+;----------------------------------- Programs ---------------------------------
+
+DOS_EXIT    = $18 ; Ends the program, RTS does the same
+DOS_START   = $19 ; Loads the open file instead of this program, and starts it
+DOS_HOME    = $1A ; Selects the folder that contains this program
+DOS_RUN     = $1B ; Ends the program, then the command line runs the lines at Y:Z
+DOS_VERSION = $1C ; X = version of DOS, see versions.A08
+
+RUN_BYTES   = 256 ; The lines for DOS_RUN with the 0 at the end
+
+;------------------------------------ Files -----------------------------------
+
+FILE_MOUNT    = $20 ; Selects the disk in drive X, and its main folder
+FOLDER_ROOT   = $21 ; Selects the main folder
+FOLDER_OPEN   = $22 ; Selects the folder Y:Z
+FOLDER_FIRST  = $23 ; FILE_ENTRY = the first entry of the folder
+FOLDER_NEXT   = $24 ; The next one
+FOLDER_CREATE = $25 ; Creates the folder Y:Z
+FILE_OPEN     = $26 ; Opens the file Y:Z for reading
+FILE_CREATE   = $27 ; Creates the file Y:Z for writing, it has to have an extension
+FILE_READ     = $28 ; Reads X sectors at most to IO_ADDR
+FILE_WRITE    = $29 ; Writes Y:Z bytes from IO_ADDR
+FILE_CLOSE    = $2A
+FILE_SWAP     = $2B ; Swaps the open file with the other one
+FILE_DELETE   = $2C ; Deletes the file or empty folder Y:Z
+FILE_RENAME   = $2D ; Renames Y:Z, the address of the new name is in FILE_NEW
+FILE_SPACE    = $2E ; Y:Z = free space in K
+
+; What the file services use, see File08.txt. Only FILE_NEW can be written.
+file_data   = $F600
+FILE_NEW    = file_data      ; 2 bytes: address of the new name for FILE_RENAME
+FILE_ENTRY  = file_data + 2  ; ENTRY_BYTES: the last entry that was found
+FILE_DRIVE  = file_data + 35 ; Of the open file
+FILE_FIRST  = file_data + 36 ; 2 bytes: its first block
+FILE_SIZE   = file_data + 38 ; 3 bytes
+FILE_LEFT   = file_data + 43 ; 3 bytes: how much is after the last FILE_READ
+DISK_BLOCK  = file_data + 69 ; Sectors in a block, on the selected disk
+DISK_TABLE  = file_data + 72 ; 2 bytes: first sector of its table
+DISK_BLOCKS = file_data + 74 ; 2 bytes: first sector of block 1
+FOLDER_NOW  = file_data + 80 ; 3 bytes: drive and first block of the selected folder
+
+; The open file is these bytes. A program can keep them, open another file, then
+; put them back.
+FILE_STATE  = file_data + 34
+FILE_STATE_BYTES = 17
+
+;--------------------------------- Information --------------------------------
+
+; Read only
+
+DOS_PATH_BYTES = 57
+DOS_LINE_BYTES = 61
+
+SYSTEM_RAM    = $F200 ; The systems have their data from here to the end
+
+dos_system    = $E0C4 ; Drive of DOS
+dos_drive     = $E0C5 ; Current drive
+dos_paths     = $E0C6 ; Current folder of each drive: "Folder\Folder", then 0
+dos_arguments = dos_paths + DOS_PATH_BYTES * 3 ; What was written after the name
+dos_home      = $EFFD ; 3 bytes: drive and first block of the program's folder
+
+;----------------------------------- Macros -----------------------------------
+
+.MAC WORD addr
+  .DEF (addr) >> 8, (addr) & $FF
+.CAM

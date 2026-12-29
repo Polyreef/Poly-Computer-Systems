@@ -1,0 +1,16 @@
+; The versions of everything, this is the only place for them on the P08
+;
+; A version is major.minor, as major * 16 + minor. The major one changes if older
+; programs or files do not work any more, the minor one if something is new.
+
+VERSION_AUTO     = $10
+VERSION_FS08     = $10
+VERSION_DOS08    = $10
+VERSION_DESK08   = $10
+VERSION_OFFICE08 = $10
+VERSION_STUDIO08 = $10
+
+; The characters of a version in a text: "1.0"
+.MAC VERSION number
+  .DEF (number) / 16 + '0', '.', ((number) & 15) + '0'
+.CAM

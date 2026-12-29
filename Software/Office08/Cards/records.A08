@@ -1,0 +1,143 @@
+; Cards - Cards
+
+card_menu:
+  IFEQ Z, 0, new_card
+  IFEQ Z, 4, @switch
+  LOAD X, shown_count
+  IFEQ X, 0, loop
+  IFEQ Z, 1, copy_card
+  GOTO delete_card
+@switch:
+  LOAD X, open
+  IFNZ X, close_card
+  LOAD X, shown_count
+  IFEQ X, 0, loop
+  GOTO open_card
+
+new_card:
+  CALL add_card
+  IFEQ X, 0, loop
+  GOTO open_card
+
+copy_card:
+  LOAD X, cur
+  CALL page_of
+  STORE copied_page, Y
+  CALL add_card
+  IFEQ X, 0, loop
+  LDI Z, 0
+@next:
+  LOAD Y, copied_page
+  CALL store_read
+  LOAD Y, new_page
+  CALL store_write
+  ADI Z, 1
+  IFNZ Z, @next
+  GOTO open_card
+
+; Adds an empty card at the end, cur = its place. X is 0 if there are too many.
+add_card:
+  LOAD X, cards
+  IFLT X, MAX_CARDS, @fits
+  TEXT text_many
+  LDI X, 0
+  INT ASK
+  LDI X, 0
+  RTS
+@fits:
+  CALL show_all
+  LOAD X, cards
+  STORE cur, X
+  SET shown, X, X
+  GET Y, order, X
+  STORE new_page, Y
+  ADI X, 1
+  STORE cards, X
+  STORE shown_count, X
+  LDI X, 0
+  LDI Z, 0
+@clear:
+  CALL store_write
+  ADI Z, 1
+  IFNZ Z, @clear
+  PUT modified, 1
+  RTS
+
+delete_card:
+  TEXT text_delete
+  LDI X, 1
+  INT ASK
+  IFEQ X, 0, loop
+  LOAD X, cur
+  GET X, shown, X
+  GET Y, order, X
+  PSH Y
+  LOAD Y, cards
+  SUI Y, 1
+  STORE cards, Y
+@next: ; The others move over it, its page is free
+  IFSAME X, Y, @last
+  LDR Z, X
+  ADI Z, 1
+  GET Z, order, Z
+  SET order, X, Z
+  ADI X, 1
+  GOTO @next
+@last:
+  POP Y
+  SET order, X, Y
+  LDI X, 0
+  STORE open, X
+  PUT modified, 1
+  CALL filter
+  GOTO draw_and_loop
+
+; Y = page of the card at place X of the list
+page_of:
+  GET X, shown, X
+  GET Y, order, X
+  RTS
+
+; Z = place of value X in the page
+value_at:
+  LDR Z, X
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  SUB Z, X
+  RTS
+
+; edit = value X of the card in page Y, and edit_length
+get_value:
+  CALL value_at
+  LDI X, 0
+@next:
+  STORE edit_length, X
+  CALL store_next
+  PSH Y
+  LOAD Y, edit_length
+  SET edit, Y, X
+  POP Y
+  IFEQ X, 0, @end
+  LOAD X, edit_length
+  ADI X, 1
+  IFLT X, TEXT_MAX + 1, @next
+@end:
+  RTS
+
+; The same in the other direction
+put_value:
+  CALL value_at
+  LDI X, 0
+@next:
+  STORE part, X
+  GET X, edit, X
+  CALL store_put
+  IFEQ X, 0, @end
+  LOAD X, part
+  ADI X, 1
+  GOTO @next
+@end:
+  RTS

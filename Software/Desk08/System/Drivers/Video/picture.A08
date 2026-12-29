@@ -1,0 +1,162 @@
+; Video driver - Pictures with 1 bit for a pixel
+
+; Draws the picture at picture_from in the box: 1 = black, 0 = white.
+;
+; The addresses are written into the loops, so they only have to be found once
+; for a row
+draw_picture:
+  LOAD Z, box_col
+  CALL column_bytes
+  LOAD Y, box_row
+  CALL draw_address
+  IFEQ Y, WINDOW_END - 1, picture_slow ; The row can continue in the next bank
+  LOAD X, SYS_MODEL
+  IFEQ X, 2, picture_colour
+
+  STORE picture_to + 1, Y
+  STORE picture_to + 3, Z
+  LOAD2 picture_from
+  STORE picture_next + 1, Y
+  STORE picture_next + 3, Z
+  LOAD X, box_w
+  STORE picture_end + 1, X
+  LDI Z, 0
+picture_next:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Z
+  LDM X
+  NOT X
+picture_to:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  POINT picture_next
+picture_end:
+  JLI Z, 0 ; Patched
+
+picture_row: ; The next row
+  LOAD2 picture_from
+  LOAD X, box_w
+  CALL add
+  STORE2 picture_from
+  LOAD X, box_row
+  ADI X, 1
+  STM X
+  LOAD X, box_h
+  SUI X, 1
+  STM X
+  IFNZ X, draw_picture
+  RTS
+
+picture_colour: ; 2 bytes for each
+  STORE picture_to_1 + 1, Y
+  STORE picture_to_1 + 3, Z
+  STORE picture_to_2 + 1, Y
+  STORE picture_to_2 + 3, Z
+  LOAD2 picture_from
+  STORE picture_next_2 + 1, Y
+  STORE picture_next_2 + 3, Z
+  LOAD X, box_w
+  STORE picture_end_2 + 1, X
+  LDI Z, 0
+picture_next_2:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Z
+  LDM X
+  NOT X
+  LDI Y, $0F
+  AND Y, X
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  POINT pixel_pairs
+  LDR O, X
+  LDM X
+  LDR O, Y
+  LDM Y
+  LDR O, Z
+  ADD O, Z
+picture_to_1:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  STM X
+  ADI O, 1
+picture_to_2:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  STM Y
+  LDI O, 0
+  ADI Z, 1
+  POINT picture_next_2
+picture_end_2:
+  JLI Z, 0 ; Patched
+  GOTO picture_row
+
+picture_slow: ; An address for every byte
+  PUT picture_col, 0
+@byte:
+  LOAD2 picture_from
+  LOAD X, picture_col
+  CALL add
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  NOT X
+  STORE picture_byte, X
+  LOAD X, SYS_MODEL
+  IFEQ X, 1, @model_1
+  LOAD X, picture_byte
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  LDI Z, 0
+  CALL @pixels
+  LOAD X, picture_byte
+  LDI Y, $0F
+  AND X, Y
+  LDI Z, 1
+  CALL @pixels
+  GOTO @drawn
+@model_1:
+  LOAD X, picture_byte
+  LDI Z, 0
+  CALL @put
+@drawn:
+  LOAD X, picture_col
+  ADI X, 1
+  STORE picture_col, X
+  LOAD Y, box_w
+  POINT @byte
+  JLR X, Y
+  GOTO picture_row
+
+@pixels: ; 4 pixels with 2 bits
+  POINT pixel_pairs
+  LDR O, X
+  LDM X
+  LDI O, 0
+@put: ; X = byte Z of the column
+  PSH X
+  PSH Z
+  LOAD Z, box_col
+  LOAD X, picture_col
+  ADD Z, X
+  CALL column_bytes
+  POP X
+  ADD Z, X
+  LOAD Y, box_row
+  CALL draw_address
+  POP X
+  STM X
+  RTS
+
+; 4 pixels with 2 bits
+pixel_pairs:
+  .DEF $00, $03, $0C, $0F, $30, $33, $3C, $3F
+  .DEF $C0, $C3, $CC, $CF, $F0, $F3, $FC, $FF

@@ -1,0 +1,124 @@
+; The command line - Runs a line: a command of the table, a drive, or a program
+
+run_line:
+  PUT position, 0
+  CALL get_word
+  IFNZ X, @word
+  RTS
+@word:
+  LOAD X, argument ; ":" and "REM" are comments, ":" can only be the first one
+  IFEQ X, ':', @end
+  LOAD X, argument + 2
+  IFNZ X, @command
+  LOAD X, argument + 1
+  IFEQ X, ':', change_drive
+
+@command: ; The letters at the start, so CD\ and CD.. work too
+  TEXT commands
+@entry:
+  STORE2 entry
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, run_program
+  LDI X, 0
+  STORE index, X
+@letter:
+  LOAD2 entry
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  PSH X
+  LOAD X, entry + 1
+  ADI X, 1
+  STM X
+  IFNZ X, @same_page
+  LOAD X, entry
+  ADI X, 1
+  STM X
+@same_page:
+  LOAD Z, index
+  LDI M, argument >> 8
+  LDR N, Z
+  ADI N, argument & $FF
+  LDM X
+  CALL capital
+  LDR Y, X
+  POP X
+  IFEQ X, 0, @name_end
+  POINT @matches
+  JER X, Y
+@skip: ; To the next command
+  IFEQ X, 0, @skip_address
+  LOAD2 entry
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL next_byte
+  STORE2 entry
+  GOTO @skip
+@skip_address:
+  LOAD2 entry
+  CALL next_byte
+  CALL next_byte
+  GOTO @entry
+@matches:
+  LOAD X, index
+  ADI X, 1
+  STM X
+  GOTO @letter
+@name_end:
+  IFEQ Y, 0, @found
+  IFEQ Y, '\\', @glued
+  IFEQ Y, '.', @glued
+  GOTO @skip_address
+@glued: ; The rest of the word is the first argument
+  LOAD X, position
+  LOAD Y, word_length
+  SUB X, Y
+  LOAD Y, index
+  ADD X, Y
+  STORE position, X
+@found:
+  LOAD2 entry
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  ADI N, 1 ; The addresses are never on 2 pages, see commands
+  LDM Y
+  LDR M, X
+  LDR N, Y
+  JMP
+@end:
+  RTS
+
+change_drive:
+  LOAD X, argument
+  CALL drive_number
+  IFEQ X, $FF, bad_drive
+  STORE path_drive, X
+  INT FILE_MOUNT
+  IFNZ X, error
+  LOAD X, path_drive
+  STORE dos_drive, X
+  RTS
+
+; Loads the argument, and resolves it. X is not 0 if there was a problem, and
+; the message was printed.
+need_path:
+  CALL get_word
+  IFNZ X, @word
+  TEXT text_missing
+  CALL say_line
+  LDI X, 1
+  RTS
+@word:
+  CALL resolve
+  IFNZ X, @error
+  RTS
+@error:
+  CALL error
+  LDI X, 1
+  RTS
+
+text_missing: .DEF "Something is missing after the command, see HELP.", 0

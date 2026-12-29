@@ -35,19 +35,11 @@
 #define FS08_LABEL_LENGTH 12   // At most
 #define FS08_MAX_SIZE 0xFFFFFF // Of a file
 
-typedef enum FS08_Type {
-  FS08_DATA = 0,
-  FS08_FOLDER = 1,
-  FS08_PROGRAM = 2,
-  FS08_TEXT = 3,
-  FS08_PICTURE = 4,
-  FS08_DOCUMENT = 5, // Office08: Write, Sheet, Slides and Cards
-  FS08_SHEET = 6,
-  FS08_SLIDES = 7,
-  FS08_CARDS = 8,
-} FS08_Type;
+// The type of a file is the letter in its extension: 'T' for "Notes.T08". A
+// folder has no extension.
+#define FS08_FOLDER 1
 
-// The same numbers as in file08.asm
+// The same numbers as in file08.A08
 typedef enum FS08_Result {
   FS08_OK = 0,
   FS08_NOT_FOUND = 2,
@@ -98,8 +90,11 @@ bool FS08_next(const FS08 *fs, const FS08_Entry *folder, uint32_t *position,
 void FS08_read(const FS08 *fs, const FS08_Entry *entry, uint8_t *buffer);
 
 // Replaces the file if it exists
-FS08_Result FS08_write(FS08 *fs, const char *path, uint8_t type,
-                       const uint8_t *data, uint32_t size);
+FS08_Result FS08_write(FS08 *fs, const char *path, const uint8_t *data,
+                       uint32_t size);
+
+// The type in the extension of the name, FS08_FOLDER if there is none
+uint8_t FS08_type(const char *name);
 FS08_Result FS08_create_folder(FS08 *fs, const char *path);
 FS08_Result FS08_delete(FS08 *fs, const char *path);
 FS08_Result FS08_rename(FS08 *fs, const char *path, const char *name);

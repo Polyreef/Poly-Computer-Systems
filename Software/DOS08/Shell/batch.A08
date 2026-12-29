@@ -1,0 +1,152 @@
+; The command line - Batch files, also for DOS_RUN and Startup.B08
+
+start_batch:
+  LOAD X, path_drive
+  ADI X, 1
+  STORE dos_batch, X
+  PUT dos_line, 0
+  STORE dos_line + 1, X
+  TEXT path
+  STORE2 copy_from
+  TEXT dos_batch_path
+  CALL copy_text
+  TEXT leaf
+  STORE2 copy_from
+  TEXT dos_batch_path + DOS_PATH_BYTES
+  GOTO copy_text
+
+; The last program wants to run the lines at RUN_LINES: they become the batch
+; file DOS\Run
+run_lines:
+  PUT dos_run, 0
+  STORE dos_batch, X
+  LOAD X, dos_system
+  TEXT name_dos
+  CALL select
+  IFNZ X, @error
+  TEXT name_run
+  INT FILE_DELETE
+  TEXT name_run
+  INT FILE_CREATE
+  IFNZ X, @error
+  LDI Z, 0
+@count:
+  LDI M, RUN_LINES >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @counted
+  ADI Z, 1
+  IFNZ Z, @count
+  SUI Z, 1
+@counted:
+  PUT IO_ADDR_H, RUN_LINES >> 8
+  PUT IO_ADDR_L, RUN_LINES & $FF
+  LDI Y, 0
+  INT FILE_WRITE
+  PSH X
+  INT FILE_CLOSE
+  POP Y
+  IOR X, Y
+  IFNZ X, @error
+  LOAD X, dos_system
+  ADI X, 1
+  STORE dos_batch, X
+  PUT dos_line, 0
+  STORE dos_line + 1, X
+  TEXT name_dos
+  STORE2 copy_from
+  TEXT dos_batch_path
+  CALL copy_text
+  TEXT name_run
+  STORE2 copy_from
+  TEXT dos_batch_path + DOS_PATH_BYTES
+  GOTO copy_text
+@error:
+  GOTO error
+
+; Loads the next line of the batch file to line, X is 0 if there are no more.
+; The file is read again for each, because the last line could be a program.
+batch_line:
+  LOAD X, dos_batch
+  SUI X, 1
+  TEXT dos_batch_path
+  CALL select
+  IFNZ X, @missing
+  TEXT dos_batch_path + DOS_PATH_BYTES
+  INT FILE_OPEN
+  IFNZ X, @missing
+  LDI X, BUFFER_SECTORS
+  CALL read_buffer
+  IFEQ X, 0, @loaded
+  IFEQ X, FILE_END, @end
+@missing:
+  PUT dos_batch, 0
+  TEXT text_no_batch
+  CALL say_line
+  LDI X, 0
+  RTS
+@end:
+  PUT dos_batch, 0
+  RTS
+@loaded:
+  LOAD2 dos_line
+  STORE2 entry
+  LDI Z, 0
+@next:
+  STORE index, Z
+  LOAD X, entry ; Every byte was used?
+  LOAD Y, FILE_SIZE + 1
+  POINT @inside
+  JLR X, Y
+  LOAD X, entry + 1
+  LOAD Y, FILE_SIZE + 2
+  POINT @inside
+  JLR X, Y
+  LOAD X, index
+  IFEQ X, 0, @end
+  LDI X, '\n'
+  GOTO @character
+@inside:
+  LOAD2 entry
+  LDI X, buffer >> 8
+  ADD Y, X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  PSH X
+  LOAD2 entry
+  CALL next_byte
+  STORE2 entry
+  POP X
+@character:
+  LOAD Z, index
+  IFEQ X, '\n', @line_end
+  IFLT X, ' ', @next
+  IFEQ Z, BATCH_LINE - 1, @next
+  LDI M, line >> 8
+  LDR N, Z
+  STM X
+  ADI Z, 1
+  GOTO @next
+@line_end:
+  LDI M, line >> 8
+  LDR N, Z
+  STM O
+  LOAD2 entry
+  STORE2 dos_line
+  LOAD X, line
+  IFEQ X, '@', @quiet ; It is not shown
+  CALL print_prompt
+  TEXT line
+  CALL say_line
+  LDI X, 1
+  RTS
+@quiet:
+  PUT line, ' '
+  LDI X, 1
+  RTS
+
+text_no_batch: .DEF "The batch file is missing.", 0
+
+name_startup: .DEF "Startup.B08", 0
+name_run:     .DEF "Run.B08", 0

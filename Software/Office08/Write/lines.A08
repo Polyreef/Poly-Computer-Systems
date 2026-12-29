@@ -1,0 +1,680 @@
+; Write - Lines
+
+; Lays out the line at line_from: state and style belong to it. line_next,
+; next_state and next_style are the next one, height = its rows, left_col and
+; left_bit = place of its first letter.
+lay_line:
+  LOAD X, state
+  LDI Y, FIRST
+  AND X, Y
+  LOADW line_from
+  IFEQ X, 0, @inside
+  STORE style, O
+  CALL text_at
+  IFLT X, CODE_STYLE, @inside
+  SUI X, CODE_STYLE
+  STORE style, X
+  CALL next_place
+@inside:
+  STOREW place
+  LOAD X, style
+  LDI Y, PICTURE + PAGE
+  AND X, Y
+  IFNZ X, @object
+  LDI X, 0
+  STORE type_col, X
+  STORE type_bit, X
+  STORE has_break, X
+  STORE width_col, X
+  STORE width_bit, X
+  LOAD X, style
+  LDI Y, LIST
+  AND X, Y
+  IFEQ X, 0, @no_list
+  PUT type_col, 2
+@no_list:
+  CALL set_letters
+  LDI X, LINE_ROWS
+  IFEQ Y, 0, @height
+  LDI X, LARGE_ROWS
+@height:
+  STORE height, X
+
+@next:
+  LOADW place
+  CALL text_next
+  STOREW line_next
+  IFEQ X, 0, @text_end
+  IFLT X, UNDERLINE + 1, @code
+  IFEQ X, '\n', @line_end
+  IFEQ X, ' ', @space
+  STORE letter, X
+  CALL type_width
+  CALL type_move
+  IFLT X, LINE_BYTES, @fits
+  LOAD X, has_break
+  IFNZ X, @at_break
+  LOADW place ; A long word is divided before this letter
+  STOREW line_next
+  LOAD X, type_style
+  GOTO @wrapped
+@fits:
+  COPY2 place, line_next
+  GOTO @next
+@code:
+  LOAD Y, type_style
+  EOR X, Y
+  STORE type_style, X
+  COPY2 place, line_next
+  GOTO @next
+@space: ; The line can end here
+  COPY width_col, type_col
+  COPY width_bit, type_bit
+  LDI X, ' '
+  CALL type_width
+  CALL type_move
+  COPY2 place, line_next
+  COPY2 break_at, line_next
+  PUT has_break, 1
+  COPY break_style, type_style
+  GOTO @next
+@at_break:
+  COPY2 line_next, break_at
+  LOAD X, break_style
+@wrapped:
+  LDI Y, BOLD + UNDERLINE
+  AND X, Y
+  STORE next_state, X
+  LOAD X, has_break
+  IFNZ X, @align
+  PUT width_col, LINE_BYTES
+  GOTO @align
+@object:
+  LDI X, LINE_ROWS
+  STORE height, X
+  LOAD X, style
+  LDI Y, PICTURE
+  AND X, Y
+  IFEQ X, 0, @object_end
+  PUT height, PICTURE_ROWS + 2
+@object_end:
+  LOADW place
+  CALL paragraph_end
+  STOREW place
+  CALL text_next
+  STOREW line_next
+  IFEQ X, 0, @text_end
+@line_end:
+  PUT next_state, FIRST
+  GOTO @width
+@text_end:
+  COPY2 line_next, place
+  PUT next_state, LAST
+@width:
+  COPY width_col, type_col
+  COPY width_bit, type_bit
+
+@align:
+  COPY next_style, style
+  LDI Y, ALIGN
+  AND X, Y
+  LDI Z, 0
+  STORE left_col, Z
+  STORE left_bit, Z
+  IFEQ X, 0, @done
+  STORE changed_align, X
+  LDI Y, LINE_BYTES ; The rest of the line
+  LOAD X, width_col
+  SUB Y, X
+  LDI Z, 0
+  LOAD X, width_bit
+  IFEQ X, 0, @whole
+  LDI Z, 8
+  SUB Z, X
+  SUI Y, 1
+@whole:
+  IFLT Y, LINE_BYTES + 1, @positive
+  GOTO @done
+@positive:
+  LOAD X, changed_align
+  IFEQ X, RIGHT, @store
+  SHR Z ; The half of it
+  LDI X, 1
+  AND X, Y
+  SHR Y
+  IFEQ X, 0, @store
+  ADI Z, 4
+@store:
+  STORE left_col, Y
+  STORE left_bit, Z
+@done:
+  RTS
+
+; type_style = the style of the first letter, Y = LARGE or 0
+set_letters:
+  LOAD X, state
+  LDI Y, BOLD + UNDERLINE
+  AND X, Y
+  LOAD Y, style
+  LDI Z, LARGE
+  AND Y, Z
+  IOR X, Y
+  STORE type_style, X
+  RTS
+
+; Goes to the next line
+next_line:
+  COPY2 line_from, line_next
+  COPY state, next_state
+  COPY style, next_style
+  RTS
+
+; Entry X = the line at line_from
+store_line:
+  LDR Z, X
+  LOAD X, line_from
+  SET line_pos_h, Z, X
+  LOAD X, line_from + 1
+  SET line_pos_l, Z, X
+  LOAD X, state
+  SET line_state, Z, X
+  LOAD X, style
+  SET line_style, Z, X
+  LOAD X, line_now_y
+  SET line_y, Z, X
+  RTS
+
+load_line:
+  LDR Z, X
+  GET X, line_pos_h, Z
+  STORE line_from, X
+  GET X, line_pos_l, Z
+  STORE line_from + 1, X
+  GET X, line_state, Z
+  STORE state, X
+  GET X, line_style, Z
+  STORE style, X
+  GET X, line_y, Z
+  STORE line_now_y, X
+  RTS
+
+; Y:Z = start of line X. X does not change.
+line_start:
+  GET Y, line_pos_h, X
+  GET Z, line_pos_l, X
+  RTS
+
+; Y:Z = its end: before the next one, but after the last letter if the text ends
+line_end:
+  ADI X, 1
+  CALL line_start
+  GET X, line_state, X
+  IFEQ X, LAST, @end
+  CALL previous
+@end:
+  RTS
+
+; Lays out every visible line from top
+lay_screen:
+  LDI X, 0
+  CALL load_line
+  PUT line_now_y, TEXT_TOP
+  LDI X, 0
+
+; The same from line X, which is loaded. Only lines that are different are laid
+; out: delta = how much longer the text got.
+lay_from:
+  STORE lay_index, X
+@next:
+  LOAD X, lay_index
+  CALL store_line
+  LDI X, 1
+  SET line_dirty, Z, X
+  LOAD X, line_now_y ; At least the first row of a line has to be visible
+  IFLT X, TEXT_BOTTOM - LINE_ROWS + 2, @fits
+  GOTO @full
+@fits:
+  LOAD X, lay_index
+  IFEQ X, MAX_LINES, @full
+  CALL lay_line
+  LOAD X, partial
+  IFEQ X, 0, @dirty
+  LOADW change_from ; A line before the change can stay the same
+  IFLESS2 line_next, @dirty
+  LOAD X, lay_index
+  ADI X, 1
+  CALL line_start
+  LOAD X, line_next
+  EOR Y, X
+  LOAD X, line_next + 1
+  EOR Z, X
+  IOR Y, Z
+  IFNZ Y, @dirty
+  LOAD Z, lay_index
+  SET line_dirty, Z, Y
+@dirty:
+  LOAD Z, lay_index
+  LOAD X, style ; It is known now
+  SET line_style, Z, X
+  LOAD X, left_col
+  SHL X
+  SHL X
+  LOAD Y, left_bit
+  SHR Y
+  ADD X, Y
+  SET line_left, Z, X
+  LOAD X, line_now_y
+  LOAD Y, height
+  ADD X, Y
+  IFLESS X, Y, @past ; A picture can end under row 255
+  GOTO @y
+@past:
+  LDI X, $FF
+@y:
+  STORE line_now_y, X
+  CALL next_line
+  INC lay_index
+  LOAD X, state
+  IFNZ X, @not_same
+  GOTO @compare
+@not_same:
+  IFEQ X, LAST, @last
+@compare:
+  LOAD X, partial
+  IFEQ X, 0, @next
+  CALL same_line
+  IFEQ X, 0, @next
+
+  ; The others only moved in the memory
+  LOAD Z, lay_index
+@move:
+  GET X, line_pos_l, Z
+  LOAD Y, delta + 1
+  ADD X, Y
+  SET line_pos_l, Z, X
+  LDR Y, X
+  GET X, line_pos_h, Z
+  PSH Z
+  LOAD Z, delta + 1
+  POINT @carry
+  JLR Y, Z
+  GOTO @no_carry
+@carry:
+  ADI X, 1
+@no_carry:
+  LOAD Y, delta
+  ADD X, Y
+  POP Z
+  SET line_pos_h, Z, X
+  LOAD X, line_count
+  IFSAME Z, X, @end
+  ADI Z, 1
+  GOTO @move
+@end:
+  RTS
+
+@last:
+  LOAD X, lay_index
+  CALL store_line
+@full:
+  COPY line_count, lay_index
+  PUT blank, 1
+  RTS
+
+; X is not 0 if the line that starts now is the same as before the change
+same_line:
+  LOADW line_from
+  IFLESS2 change_to, @no
+  LOAD Z, lay_index
+  LOAD X, line_count
+  IFLESS X, Z, @no
+  GET X, line_pos_l, Z
+  LOAD Y, delta + 1
+  ADD X, Y
+  LDI Y, 0
+  PSH X
+  PSH Z
+  LOAD Z, delta + 1
+  IFLESS X, Z, @carry
+  GOTO @no_carry
+@carry:
+  LDI Y, 1
+@no_carry:
+  POP Z
+  POP X
+  PSH Y
+  LOAD Y, line_from + 1
+  EOR X, Y
+  POP Y
+  IFNZ X, @no
+  GET X, line_pos_h, Z
+  ADD X, Y
+  LOAD Y, delta
+  ADD X, Y
+  LOAD Y, line_from
+  EOR X, Y
+  IFNZ X, @no
+  GET X, line_state, Z
+  LOAD Y, state
+  EOR X, Y
+  IFNZ X, @no
+  LDI X, FIRST ; The style of the next paragraph is not known yet
+  AND X, Y
+  IFNZ X, @y
+  GET X, line_style, Z
+  LOAD Y, style
+  EOR X, Y
+  IFNZ X, @no
+@y:
+  GET X, line_y, Z
+  LOAD Y, line_now_y
+  EOR X, Y
+  IFNZ X, @no
+  LDI X, 1
+  RTS
+@no:
+  LDI X, 0
+  RTS
+
+; Before a change, Y:Z = the first place that changes. If there are more changes
+; at once, only the first call counts, so it has to be the first place too.
+start_edit:
+  LOAD X, editing
+  IFNZ X, @end
+  PUT editing, 1
+  STOREW change_from
+  COPY2 old_length, length
+  LDI X, 0
+  STORE change_to, X
+  STORE change_to + 1, X
+  LOADW change_from
+  IFLESS2 top, @above
+  CALL line_of
+  IFEQ X, 0, @first ; A word can go back to the line before it
+  SUI X, 1
+@first:
+  STORE edit_line, X
+@end:
+  RTS
+@above:
+  PUT editing, 2 ; There is no line at top any more
+  RTS
+
+; Y:Z = how much longer the text got
+text_growth:
+  LOADW length
+  LOAD X, old_length
+  SUB Y, X
+  LOAD X, old_length + 1
+  GOTO sub2
+
+; After the change: only the lines that changed are drawn
+end_edit:
+  LOAD Y, editing
+  PUT editing, 0
+  IFEQ Y, 2, @scroll
+  LOADW cursor
+  IFLESS2 top, @scroll
+  LOADW change_to
+  IOR Y, Z
+  IFNZ Y, @known
+  COPY2 change_to, cursor
+@known:
+  CALL text_growth
+  STOREW delta
+  LDI Z, 0
+  LDI X, 0
+@clean:
+  SET line_dirty, Z, X
+  ADI Z, 1
+  IFLT Z, MAX_LINES + 1, @clean
+  STORE blank, X
+  LOAD X, edit_line
+  CALL load_line
+  PUT partial, 1
+  LOAD X, edit_line
+  CALL lay_from
+  PUT partial, 0
+  CALL find_cursor
+  IFNZ X, @all
+  LDI X, 0
+@next:
+  STORE first_line, X
+  GET Y, line_dirty, X
+  IFEQ Y, 0, @skip
+  CALL draw_line
+@skip:
+  LOAD X, first_line
+  ADI X, 1
+  LOAD Y, line_count
+  IFLESS X, Y, @next
+  LOAD X, blank
+  IFEQ X, 0, @bar
+  CALL draw_blank
+@bar:
+  CALL draw_bar
+  GOTO problem
+@scroll:
+  CALL scroll_to_cursor
+@all:
+  CALL draw_lines
+  GOTO @bar
+
+; X = line of the cursor or of the place Y:Z, or line_count if it is not visible
+cursor_line:
+  LOADW cursor
+line_of:
+  STOREW asked
+  LDI X, 0
+@next:
+  PSH X
+  ADI X, 1
+  CALL line_start
+  GET X, line_state, X
+  IFEQ X, LAST, @found
+  LOAD X, asked
+  IFLESS X, Y, @found
+  IFSAME X, Y, @low
+@more:
+  POP X
+  ADI X, 1
+  LOAD Y, line_count
+  IFLESS X, Y, @next
+  RTS
+@low:
+  LOAD X, asked + 1
+  IFLESS X, Z, @found
+  GOTO @more
+@found:
+  POP X
+  RTS
+
+; Scrolls if the cursor is not on the screen, X is not 0 then: everything has to
+; be drawn
+find_cursor:
+  LOADW cursor
+  IFLESS2 top, scroll_to_cursor
+  CALL cursor_line
+  LOAD Y, line_count
+  IFSAME X, Y, scroll_to_cursor
+  ADI X, 1 ; Is its last row on the screen?
+  GET Y, line_y, X
+  IFLT Y, TEXT_BOTTOM + 1, @visible
+  IFLT X, 2, @visible
+  GOTO scroll_to_cursor
+@visible:
+  LDI X, 0
+  RTS
+
+; Scrolls until the cursor is visible, X is not 0
+scroll_to_cursor: ; From a paragraph before it
+  LOADW cursor
+  STOREW place
+  LDI X, $FE
+  ADD Y, X ; 512 bytes before it
+  LOAD X, cursor
+  IFLESS X, Y, @start
+  LOADW place
+  SUI Y, 2
+  CALL paragraph_start
+  GOTO @from
+@start:
+  LDI Y, 0
+  LDI Z, 0
+@from:
+  STOREW line_from
+  PUT state, FIRST
+  PUT style, 0
+  LDI X, 0
+@line: ; The last 8 lines are kept in the entries 0 - 7
+  STORE lay_index, X
+  LDI Y, 7
+  AND X, Y
+  CALL store_line
+  CALL lay_line
+  LOAD X, height
+  LOAD Y, lay_index
+  LDI Z, 7
+  AND Y, Z
+  SET line_dirty, Y, X
+  LOAD X, next_state
+  IFEQ X, LAST, @found
+  LOADW cursor
+  IFLESS2 line_next, @found
+  CALL next_line
+  LOAD X, lay_index
+  ADI X, 1
+  IFLT X, 240, @line
+  LDI X, 232
+  GOTO @line
+@found: ; Lines above it, until about the half of the screen
+  LDI Z, 0
+  LOAD X, lay_index
+@above:
+  LDR Y, X
+  PSH X
+  LDI X, 7
+  AND Y, X
+  GET Y, line_dirty, Y
+  ADD Z, Y
+  POP X
+  IFLT Z, 90, @more
+  LOAD Y, lay_index ; Too much, except for the line itself
+  IFSAME X, Y, @top
+  ADI X, 1
+  GOTO @top
+@more:
+  IFEQ X, 0, @top
+  LOAD Y, lay_index
+  SUB Y, X
+  IFEQ Y, 7, @top
+  SUI X, 1
+  GOTO @above
+@top:
+  LDI Y, 7
+  AND X, Y
+  CALL load_line
+  LDI X, 0
+  CALL store_line
+  COPY2 top, line_from
+  CALL lay_screen
+  LDI X, 1
+  RTS
+
+; Y:Z = place in line X that is the closest to wanted_col and wanted_bit
+find_wanted:
+  PSH X
+  COPY wanted_col, cursor_col
+  COPY wanted_bit, cursor_bit
+  POP X
+find_x:
+  CALL render_start
+@next:
+  LOADW place
+  IFLESS2 line_next, @more
+  LOAD X, line_ended ; Before the space or the end of the line
+  IFNZ X, @end
+  GOTO previous
+@more:
+  CALL text_next
+  IFEQ X, '\n', @end_line
+  STOREW place
+  IFLT X, UNDERLINE + 1, @code
+  CALL type_width
+  PSH X ; The middle of the letter counts
+  SHR X
+  CALL type_move
+  LOAD Y, wanted_col
+  IFLESS Y, X, @found
+  IFSAME X, Y, @bit
+  GOTO @right
+@bit:
+  LOAD X, type_bit
+  LOAD Y, wanted_bit
+  IFLESS Y, X, @found
+@right:
+  POP X
+  LDR Y, X
+  SHR Y
+  SUB X, Y
+  CALL type_move
+  GOTO @next
+@code:
+  LOAD Y, type_style
+  EOR X, Y
+  STORE type_style, X
+  GOTO @next
+@found:
+  POP X
+  LOADW place
+  GOTO previous
+@end_line:
+  LOADW place
+@end:
+  RTS
+
+; Prepares line X for drawing or measuring
+render_start:
+  STORE rendered, X
+  CALL load_line
+  LOAD X, rendered
+  GET X, line_left, X
+  LDR Y, X
+  SHR X
+  SHR X
+  STORE type_col, X
+  LDI X, 3
+  AND X, Y
+  SHL X
+  STORE type_bit, X
+  LOAD X, rendered
+  ADI X, 1
+  CALL line_start
+  STOREW line_next
+  GET X, line_state, X
+  LDI Y, FIRST + LAST
+  AND X, Y
+  STORE line_ended, X
+
+; The same after lay_line
+render_text:
+  LOADW line_from
+  STOREW place
+  LOAD X, state
+  LDI Y, FIRST
+  AND X, Y
+  IFEQ X, 0, @no_style
+  LOADW place
+  CALL text_at
+  IFLT X, CODE_STYLE, @no_style
+  INC2 place
+@no_style:
+  LOAD X, style
+  LDI Y, LIST
+  AND X, Y
+  IFEQ X, 0, @no_list
+  LOAD X, type_col
+  ADI X, 2
+  STORE type_col, X
+@no_list:
+  GOTO set_letters

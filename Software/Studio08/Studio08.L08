@@ -1,0 +1,52 @@
+# The disk of Studio08
+label	Studio08
+file	@Studio08/Setup.E08	Install.E08
+file	Read me.T08	Read me.T08
+folder	Desk08
+folder	Desk08/Apps
+folder	Desk08/Studio
+folder	Desk08/Studio/Library
+folder	Desk08/Studio/Templates
+folder	Desk08/Studio/Topics
+folder	Desk08/Projects
+file	@Studio08/Studio.G08	Desk08/Apps/Studio.G08
+file	@Studio08/Builder.G08	Desk08/Studio/Builder.G08
+file	@Studio08/Debugger.G08	Desk08/Studio/Debugger.G08
+file	@Studio08/Designer.G08	Desk08/Studio/Designer.G08
+file	@Studio08/Icon editor.G08	Desk08/Studio/Icon editor.G08
+file	@Studio08/Sound editor.G08	Desk08/Studio/Sound editor.G08
+file	@Studio08/Disk maker.G08	Desk08/Studio/Disk maker.G08
+file	@Studio08/App setup.E08	Desk08/Studio/App setup.E08
+file	@Studio08/Help.G08	Desk08/Studio/Help.G08
+
+# What projects can include
+file	../API/versions.A08	Desk08/Studio/Library/versions.A08
+file	../API/common08.A08	Desk08/Studio/Library/common08.A08
+file	../API/system08.A08	Desk08/Studio/Library/system08.A08
+file	../API/dos08.A08	Desk08/Studio/Library/dos08.A08
+file	../API/desk08.A08	Desk08/Studio/Library/desk08.A08
+file	../Library/Desk08/document.A08	Desk08/Studio/Library/document.A08
+file	../Library/Desk08/filemenu.A08	Desk08/Studio/Library/filemenu.A08
+file	../Library/Desk08/filedata.A08	Desk08/Studio/Library/filedata.A08
+file	../Library/Desk08/pick.A08	Desk08/Studio/Library/pick.A08
+file	../Library/General/edit08.A08	Desk08/Studio/Library/edit08.A08
+file	../Library/General/types.A08	Desk08/Studio/Library/types.A08
+
+files	Templates	Desk08/Studio/Templates
+files	@Studio08/Help	Desk08/Studio/Topics
+
+# Examples: two apps of Desk08 and two tutorials
+folder	Desk08/Projects/Snake
+file	../Desk08/Apps/snake.A08	Desk08/Projects/Snake/Snake.A08
+file	Examples/Snake.J08	Desk08/Projects/Snake/Project.J08
+folder	Desk08/Projects/Calculator
+file	../Desk08/Apps/calculator.A08	Desk08/Projects/Calculator/Calculator.A08
+file	Examples/Calculator.J08	Desk08/Projects/Calculator/Project.J08
+file	../Library/General/decimal.A08	Desk08/Projects/Calculator/decimal.A08
+file	../Library/General/decimal_names.A08	Desk08/Projects/Calculator/decimal_names.A08
+folder	Desk08/Projects/Ball
+file	@Studio08/Ball.A08	Desk08/Projects/Ball/Ball.A08
+file	Examples/Ball.J08	Desk08/Projects/Ball/Project.J08
+folder	Desk08/Projects/Guess
+file	@Studio08/Guess.A08	Desk08/Projects/Guess/Guess.A08
+file	Examples/Guess.J08	Desk08/Projects/Guess/Project.J08

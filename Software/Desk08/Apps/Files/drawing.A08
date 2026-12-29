@@ -1,0 +1,211 @@
+; Files - Drawing
+
+draw_routines:
+  WORD draw_a
+  WORD draw_b
+  WORD draw_c
+
+draw_a:
+  LDI X, 0
+  GOTO draw_pane
+draw_b:
+  LDI X, 1
+  GOTO draw_pane
+draw_c:
+  LDI X, 2
+
+; Draws the inside of the window of drive X, another one can be selected
+draw_pane:
+  LOAD Y, pane
+  PSH Y
+  LOAD Y, list
+  PSH Y
+  CALL select_pane
+  CALL draw_list
+  POP Y
+  STORE list, Y
+  POP Y
+  STORE pane, Y
+  RTS
+
+draw_again:
+  BOX 1, LIST_ROW, 27, ROWS * ROW_HEIGHT
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+
+draw_list:
+  INT DRAW_BEGIN
+  LDI X, STYLE_NORMAL
+  INT SET_STYLE
+  LDI X, 28
+  LDI Y, LIST_ROW
+  INT SET_CURSOR
+  LDI X, CHAR_UP
+  INT DRAW_CHAR
+  LDI X, 28
+  LDI Y, LIST_ROW + ROWS * ROW_HEIGHT - 9
+  INT SET_CURSOR
+  LDI X, CHAR_DOWN
+  INT DRAW_CHAR
+
+  GET X, PANE_COUNT
+  IFNZ X, @not_empty
+  WRITE 2, LIST_ROW + 1, text_empty
+  INT DRAW_END
+  RTS
+@not_empty:
+  LDI X, 0
+@next:
+  STORE line, X
+  GET Y, PANE_TOP
+  ADD X, Y
+  GET Y, PANE_COUNT
+  POINT @draw
+  JLR X, Y
+  GOTO @end
+@draw:
+  CALL draw_entry
+  LOAD X, line
+  ADI X, 1
+  IFLT X, ROWS, @next
+@end:
+  GET X, PANE_SELECTED
+  CALL invert_entry
+  INT DRAW_END
+  RTS
+
+; Y = row of the entry in line
+line_row:
+  LOAD X, line
+  SHL X
+  LDR Y, X
+  SHL X
+  SHL X
+  ADD Y, X
+  ADI Y, LIST_ROW
+  RTS
+
+; Draws entry X in line
+draw_entry:
+  CALL entry_address
+  STORE2 drawn_entry
+  LDR M, Y
+  LDR N, Z
+  LDI O, ENTRY_TYPE
+  LDM X
+  LDI O, 0
+  STORE drawn_type, X
+  CALL line_row
+  ADI Y, 1
+  LDI X, 1
+  INT SET_CURSOR
+  LOAD2 drawn_entry
+  CALL is_back
+  IFNZ X, @back
+  LOAD X, drawn_type
+  CALL type_icon
+  GOTO @icon
+@back:
+  LDI X, CHAR_BACK
+@icon:
+  INT DRAW_CHAR
+  LDI X, ' '
+  INT DRAW_CHAR
+  LOAD2 drawn_entry
+  INT DRAW_TEXT
+  LOAD X, drawn_type
+  IFEQ X, TYPE_FOLDER, @end
+
+  ; The size in K, rounded up
+  LOAD2 drawn_entry
+  LDR M, Y
+  LDR N, Z
+  LDI O, ENTRY_SIZE
+  LDM Y
+  ADI O, 1
+  LDM Z
+  ADI O, 1
+  LDM X
+  LDI O, 0
+  IFEQ X, 0, @even
+  ADI Z, 1
+  IFNZ Z, @even
+  ADI Y, 1
+@even: ; Y:Z is now in 256 bytes
+  ADI Z, 3
+  IFLT Z, 3, @carry
+  GOTO @divide
+@carry:
+  ADI Y, 1
+@divide:
+  CALL half
+  CALL half
+  STORE2 drawn_size
+
+  LDI X, 27 ; The numbers end in the same column
+  IFNZ Y, @four_digits
+  IFLT Z, 10, @1
+  IFLT Z, 100, @2
+  GOTO @3
+@four_digits:
+  IFLT Y, 3, @3
+  IFLT Y, 4, @maybe_3
+  IFLT Y, $27, @4
+  SUI X, 1
+@4:
+  SUI X, 1
+  GOTO @3
+@maybe_3:
+  IFLT Z, 232, @3 ; 3 * 256 + 232 = 1000
+  GOTO @4
+@3:
+  SUI X, 1
+@2:
+  SUI X, 1
+@1:
+  SUI X, 1
+  PSH X
+  CALL line_row
+  ADI Y, 1
+  POP X
+  INT SET_CURSOR
+  LOAD2 drawn_size
+  INT DRAW_NUMBER
+  LDI X, 'K'
+  INT DRAW_CHAR
+@end:
+  RTS
+
+; Y:Z / 2
+half:
+  LDR X, Y
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  SHR Y
+  SHR Z
+  IOR Z, X
+  RTS
+
+; Inverts entry X if it is visible
+invert_entry:
+  GET Y, PANE_TOP
+  POINT @end
+  JLR X, Y
+  SUB X, Y
+  IFLT X, ROWS, @visible
+@end:
+  RTS
+@visible:
+  STORE line, X
+  CALL line_row
+  STORE box_row, Y
+  PUT box_col, 1
+  PUT box_w, 27
+  PUT box_h, ROW_HEIGHT
+  INT DRAW_INVERT
+  RTS

@@ -1,0 +1,54 @@
+; FS08 - The selected disk, its format is loaded from its first sector
+;
+; A part of file08.A08.
+
+; Loads the name at Y:Z and the header of the selected disk. It is always read
+; again, because the disk can be a different one now.
+fs_begin:
+  CALL fs_load_name
+  LOAD X, fs_drive
+
+; Loads the header of the disk in drive X
+fs_load_volume:
+  STORE fs_temp, X
+  STORE IO_DRIVE, X
+  PUT fs_volume, $FF
+  STORE fs_page, X
+  PUT fs_changed, 0
+  STORE fs_last, X
+  STORE fs_last + 1, X
+  STORE IO_SECTOR_H, X
+  STORE IO_SECTOR_L, X
+  CALL fs_buffer_address
+  INT READ_SECTOR
+  IFNZ X, fs_disk_error
+
+  LDI Z, 0
+@check:
+  POINT file_buffer + FS_HEADER
+  LDR O, Z
+  LDM X
+  POINT fs_signature
+  LDM Y
+  LDI O, 0
+  EOR X, Y
+  IFNZ X, @unknown
+  ADI Z, 1
+  IFLT Z, FS_HEADER_CHECK, @check
+  COPY fs_block_size, file_buffer + FS_HEADER + FS_HEADER_CHECK, FS_HEADER_SIZE
+  LOAD X, fs_temp
+  STORE fs_volume, X
+  RTS
+@unknown:
+  FAIL FILE_NO_FS
+
+fs_signature: .DEF "FS08", VERSION_FS08
+
+; The same, but only if another disk is being used
+fs_use_volume:
+  LOAD Y, fs_volume
+  POINT @same
+  JER X, Y
+  GOTO fs_load_volume
+@same:
+  RTS

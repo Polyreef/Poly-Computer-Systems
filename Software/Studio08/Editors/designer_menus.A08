@@ -1,0 +1,324 @@
+; Designer - Menus
+
+; Item Z of "Menus": the window for changing them
+edit_menus:
+  LDI X, 0
+  STORE entry, X
+  STORE menu_top, X
+  TEXT menu_window
+  INT WINDOW_OPEN
+@loop:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_CONTROL, @control
+  IFEQ X, EVENT_CLICK, @click
+  IFEQ X, EVENT_KEY, @key
+  IFEQ X, EVENT_CLOSE, @done
+  GOTO @loop
+@done:
+  TEXT menu_window
+  INT WINDOW_CLOSE
+  GOTO loop
+@control:
+  IFEQ Y, 0, @new_menu
+  IFEQ Y, 1, @new_item
+  IFEQ Y, 2, @change
+  IFEQ Y, 3, @delete
+  GOTO @done
+@key:
+  IFEQ Y, KEY_ESCAPE, @done
+  IFEQ Y, KEY_UP, @up
+  IFEQ Y, KEY_DOWN, @down
+  IFEQ Y, KEY_DELETE, @delete
+  GOTO @loop
+@up:
+  LOAD X, entry
+  IFEQ X, 0, @loop
+  SUI X, 1
+  GOTO @select
+@down:
+  LOAD X, entry
+  ADI X, 1
+  LOAD Y, entries
+  IFLESS X, Y, @select
+  GOTO @loop
+@click:
+  IFLT Z, 4, @loop
+  SUI Z, 4
+  LDI X, 0
+@row:
+  IFLT Z, 10, @found
+  SUI Z, 10
+  ADI X, 1
+  GOTO @row
+@found:
+  IFLT X, MENU_ROWS, @inside
+  GOTO @loop
+@inside:
+  LOAD Y, menu_top
+  ADD X, Y
+  LOAD Y, entries
+  IFLESS X, Y, @select
+  GOTO @loop
+@select:
+  STORE entry, X
+@show:
+  LOAD X, entry ; It has to be in the list
+  LOAD Y, menu_top
+  IFLESS X, Y, @scroll
+  SUB X, Y
+  IFLT X, MENU_ROWS, @draw
+  LOAD X, entry
+  SUI X, MENU_ROWS - 1
+@scroll:
+  STORE menu_top, X
+@draw:
+  TEXT menu_window
+  INT WINDOW_REDRAW
+  GOTO @loop
+
+@new_menu:
+  LDI X, 1
+  GOTO @new
+@new_item:
+  LOAD X, entries
+  IFEQ X, 0, @new_menu ; An item needs a menu
+  LDI X, 0
+@new:
+  STORE new_level, X
+  LOAD X, entries
+  IFEQ X, MAX_ENTRIES, @loop
+  PUT input_text, 0
+  CALL ask_label
+  IFEQ X, 0, @loop
+  LOAD X, entries
+  IFEQ X, 0, @place
+  LOAD X, entry
+  ADI X, 1
+  LOAD Y, new_level
+  IFEQ Y, 0, @place
+@after: ; A new menu is after the items of this one
+  LOAD Y, entries
+  IFSAME X, Y, @place
+  STORE item_index, X
+  CALL entry_place
+  LDR M, Y
+  LDR N, Z
+  LDM Y
+  LOAD X, item_index
+  IFNZ Y, @place
+  ADI X, 1
+  GOTO @after
+@place: ; The others move
+  STORE entry, X
+  LOAD X, entries
+@move:
+  LOAD Y, entry
+  IFSAME X, Y, @free
+  SUI X, 1
+  STORE item_index, X
+  CALL entry_place
+  STOREW from
+  LDI X, MENU_BYTES
+  CALL add2
+  STOREW to
+  CALL copy_record
+  LOAD X, item_index
+  GOTO @move
+@free:
+  INC entries
+  LOAD X, entry
+  CALL entry_place
+  LOAD X, new_level
+  LDR M, Y
+  LDR N, Z
+  STM X
+  CALL store_label
+  GOTO @show
+
+@change:
+  LOAD X, entries
+  IFEQ X, 0, @loop
+  LOAD X, entry
+  CALL entry_place
+  LDI X, MENU_TEXT
+  CALL add2
+  STOREW from
+  LDI X, 0
+@letter:
+  STORE index, X
+  LOADW from
+  CALL add2
+  LDR M, Y
+  LDR N, Z
+  LDM Y
+  LOAD X, index
+  SET input_text, X, Y
+  ADI X, 1
+  IFLT X, LABEL_BYTES, @letter
+  CALL ask_label
+  IFEQ X, 0, @loop
+  CALL store_label
+  GOTO @show
+
+@delete: ; A menu goes with its items
+  LOAD X, entries
+  IFEQ X, 0, @loop
+  PUT modified, 1
+  LOAD X, entry
+  CALL entry_place
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE new_level, X
+@again:
+  LOAD X, entry
+@close_up:
+  STORE item_index, X
+  ADI X, 1
+  LOAD Y, entries
+  IFLESS X, Y, @more
+  DEC entries
+  LOAD Y, new_level
+  IFEQ Y, 0, @deleted
+  LOAD Y, entry ; Is there another item of the menu?
+  IFSAME X, Y, @deleted
+  LDR X, Y
+  CALL entry_place
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @again
+@deleted:
+  LOAD X, entry
+  LOAD Y, entries
+  IFLESS X, Y, @show
+  IFEQ X, 0, @show
+  SUI X, 1
+  STORE entry, X
+  GOTO @show
+@more:
+  CALL entry_place
+  STOREW from
+  LDI X, MENU_BYTES
+  CALL sub2
+  STOREW to
+  CALL copy_record
+  LOAD X, item_index
+  ADI X, 1
+  GOTO @close_up
+
+ask_label:
+  TEXT text_menu
+  GOTO ask_this
+
+store_label: ; input_text -> the name of entry
+  LOAD X, entry
+  CALL entry_place
+  LDI X, MENU_TEXT
+  CALL add2
+  STOREW to
+  LDI X, 0
+@letter:
+  STORE index, X
+  GET X, input_text, X
+  STORE letter, X
+  LOADW to
+  LOAD X, index
+  CALL add2
+  LOAD X, letter
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LOAD X, index
+  ADI X, 1
+  IFLT X, LABEL_BYTES - 1, @letter
+  LOADW to ; It always ends there
+  LDI X, LABEL_BYTES - 1
+  CALL add2
+  LDR M, Y
+  LDR N, Z
+  LDI X, 0
+  STM X
+  RTS
+
+entry_place: ; Y:Z = entry X
+  TEXT entry_list
+  GOTO record
+
+copy_record: ; from -> to
+  LDI X, 0
+@next:
+  STORE index, X
+  LOADW from
+  CALL add2
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE letter, X
+  LOADW to
+  LOAD X, index
+  CALL add2
+  LOAD X, letter
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LOAD X, index
+  ADI X, 1
+  IFLT X, MENU_BYTES, @next
+  RTS
+
+draw_menus:
+  LDI X, 0
+@row:
+  STORE item_index, X
+  LOAD Y, menu_top
+  ADD X, Y
+  LOAD Y, entries
+  IFLESS X, Y, @there
+  RTS
+@there:
+  CALL entry_place
+  STOREW from
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LDI Y, 2
+  IFNZ X, @column
+  LDI Y, 5
+@column:
+  PSH Y
+  CALL @pixel_row
+  POP X
+  INT SET_CURSOR
+  LOADW from
+  LDI X, MENU_TEXT
+  CALL add2
+  INT DRAW_TEXT
+  LOAD X, item_index
+  LOAD Y, menu_top
+  ADD X, Y
+  LOAD Y, entry
+  IFSAME X, Y, @chosen
+@next:
+  LOAD X, item_index
+  ADI X, 1
+  IFLT X, MENU_ROWS, @row
+  RTS
+@chosen:
+  CALL @pixel_row
+  SUI Y, 1
+  STORE box_row, Y
+  PUT box_col, 1
+  PUT box_w, 24
+  PUT box_h, 10
+  INT DRAW_INVERT
+  GOTO @next
+@pixel_row: ; Y
+  LOAD X, item_index
+  LDR Y, X
+  SHL Y
+  SHL Y
+  ADD Y, X
+  SHL Y
+  ADI Y, 5
+  RTS

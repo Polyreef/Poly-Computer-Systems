@@ -1,0 +1,273 @@
+; Sheet, charts - Pie
+
+draw_pie:
+  LOAD X, band ; A line for each slice on the right
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  IFEQ X, 0, @circle
+  SUI X, 1
+  LOAD Y, value_count
+  IFLESS X, Y, @name
+  GOTO @circle
+@name:
+  STORE value, X
+  LOAD X, band
+  STORE y_1, X
+  ADI X, 8
+  STORE y_2, X
+  PUT x_1, 144
+  PUT x_2, 156
+  LOAD X, value
+  CALL fill_area
+  LDI X, 0 ; Its frame
+  CALL @frame
+  LOAD X, value
+  CALL label_place
+  LDI X, names & $FF
+  CALL add2
+  ADI Y, names >> 8
+  PUT label_end, 215
+  LDI X, 163
+  CALL draw_label_at
+  LOAD X, value
+  CALL label_place
+  LDI X, values & $FF
+  CALL add2
+  ADI Y, values >> 8
+  PUT label_end, 254
+  LDI X, 218
+  CALL draw_label_at
+
+@circle:
+  LOAD X, band
+@row:
+  STORE y_1, X
+  STORE y_2, X
+  LDI Y, PIE_Y ; Rows from the centre
+  LDI Z, 0
+  IFLESS X, Y, @above
+  LSR X, Y
+  LDI Z, 1
+@above:
+  STORE pie_lower, Z
+  SUB Y, X
+  STORE pie_row, Y
+  IFLT Y, PIE_RADIUS + 1, @inside
+  GOTO @next_row
+@inside:
+  GET X, half_widths, Y
+  STORE pie_half, X
+  CALL pie_line
+@next_row:
+  LOAD X, y_1
+  ADI X, 1
+  LDI Y, BAND - 1
+  AND Y, X
+  IFNZ Y, @row
+  RTS
+
+@frame:
+  LOAD X, y_1
+  LOAD Y, y_2
+  PSH Y
+  STORE y_2, X
+  AREA SOLID
+  POP Y
+  LOAD X, y_1
+  PSH X
+  STORE y_1, Y
+  STORE y_2, Y
+  AREA SOLID
+  POP X
+  STORE y_1, X
+  LOAD X, x_1
+  LOAD Y, x_2
+  PSH Y
+  STORE x_2, X
+  AREA SOLID
+  POP Y
+  STORE x_1, Y
+  STORE x_2, Y
+  AREA SOLID
+  RTS
+
+; One row of the circle: the slices on both sides
+pie_line:
+  LDI X, 0
+  STORE value, X
+  STORE slice_from, X
+@slice:
+  LOAD X, value
+  GET Y, sizes, X
+  ADI X, 1
+  LOAD Z, value_count
+  IFSAME X, Z, @last
+  GOTO @to
+@last:
+  LDI Y, 0 ; 256
+@to:
+  STORE slice_to, Y
+  LOAD X, pie_lower
+  IFNZ X, @lower
+  LDI X, 0 ; On the right, 0 is the angle at the top
+  CALL @side
+  LDI X, 192
+  CALL @side
+  GOTO @next
+@lower:
+  LDI X, 64
+  CALL @side
+  LDI X, 128
+  CALL @side
+@next:
+  COPY slice_from, slice_to
+  LOAD X, value
+  ADI X, 1
+  STORE value, X
+  LOAD Y, value_count
+  IFLESS X, Y, @slice
+
+  LOAD Y, pie_row ; The edge, it is longer where the circle is flat
+  ADI Y, 1
+  GET X, half_widths, Y
+  LDI Y, PIE_X
+  ADD Y, X
+  STORE x_1, Y
+  LOAD Z, pie_half
+  LDI Y, PIE_X
+  ADD Y, Z
+  STORE x_2, Y
+  PSH X
+  AREA SOLID
+  POP X
+  LDI Y, PIE_X
+  SUB Y, X
+  STORE x_2, Y
+  LOAD Z, pie_half
+  LDI Y, PIE_X
+  SUB Y, Z
+  STORE x_1, Y
+  AREA SOLID
+  RTS
+
+@side: ; The part of the slice in the 64 angles from X
+  STORE quarter, X
+  LOAD Y, slice_from ; Angles in this quarter, 0 - 64
+  SUB Y, X
+  LOAD Z, slice_from
+  IFLESS Z, X, @from_start
+  IFLT Y, 64, @from
+  RTS
+@from_start:
+  LDI Y, 0
+@from:
+  STORE angle, Y
+  LOAD Y, slice_to
+  IFEQ Y, 0, @to_end
+  IFLESS X, Y, @some
+  RTS
+@some:
+  SUB Y, X
+  IFLT Y, 65, @both
+@to_end:
+  LDI Y, 64
+@both: ; From angle to Y. Two of the quarters are the other way round.
+  LOAD Z, angle
+  IFEQ X, 64, @mirror
+  IFEQ X, 192, @mirror
+  GOTO @widths
+@mirror:
+  LDI X, 64
+  SUB X, Y
+  LDR Y, X
+  LDI X, 64
+  SUB X, Z
+  LDR Z, X
+  LSR Y, Z
+@widths: ; Z = closer to the vertical line, Y = the other one
+  PSH Y
+  LDR X, Z
+  CALL pie_distance
+  STORE near, X
+  POP X
+  CALL pie_distance
+  STORE far, X
+  LOAD Y, near
+  LOAD X, quarter
+  IFLT X, 65, @right
+  LDI X, PIE_X ; On the left
+  SUB X, Y
+  STORE x_2, X
+  LOAD Y, far
+  LDI X, PIE_X
+  SUB X, Y
+  STORE x_1, X
+  GOTO @fill
+@right:
+  LDI X, PIE_X
+  ADD X, Y
+  STORE x_1, X
+  LOAD Y, far
+  LDI X, PIE_X
+  ADD X, Y
+  STORE x_2, X
+@fill:
+  LOAD X, value
+  CALL fill_area
+  LOAD Z, slice_from ; A line where the slice starts
+  LOAD Y, quarter
+  IFLESS Z, Y, @no_edge
+  LOAD X, x_1
+  IFEQ Y, 0, @edge
+  IFEQ Y, 192, @edge
+  LOAD X, x_2
+@edge:
+  STORE x_1, X
+  STORE x_2, X
+  AREA SOLID
+@no_edge:
+  RTS
+
+; X = pixels from the vertical line at angle X (0 - 64), in this row
+pie_distance:
+  IFEQ X, 64, @all
+  SHL X
+  GET Y, tangents, X
+  ADI X, 1
+  GET Z, tangents, X
+  STORE2 tangent
+  LOAD X, pie_row
+  SHL X
+  SHL X
+  STORE pie_bits, X ; 6 bits
+  LDI Y, 0
+  LDI Z, 0
+  LDI X, 6
+@bit:
+  PSH X
+  IFLT Y, $40, @small
+  POP X
+@all:
+  LOAD X, pie_half
+  RTS
+@small:
+  CALL double
+  LOAD X, pie_bits
+  IFLT X, $80, @zero
+  LOAD X, tangent
+  ADD Y, X
+  LOAD X, tangent + 1
+  CALL add2
+@zero:
+  LOAD X, pie_bits
+  SHL X
+  STORE pie_bits, X
+  POP X
+  SUI X, 1
+  IFNZ X, @bit
+  LOAD X, pie_half
+  IFLESS X, Y, @all
+  LDR X, Y
+  RTS

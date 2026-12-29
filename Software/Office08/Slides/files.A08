@@ -1,0 +1,99 @@
+; Slides - Files
+
+new_file: ; One slide for the title
+  LDI X, 0
+  STORE dark, X
+  STORE cur_slide, X
+  STORE cur_field, X
+  STORE cur_at, X
+  PUT slides, 1
+  LDI Y, 0
+  CALL empty_slide
+  LDI X, LAYOUT_TITLE
+  GOTO store_write
+
+; A presentation is: version, number of slides, 1 if it is dark, the slides
+load_data:
+  LOAD X, FILE_ENTRY + ENTRY_TYPE
+  IFEQ X, TYPE_SLIDES, @known
+@wrong:
+  PUT2 message, text_wrong
+  RTS
+@known:
+  CALL read_start
+  CALL read_byte
+  IFEQ X, FILE_VERSION, @version
+  GOTO @wrong
+@version:
+  CALL read_byte
+  IFEQ X, 0, @wrong
+  IFLT X, MAX_SLIDES + 1, @count
+  GOTO @wrong
+@count:
+  STORE slides, X
+  CALL read_byte
+  STORE dark, X
+  LDI Y, 0
+@slide:
+  LDI Z, 0
+@byte:
+  PSH Y
+  PSH Z
+  CALL read_byte
+  STORE part, Y ; Not 0 after the end of the file
+  POP Z
+  POP Y
+  CALL store_write
+  ADI Z, 1
+  IFNZ Z, @byte
+  LOAD X, part
+  IFNZ X, @end
+  LDI Z, SLIDE_LAYOUT
+  CALL @check
+  LDI Z, SLIDE_EFFECT
+  CALL @check
+  LDI X, 0 ; Every text has an end
+  LDI Z, SLIDE_TITLE + FIELD - 1
+@field:
+  CALL store_write
+  ADI Z, FIELD
+  IFLT Z, SLIDE_PICTURE, @field
+  LDI Z, SLIDE_PICTURE + NAME_BYTES - 1
+  CALL store_write
+  ADI Y, 1
+  LOAD X, slides
+  IFLESS Y, X, @slide
+@end:
+  LOAD X, file_error
+  IFNZ X, set_message
+  LOAD X, part
+  IFNZ X, @wrong
+  RTS
+@check: ; It must be 0 - 3
+  CALL store_read
+  LDI M, 3
+  AND X, M
+  GOTO store_write
+
+write_data:
+  CALL write_start
+  LDI X, FILE_VERSION
+  CALL write_byte
+  LOAD X, slides
+  CALL write_byte
+  LOAD X, dark
+  CALL write_byte
+  LDI Y, 0
+@slide:
+  LDI Z, 0
+@byte:
+  PSH Y
+  CALL store_read
+  CALL write_byte
+  POP Y
+  ADI Z, 1
+  IFNZ Z, @byte
+  ADI Y, 1
+  LOAD X, slides
+  IFLESS Y, X, @slide
+  GOTO write_end

@@ -10,7 +10,7 @@ Desk08 - The graphical system of the Poly P08
 Installing it:
 
     DOS08 has to be on the hard drive first, its own Setup does that. Then
-    insert the disk of Desk08 (build/P08/desk08.img) in drive A, and write:
+    insert the disk of Desk08 (Desk08.K08) in drive A, and write:
 
         A:
         INSTALL
@@ -20,7 +20,7 @@ Installing it:
         - Complete, or custom without Notepad, Paint, the Calculator or the
           examples. The system, Files and Settings are always installed.
         - Whether Desk08 starts with the computer. If yes, it adds the line
-          DESK08 to C:\Startup, Settings can change this later.
+          DESK08 to C:\Startup.B08, Settings can change this later.
 
     If Desk08 is already there, Setup can upgrade it, change its parts, or
     remove it. The documents always stay.
@@ -28,16 +28,15 @@ Installing it:
     Office08 and Studio08 have their own disks and setups too, see
     Software/Office08 and Software/Studio08.
 
-    More apps come on their own disks, such as "Desk08 apps"
-    (build/P08/desk08_apps.img). Insert it, open the drive on the desktop, then
-    open Install. The new icons are on the desktop after that. INSTALL also
-    works from DOS.
+    More apps come on their own disks, such as "Desk08 apps". Insert it, open
+    the drive on the desktop, then open Install. The new icons are on the desktop
+    after that. INSTALL also works from DOS.
 
     It is in one folder, C:\Desk08:
 
     +---------------+--------------------------------------------------------+
-    | Desk08        | The system, a program for DOS                          |
-    | System        | The desktop, and the batch file Run, see below         |
+    | Desk08.E08    | The system, a program for DOS                          |
+    | System        | The desktop                                            |
     | Apps          | Every app in this folder has an icon on the desktop    |
     | Documents     | Texts and pictures                                     |
     +---------------+--------------------------------------------------------+
@@ -55,13 +54,17 @@ Apps for DOS08 and for Desk08:
     | Good for      | Big games, tools for DOS  | Everything with windows    |
     +---------------+---------------------------+----------------------------+
 
-    The first bytes of the file say which one it is: "P8" or "D8".
+    The extension says which one it is: .E08 for DOS, .G08 for Desk08. The first
+    byte of the file is this letter too, then the version that it was made for.
 
     DOS does not start an app of Desk08, it says where it belongs. Desk08 can
     start the programs of DOS from Files. The computer only has memory for one
     of them, so Desk08 leaves the memory, the program gets the whole computer,
-    and Desk08 starts again after it. Files writes a batch file for this:
-    System\Run.
+    and Desk08 starts again after it. Files gives the commands for this to DOS,
+    with DOS_RUN.
+
+    Desk08 needs version 1.0 of DOS08. An app starts if it was made for the same
+    major version of Desk08, and not for a newer minor one.
 
 Using it:
 
@@ -109,7 +112,7 @@ The desktop:
 Files:
 
     Every drive has its own window. A click selects a file, and a double click
-    opens it: a folder, an app, a program of DOS, a text or a picture. The
+    opens it: a folder, an app, a program or batch file of DOS, or a document. The
     arrows on the right side scroll 10 files. ".." is the folder above.
 
     +-------------------+----------------------------------------------------+
@@ -148,8 +151,9 @@ Notepad:
     cursor. Find does not care about capital letters, and it continues from the
     beginning after the end of the text.
 
-    Save writes the text with another name first ("Notepad new file"), so the
-    old one is not lost if the disk is full.
+    Save writes the text with another name first ("Notepad new.W08"), so the
+    old one is not lost if the disk is full. A name without an extension gets
+    .T08.
 
 Paint:
 
@@ -196,30 +200,41 @@ Snake (on the disk of apps):
 
 Source files:
 
-    +----------------+-------------------------------------------------------+
-    | desk08.asm     | Names and macros, every app includes this             |
-    | kernel.asm     | The system, a program for DOS. It includes the rest:  |
-    | draw.asm       | Rectangles and text                                   |
-    | pointer.asm    | Mouse pointer                                         |
-    | window.asm     | Windows, buttons and checkboxes                       |
-    | menu.asm       | Menus                                                 |
-    | event.asm      | Interrupts, waiting for events                        |
-    | service.asm    | Services for the apps, questions                      |
-    | font.asm       | Characters                                            |
-    | start.asm      | Runs only once, menus use its memory after that       |
-    | setup.asm      | Setup, a program for DOS: INSTALL on the disk         |
-    | installer.asm  | The common part of this and the setups of Office08,   |
-    |                | Studio08, and the apps that are made in Studio08      |
-    | startup.asm    | Adds Desk08 to C:\Startup, for Setup and Settings     |
-    | Software/Apps  | The desktop and the apps, and what they share:        |
-    |  document.asm  | Selects the folder that is open in Files              |
-    |  filemenu.asm  | The File menu of Notepad and Paint                    |
-    |  pick.asm      | The window with the folders for it                    |
-    |  rundos.asm    | Leaves Desk08 for a program of DOS, for Files and     |
-    |                | Studio                                                |
-    +----------------+-------------------------------------------------------+
+    +----------------+---------------------------------------------------------+
+    | System         | The system, a program for DOS:                          |
+    |  kernel.A08    | Its start, and the list of its modules                  |
+    |  programs.A08  | Loads and ends apps                                     |
+    |  services.A08  | What is around the drivers for the services             |
+    |  memory.A08    | Private memory of the system                            |
+    |  shell.A08     | What the desktop and Files remember                     |
+    |  Drivers       | What knows the hardware: Video (address, fill, lines,   |
+    |                | blocks, text, picture, font), pointer, mouse, sound     |
+    |  Windows       | What the user sees: window, move, controls, focus,      |
+    |                | menu, event, dialog                                     |
+    |  Start         | Runs only once, menus use its memory after that: start, |
+    |                | settings, video, pointer, texts, and the table of the   |
+    |                | services                                                |
+    +----------------+---------------------------------------------------------+
+    | Apps           | The desktop and the apps. Files and Paint have their    |
+    |                | own folders with more modules.                          |
+    +----------------+---------------------------------------------------------+
+    | Setup          | INSTALL on the disk                                     |
+    +----------------+---------------------------------------------------------+
+    | Documents      | Examples                                                |
+    +----------------+---------------------------------------------------------+
+    | Desk08.L08     | The list of what is on the disk, "Desk08 apps.L08" is   |
+    |                | for the other one                                       |
+    +----------------+---------------------------------------------------------+
 
-    The desktop (System/Desktop) is an app like the others. The system starts
+    API/desk08.A08 is what every app includes. Library/Desk08 has routines for
+    apps, such as the File menu and the window with the folders. The common part
+    of the setups is in Library/Setup.
+
+    A new service needs a routine, its address in Start/table.A08, and its
+    number in API/desk08.A08. The model matters only in Drivers and Start: a
+    third graphics chip would need changes there.
+
+    The desktop (System/Desktop.G08) is an app like the others. The system starts
     it first, and again when an app ends.
 
     Files looks for the app of a text or a picture in the headers of the apps,
@@ -228,17 +243,18 @@ Source files:
 Memory:
 
     +-------------+----------------------------------------------------------+
-    | 2000 - 4AFF | The system, only 2 bytes before the font (4780) are free |
+    | 2000 - 4AFF | The system, about 380 bytes before the font (4780) are   |
+    |             | free for new things                                      |
     | 4B00 - 51FF | Model 1: what is under an open menu                      |
     | 5200 - 9FFF | App, 19.5K. Its first 64 bytes are the header.           |
     | A000 - BFFF | Model 2: bank 0 is the coloured font, bank 1 is for the  |
-    |             | menus. Apps can use banks 2 - 15, but texts cannot   |
+    |             | menus. Apps can use banks 2 - 15, but texts cannot       |
     |             | be in them, because services switch to bank 0.           |
     | E000 - EFFF | DOS08: file routines, and what it needs to continue      |
     | F000 - F1FF | AUTO                                                     |
-    | F200 - FDFF | Data of the system. F7F0 - F7F2 are for the desktop and  |
-    |             | Files, they stay when another app starts. If F7F4 is not |
-    |             | 0, the desktop starts Studio. F7F5 - F7F8 are for it.    |
+    | F200 - F68F | DOS08: buffers of the files                              |
+    | F690 - F789 | What Desk08 shares with the apps, see API/API.txt        |
+    | F78A - FDFF | Private data of Desk08                                   |
     | FE00 - FFFF | Interrupt table, stack                                   |
     +-------------+----------------------------------------------------------+
 
@@ -246,7 +262,7 @@ Writing an app:
 
     This is the shortest one, Guide.txt has more.
 
-    .INC "../Desk08/desk08.asm"
+    .INC "../API/desk08.A08"
 
       APP 0, APP_NO_FILES
       .RES 60 ; The icon, this one is empty
@@ -276,7 +292,7 @@ Writing an app:
     APP starts the header:
 
     +----+-------------------------------------------------------------------+
-    |  0 | "D8"                                                              |
+    |  0 | "G", then the version of Desk08: $10 is 1.0                       |
     |  2 | 16 if it needs the high memory, so model 2, or 0                  |
     |  3 | Type of the files that it opens: TYPE_TEXT, TYPE_PICTURE...       |
     |    | or APP_NO_FILES                                                   |
@@ -288,13 +304,13 @@ Writing an app:
     service is called. The result is in X, the other registers can change.
 
     To install it from its own disk, put it in Desk08/Apps, next to the program
-    Install of DOS:
+    Install of DOS. In build:
 
-        build/polydisk new game.img --label Game
-        build/polydisk put game.img build/P08/dos08_install.bin Install
-        build/polydisk folder game.img Desk08
-        build/polydisk folder game.img Desk08/Apps
-        build/polydisk put game.img game.bin Desk08/Apps/Game
+        Release/Tools/polydisk new Game.K08 --label Game
+        Release/Tools/polydisk put Game.K08 Programs/DOS08/Install.E08
+        Release/Tools/polydisk folder Game.K08 Desk08
+        Release/Tools/polydisk folder Game.K08 Desk08/Apps
+        Release/Tools/polydisk put Game.K08 Game.G08 Desk08/Apps/Game.G08
 
     Apps must not call the drawing services while a window that is not the
     top one would be drawn over: draw in the routine of the window, or when it
@@ -389,7 +405,7 @@ Sounds:
     fade, the length and the slide in steps of 10 ms. It plays alone, and
     everything stops when the app ends.
 
-    Apps can also use the registers (SND_... in common08.asm), but
+    Apps can also use the registers (SND_... in common08.A08), but
     SND_MAIN belongs to the user: it is the volume in Settings.
 
 Events:
@@ -409,6 +425,9 @@ Events:
 Windows, controls and menus:
 
     WINDOW column, row, width, height, flags, title, draw, controls
+
+    FLAG_CLOSE is a close box. FLAG_MODAL makes it a dialog: while it is the top
+    window, the menus and the other windows do not work.
 
     The height contains the title. The routine at draw draws the inside, the
     background is already white. The system changes the position when the

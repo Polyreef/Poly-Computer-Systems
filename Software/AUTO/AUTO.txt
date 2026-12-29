@@ -83,7 +83,7 @@ Services:
 
     Used with INT, for example: LDI X, 'A'    INT 0x08
     O must be 0. They can change M, N, X, Y and Z.
-    The names are in common08.asm.
+    The names are in common08.A08.
 
     +------+--------------+---------------------------------------------+
     | INT  | NAME         | DESCRIPTION                                 |

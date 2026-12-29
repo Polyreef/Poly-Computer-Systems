@@ -1,0 +1,200 @@
+; Sheet, charts - Areas
+
+SOLID   = 0 ; The slices use all of them in this order
+STRIPES = 3
+DOTS    = 7
+
+patterns: ; 4 rows for each
+  .DEF $FF, $FF, $FF, $FF
+  .DEF $00, $00, $00, $00
+  .DEF $55, $AA, $55, $AA
+  .DEF $11, $22, $44, $88
+  .DEF $11, $00, $44, $00
+  .DEF $FF, $00, $00, $00
+  .DEF $BB, $EE, $BB, $EE
+  .DEF $88, $88, $88, $88
+  .DEF $FF, $11, $11, $11
+
+left_masks:  .DEF $FF, $7F, $3F, $1F, $0F, $07, $03, $01
+right_masks: .DEF $80, $C0, $E0, $F0, $F8, $FC, $FE, $FF
+
+; Fills x_1 - x_2, y_1 - y_2 with pattern X, only the rows in this band
+fill_area:
+  SHL X
+  SHL X
+  STORE pattern, X
+  LDI X, 7
+  LOAD Y, x_1
+  AND X, Y
+  GET X, left_masks, X
+  STORE left_mask, X
+  LDI X, 7
+  LOAD Y, x_2
+  AND X, Y
+  GET X, right_masks, X
+  STORE right_mask, X
+  LOAD X, y_1
+  LOAD Y, band
+  IFLESS Y, X, @start
+  LDR X, Y
+@start:
+  STORE fill_y, X
+  LDI Z, CHART_LEFT ; Address of its row
+  STORE fill_low, Z
+  LDI Z, line_bits >> 8
+  STORE fill_high, Z
+  SUB X, Y
+  IFLT X, BAND, @address
+  RTS
+@address:
+  IFEQ X, 0, @row
+  PSH X
+  CALL @next_row
+  POP X
+  SUI X, 1
+  GOTO @address
+@row:
+  LOAD X, fill_y
+  LOAD Y, y_2
+  IFLESS Y, X, @end
+  LOAD Y, band
+  SUB X, Y
+  IFLT X, BAND, @visible
+@end:
+  RTS
+@visible:
+  LOAD X, fill_y
+  LDI Y, 3
+  AND X, Y
+  LOAD Y, pattern
+  ADD X, Y
+  GET X, patterns, X
+  STORE fill_bits, X
+  LOAD Z, x_1
+  SHR Z
+  SHR Z
+  SHR Z
+  LOAD Y, left_mask
+@byte: ; Z = byte, Y = mask
+  LOAD X, x_2
+  SHR X
+  SHR X
+  SHR X
+  EOR X, Z
+  IFNZ X, @not_last
+  LOAD X, right_mask
+  AND Y, X
+@not_last:
+  LOAD X, fill_bits
+  AND Y, X
+  LOAD X, fill_high
+  LOAD N, fill_low
+  LDR M, X
+  LDR O, Z
+  LDM X
+  IOR X, Y
+  STM X
+  LDI O, 0
+  LDI Y, $FF
+  LOAD X, x_2
+  SHR X
+  SHR X
+  SHR X
+  IFSAME X, Z, @filled
+  ADI Z, 1
+  GOTO @byte
+@filled:
+  INC fill_y
+  CALL @next_row
+  GOTO @row
+@next_row:
+  LOAD X, fill_low
+  ADI X, LINE_BYTES
+  STORE fill_low, X
+  IFLT X, LINE_BYTES, @page
+  RTS
+@page:
+  INC fill_high
+  RTS
+
+half_widths: ; Of the circle, for each row from its centre
+  .DEF $38, $38, $38, $38, $38, $38, $38, $38, $37, $37, $37, $37
+  .DEF $37, $36, $36, $36, $36, $35, $35, $35, $34, $34, $34, $33
+  .DEF $33, $32, $32, $31, $31, $30, $2F, $2F, $2E, $2D, $2D, $2C
+  .DEF $2B, $2A, $29, $28, $27, $26, $25, $24, $23, $22, $20, $1F
+  .DEF $1D, $1C, $1A, $18, $16, $13, $10, $0C, $07, $00
+tangents: ; Of the angles, 64 are a quarter of the circle. * 256
+  .DEF $00, $00, $00, $06, $00, $0D, $00, $13, $00, $19, $00, $20
+  .DEF $00, $26, $00, $2C, $00, $33, $00, $39, $00, $40, $00, $47
+  .DEF $00, $4E, $00, $55, $00, $5C, $00, $63, $00, $6A, $00, $71
+  .DEF $00, $79, $00, $81, $00, $89, $00, $91, $00, $99, $00, $A2
+  .DEF $00, $AB, $00, $B4, $00, $BE, $00, $C8, $00, $D2, $00, $DD
+  .DEF $00, $E8, $00, $F4, $01, $00, $01, $0D, $01, $1A, $01, $29
+  .DEF $01, $38, $01, $48, $01, $59, $01, $6B, $01, $7F, $01, $94
+  .DEF $01, $AB, $01, $C4, $01, $DF, $01, $FD, $02, $1D, $02, $42
+  .DEF $02, $6A, $02, $98, $02, $CB, $03, $07, $03, $4C, $03, $9D
+  .DEF $03, $FE, $04, $74, $05, $07, $05, $C3, $06, $BE, $08, $1C
+  .DEF $0A, $27, $0D, $8F, $14, $5B, $28, $BC
+chart_window: WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_chart, chart_draw, chart_controls
+chart_controls:
+  CONTROL CONTROL_BUTTON, 1, 161, 18, text_save_picture
+  CONTROL CONTROL_BUTTON, 21, 161, 10, text_close
+  .DEF CONTROL_END
+
+text_chart:        .DEF "Chart", 0
+text_save_picture: .DEF "Save picture...", 0
+text_close:        .DEF "Close", 0
+text_no_values: .DEF "Select 12 numbers at most, 9 for\na pie. Their names can be in\nanother column on their left.", 0
+
+chart_title: .RES TEXT_MAX + 4
+names:  .RES MAX_VALUES * LABEL
+values: .RES MAX_VALUES * LABEL
+sizes:  .RES MAX_VALUES ; Height of a bar, or the angle where a slice ends
+biggest:       .RES NUMBER
+sum_of_values: .RES NUMBER
+
+pack_from: .RES 2
+pack_to:   .RES 2
+tangent:   .RES 2
+band:        .RES 1
+carry_1:     .RES 1
+carry_2:     .RES 1
+value_count: .RES 1
+value:       .RES 1
+value_x:     .RES 1
+value_step:  .RES 1
+angle:       .RES 1
+x_1:         .RES 1
+x_2:         .RES 1
+y_1:         .RES 1
+y_2:         .RES 1
+pattern:     .RES 1
+left_mask:   .RES 1
+right_mask:  .RES 1
+fill_y:      .RES 1
+fill_low:    .RES 1
+fill_high:   .RES 1
+fill_bits:   .RES 1
+point_x:     .RES 1
+point_y:     .RES 1
+last_x:      .RES 1
+last_y:      .RES 1
+line_x:      .RES 1
+line_y:      .RES 1
+line_dy:     .RES 1
+line_way:    .RES 1
+line_rest:   .RES 1
+label_end:   .RES 1
+label_x:     .RES 1
+pie_lower:   .RES 1
+pie_row:     .RES 1
+pie_half:    .RES 1
+pie_bits:    .RES 1
+slice_from:  .RES 1
+slice_to:    .RES 1
+quarter:     .RES 1
+near:        .RES 1
+far:         .RES 1
+
+chart_end:
+  .RES PART_AREA + PART_SIZE - chart_end ; An error here means that it is too long

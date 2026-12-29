@@ -1,0 +1,295 @@
+; Paint - Picture
+
+; Y:Z, M:N = address of column Z in row Y
+canvas_address:
+  LDR X, Y
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  ADD Z, X
+  SHR Y
+  SHR Y
+  SHR Y
+  ADI Y, canvas >> 8
+  LDR M, Y
+  LDR N, Z
+  RTS
+
+; The pixels X in row Y, column Z get the pattern, or they are inverted
+put:
+  STORE put_bits, X
+  STORE put_row, Y
+
+  ; The changed part of the row
+  POINT dirty_min
+  LDR O, Y
+  LDM X
+  LDI O, 0
+  POINT @min
+  JLR X, Z
+  POINT dirty_min
+  LDR O, Y
+  STM Z
+  LDI O, 0
+@min:
+  POINT dirty_max
+  LDR O, Y
+  LDM X
+  LDI O, 0
+  POINT @max
+  JLR Z, X
+  POINT dirty_max
+  LDR O, Y
+  STM Z
+  LDI O, 0
+@max:
+
+  CALL canvas_address
+  STORE put_address + 1, Y
+  STORE put_address + 3, Z
+  LOAD X, xor_mode
+  IFEQ X, 0, put_pattern
+  LOAD X, put_bits
+  LDR M, Y
+  LDR N, Z
+  LDM Y
+  EOR Y, X
+  STM Y
+  RTS
+put_pattern:
+  LOAD X, put_row
+  LDI Y, 3
+  AND X, Y
+  POINT pattern
+  LDR O, X
+  LDM Y
+  LDI O, 0
+  LOAD X, put_bits
+  NOT X
+put_address:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDM Z
+  EOR Z, Y
+  AND Z, X
+  EOR Z, Y
+  STM Z
+  RTS
+
+; pattern = the 4 rows of the selected pattern, or white for tool X = ERASER
+use_ink:
+  IFEQ X, ERASER, @white
+  LOAD X, ink
+  GOTO @copy
+@white:
+  LDI X, WHITE
+@copy:
+  SHL X
+  SHL X
+  LDI Z, 0
+@next:
+  POINT patterns
+  LDR O, X
+  LDM Y
+  POINT pattern
+  LDR O, Z
+  STM Y
+  LDI O, 0
+  ADI X, 1
+  ADI Z, 1
+  IFLT Z, 4, @next
+  RTS
+
+clear_dirty:
+  LDI Z, 0
+@next:
+  POINT dirty_min
+  LDR O, Z
+  LDI X, NO_COLUMN
+  STM X
+  LDI M, dirty_max >> 8
+  LDI X, 0
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFNZ Z, @next
+  RTS
+
+; Shows what put has changed
+flush:
+  INT DRAW_BEGIN
+  LDI Y, 0
+@next:
+  POINT dirty_min
+  LDR O, Y
+  LDM X
+  LDI O, 0
+  IFLT X, COLUMNS, @draw
+@drawn:
+  ADI Y, 1
+  IFLT Y, ROWS, @next
+  INT DRAW_END
+  RTS
+@draw:
+  STORE flush_row, Y
+  LDR Z, X
+  ADI Z, CANVAS_COL
+  STORE box_col, Z
+  POINT dirty_max
+  LDR O, Y
+  LDM Z
+  LDI O, 0
+  SUB Z, X
+  ADI Z, 1
+  STORE box_w, Z
+  POINT dirty_min ; Nothing has changed now
+  LDR O, Y
+  LDI Z, NO_COLUMN
+  STM Z
+  LDI M, dirty_max >> 8
+  LDI Z, 0
+  STM Z
+  LDI O, 0
+  CALL mark_row
+  LDR Z, X
+  CALL canvas_address
+  LOAD X, flush_row
+  ADI X, CANVAS_ROW
+  STORE box_row, X
+  PUT box_h, 1
+  INT DRAW_PICTURE
+  LOAD Y, flush_row
+  GOTO @drawn
+
+; Row Y is different from undo_picture. Only changes M and N.
+mark_row:
+  PSH Z
+  LOAD Z, changed_first
+  POINT @first
+  JLR Z, Y
+  STORE changed_first, Y
+@first:
+  LOAD Z, changed_last
+  POINT @last
+  JLR Y, Z
+  STORE changed_last, Y
+@last:
+  POP Z
+  RTS
+
+mark_all:
+  PUT changed_first, 0
+  PUT changed_last, ROWS - 1
+  RTS
+
+; Used before every change
+begin_change:
+  PUT modified, 1
+
+; undo_picture = the picture now
+keep_picture:
+  LOAD Y, changed_first
+@row:
+  LOAD X, changed_last
+  POINT @end
+  JLR X, Y
+  PSH Y
+  LDI Z, 0
+  CALL canvas_address
+@byte:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  ADI M, UNDO_PAGES
+  STM X
+  ADI Z, 1
+  LDR X, Z ; Until the end of the row
+  SHL X
+  SHL X
+  SHL X
+  IFNZ X, @byte
+  POP Y
+  ADI Y, 1
+  GOTO @row
+@end:
+  PUT changed_first, $FF
+  PUT changed_last, 0
+  RTS
+
+; Swaps the changed rows, so the second one brings back the change
+undo:
+  LOAD Y, changed_first
+@row:
+  LOAD X, changed_last
+  POINT @end
+  JLR X, Y
+  PSH Y
+  LDI Z, 0
+  CALL canvas_address
+@byte:
+  LDR M, Y
+  LDR N, Z
+  PSH Y
+  LDM X
+  ADI M, UNDO_PAGES
+  LDM Y
+  STM X
+  SUI M, UNDO_PAGES
+  STM Y
+  POP Y
+  ADI Z, 1
+  LDR X, Z
+  SHL X
+  SHL X
+  SHL X
+  IFNZ X, @byte
+  PUT modified, 1
+  POP Y
+  ADI Y, 1
+  GOTO @row
+@end:
+  CALL draw_changed
+  GOTO loop
+
+invert:
+  CALL begin_change
+  LDI X, $FF
+  LDI Y, canvas >> 8
+  LDI Z, 0
+@next:
+  LDR M, Y
+  LDR N, Z
+  PSH Y
+  LDM Y
+  EOR Y, X
+  STM Y
+  POP Y
+  ADI Z, 1
+  IFNZ Z, @next
+  ADI Y, 1
+  IFLT Y, undo_picture >> 8, @next
+all_changed:
+  CALL mark_all
+  CALL draw_changed
+  GOTO loop
+
+clear:
+  CALL begin_change
+  CALL clear_canvas
+  GOTO all_changed
+
+clear_canvas:
+  LDI Y, canvas >> 8
+  LDI Z, 0
+  LDI X, 0
+@next:
+  LDR M, Y
+  LDR N, Z
+  STM X
+  ADI Z, 1
+  IFNZ Z, @next
+  ADI Y, 1
+  IFLT Y, undo_picture >> 8, @next
+  RTS

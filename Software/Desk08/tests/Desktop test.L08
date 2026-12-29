@@ -1,0 +1,18 @@
+# Starts Desk08 from DOS, it is in the main folder. For test.sh.
+label	Desk08
+boot	@DOS08/Boot.O08
+folder	System
+file	@Desk08/Desktop.G08	System/Desktop.G08
+folder	Apps
+file	@Desk08/Notepad.G08	Apps/Notepad.G08
+file	@Desk08/Settings.G08	Apps/Settings.G08
+file	@Desk08/Snake.G08	Apps/Snake.G08
+file	@Desk08/Demo.G08	Apps/Demo.G08
+file	@Desk08/Paint.G08	Apps/Paint.G08
+file	@Desk08/Files.G08	Apps/Files.G08
+file	@Desk08/Calculator.G08	Apps/Calculator.G08
+file	../Read me.T08	Read me.T08
+file	@Desk08/Desk08.E08	Desk08.E08
+folder	DOS
+file	@DOS08/Command.E08	DOS/Command.E08
+file	Startup.B08	Startup.B08

@@ -1,0 +1,59 @@
+; Paint - Mouse
+
+; now_x, now_y = the pixel of the picture under the mouse, or the nearest one.
+; held is not 0 if the button is down.
+read_mouse:
+  LOAD X, mouse_buttons ; Before the position, so the last one is not lost
+  LDI Y, BUTTON_LEFT
+  AND X, Y
+  STORE held, X
+  LDI X, $80 ; An interrupt could change the position between the 3 bytes
+  SIR X
+  LOAD2 mouse_x
+  LOAD X, mouse_row
+  PSH X
+  LDI X, 0
+  SIR X
+  IFNZ Y, @right_half
+  LDI X, 0
+  IFLT Z, SCREEN_X, @x
+  LDR X, Z
+  SUI X, SCREEN_X
+  GOTO @x
+@right_half:
+  LDI X, 255
+  IFLT Z, SCREEN_X, @inside
+  GOTO @x
+@inside:
+  LDR X, Z
+  SUI X, SCREEN_X ; + 256
+@x:
+  STORE now_x, X
+  POP Z
+  LDI X, 0
+  IFLT Z, SCREEN_Y, @y
+  LDR X, Z
+  SUI X, SCREEN_Y
+  IFLT X, ROWS, @y
+  LDI X, ROWS - 1
+@y:
+  STORE now_y, X
+  RTS
+
+; X is 0 if the mouse is still at shown_x, shown_y
+mouse_moved:
+  LOAD X, now_x
+  LOAD Y, shown_x
+  EOR X, Y
+  LOAD Y, now_y
+  LOAD Z, shown_y
+  EOR Y, Z
+  IOR X, Y
+  RTS
+
+take_mouse:
+  LOAD X, now_x
+  STORE shown_x, X
+  LOAD X, now_y
+  STORE shown_y, X
+  RTS

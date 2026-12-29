@@ -1,0 +1,209 @@
+; Desk08 - Prepares the video driver for the model. Another graphics chip needs its
+; own version of these patches and tables.
+
+draw_start:
+  LOAD X, SYS_MODEL
+  IFEQ X, 2, @model_2
+  TEXT char_fast_mono
+  COPY_TO char_fast, char_fast_mono_end - char_fast_mono
+  GOTO @patched
+@model_2:
+  TEXT colour_tables
+  COPY_TO model_tables, model_tables_end - model_tables
+  TEXT patches ; Address and new value, 0 at the end
+@patch:
+  LDR M, Y
+  LDR N, Z
+  LDI O, 2
+  LDM X
+  PSH X
+  LDI O, 1
+  LDM X
+  PSH X
+  LDI O, 0
+  LDM X
+  IFEQ X, 0, @end
+  POP N
+  LDR M, X
+  POP X
+  STM X
+  LDI X, 3
+  CALL add
+  GOTO @patch
+@end:
+  POP X
+  POP X
+@patched:
+
+  ; The address of every row
+  LDI Y, 0
+  LDI Z, 0
+  STORE draw_row, Y
+rows_next:
+  LOAD X, draw_row
+  LDR N, X
+  LDI M, rows_low >> 8
+  STM Z
+  LDR X, Y
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  LDI M, rows_bank >> 8
+  STM X
+  LDI X, $0F
+  AND X, Y
+  ADI X, VIDEO >> 8
+  LDI M, rows_page >> 8
+  STM X
+row_bytes:
+  LDI X, 40 ; Patched
+  CALL add
+  LOAD X, draw_row
+  ADI X, 1
+  STORE draw_row, X
+  IFLT X, 200, rows_next
+
+  LOAD X, SYS_MODEL
+  IFEQ X, 1, @monochrome
+  CALL expand_font
+  PUT GPU_PAL4A, $01 ; Black, blue
+  PUT GPU_PAL4B, $7F ; Light grey, white
+  PUT GPU_MODE, 124
+  RTS
+@monochrome:
+  PUT GPU_MODE, 120
+  RTS
+
+; The font of model 2 is in High RAM, with 2 bits for a pixel
+expand_font:
+  PUT SYS_BANK, 0
+  TEXT font
+  PUT font_to, (FONT_COLOUR >> 8) + 1 ; Character $10
+  PUT font_to + 1, 0
+@byte:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  PSH X
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  CALL @half
+  POP X
+  PSH Y
+  LDI Y, $0F
+  AND X, Y
+  POP Y
+  CALL @half
+  LDI X, 1
+  CALL add
+  IFEQ Y, font_end >> 8, @last_page
+  GOTO @byte
+@last_page:
+  IFLT Z, font_end & $FF, @byte
+  RTS
+
+@half: ; Writes the 4 pixels in X
+  PSH Y
+  POINT pixel_pairs
+  LDR O, X
+  LDM X
+  LDI O, 0
+  LOAD Y, font_to
+  LOAD N, font_to + 1
+  LDR M, Y
+  STM X
+  LOAD X, font_to + 1
+  ADI X, 1
+  STORE font_to + 1, X
+  IFNZ X, @same_page
+  ADI Y, 1
+  STORE font_to, Y
+@same_page:
+  POP Y
+  RTS
+
+.MAC PATCH addr, value
+  WORD addr
+  .DEF value
+.CAM
+
+; The changes for model 2
+patches:
+  PATCH row_bytes + 1, 80
+  PATCH column_bytes, OP_SHL_Z
+  PATCH left_masks + 1, $C0
+  PATCH right_masks + 1, $03
+  PATCH side_limit + 1, 4
+  PATCH side_loop + 7, 80
+  PATCH side_loop + 15, 80
+  PATCH side_loop + 23, 80
+  PATCH side_loop + 31, 80
+  PATCH side_loop + 39, 80
+  PATCH side_loop + 47, 80
+  PATCH side_loop + 55, 80
+  PATCH keep_page + 1, $BF
+  PATCH keep_last_page + 5, HIGH_RAM >> 8
+  PATCH char_shift_1, OP_NOP
+  PATCH char_font + 1, FONT_COLOUR >> 8
+  PATCH char_shift_2, OP_SHL_X
+  PATCH char_limit + 5, $DD
+  PATCH char_slow_and + 1, 1
+  PATCH char_slow_shift, OP_SHR_Y
+  PATCH char_slow_end + 5, 16
+  PATCH pointer_bytes + 1, 3
+  PATCH pointer_shift_1, OP_SHR_Y
+  PATCH pointer_width + 1, 80
+  PATCH pointer_shape_page + 1, 3
+  PATCH pointer_shape_size + 1, POINTER_ROWS * 6
+  PATCH pointer_keep_3, OP_LDM_X
+  PATCH pointer_keep_3 + 1, OP_PSH_X
+  PATCH pointer_keep_3 + 2, OP_SUI_O
+  PATCH pointer_keep_3 + 3, 1
+  PATCH pointer_third, OP_ADI_O
+  PATCH pointer_third + 1, 1
+  PATCH pointer_third + 2, OP_LDM_X
+  PATCH pointer_third + 3, OP_POP_Z
+  PATCH pointer_third + 4, OP_AND_X
+  PATCH pointer_third + 5, 7 ; Z
+  PATCH pointer_third + 6, OP_POP_Z
+  PATCH pointer_third + 7, OP_IOR_X
+  PATCH pointer_third + 8, 7
+  PATCH pointer_erase_third, OP_ADI_O
+  PATCH pointer_erase_third + 1, 1
+  PATCH pointer_erase_third + 2, OP_POP_X
+  .DEF 0, 0, 0
+
+; The text routine for model 1, it is copied to char_fast
+char_fast_mono:
+  CHAR_START
+  CHAR_BYTE 0
+  CHAR_BYTE 40
+  CHAR_BYTE 80
+  CHAR_BYTE 120
+  CHAR_BYTE 160
+  CHAR_BYTE 200
+  CHAR_BYTE 240
+  ADI M, 1
+  CHAR_BYTE 280 - 256
+  LDI O, 0
+  GOTO char_done
+char_fast_mono_end:
+
+; The tables for model 2, in the order of model_tables
+colour_tables:
+  .DEF $00, $00
+  .DEF $55, $55
+  .DEF $AA, $AA
+  .DEF $FF, $FF
+  .DEF $55, $55
+  .DEF $AA, $AA
+
+  .DEF $FF, $FF
+  .DEF $FF, $00
+  .DEF $AA, $55
+  .DEF $AA, $AA
+
+  .DEF $55, $55, $55, $55, $55, $55, $55, $55

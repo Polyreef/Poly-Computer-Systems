@@ -13,7 +13,7 @@ A040=Components/APU/A040
 P08=Machines/P08
 
 ./build.sh --tools > /dev/null
-mkdir -p build/tests
+mkdir -p build/Tests
 
 # The tests do not depend on each other, so they run at the same time, but not
 # more than JOBS. The results are printed in order at the end.
@@ -46,82 +46,73 @@ start() { # name, command
 
 compile_and_run() { # name, sources and flags, arguments
   # A test that hangs is a failure, the longest ones need about 10 seconds
-  $CC $FLAGS $2 -o "build/tests/$1" && timeout "${LIMIT:-90}" "build/tests/$1" $3
+  $CC $FLAGS $2 -o "build/Tests/$1" && timeout "${LIMIT:-90}" "build/Tests/$1" $3
 }
 
 run() {
   start "$1" compile_and_run "$@"
 }
 
-MACHINE="$P08/src/p08.c $C080/src/c080.c $G020/src/g020.c $G160/src/g160.c $A040/src/a040.c -I $P08/src -I $C080/src -I $G020/src -I $G160/src -I $A040/src"
-build/polyasm Software/Common08/tests/test_file.asm -o build/tests/test_file.bin > /dev/null
-build/polyasm Software/DOS08/tests/big.asm -o build/tests/big.bin > /dev/null
+MACHINE="$P08/src/p08.c $C080/src/c080.c $G020/src/g020.c $G160/src/g160.c $A040/src/a040.c -I $P08/src -I $C080/src -I $G020/src -I $G160/src -I $A040/src -I build/Tests"
+Software/API/tests/addresses.sh build/Tests
+polyasm=build/Release/Tools/polyasm
+$polyasm Software/Library/tests/test_file.A08 -o build/Tests/File.E08 > /dev/null
+$polyasm Software/DOS08/tests/big.A08 -o build/Tests/Big.E08 > /dev/null
+$polyasm Software/DOS08/tests/run.A08 -o build/Tests/Run.E08 > /dev/null
 
 # Disks that start Desk08 from DOS, one with the desktop, the others with Files or
 # Demo instead of it. Desk08 is in the main folder here, test_system has the
 # installed one.
-disk=build/P08/desk08_desktop.img
-rm -f $disk
-build/polydisk new $disk --label Desk08
-build/polydisk boot $disk build/P08/dos08_boot.bin
-build/polydisk folder $disk System
-build/polydisk put $disk build/P08/desktop.bin System/Desktop
-build/polydisk folder $disk Apps
-for name in Notepad Settings Snake Demo Paint Files Calculator; do
-  build/polydisk put $disk build/P08/${name,,}.bin Apps/$name
-done
-build/polydisk put $disk "Software/Desk08/Read me.txt" "Read me" --type text
-build/polydisk put $disk build/P08/desk08_kernel.bin Desk08
-build/polydisk folder $disk DOS
-build/polydisk put $disk build/P08/dos08_command.bin DOS/Command
-echo "@Desk08" > build/tests/startup.txt
-build/polydisk put $disk build/tests/startup.txt Startup --type text
+Tools/PolyDisk/make_disk.sh build/Tests/Desktop.K08 "Software/Desk08/tests/Desktop test.L08" build/Programs
 for name in Files Demo; do
-  cp $disk build/P08/desk08_${name,,}.img
-  build/polydisk put build/P08/desk08_${name,,}.img build/P08/${name,,}.bin System/Desktop
+  cp build/Tests/Desktop.K08 build/Tests/$name.K08
+  build/Release/Tools/polydisk put build/Tests/$name.K08 build/Programs/Desk08/$name.G08 System/Desktop.G08
 done
 
 # The slowest ones are the first
-run test_file "Software/Common08/tests/test_file.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" build
+run test_file08 "Software/Library/tests/test_file.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" build
 DISK="Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src"
 for model in 1 2; do
-  run test_desk08_$model "Software/Desk08/tests/test_desk08.c $MACHINE" "build/P08 $model"
+  run test_desk08_$model "Software/Desk08/tests/test_desk08.c $MACHINE" "build $model"
   for part in 1 2 3; do
-    run test_files_${model}_$part "Software/Desk08/tests/test_files.c $DISK $MACHINE" "build/P08 $model $part"
-    run test_apps_${model}_$part "Software/Desk08/tests/test_apps.c $DISK $MACHINE" "build/P08 $model $part"
+    run test_files_${model}_$part "Software/Desk08/tests/test_files.c $DISK $MACHINE" "build $model $part"
+    run test_apps_${model}_$part "Software/Desk08/tests/test_apps.c $DISK $MACHINE" "build $model $part"
   done
   for part in 1 2; do
-    run test_paint_${model}_$part "Software/Desk08/tests/test_paint.c $DISK $MACHINE" "build/P08 $model $part"
+    run test_paint_${model}_$part "Software/Desk08/tests/test_paint.c $DISK $MACHINE" "build $model $part"
   done
   for part in 1 2 3 4; do
-    run test_system_${model}_$part "Software/Desk08/tests/test_system.c $DISK $MACHINE" "build/P08 $model $part"
-    run test_dos08_${model}_$part "Software/DOS08/tests/test_dos08.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build/P08 $model $part"
+    run test_system_${model}_$part "Software/Desk08/tests/test_system.c $DISK $MACHINE" "build $model $part"
+    run test_dos08_${model}_$part "Software/DOS08/tests/test_dos08.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build $model $part"
   done
   for part in 1 2 3 4 5 6; do
-    run test_office_${model}_$part "Software/Office08/tests/test_office.c $DISK $MACHINE" "build/P08 $model $part"
+    run test_office_${model}_$part "Software/Office08/tests/test_office.c $DISK $MACHINE" "build $model $part"
   done
   for part in 1 2 3 4 5 6 7; do
-    run test_studio_${model}_$part "Software/Studio08/tests/test_studio.c $DISK $MACHINE" "build/P08 $model $part"
+    run test_studio_${model}_$part "Software/Studio08/tests/test_studio.c $DISK $MACHINE" "build $model $part"
   done
   for part in 1 2; do
-    run test_edit_${model}_$part "Software/DOS08/tests/test_edit.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build/P08 $model $part"
+    run test_edit_${model}_$part "Software/DOS08/tests/test_edit.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build $model $part"
   done
 done
 if pkg-config --exists sdl3; then
-  # It needs the files next to the emulator, and an empty folder
-  start test_window bash -c "$CC $FLAGS $P08/tests/test_window.c $P08/src/print.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE $(pkg-config --cflags --libs sdl3) -o build/P08/test_window && mkdir '$RESULTS/window' && build/P08/test_window '$RESULTS/window/' 2> /dev/null"
+  # It needs what is next to the emulator, and an empty folder
+  mkdir -p build/Tests/Window "$RESULTS/window"
+  cp -r build/Release/AUTO.R08 build/Release/Disks build/Tests/Window/
+  start test_window bash -c "$CC $FLAGS $P08/tests/test_window.c $P08/src/print.c Tools/PolyDisk/src/fs08.c -I Tools -I Tools/PolyDisk/src $MACHINE $(pkg-config --cflags --libs sdl3) -o build/Tests/Window/test_window && build/Tests/Window/test_window '$RESULTS/window/' 2> /dev/null"
 else
   echo "SDL3 is missing, test_window is skipped"
 fi
-run test_auto "$P08/tests/test_auto.c $MACHINE" build/P08
+run test_auto "$P08/tests/test_auto.c $MACHINE" build
 run test_p08 "$P08/tests/test_p08.c $MACHINE"
 run test_c080 "$C080/tests/test_c080.c $C080/src/c080.c -I $C080/src"
 run test_g020 "$G020/tests/test_g020.c $G020/src/g020.c -I $G020/src"
 run test_g160 "$G160/tests/test_g160.c $G160/src/g160.c -I $G160/src"
 run test_a040 "$A040/tests/test_a040.c $A040/src/a040.c -I $A040/src"
+start test_api Software/API/tests/test_api.sh
 start test_manual Software/Studio08/tests/test_manual.sh
-start test_polyasm Tools/PolyASM/tests/test_polyasm.sh build/polyasm
-start test_polydisk Tools/PolyDisk/tests/test_polydisk.sh build/polydisk
+start test_polyasm Tools/PolyASM/tests/test_polyasm.sh build/Release/Tools/polyasm
+start test_polydisk Tools/PolyDisk/tests/test_polydisk.sh build/Release/Tools/polydisk
 wait
 
 failed=0

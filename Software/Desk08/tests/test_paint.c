@@ -18,6 +18,7 @@
 | DESCRIPTION | Paint: every tool is compared with the same in C                |
 +-------------+---------------------------------------------------------------*/
 
+#include "addresses.h"
 #include "p08.h"
 #include "fs08.h"
 #include "p08.h"
@@ -26,9 +27,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The names in the listings of the assembler */
+/* Addresses in the programs */
 static struct {
-  uint16_t wait_event, wait_end, pointer_busy, modal, window_count;
+  uint16_t wait_event, wait_end, pointer_busy, window_count, window_list;
   uint16_t tool, ink, queue_full;
   uint16_t pick_entries, pick_count, pick_selected;
 } at;
@@ -64,34 +65,19 @@ static size_t load(const char *name, uint8_t *data, size_t max) {
   return size;
 }
 
-/* Finds the address of a name in a listing */
-static uint16_t find(const char *listing, const char *name) {
-  char path[1024];
-  char line[1024];
-  unsigned address = 0;
-  snprintf(path, sizeof(path), "%s/%s", folder, listing);
-  FILE *file = fopen(path, "r");
-  while (file && fgets(line, sizeof(line), file)) {
-    unsigned number;
-    char found[256];
-    if (sscanf(line, "%4X : %255s", &number, found) == 2 &&
-        strcmp(found, name) == 0) {
-      address = number;
-    }
-  }
-  if (file) {
-    fclose(file);
-  }
-  if (!address) {
-    printf("%s is not in %s\n", name, path);
-    exit(1);
-  }
-  return address;
-}
-
 static uint8_t *ram(uint16_t addr) {
   return addr < 0xE000 ? &p08.main_ram[addr - 0x2000]
                        : &p08.auto_ram[addr - 0xE000];
+}
+
+/* The top window is a dialog: FLAG_MODAL, see desk08.A08 */
+static bool modal(void) {
+  int count = *ram(at.window_count);
+  if (count == 0) {
+    return false;
+  }
+  const uint8_t *top = ram(at.window_list + (count - 1) * 2);
+  return ram(top[0] << 8 | top[1])[4] & 2;
 }
 
 /* Runs until the system has been waiting for 8 frames */
@@ -142,7 +128,7 @@ static void write_text(const char *text) {
   }
 }
 
-static bool asking(void) { return *ram(at.modal) == 1; }
+static bool asking(void) { return modal(); }
 static int windows(void) { return *ram(at.window_count); }
 static void frames(int count) {
   for (int i = 0; i < count; i++) {
@@ -152,7 +138,7 @@ static void frames(int count) {
 
 static void turn_on(P08_Model model) {
   static uint8_t rom[P08_AUTO_ROM_SIZE];
-  size_t size = load("auto.bin", rom, sizeof(rom));
+  size_t size = load("Release/AUTO.R08", rom, sizeof(rom));
   P08_init(&p08, model);
   P08_load_rom(&p08, rom, size);
   P08_insert_disk(&p08, 0, image, sizeof(image), false);
@@ -574,7 +560,7 @@ static bool on_disk(const char *path) {
   FS08 fs;
   FS08_Entry file;
   FS08_open(&fs, p08.floppy_data[0], P08_DISK_SIZE);
-  if (FS08_find(&fs, path, &file) != FS08_OK || file.type != FS08_PICTURE ||
+  if (FS08_find(&fs, path, &file) != FS08_OK || file.type != 'I' ||
       file.size != FILE_BYTES) {
     return false;
   }
@@ -595,7 +581,7 @@ static void test_files(P08_Model model) {
   menu(0, 2); /* It has no name yet */
   CHECK(asking());
   save_name("My circle");
-  CHECK(!asking() && on_disk("My circle") && right_picture());
+  CHECK(!asking() && on_disk("My circle.I08") && right_picture());
   menu(0, 0); /* New, it is saved */
   CHECK(!asking());
   bool old[HEIGHT][WIDTH];
@@ -605,7 +591,7 @@ static void test_files(P08_Model model) {
   press('u'); /* Nothing to undo */
   CHECK(right_picture());
   menu(0, 1);
-  open_name("My circle");
+  open_name("My circle.I08");
   memcpy(picture, old, sizeof(old));
   CHECK(!asking() && right_picture());
   press('u');
@@ -625,9 +611,9 @@ static void test_files(P08_Model model) {
   for (int kind = 0; kind < 3; kind++) { /* Good, wrong size, wrong header */
     memcpy(image, original, sizeof(image));
     FS08_open(&fs, image, sizeof(image));
-    FS08_delete(&fs, "Read me");
+    FS08_delete(&fs, "Read me.T08");
     data[1] = kind == 2 ? 100 : HEIGHT;
-    FS08_write(&fs, "Drawing", FS08_PICTURE, data, FILE_BYTES + (kind == 1));
+    FS08_write(&fs, "Drawing.I08", data, FILE_BYTES + (kind == 1));
     turn_on(model);
     open_file(2);
     settle();
@@ -641,7 +627,7 @@ static void test_files(P08_Model model) {
       use_tool(LINE);
       drag(LINE, 3, 3, 250, 60);
       menu(0, 2);
-      CHECK(!asking() && on_disk("Drawing"));
+      CHECK(!asking() && on_disk("Drawing.I08"));
       memcpy(old, picture, sizeof(old));
     } else { /* An empty one, and Save must not replace the file */
       press(P08_KEY_ESCAPE);
@@ -693,18 +679,18 @@ int main(int argc, char *argv[]) {
   P08_Model model = atoi(argv[2]);
   int part = atoi(argv[3]);
   srand(argc > 4 ? atoi(argv[4]) : 8);
-  load("desk08_desktop.img", image, sizeof(image));
-  at.wait_event = find("desk08_kernel.lst", "wait_event");
-  at.wait_end = find("desk08_kernel.lst", "window_hit");
-  at.pointer_busy = find("desk08_kernel.lst", "pointer_busy");
-  at.modal = 0xF7F3; /* See desk08.asm */
-  at.window_count = find("desk08_kernel.lst", "window_count");
+  load("Tests/Desktop.K08", image, sizeof(image));
+  at.wait_event = ADDRESS(desk08_kernel, wait_event);
+  at.wait_end = ADDRESS(desk08_kernel, window_hit);
+  at.pointer_busy = ADDRESS(desk08_kernel, pointer_busy);
+  at.window_count = ADDRESS(desk08_kernel, window_count);
+  at.window_list = ADDRESS(desk08_kernel, window_list);
   at.pick_entries = 0x9E00;
-  at.pick_count = find("paint.lst", "pick_count");
-  at.pick_selected = find("paint.lst", "pick_selected");
-  at.tool = find("paint.lst", "tool");
-  at.ink = find("paint.lst", "ink");
-  at.queue_full = find("paint.lst", "queue_full");
+  at.pick_count = ADDRESS(paint, pick_count);
+  at.pick_selected = ADDRESS(paint, pick_selected);
+  at.tool = ADDRESS(paint, tool);
+  at.ink = ADDRESS(paint, ink);
+  at.queue_full = ADDRESS(paint, queue_full);
 
   if (part == 1) {
     test_tools(model, 150);

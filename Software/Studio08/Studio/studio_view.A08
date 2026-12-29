@@ -1,0 +1,70 @@
+; Studio - View
+
+; The window moves if the cursor is not in it. cursor_row is its row.
+show_line:
+  LOADW line_number
+  IFLESS2 top, @above
+  LOAD X, top + 1
+  CALL sub2
+  LOAD X, top
+  SUB Y, X
+  IFNZ Y, @below
+  IFLT Z, ROWS, @inside
+@below: ; The line will be in the middle
+@above:
+  LOADW line_number
+  LDI X, ROWS / 2
+  IFNZ Y, @far
+  IFLESS Z, X, @first
+@far:
+  CALL sub2
+  GOTO @set
+@first:
+  LDI Z, 0
+@set:
+  STOREW top
+  CALL all_dirty
+  LOAD Z, line_number + 1
+  LOAD X, top + 1
+  SUB Z, X
+@inside:
+  STORE cursor_row, Z
+  RTS
+
+; The same with the columns
+show_column:
+  LOAD X, column
+  LOAD Y, left
+  IFLESS X, Y, @move
+  SUB X, Y
+  IFLT X, COLUMNS, @end
+@move:
+  LOAD X, column
+  LDI Y, 0
+  IFLT X, COLUMNS, @set
+  LDR Y, X
+  SUI Y, COLUMNS - 16
+@set:
+  STORE left, Y
+  GOTO all_dirty
+@end:
+  RTS
+
+all_dirty:
+  LDI X, 0
+  GOTO dirty_from
+below_dirty: ; From the line of the cursor
+  LOAD X, cursor_row
+dirty_from:
+  LDI Y, 1
+  SET row_dirty, X, Y
+  ADI X, 1
+  IFLT X, ROWS, dirty_from
+  RTS
+
+cursor_dirty:
+  LOAD X, cursor_row
+row_is_dirty:
+  LDI Y, 1
+  SET row_dirty, X, Y
+  RTS

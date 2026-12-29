@@ -1,0 +1,87 @@
+; FS08 - Checks names, and finds out the type from the extension
+;
+; A part of file08.A08.
+
+; Copies the name at Y:Z to fs_name, and fills the rest of it with 0. fs_type =
+; the letter in its extension, or TYPE_FOLDER if it does not have one.
+fs_load_name:
+  PUT fs_index, 0
+@next:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @end
+  IFLT X, ' ', @bad
+  IFLT X, $7F, @ascii
+@bad:
+  GOTO fs_bad_name
+@ascii:
+  IFEQ X, '/', @bad
+  PSH Y
+  LOAD Y, fs_index
+  IFEQ Y, NAME_BYTES - 1, @bad
+  POINT fs_name
+  LDR O, Y
+  STM X
+  LDI O, 0
+  ADI Y, 1
+  STORE fs_index, Y
+  POP Y
+  ADI Z, 1
+  IFNZ Z, @next
+  ADI Y, 1
+  GOTO @next
+
+@end:
+  LOAD Y, fs_index
+  IFEQ Y, 0, @bad
+  LDI X, 0
+@fill:
+  POINT fs_name
+  LDR O, Y
+  STM X
+  LDI O, 0
+  ADI Y, 1
+  IFLT Y, NAME_BYTES, @fill
+
+  PUT fs_type, TYPE_FOLDER
+  LOAD X, fs_index
+  IFLT X, 5, @type_end
+  POINT fs_name - 4
+  LDR O, X
+  LDM X
+  SUI X, '.'
+  ADI O, 2
+  LDM Y
+  SUI Y, '0'
+  IOR X, Y
+  ADI O, 1
+  LDM Y
+  SUI Y, '8'
+  IOR Y, X
+  SUI O, 2
+  LDM X
+  LDI O, 0
+  IFNZ Y, @type_end
+  CALL fs_capital
+  IFLT X, 'A', @type_end
+  IFLT X, 'Z' + 1, @type
+@type_end:
+  RTS
+@type:
+  STORE fs_type, X
+  RTS
+
+; ".." cannot be created, deleted or renamed
+fs_no_dots:
+  LOAD X, fs_name
+  IFEQ X, '.', @second
+  RTS
+@second:
+  LOAD X, fs_name + 1
+  IFEQ X, '.', @third
+  RTS
+@third:
+  LOAD X, fs_name + 2
+  IFEQ X, 0, fs_denied
+  RTS

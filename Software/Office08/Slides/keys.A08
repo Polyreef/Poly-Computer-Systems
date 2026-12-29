@@ -1,0 +1,190 @@
+; Slides - Keys
+
+key: ; Y = key
+  IFLT Y, ' ', @special
+  IFLT Y, KEY_DELETE, @letter
+@special:
+  LOAD Z, cur_at
+  IFEQ Y, KEY_ENTER, @down
+  IFEQ Y, KEY_DOWN, @down
+  IFEQ Y, KEY_UP, @up
+  IFEQ Y, KEY_LEFT, @left
+  IFEQ Y, KEY_RIGHT, @right
+  IFEQ Y, KEY_HOME, @home
+  IFEQ Y, KEY_END, @end_key
+  IFEQ Y, KEY_BACKSPACE, @backspace
+  IFEQ Y, KEY_DELETE, @delete
+  IFEQ Y, KEY_PAGE_UP, @page_up
+  IFEQ Y, KEY_PAGE_DOWN, @page_down
+  IFEQ Y, KEY_F1 + 4, show_start
+  GOTO loop
+@page_up:
+  LOAD X, cur_slide
+  IFEQ X, 0, loop
+  SUI X, 1
+  GOTO go_to_slide
+@page_down:
+  LOAD X, cur_slide
+  LOAD Y, slides
+  ADI X, 1
+  IFLESS X, Y, go_to_slide
+  GOTO loop
+@up:
+  LOAD X, cur_field
+  IFEQ X, 0, loop
+  SUI X, 1
+  GOTO go_to_field
+@down:
+  CALL field_count
+  LOAD X, cur_field
+  ADI X, 1
+  IFLESS X, Y, go_to_field
+  GOTO loop
+@left:
+  IFEQ Z, 0, loop
+  SUI Z, 1
+  GOTO @store
+@right:
+  CALL length
+  LOAD X, cur_at
+  IFSAME X, Z, loop
+  LDR Z, X
+  ADI Z, 1
+  GOTO @store
+@home:
+  LDI Z, 0
+  GOTO @store
+@end_key:
+  CALL length
+@store:
+  STORE cur_at, Z
+  GOTO draw_and_loop
+
+@letter:
+  STORE letter, Y
+  CALL length
+  IFEQ Z, FIELD - 1, loop
+  LOAD Y, cur_at
+  LOAD X, letter
+@insert: ; Everything moves after it
+  GET Z, line_text, Y
+  SET line_text, Y, X
+  LDR X, Z
+  ADI Y, 1
+  IFNZ X, @insert
+  SET line_text, Y, X
+  CALL measure ; It must fit on the slide
+  LOAD X, type_col
+  IFLT X, LINE_BYTES - 1, @fits
+  GOTO loop
+@fits:
+  INC cur_at
+  GOTO @changed
+@backspace:
+  IFEQ Z, 0, loop
+  SUI Z, 1
+  STORE cur_at, Z
+@delete:
+  CALL length
+  LOAD Y, cur_at
+  IFSAME Y, Z, loop
+@remove:
+  LDR Z, Y
+  ADI Z, 1
+  GET X, line_text, Z
+  SET line_text, Y, X
+  LDR Y, Z
+  IFNZ X, @remove
+@changed:
+  PUT modified, 1
+  CALL store_text
+  LOAD X, KEY_STATUS ; The next one is drawn with it
+  IFNZ X, loop
+
+draw_and_loop: ; Only the line with the cursor
+  INT DRAW_BEGIN
+  LOAD X, cur_field
+  CALL draw_field
+  INT DRAW_END
+  GOTO loop
+
+go_to_field: ; X = field
+  PSH X
+  LOAD X, cur_field
+  STORE old_field, X
+  POP X
+  STORE cur_field, X
+  CALL length
+  LOAD Y, cur_at
+  IFLESS Y, Z, @fits
+  STORE cur_at, Z
+@fits:
+  INT DRAW_BEGIN
+  LOAD X, old_field
+  CALL draw_field
+  LOAD X, cur_field
+  CALL draw_field
+  INT DRAW_END
+  GOTO loop
+
+go_to_slide: ; X = slide
+  STORE cur_slide, X
+; The slide is another one or it changed
+slide_changed:
+  LDI X, 0
+  STORE cur_field, X
+  STORE cur_at, X
+  INT DRAW_BEGIN
+  CALL draw_canvas
+  INT DRAW_END
+  GOTO loop
+
+; The mouse: Y = column, Z = row
+click:
+  STORE click_col, Y
+  STORE click_row, Z
+  CALL field_count
+  STORE fields_here, Y
+  LDI X, 0
+@field:
+  STORE new_field, X
+  CALL field_row
+  LOAD X, click_row
+  IFLESS X, Y, @next
+  SUB X, Y
+  IFLT X, LINE_HEIGHT + 3, @found
+@next:
+  LOAD X, new_field
+  ADI X, 1
+  LOAD Y, fields_here
+  IFLESS X, Y, @field
+  GOTO loop
+@found:
+  LOAD X, new_field
+  CALL load_field
+  CALL place_text
+  LDI Z, 0
+@letter:
+  STORE new_at, Z
+  GET X, line_text, Z
+  IFEQ X, 0, @here
+  CALL type_width
+  CALL type_move
+  LOAD X, click_col
+  SUI X, 1
+  LOAD Y, type_col
+  IFLESS X, Y, @here
+  LOAD Z, new_at
+  ADI Z, 1
+  GOTO @letter
+@here:
+  LOAD X, new_field
+  LOAD Y, cur_field
+  EOR Y, X
+  IFEQ Y, 0, @same
+  LOAD Y, new_at
+  STORE cur_at, Y
+  GOTO go_to_field
+@same:
+  COPY cur_at, new_at
+  GOTO draw_and_loop

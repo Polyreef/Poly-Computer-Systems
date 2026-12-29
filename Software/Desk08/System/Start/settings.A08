@@ -1,0 +1,46 @@
+; Desk08 - Loads the settings
+
+; Uses the settings in the battery-backed memory, or the default ones
+load_settings:
+  LDI X, $55
+  LOAD Y, SETTINGS_SIGN
+  ADD X, Y
+  IFEQ Y, $D8, @signed
+@default:
+  LDI X, DEFAULT_COLOUR
+  LDI Y, DEFAULT_PATTERN
+  LDI Z, DEFAULT_DOUBLE
+  GOTO apply_settings
+@signed:
+  LOAD Y, SETTINGS_COLOUR
+  ADD X, Y
+  LOAD Y, SETTINGS_PATTERN
+  ADD X, Y
+  LOAD Y, SETTINGS_DOUBLE
+  ADD X, Y
+  LOAD Y, SETTINGS_SOUND
+  ADD X, Y
+  LOAD Y, SETTINGS_CHECK
+  EOR X, Y
+  IFNZ X, @default
+  LOAD X, SETTINGS_COLOUR
+  IFEQ X, 0, @default
+  IFLT X, 16, @colour_ok
+  GOTO @default
+@colour_ok:
+  LOAD Y, SETTINGS_PATTERN
+  IFLT Y, 4, @pattern_ok
+  GOTO @default
+@pattern_ok:
+  LOAD X, SETTINGS_SOUND
+  IFEQ X, 0, @sound_ok
+  SUI X, 1 ; Volume 0, 5 or 10
+  LDR Y, X
+  SHL X
+  SHL X
+  ADD X, Y
+  STORE SND_MAIN, X
+@sound_ok:
+  LOAD X, SETTINGS_COLOUR
+  LOAD Z, SETTINGS_DOUBLE
+  GOTO apply_settings

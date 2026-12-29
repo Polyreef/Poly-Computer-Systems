@@ -1,0 +1,55 @@
+; The memory of file08.A08 at file_data. system08.A08 has the names that programs
+; can use.
+
+file_new   = file_data      ; 2 bytes: address of the new name for file_rename
+file_entry = file_data + 2  ; 32 bytes: the last entry that was found
+
+; The open file
+file_mode   = file_data + 34 ; 0: none, 1: reading, 2: writing
+file_drive  = file_data + 35
+file_first  = file_data + 36 ; 2 bytes
+file_size   = file_data + 38 ; 3 bytes, must follow file_first
+file_block  = file_data + 41 ; 2 bytes
+file_left   = file_data + 43 ; 3 bytes, must follow file_block
+file_sector = file_data + 46 ; Next sector in the block
+file_place  = file_data + 47 ; 4 bytes: where its entry is
+FILE_STATE_SIZE  = 17
+
+file_other = file_data + 51 ; The other file, see file_swap
+
+; The disk that is being used
+fs_volume     = file_data + 68 ; Its drive, $FF if there is none
+fs_block_size = file_data + 69 ; In sectors
+fs_blocks     = file_data + 70 ; 2 bytes: the last block
+fs_table      = file_data + 72 ; 2 bytes: first sector of the table
+fs_first_data = file_data + 74 ; 2 bytes: first sector of block 1
+
+fs_page    = file_data + 76 ; Loaded sector of the table, $FF if there is none
+fs_changed = file_data + 77 ; Not 0 if it has to be written
+fs_last    = file_data + 78 ; 2 bytes: last block that was given to a file
+
+; The selected folder
+fs_drive  = file_data + 80
+fs_folder = file_data + 81 ; 2 bytes
+
+; A place in a folder: file_buffer contains its sector
+fs_place     = file_data + 83 ; 2 bytes: block
+fs_place_sec = file_data + 85 ; Sector in the block
+fs_place_num = file_data + 86 ; Entry in the sector
+fs_saved     = file_data + 87 ; 4 bytes: another place
+fs_has_free  = file_data + 91 ; Not 0 if fs_saved is a free entry
+
+fs_stack   = file_data + 92
+fs_type    = file_data + 93
+fs_index   = file_data + 94
+fs_char    = file_data + 95
+fs_copied  = file_data + 96
+fs_to      = file_data + 97 ; 2 bytes
+fs_temp    = file_data + 99 ; 2 bytes
+fs_count   = file_data + 101 ; 2 bytes
+fs_address = file_data + 103 ; 2 bytes
+fs_new     = file_data + 105 ; 2 bytes
+fs_old     = file_data + 107 ; 2 bytes
+fs_name    = file_data + 109 ; 21 bytes
+
+FILE_DATA_SIZE = 130

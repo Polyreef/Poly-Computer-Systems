@@ -1,0 +1,104 @@
+; Video driver - Filled boxes
+
+; Fills the box with X
+draw_fill:
+  SHL X
+  POINT fills
+  LDR O, X
+  LDM Y
+  ADI O, 1
+  LDM Z
+  LDI O, 0
+  STORE fill_even, Y
+  STORE fill_odd, Z
+  CALL box_bytes
+  LOAD X, draw_first
+  LOAD Y, draw_count
+  ADD X, Y
+  SUI X, 1
+  STORE fill_last, X
+  STORE draw_stack, T
+fill_row:
+  LOAD Y, draw_row
+  LOAD Z, fill_last
+  CALL draw_address
+
+  ; A row can be on 2 pages. PSH cannot leave the page, so it takes 2 steps.
+  LOAD X, draw_count
+  STORE draw_page, Y
+  LDR Y, Z
+  ADI Y, 1 ; Bytes on the second page, 0 = 256
+  STORE fill_rest, O
+  IFEQ Y, 0, fill_run
+  POINT fill_split
+  JLR Y, X
+fill_run: ; X bytes that end before draw_page:Y
+  STORE fill_top, Y
+  LOOP_ENTRY fill_end
+  PSH Y
+  PSH Z
+  INTERRUPTS_OFF
+  LOAD X, draw_row
+  LDI Y, 1
+  AND X, Y
+  POINT fill_even ; fill_odd is after it
+  LDR O, X
+  LDM X
+  LDI O, 0
+  POP Z
+  POP Y
+  LOAD T, fill_top
+  LOAD S, draw_page
+  LDR M, Y
+  LDR N, Z
+  JMP
+fill_split:
+  SUB X, Y
+  STORE fill_rest, X
+  LDR X, Y
+  GOTO fill_run
+
+.MAC PUSH_8
+  PSH X
+  PSH X
+  PSH X
+  PSH X
+  PSH X
+  PSH X
+  PSH X
+  PSH X
+.CAM
+
+  PUSH_8
+  PUSH_8
+  PUSH_8
+  PUSH_8
+  PUSH_8
+  PUSH_8
+  PUSH_8
+  PUSH_8
+  PUSH_8
+  PUSH_8
+fill_end:
+  RESTORE_STACK
+  LOAD X, fill_rest
+  IFNZ X, @rest
+  CALL next_row
+  IFNZ X, fill_row
+  RTS
+
+@rest: ; The end of the page before it, it can be in the bank before too
+  STORE fill_rest, O
+  LOAD Y, draw_page
+  IFEQ Y, VIDEO >> 8, @bank
+@page:
+  SUI Y, 1
+  STORE draw_page, Y
+  LDI Y, 0
+  GOTO fill_run
+@bank:
+  LOAD Y, GPU_BANK
+  SUI Y, 1
+  STM Y
+  LDI Y, WINDOW_END
+  GOTO @page

@@ -26,18 +26,19 @@
 #include "gui.h"
 #include "p08.h"
 #include "print.h"
+#include "version.h"
 
-#define ROM_FILE "auto.bin"
+#define ROM_FILE "AUTO.R08"
 
 /* The first one is in drive A the first time */
 static const struct {
   const char *file, *name;
 } system_disks[GUI_SYSTEM_DISK_COUNT] = {
-    {"dos08.img", "DOS08 disk"},
-    {"desk08.img", "Desk08 disk"},
-    {"desk08_apps.img", "Desk08 apps disk"},
-    {"office08.img", "Office08 disk"},
-    {"studio08.img", "Studio08 disk"},
+    {"Disks/DOS08.K08", "DOS08 disk"},
+    {"Disks/Desk08.K08", "Desk08 disk"},
+    {"Disks/Desk08 apps.K08", "Desk08 apps disk"},
+    {"Disks/Office08.K08", "Office08 disk"},
+    {"Disks/Studio08.K08", "Studio08 disk"},
 };
 #define MAX_LATE_FRAMES 5
 #define LIGHT_TIME 6  // Frames, a disk command is often shorter than one
@@ -104,7 +105,8 @@ static SDL_AppResult fail(SDL_Window *window, const char *message) {
 }
 
 static void print_usage(void) {
-  SDL_Log("Usage: polyp08 [options] [a.img] [b.img]\n"
+  SDL_Log("Poly P08 " POLY_VERSION "\n"
+          "Usage: polyp08 [options] [A.K08] [B.K08]\n"
           "  --model 1    G020 graphics, 40K RAM\n"
           "  --model 2    G160 graphics, 168K RAM (default)\n"
           "  --rom FILE   Use another AUTO ROM\n"
@@ -243,7 +245,7 @@ static char *user_file(const App *app, const char *name,
   char *path = NULL;
   char *folder = SDL_GetPrefPath("Poly Computer Systems", "P08");
   if (folder) {
-    if (SDL_asprintf(&path, "%s%s%d.%s", folder, name, app->p08.model,
+    if (SDL_asprintf(&path, "%s%s %d.%s", folder, name, app->p08.model,
                      extension) < 0) {
       path = NULL;
     }
@@ -257,7 +259,7 @@ static char *user_file(const App *app, const char *name,
 static const char *load_hard_drive(App *app, const char *path) {
   static char message[512];
 
-  char *file = path ? SDL_strdup(path) : user_file(app, "hard", "img");
+  char *file = path ? SDL_strdup(path) : user_file(app, "Hard drive", "K08");
   if (!file) {
     return "Cannot find the folder of the hard drive, use --hard";
   }
@@ -278,7 +280,7 @@ static const char *load_hard_drive(App *app, const char *path) {
 
 static void load_setup(App *app, const char *path) {
   SDL_free(app->setup_path);
-  app->setup_path = path ? SDL_strdup(path) : user_file(app, "setup", "bin");
+  app->setup_path = path ? SDL_strdup(path) : user_file(app, "Setup", "U08");
   if (!app->setup_path) {
     return;
   }
@@ -510,9 +512,10 @@ static bool use_disk(App *app, int drive, const char *chosen) {
 static void make_disk(App *app, int drive, const char *chosen) {
   static uint8_t data[P08_DISK_SIZE];
   const char *name = file_name(chosen);
-  bool has_extension = SDL_strchr(name, '.') != NULL;
+  const char *dot = SDL_strrchr(name, '.');
+  bool has_extension = dot && SDL_strcasecmp(dot, ".K08") == 0;
   char *path;
-  if (SDL_asprintf(&path, "%s%s", chosen, has_extension ? "" : ".img") < 0) {
+  if (SDL_asprintf(&path, "%s%s", chosen, has_extension ? "" : ".K08") < 0) {
     return;
   }
 
@@ -556,7 +559,7 @@ static void SDLCALL dialog_closed(void *userdata, const char *const *files,
 }
 
 static void open_dialog(App *app, int drive, bool new_disk) {
-  static const SDL_DialogFileFilter filters[] = {{"P08 disks", "img"},
+  static const SDL_DialogFileFilter filters[] = {{"P08 disks", "K08;k08"},
                                                  {"All files", "*"}};
   Dialog *dialog = SDL_calloc(1, sizeof(Dialog));
   if (!dialog) {
@@ -567,7 +570,7 @@ static void open_dialog(App *app, int drive, bool new_disk) {
   dialog->new_disk = new_disk;
   if (new_disk) {
     char *path = NULL;
-    if (SDL_asprintf(&path, "%sNew disk.img", app->folder ? app->folder : "") <
+    if (SDL_asprintf(&path, "%sNew disk.K08", app->folder ? app->folder : "") <
         0) {
       path = NULL;
     }
@@ -979,7 +982,7 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
   } else {
     char *folder = SDL_GetPrefPath("Poly Computer Systems", "P08");
     if (folder &&
-        SDL_asprintf(&app->config_path, "%semulator.cfg", folder) < 0) {
+        SDL_asprintf(&app->config_path, "%sEmulator.Z08", folder) < 0) {
       app->config_path = NULL;
     }
     SDL_free(folder);

@@ -1,0 +1,33 @@
+; DOS08 - The services of the programs: DOS_... The ones of the files are in
+; file08.A08, their table is in boot.A08.
+
+home:
+  LOAD X, dos_home
+  STORE fs_drive, X
+  LOAD2 dos_home + 1
+  STORE2 fs_folder
+  LDI X, FILE_OK
+  RTS
+
+version:
+  LDI X, VERSION_DOS08
+  RTS
+
+; Keeps the lines at Y:Z for the command line, it does not use this memory
+run:
+  LDI X, 0
+@next:
+  LDR M, Y
+  LDR N, Z
+  LDR O, X
+  PSH Y
+  LDM Y
+  LDI M, RUN_LINES >> 8
+  LDI N, 0
+  STM Y
+  POP Y
+  LDI O, 0
+  ADI X, 1
+  IFNZ X, @next
+  PUT dos_run, 1
+  GOTO exit

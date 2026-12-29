@@ -1,0 +1,17 @@
+; DOS08 - Names and macros for the programs of DOS
+;
+; This file does not add any bytes to the program. See API.txt.
+
+.INC "system08.A08"
+
+PROGRAM     = $2000 ; Programs are loaded here
+PROGRAM_END = $A000
+DOS_HEADER  = 8     ; Bytes before the first instruction
+
+; The start of every program: the version of DOS that it was made for, and the
+; memory it needs in K. The main memory is 32K on every computer, the high memory
+; is 0 or 128K.
+.MAC DOS_PROGRAM main, high
+  .ORG PROGRAM
+  .DEF 'E', VERSION_DOS08, main, high, 0, 0, 0, 0
+.CAM

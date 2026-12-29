@@ -13,6 +13,8 @@
 | DESCRIPTION | PolyASM - assembler for the Poly C080                          |
 +-------------+---------------------------------------------------------------*/
 
+#include "version.h"
+
 #include <ctype.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -62,8 +64,7 @@ static const char registers[] = "MNOSTXYZ";
 /*----------------------------------- Data -----------------------------------*/
 
 typedef struct Line {
-  char *text;   // Without the comment, ready to be assembled
-  char *source; // For the listing
+  char *text; // Without the comment, ready to be assembled
   const char *file;
   int number;
   int depth;     // Macro depth, 0 = written in a file
@@ -74,7 +75,6 @@ typedef struct Line {
 typedef struct Symbol {
   char *name;
   long value;
-  bool label;
   int run; // The last run that defined it
 } Symbol;
 
@@ -97,7 +97,7 @@ static int expansion_count;
 static uint8_t memory[MEMORY_SIZE];
 static bool used[MEMORY_SIZE];
 
-/* 1: Finding the addresses, 2: Assembling, 3: Listing */
+/* 1: Finding the addresses, 2: Assembling */
 static int pass;
 static int run; // Pass 1 can run more than once
 static long address;
@@ -512,12 +512,10 @@ static uint8_t evaluate_byte(const char *text) {
 
 /*------------------------------- Preprocessor -------------------------------*/
 
-static void add_line(char *text, const char *source, int depth) {
+static void add_line(char *text, int depth) {
   lines = grow(lines, line_count + 1, sizeof(*lines));
-  lines[line_count++] = (Line){text,         copy(source, strlen(source)),
-                               current_file, current_line,
-                               depth,        false,
-                               false};
+  lines[line_count++] =
+      (Line){text, current_file, current_line, depth, false, false};
 }
 
 /* Removes the comment and gives local labels (@name) their full name */
@@ -608,13 +606,13 @@ static char *get_word(const char *text, const char **rest) {
   return copy(text, length);
 }
 
-static void expand_line(const char *text, const char *source, int depth) {
+static void expand_line(const char *text, int depth) {
   const char *rest;
   char *word = get_word(text, &rest);
   Macro *macro = find_macro(word);
   free(word);
   if (!macro) {
-    add_line(copy(text, strlen(text)), source, depth);
+    add_line(copy(text, strlen(text)), depth);
     return;
   }
   if (depth >= MAX_DEPTH) {
@@ -625,9 +623,9 @@ static void expand_line(const char *text, const char *source, int depth) {
   /* Only the label remains of the original line */
   const char *start = skip_spaces(text);
   size_t label = label_length(start);
-  char *label_text =
-      label ? copy(start, strchr(start, ':') + 1 - start) : copy("", 0);
-  add_line(label_text, source, depth);
+  if (label > 0) {
+    add_line(copy(start, strchr(start, ':') + 1 - start), depth);
+  }
 
   char *args[MAX_ARGS];
   int count = split_args(rest, args);
@@ -645,7 +643,7 @@ static void expand_line(const char *text, const char *source, int depth) {
     char *cleaned = clean_line(body.lines[i], scope);
     char *replaced = replace_params(cleaned, &body, args);
     if (*skip_spaces(replaced)) {
-      expand_line(replaced, replaced, depth + 1);
+      expand_line(replaced, depth + 1);
     }
     free(cleaned);
     free(replaced);
@@ -782,19 +780,16 @@ static bool include_file(const char *path, int depth) {
         macro->lines = grow(macro->lines, index + 1, sizeof(*macro->lines));
         macro->lines[index] = copy(plain, strlen(plain));
       }
-      add_line(copy("", 0), text, 0);
     } else if (same(word, ".MAC")) {
-      add_line(copy("", 0), text, 0);
       macro = start_macro(rest);
       macro_line = current_line;
     } else if (same(word, ".CAM")) {
       error(".CAM without .MAC");
     } else if (same(word, ".INC")) {
-      add_line(copy("", 0), text, 0);
       include_from(rest, depth);
     } else {
       char *cleaned = clean_line(text, scope);
-      expand_line(cleaned, text, 0);
+      expand_line(cleaned, 0);
       free(cleaned);
     }
     free(word);
@@ -812,7 +807,7 @@ static bool include_file(const char *path, int depth) {
 
 /*--------------------------------- Assembler --------------------------------*/
 
-static void define(const char *name, size_t length, long value, bool label) {
+static void define(const char *name, size_t length, long value) {
   if (find_register(name, length) >= 0) {
     error("a register cannot be used as a name: %.*s", (int)length, name);
     return;
@@ -833,7 +828,6 @@ static void define(const char *name, size_t length, long value, bool label) {
   }
   changed |= symbol->value != value;
   symbol->value = value;
-  symbol->label = label;
   symbol->run = run;
 }
 
@@ -1041,7 +1035,7 @@ static void assemble_line(Line *line) {
   const char *text = skip_spaces(line->text);
   size_t length = label_length(text);
   if (length > 0) {
-    define(text, length, address + moved, true);
+    define(text, length, address + moved);
     known_m = -1; // The program can come from anywhere
     text = skip_spaces(strchr(text, ':') + 1);
   }
@@ -1058,7 +1052,7 @@ static void assemble_line(Line *line) {
   if (length > 0 && *after == '=') {
     long value;
     if (evaluate(after + 1, &value)) {
-      define(text, length, value, false);
+      define(text, length, value);
     }
     return;
   }
@@ -1120,105 +1114,30 @@ static bool write_binary(const char *path) {
   return true;
 }
 
-static int compare_symbols(const void *a, const void *b) {
-  return strcmp(((const Symbol *)a)->name, ((const Symbol *)b)->name);
-}
-
-/* Assembles for the last time, and writes each line with its bytes */
-static bool write_listing(const char *path, const char *input) {
-  FILE *file = fopen(path, "w");
-  if (!file) {
-    fprintf(stderr, "error: cannot write file: %s\n", path);
-    return false;
-  }
-
-  const char *slash = strrchr(input, '/');
-  fprintf(file, "POLYASM LST C080 %s\n", slash ? slash + 1 : input);
-  fprintf(file, "LINE | ADDR | OBJECT CODE | SOURCE CODE\n"
-                "-----+------+-------------+--------------------\n");
-
-  pass = 3; // Only the addresses are needed
-  run++;
-  address = 0;
-  moved = 0;
-  optimize = false;
-  const char *shown_file = line_count > 0 ? lines[0].file : NULL;
-  for (int i = 0; i < line_count; i++) {
-    Line *line = &lines[i];
-    if (line->file != shown_file) {
-      shown_file = line->file;
-      fprintf(file, "     |      |             | ; --- %s\n", shown_file);
-    }
-
-    long start = address;
-    assemble_line(line);
-    long count = address - start;
-    const char *text = skip_spaces(line->text);
-    if (label_length(text) > 0) {
-      text = skip_spaces(strchr(text, ':') + 1);
-    }
-    bool bytes = count > 0 && start < MEMORY_SIZE && used[start] &&
-                 text[0] != '\0' && strncmp(text, ".ORG", 4) != 0;
-    bool shows_address = bytes || label_length(skip_spaces(line->text)) > 0;
-
-    if (line->depth == 0) {
-      fprintf(file, "%04d | ", line->number);
-    } else {
-      fprintf(file, "   + | ");
-    }
-    if (shows_address) {
-      fprintf(file, "%04lX | ", start + moved);
-    } else {
-      fprintf(file, "     | ");
-    }
-    for (long j = 0; j < 4; j++) {
-      if (bytes && j < count) {
-        fprintf(file, "%02X ", memory[start + j]);
-      } else {
-        fprintf(file, "   ");
-      }
-    }
-    fprintf(file, "| %s\n", line->source);
-    for (long j = 4; bytes && j < count; j++) {
-      if (j % 4 == 0) {
-        fprintf(file, "     | %04lX | ", start + moved + j);
-      }
-      fprintf(file, "%02X ", memory[start + j]);
-      if (j % 4 == 3 || j == count - 1) {
-        fprintf(file, "%*s|\n", (int)(3 - j % 4) * 3, "");
-      }
-    }
-  }
-
-  fprintf(file, "\nSYMBOLS\n");
-  qsort(symbols, symbol_count, sizeof(*symbols), compare_symbols);
-  for (int i = 0; i < symbol_count; i++) {
-    if (!strchr(symbols[i].name, '@')) {
-      fprintf(file, "%04lX %c %s\n", symbols[i].value & 0xFFFF,
-              symbols[i].label ? ':' : '=', symbols[i].name);
-    }
-  }
-  return fclose(file) == 0;
-}
-
 /*----------------------------------- Main -----------------------------------*/
 
+/* An app or a program for DOS08 starts with the letter of its type, anything
+   else is a module */
+static const char *output_extension(void) {
+  long start = 0;
+  while (start < MEMORY_SIZE - 1 && !used[start]) {
+    start++;
+  }
+  return memory[start] == 'G' ? ".G08" : memory[start] == 'E' ? ".E08" : ".M08";
+}
+
 static int usage(void) {
-  fprintf(stderr,
-          "PolyASM - assembler for the Poly C080\n"
-          "Usage: polyasm input.asm [-o output.bin] [-l listing.lst]\n");
+  fprintf(stderr, "PolyASM " POLY_VERSION " - assembler for the Poly C080\n"
+                  "Usage: polyasm INPUT.A08 [-o OUTPUT]\n");
   return 1;
 }
 
 int main(int argc, char *argv[]) {
   const char *input = NULL;
   const char *output = NULL;
-  const char *listing = NULL;
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
       output = argv[++i];
-    } else if (strcmp(argv[i], "-l") == 0 && i + 1 < argc) {
-      listing = argv[++i];
     } else if (argv[i][0] != '-' && !input) {
       input = argv[i];
     } else {
@@ -1229,7 +1148,7 @@ int main(int argc, char *argv[]) {
     return usage();
   }
 
-  /* input.asm -> input.bin */
+  /* Input.A08 -> Input.G08, the type is known at the end */
   Buffer default_output = {0};
   if (!output) {
     const char *dot = strrchr(input, '.');
@@ -1237,10 +1156,8 @@ int main(int argc, char *argv[]) {
     bool extension = dot && (!slash || dot > slash);
     append(&default_output, input,
            extension ? (size_t)(dot - input) : strlen(input));
-    append(&default_output, ".bin", 4);
-    output = default_output.data;
   }
-  if (strcmp(output, input) == 0 || (listing && strcmp(listing, input) == 0)) {
+  if (output && strcmp(output, input) == 0) {
     fprintf(stderr, "error: the output would overwrite the input\n");
     return 1;
   }
@@ -1264,8 +1181,13 @@ int main(int argc, char *argv[]) {
     return 1;
   }
 
-  if (!write_binary(output) || (listing && !write_listing(listing, input))) {
-    return 1;
+  if (!output) {
+    append(&default_output, output_extension(), 4);
+    output = default_output.data;
+    if (strcmp(output, input) == 0) {
+      fprintf(stderr, "error: the output would overwrite the input\n");
+      return 1;
+    }
   }
-  return 0;
+  return write_binary(output) ? 0 : 1;
 }

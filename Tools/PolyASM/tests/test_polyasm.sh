@@ -18,18 +18,18 @@ report() { # name, actual, expected
 }
 
 bytes() { # source, expected bytes
-  printf '%b' "$1" > "$dir/test.asm"
+  printf '%b' "$1" > "$dir/test.A08"
   local output
-  if output=$("$polyasm" "$dir/test.asm" -o "$dir/test.bin" 2>&1); then
-    output=$(od -An -v -tx1 "$dir/test.bin" | tr -d ' \n')
+  if output=$("$polyasm" "$dir/test.A08" -o "$dir/test.M08" 2>&1); then
+    output=$(od -An -v -tx1 "$dir/test.M08" | tr -d ' \n')
   fi
   report "$1" "$output" "$2"
 }
 
 fails() { # source, part of the message
-  printf '%b' "$1" > "$dir/test.asm"
+  printf '%b' "$1" > "$dir/test.A08"
   local output
-  if output=$("$polyasm" "$dir/test.asm" -o "$dir/test.bin" 2>&1); then
+  if output=$("$polyasm" "$dir/test.A08" -o "$dir/test.M08" 2>&1); then
     output="no error"
   fi
   [[ "$output" == *"$2"* ]] && output=$2
@@ -83,12 +83,12 @@ bytes "$P"'.OPT\nP l1\nP l1\n.ORG $FF\nl1: .DEF 7' "$(
 bytes "$P"'.OPT\nP l1\nP l1\nP l1\nl1:\n.RES 8 - l1' 'a800a908a908a908'
 
 # Included files
-printf 'N1 = 7\n' > "$dir/inc.asm"
-bytes '.INC "inc.asm"\n.DEF N1' '07'
+printf 'N1 = 7\n' > "$dir/inc.A08"
+bytes '.INC "inc.A08"\n.DEF N1' '07'
 
 # Errors
-fails 'LDI X, 256' 'test.asm:1: error: value does not fit in a byte: 256'
-fails 'NOP\nLDI X, foo' 'test.asm:2: error: unknown name: foo'
+fails 'LDI X, 256' 'test.A08:1: error: value does not fit in a byte: 256'
+fails 'NOP\nLDI X, foo' 'test.A08:2: error: unknown name: foo'
 fails 'LDI Q, 1' 'not a register: Q'
 fails 'LDI X' 'LDI needs 2 operand(s), not 1'
 fails 'HLT' 'unknown instruction: HLT'
@@ -105,8 +105,8 @@ fails '.DEF 12ab' 'invalid number'
 fails '.MAC M1 a\nM1 a\n.CAM\nM1 1' 'macros are nested too deeply'
 fails '.MAC M1 a\n.CAM\nM1' 'M1 needs 1 argument(s), not 0'
 fails '.MAC M1 a' '.MAC without .CAM'
-fails '.INC "none.asm"' 'cannot open file'
-fails '.INC "test.asm"' 'files are included too deeply'
+fails '.INC "none.A08"' 'cannot open file'
+fails '.INC "test.A08"' 'files are included too deeply'
 fails 'A = B\nB = A\n.DEF A' 'unknown name'
 fails '.RUN foo' 'the value of .RUN must be known here'
 fails '.ORG foo' 'the value of .ORG must be known here'

@@ -18,6 +18,7 @@
 | DESCRIPTION | Notepad, Snake, Settings                                        |
 +-------------+---------------------------------------------------------------*/
 
+#include "addresses.h"
 #include "p08.h"
 #include "fs08.h"
 #include "p08.h"
@@ -26,13 +27,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The names in the listings of the assembler */
+/* Addresses in the programs */
 static struct {
-  uint16_t wait_event, wait_end, pointer_busy, modal, window_count;
+  uint16_t wait_event, wait_end, pointer_busy, window_count, window_list;
   uint16_t length, cursor, gap, starts, shown;
   uint16_t playing, score, head, tail, snake_direction;
   uint16_t pick_entries, pick_count, pick_selected;
 } at;
+
+#define DOUBLE_CLICK 0xF69D /* See desk08.A08 */
 
 static P08 p08;
 static uint8_t image[P08_DISK_SIZE];
@@ -65,34 +68,19 @@ static size_t load(const char *name, uint8_t *data, size_t max) {
   return size;
 }
 
-/* Finds the address of a name in a listing */
-static uint16_t find(const char *listing, const char *name) {
-  char path[1024];
-  char line[1024];
-  unsigned address = 0;
-  snprintf(path, sizeof(path), "%s/%s", folder, listing);
-  FILE *file = fopen(path, "r");
-  while (file && fgets(line, sizeof(line), file)) {
-    unsigned number;
-    char found[256];
-    if (sscanf(line, "%4X : %255s", &number, found) == 2 &&
-        strcmp(found, name) == 0) {
-      address = number;
-    }
-  }
-  if (file) {
-    fclose(file);
-  }
-  if (!address) {
-    printf("%s is not in %s\n", name, path);
-    exit(1);
-  }
-  return address;
-}
-
 static uint8_t *ram(uint16_t addr) {
   return addr < 0xE000 ? &p08.main_ram[addr - 0x2000]
                        : &p08.auto_ram[addr - 0xE000];
+}
+
+/* The top window is a dialog: FLAG_MODAL, see desk08.A08 */
+static bool modal(void) {
+  int count = *ram(at.window_count);
+  if (count == 0) {
+    return false;
+  }
+  const uint8_t *top = ram(at.window_list + (count - 1) * 2);
+  return ram(top[0] << 8 | top[1])[4] & 2;
 }
 
 /* Runs until the system has been waiting for 8 frames */
@@ -150,7 +138,7 @@ static void click(int x, int y) {
   }
 }
 
-static bool asking(void) { return *ram(at.modal) == 1; }
+static bool asking(void) { return modal(); }
 static int windows(void) { return *ram(at.window_count); }
 static int word(uint16_t address) {
   return ram(address)[0] << 8 | ram(address)[1];
@@ -164,7 +152,7 @@ static void frames(int count) {
 
 static void turn_on(P08_Model model) {
   static uint8_t rom[P08_AUTO_ROM_SIZE];
-  size_t size = load("auto.bin", rom, sizeof(rom));
+  size_t size = load("Release/AUTO.R08", rom, sizeof(rom));
   P08_init(&p08, model);
   P08_load_rom(&p08, rom, size);
   P08_insert_disk(&p08, 0, image, sizeof(image), false);
@@ -445,7 +433,7 @@ static bool on_disk(const char *path) {
   static uint8_t data[P08_DISK_SIZE];
   FS08 fs = disk();
   FS08_Entry file;
-  if (FS08_find(&fs, path, &file) != FS08_OK || file.type != FS08_TEXT ||
+  if (FS08_find(&fs, path, &file) != FS08_OK || file.type != 'T' ||
       file.size != (uint32_t)text_length) {
     return false;
   }
@@ -497,7 +485,7 @@ static void test_files(P08_Model model) {
     FS08 fs;
     FS08_open(&fs, image, sizeof(image));
     make_text(sizes[i]);
-    FS08_write(&fs, "Read me", FS08_TEXT, (uint8_t *)text, text_length);
+    FS08_write(&fs, "Read me.T08", (uint8_t *)text, text_length);
     turn_on(model);
     open_file(2);
     settle();
@@ -512,7 +500,7 @@ static void test_files(P08_Model model) {
       type('?');
     }
     menu(0, 2); /* Save */
-    CHECK(!asking() && on_disk("Read me") && !exists("Notepad new file"));
+    CHECK(!asking() && on_disk("Read me.T08") && !exists("Notepad new.W08"));
     CHECK(same_text() && right_lines());
     if (text_length == TEXT_MAX) {
       press('x');
@@ -528,7 +516,7 @@ static void test_files(P08_Model model) {
   FS08 fs;
   static uint8_t big[TEXT_MAX];
   FS08_open(&fs, image, sizeof(image));
-  FS08_write(&fs, "Read me", FS08_TEXT, big, sizeof(big));
+  FS08_write(&fs, "Read me.T08", big, sizeof(big));
   FS08_create_folder(&fs, "Empty");
   turn_on(model);
   open_file(2);
@@ -542,18 +530,18 @@ static void test_files(P08_Model model) {
   press(P08_KEY_ESCAPE);
   fs = disk();
   FS08_Entry big_file;
-  CHECK(FS08_find(&fs, "Read me", &big_file) == FS08_OK &&
+  CHECK(FS08_find(&fs, "Read me.T08", &big_file) == FS08_OK &&
         big_file.size == sizeof(big));
   press(P08_KEY_BACKSPACE);
   text_length = text_cursor = 0;
   menu(0, 1);
   press(P08_KEY_ENTER); /* The text is not saved, that is not a problem */
-  CHECK(!pick("Desk08")); /* A program */
+  CHECK(!pick("Desk08.E08")); /* A program */
   press(P08_KEY_ESCAPE);
   menu(0, 1);
   CHECK(asking());
   press(P08_KEY_ENTER); /* Still not saved */
-  open_name("Read me"); /* The big one */
+  open_name("Read me.T08"); /* The big one */
   CHECK(asking());
   press(P08_KEY_ESCAPE);
   CHECK(!asking() && word(at.length) == 0);
@@ -564,34 +552,34 @@ static void test_files(P08_Model model) {
   type('b');
   menu(0, 2); /* It has no name yet */
   CHECK(asking());
-  save_name("My text");
-  CHECK(!asking() && on_disk("My text"));
+  save_name("My text.T08");
+  CHECK(!asking() && on_disk("My text.T08"));
   type('c');
   quit_editor();
   CHECK(asking()); /* It would be lost */
   press(P08_KEY_ESCAPE);
   CHECK(!asking() && same_text());
   menu(0, 3);
-  save_name("Read me");
+  save_name("Read me.T08");
   CHECK(asking()); /* Replace? No. */
   press(P08_KEY_ESCAPE);
   fs = disk();
   FS08_Entry file;
-  FS08_find(&fs, "Read me", &file);
+  FS08_find(&fs, "Read me.T08", &file);
   CHECK(file.size == TEXT_MAX);
   menu(0, 3);
-  save_name("Read me");
+  save_name("Read me.T08");
   press(P08_KEY_ENTER);
-  CHECK(!asking() && on_disk("Read me") && exists("My text"));
+  CHECK(!asking() && on_disk("Read me.T08") && exists("My text.T08"));
   menu(0, 3);
   save_name("a/b");
   CHECK(asking()); /* Not a name */
   press(P08_KEY_ESCAPE);
   menu(0, 3);
-  save_name("Empty");
-  CHECK(asking() && exists("Empty")); /* The folder is not replaced */
+  save_name("12345678901234567");
+  CHECK(asking() && exists("Empty")); /* Too long with .T08 */
   press(P08_KEY_ESCAPE);
-  CHECK(!exists("Notepad new file") && same_text());
+  CHECK(!exists("Notepad new.W08") && same_text());
 
   /* New, without saving */
   type('d');
@@ -603,9 +591,9 @@ static void test_files(P08_Model model) {
   /* The disk is full: the old file stays */
   fs = disk();
   static uint8_t filler[P08_DISK_SIZE];
-  FS08_write(&fs, "Filler", FS08_DATA, filler, FS08_free_space(&fs));
+  FS08_write(&fs, "Filler.W08", filler, FS08_free_space(&fs));
   menu(0, 1);
-  open_name("Read me");
+  open_name("Read me.T08");
   text_length = 3;
   text_cursor = 0;
   memcpy(text, "Abc", 3);
@@ -614,7 +602,7 @@ static void test_files(P08_Model model) {
   menu(0, 2);
   CHECK(asking());
   press(P08_KEY_ESCAPE);
-  CHECK(!on_disk("Read me") && exists("Read me") && same_text());
+  CHECK(!on_disk("Read me.T08") && exists("Read me.T08") && same_text());
   fs = disk();
   CHECK(FS08_check(&fs, report) == 0);
   memcpy(image, original, sizeof(image));
@@ -834,7 +822,7 @@ static void test_settings(P08_Model model) {
   settle();
   CHECK(*vram_byte == before && p08.g160.pal4a == palette);
   CHECK(p08.setup[16] == 0);
-  CHECK(*ram(0xFCC9) == 30);
+  CHECK(*ram(DOUBLE_CLICK) == 30);
 
   /* Saved, also after it was turned off */
   turn_on(model);
@@ -850,12 +838,12 @@ static void test_settings(P08_Model model) {
   settle();
   CHECK(p08.setup[16] == 0xD8);
   uint8_t after = *vram_byte;
-  uint8_t speed = *ram(0xFCC9);
+  uint8_t speed = *ram(DOUBLE_CLICK);
   CHECK(speed == 18);
   P08_power_cycle(&p08);
   frames(400);
   settle();
-  CHECK(*vram_byte == after && *ram(0xFCC9) == speed);
+  CHECK(*vram_byte == after && *ram(DOUBLE_CLICK) == speed);
   CHECK(model == P08_MODEL_1 ? after != before : p08.g160.pal4a == 2);
 
   /* Without sound, it is kept too */
@@ -904,14 +892,14 @@ static void test_settings(P08_Model model) {
   settle();
   settle();
   CHECK(A040_read_reg(&p08.a040, A040_VOLUME) == 15);
-  CHECK(*ram(0xFCC9) == 18);
+  CHECK(*ram(DOUBLE_CLICK) == 18);
 
   /* A damaged setting is not used */
   p08.setup[17]++;
   P08_power_cycle(&p08);
   frames(400);
   settle();
-  CHECK(*vram_byte == before && *ram(0xFCC9) == 30);
+  CHECK(*vram_byte == before && *ram(DOUBLE_CLICK) == 30);
   CHECK(model == P08_MODEL_1 || p08.g160.pal4a == 1);
 }
 
@@ -924,25 +912,25 @@ int main(int argc, char *argv[]) {
   P08_Model model = atoi(argv[2]);
   int part = atoi(argv[3]);
   srand(argc > 4 ? atoi(argv[4]) : 8);
-  load("desk08_desktop.img", image, sizeof(image));
-  at.wait_event = find("desk08_kernel.lst", "wait_event");
-  at.wait_end = find("desk08_kernel.lst", "window_hit");
-  at.pointer_busy = find("desk08_kernel.lst", "pointer_busy");
-  at.modal = 0xF7F3; /* See desk08.asm */
-  at.window_count = find("desk08_kernel.lst", "window_count");
-  at.pick_entries = find("notepad.lst", "pick_memory");
-  at.pick_count = find("notepad.lst", "pick_count");
-  at.pick_selected = find("notepad.lst", "pick_selected");
-  at.length = find("notepad.lst", "length");
-  at.cursor = find("notepad.lst", "cursor");
-  at.gap = find("notepad.lst", "gap");
-  at.starts = find("notepad.lst", "starts");
-  at.shown = find("notepad.lst", "shown");
-  at.playing = find("snake.lst", "playing");
-  at.score = find("snake.lst", "score");
-  at.head = find("snake.lst", "head");
-  at.tail = find("snake.lst", "tail");
-  at.snake_direction = find("snake.lst", "direction");
+  load("Tests/Desktop.K08", image, sizeof(image));
+  at.wait_event = ADDRESS(desk08_kernel, wait_event);
+  at.wait_end = ADDRESS(desk08_kernel, window_hit);
+  at.pointer_busy = ADDRESS(desk08_kernel, pointer_busy);
+  at.window_count = ADDRESS(desk08_kernel, window_count);
+  at.window_list = ADDRESS(desk08_kernel, window_list);
+  at.pick_entries = ADDRESS(notepad, pick_memory);
+  at.pick_count = ADDRESS(notepad, pick_count);
+  at.pick_selected = ADDRESS(notepad, pick_selected);
+  at.length = ADDRESS(notepad, length);
+  at.cursor = ADDRESS(notepad, cursor);
+  at.gap = ADDRESS(notepad, gap);
+  at.starts = ADDRESS(notepad, starts);
+  at.shown = ADDRESS(notepad, shown);
+  at.playing = ADDRESS(snake, playing);
+  at.score = ADDRESS(snake, score);
+  at.head = ADDRESS(snake, head);
+  at.tail = ADDRESS(snake, tail);
+  at.snake_direction = ADDRESS(snake, direction);
 
   if (part == 1) {
     test_typing(model, 2500);

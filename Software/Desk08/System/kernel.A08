@@ -1,0 +1,70 @@
+; Desk08 - The system: drawing, windows, menus and events. The modules are at the end.
+;
+; This is a program for DOS08, it loads it to $2000. See Desk08.txt for the
+; memory map.
+
+.INC "../../API/desk08.A08"
+.INC "shell.A08"
+
+FONT_COLOUR = HIGH_RAM ; Bank 0, model 2 only
+KEEP_BANK   = 1        ; What is under a menu, model 2 only
+KEEP_START  = $4B00    ; The same on model 1, until APP_START
+FONT_START  = $4780    ; Has to be in the middle of a page
+MOVED_BYTES = 126
+
+.MAC INTERRUPTS_OFF
+  LDI X, $80
+  SIR X
+.CAM
+
+.MAC INTERRUPTS_ON
+  LDI X, 0
+  SIR X
+.CAM
+
+.ORG MAIN_RAM
+
+; The header of DOS programs: 32K main memory, 0K high memory
+  .DEF TYPE_PROGRAM, VERSION_DOS08, 32, 0, 0, 0, 0, 0
+
+kernel:
+  LDI O, 0
+  LDI X, $80
+  SIR X
+  LDI S, STACK >> 8
+  LDI T, STACK & $FF
+
+  GOTO kernel_start
+
+; Drivers
+.INC "Drivers/Video/video.A08"
+.INC "Drivers/Video/picture.A08"
+.INC "Drivers/pointer.A08"
+.INC "Drivers/mouse.A08"
+.INC "Drivers/sound.A08"
+
+; The system. The drivers change their own instructions, so this is only after them.
+.OPT ; A shorter program
+.INC "programs.A08"
+.INC "Windows/window.A08"
+.INC "Windows/move.A08"
+.INC "Windows/controls.A08"
+.INC "Windows/focus.A08"
+.INC "Windows/menu.A08"
+.INC "Windows/event.A08"
+.INC "Windows/dialog.A08"
+.INC "services.A08"
+
+; New services can use the memory from here to the font
+code_end:
+.ORG FONT_START
+.INC "Drivers/Video/font.A08"
+font_end:
+kernel_end:
+
+; This is only needed once. It is at the place where menus keep the picture under
+; them, so it can be overwritten.
+.ORG KEEP_START
+.INC "Start/start.A08"
+
+.INC "memory.A08"

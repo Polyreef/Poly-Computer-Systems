@@ -1,0 +1,274 @@
+; Cards - Drawing
+
+draw: ; The system also calls it
+  LOAD X, open
+  LOAD Y, drawn_open
+  IFSAME X, Y, @same
+  STORE drawn_open, X
+  BOX 1, 0, LINE_BYTES, STATUS_TOP
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+@same:
+  LOAD X, open
+  IFNZ X, draw_card
+
+  CALL type_clear ; The names of the fields
+  PUT type_style, BOLD
+  LDI X, 0
+@name:
+  STORE column, X
+  LOAD Y, first_field
+  ADD X, Y
+  LOAD Y, fields
+  IFLESS X, Y, @has_name
+  GOTO @names_end
+@has_name:
+  CALL name_to_probe
+  CALL go_to_column
+  TEXT probe
+  CALL type_text
+  LOAD X, column
+  ADI X, 1
+  IFLT X, LIST_FIELDS, @name
+@names_end:
+  LDI Z, 0 ; A line under them
+  LDI X, $FF
+@line:
+  SET line_bits + (ROW_HEIGHT - 1) * LINE_BYTES, Z, X
+  ADI Z, 1
+  IFLT Z, LINE_BYTES, @line
+  LOAD X, cur_field ; The current one is inverted
+  LOAD Y, first_field
+  SUB X, Y
+  STORE column, X
+  CALL go_to_column
+  PUT type_height, ROW_HEIGHT
+  LOAD Y, type_col
+  ADI Y, LIST_WIDTH
+  IFLT Y, LINE_BYTES, @invert
+  LDI Y, LINE_BYTES
+@invert:
+  LDI Z, 0
+  CALL type_invert
+  LDI X, ROW_HEIGHT
+  LDI Y, HEADER_TOP
+  CALL type_show
+
+  LOAD X, top
+@row:
+  PSH X
+  CALL draw_row
+  POP X
+  ADI X, 1
+  LOAD Y, top
+  ADI Y, LIST_ROWS
+  IFSAME X, Y, @end
+  GOTO @row
+@end:
+
+; The line at the bottom
+draw_status:
+  CALL type_clear
+  PUT type_style, 0
+  LOAD X, shown_count
+  IFEQ X, 0, @none
+  TEXT text_card
+  CALL type_text
+  LOAD X, cur
+  ADI X, 1
+  CALL type_number
+  TEXT text_of
+  CALL type_text
+  LOAD X, shown_count
+  CALL type_number
+  GOTO @found
+@none:
+  TEXT text_none
+  CALL type_text
+@found:
+  LOAD X, needle
+  IFEQ X, 0, @show
+  PUT type_col, 18
+  PUT type_bit, 0
+  TEXT text_found
+  CALL type_text
+  TEXT needle
+  CALL type_text
+@show:
+  LDI X, FONT_ROWS
+  LDI Y, STATUS_TOP
+  GOTO type_show
+
+; type_col = start of the column
+go_to_column:
+  LOAD X, column
+  LDI Y, 0
+@next:
+  IFEQ X, 0, @end
+  ADI Y, LIST_WIDTH
+  SUI X, 1
+  GOTO @next
+@end:
+  STORE type_col, Y
+  PUT type_bit, 0
+  RTS
+
+; Draws the card at place X of the list
+draw_row:
+  STORE row, X
+  CALL type_clear
+  PUT type_style, 0
+  LOAD X, row
+  LOAD Y, shown_count
+  IFLESS X, Y, @card
+  GOTO @show
+@card:
+  LDI X, 0
+@field:
+  STORE column, X
+  LOAD Y, first_field
+  ADD X, Y
+  LOAD Y, fields
+  IFLESS X, Y, @value
+  GOTO @fields_end
+@value:
+  STORE field, X
+  LOAD X, row
+  CALL page_of
+  LOAD X, field
+  CALL get_value
+  CALL go_to_column
+  LOAD Y, type_col
+  ADI Y, LIST_WIDTH - 2 ; The next letter has to start before it
+  STORE limit, Y
+  CALL draw_edit
+  LOAD X, column
+  ADI X, 1
+  IFLT X, LIST_FIELDS, @field
+@fields_end:
+  LOAD X, row
+  LOAD Y, cur
+  EOR X, Y
+  IFNZ X, @show
+  STORE type_col, X
+  STORE type_bit, X
+  PUT type_height, ROW_HEIGHT
+  LDI Y, LINE_BYTES
+  LDI Z, 0
+  CALL type_invert
+@show:
+  LOAD X, row
+  LOAD Y, top
+  SUB X, Y
+  LDI Y, LIST_TOP
+@place:
+  IFEQ X, 0, @found
+  ADI Y, ROW_HEIGHT
+  SUI X, 1
+  GOTO @place
+@found:
+  LDI X, ROW_HEIGHT
+  GOTO type_show
+
+; Draws the letters of edit that start before limit
+draw_edit:
+  LDI Z, 0
+@next:
+  GET X, edit, Z
+  IFEQ X, 0, @end
+  PSH X
+  LOAD X, type_col
+  LOAD Y, limit
+  IFLESS X, Y, @fits
+  POP X
+@end:
+  RTS
+@fits:
+  POP X
+  PSH Z
+  CALL type_char
+  POP Z
+  ADI Z, 1
+  GOTO @next
+
+draw_card:
+  LDI X, 0
+@next:
+  PSH X
+  CALL draw_card_field
+  POP X
+  ADI X, 1
+  IFLT X, MAX_FIELDS, @next
+  CALL edit_again
+  GOTO draw_status
+
+; Draws field X of the card, with its name
+draw_card_field:
+  STORE field, X
+  CALL render_card_field
+  LOAD X, field ; The cursor
+  LOAD Y, cur_field
+  EOR X, Y
+  IFNZ X, @show
+  STORE type_bit, X
+  PUT type_col, CARD_COL
+  LDI Z, 0
+@measure:
+  LOAD X, edit_at
+  IFSAME X, Z, @cursor
+  GET X, edit, Z
+  PSH Z
+  CALL type_width
+  CALL type_move
+  POP Z
+  ADI Z, 1
+  GOTO @measure
+@cursor:
+  LDI X, FONT_ROWS + 1
+  TEXT cursor_glyph
+  CALL type_blit
+@show:
+  LOAD X, field
+  LDI Y, CARD_TOP
+@place:
+  IFEQ X, 0, @found
+  ADI Y, CARD_HEIGHT
+  SUI X, 1
+  GOTO @place
+@found:
+  LDI X, CARD_HEIGHT - 2 ; line_bits has 18 rows
+  GOTO type_show
+
+; line_bits = field of the current card, or nothing if there are not so many
+render_card_field:
+  CALL type_clear
+  LOAD X, field
+  LOAD Y, fields
+  IFLESS X, Y, @visible
+  RTS
+@visible:
+  CALL name_to_probe
+  PUT type_style, BOLD
+  TEXT probe
+  CALL type_text
+  LOAD X, cur
+  CALL page_of
+  LOAD X, field
+  CALL get_value
+  PUT type_style, 0
+  PUT type_col, CARD_COL
+  PUT type_bit, 0
+  PUT limit, LINE_BYTES
+  CALL draw_edit
+  LOAD X, printing
+  IFNZ X, @end
+  LDI Z, CARD_COL ; Dots under it
+  LDI X, $55
+@dots:
+  SET line_bits + ROW_HEIGHT * LINE_BYTES, Z, X
+  ADI Z, 1
+  IFLT Z, LINE_BYTES, @dots
+@end:
+  RTS
+
+cursor_glyph: .DEF $80, $80, $80, $80, $80, $80, $80, $80, $80, $80

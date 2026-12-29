@@ -19,6 +19,7 @@
 - test
 +-------------+---------------------------------------------------------------*/
 
+#include "addresses.h"
 #include "fs08.h"
 #include "p08.h"
 
@@ -210,35 +211,10 @@ static void insert(int drive, const char *name) {
   P08_insert_disk(&p08, drive, buffer, P08_DISK_SIZE, false);
 }
 
-/* Finds the address of a name in a listing */
-static uint16_t find(const char *listing, const char *name) {
-  char path[1024];
-  char line[1024];
-  unsigned address = 0;
-  snprintf(path, sizeof(path), "%s/%s", folder, listing);
-  FILE *file = fopen(path, "r");
-  while (file && fgets(line, sizeof(line), file)) {
-    unsigned number;
-    char found[256];
-    if (sscanf(line, "%4X : %255s", &number, found) == 2 &&
-        strcmp(found, name) == 0) {
-      address = number;
-    }
-  }
-  if (file) {
-    fclose(file);
-  }
-  if (!address) {
-    printf("%s is not in %s\n", name, path);
-    exit(1);
-  }
-  return address;
-}
-
 /*---------------------------------- Desk08 ----------------------------------*/
 
 static struct {
-  uint16_t wait_event, wait_end, pointer_busy, window_count;
+  uint16_t wait_event, wait_end, pointer_busy, window_count, window_list;
   uint16_t app_count, selected, pane;
   uint16_t shown, length, cursor, gap;
 } at;
@@ -246,6 +222,16 @@ static struct {
 static uint8_t *ram(uint16_t addr) {
   return addr < 0xE000 ? &p08.main_ram[addr - 0x2000]
                        : &p08.auto_ram[addr - 0xE000];
+}
+
+/* The top window is a dialog: FLAG_MODAL, see desk08.A08 */
+static bool modal(void) {
+  int count = *ram(at.window_count);
+  if (count == 0) {
+    return false;
+  }
+  const uint8_t *top = ram(at.window_list + (count - 1) * 2);
+  return ram(top[0] << 8 | top[1])[4] & 2;
 }
 
 static int word(uint16_t addr) { return ram(addr)[0] << 8 | ram(addr)[1]; }
@@ -288,7 +274,7 @@ static void click(int x, int y) {
   }
 }
 
-static bool asking(void) { return *ram(0xF7F3) == 1; }
+static bool asking(void) { return modal(); }
 static int windows(void) { return *ram(at.window_count); }
 static int apps(void) { return *ram(at.app_count); }
 static const char *app_name(int i) { return (char *)ram(0x7000 + i * 32); }
@@ -321,7 +307,7 @@ static bool select_name(const char *name) {
 
 static bool desktop(void) { /* It is waiting, with its icons */
   return settle() && windows() == 0 && !asking() && apps() >= 3 &&
-         strcmp(app_name(0), "Files") == 0;
+         strcmp(app_name(0), "Files.G08") == 0;
 }
 
 static bool open_app(const char *name) {
@@ -343,22 +329,22 @@ static uint8_t dos_hard[P08_HARD_SIZE];
 
 static void start(P08_Model model, const uint8_t *drive_c, const char *floppy) {
   static uint8_t rom[P08_AUTO_ROM_SIZE];
-  size_t size = load("auto.bin", rom, sizeof(rom));
+  size_t size = load("Release/AUTO.R08", rom, sizeof(rom));
   P08_init(&p08, model);
   P08_load_rom(&p08, rom, size);
   P08_insert_disk(&p08, 2, drive_c, P08_HARD_SIZE, false);
   P08_set_mouse(&p08, 319, 199, 0);
-  CHECK(wait_for("DOS08 version 1"));
+  CHECK(wait_for("DOS08 version 1.0"));
   CHECK(wait_prompt());
   if (floppy) {
     insert(0, floppy);
   }
 }
 
-static void add(FS08 *fs, const char *path, uint8_t type, const char *file) {
+static void add(FS08 *fs, const char *path, const char *file) {
   static uint8_t data[40000];
   size_t size = load(file, data, sizeof(data));
-  if (FS08_write(fs, path, type, data, size) != FS08_OK) {
+  if (FS08_write(fs, path, data, size) != FS08_OK) {
     printf("Cannot add %s\n", path);
     exit(1);
   }
@@ -369,11 +355,11 @@ static void make_hard_drive(void) {
   static uint8_t boot[8192];
   FS08_format(dos_hard, sizeof(dos_hard), "Hard drive");
   FS08_open(&fs, dos_hard, sizeof(dos_hard));
-  FS08_install_boot(&fs, boot, load("dos08_boot.bin", boot, sizeof(boot)));
+  FS08_install_boot(&fs, boot, load("Programs/DOS08/Boot.O08", boot, sizeof(boot)));
   FS08_create_folder(&fs, "DOS");
-  add(&fs, "DOS/Command", FS08_PROGRAM, "dos08_command.bin");
-  add(&fs, "DOS/Edit", FS08_PROGRAM, "dos08_edit.bin");
-  add(&fs, "Mine", FS08_DATA, "auto.bin");
+  add(&fs, "DOS/Command.E08", "Programs/DOS08/Command.E08");
+  add(&fs, "DOS/Edit.E08", "Programs/DOS08/Edit.E08");
+  add(&fs, "Mine.R08", "Release/AUTO.R08");
 }
 
 static bool text_is(int drive, const char *path, const char *text) {
@@ -407,11 +393,11 @@ static void finish_setup(bool with_computer) {
 }
 
 static const char *const parts[] = {
-    "Desk08/Desk08",           "Desk08/System/Desktop",
-    "Desk08/Apps/Files",       "Desk08/Apps/Settings",
-    "Desk08/Apps/Notepad",     "Desk08/Apps/Paint",
-    "Desk08/Apps/Calculator",  "Desk08/Documents/Welcome",
-    "Desk08/Documents/Picture"};
+    "Desk08/Desk08.E08",           "Desk08/System/Desktop.G08",
+    "Desk08/Apps/Files.G08",       "Desk08/Apps/Settings.G08",
+    "Desk08/Apps/Notepad.G08",     "Desk08/Apps/Paint.G08",
+    "Desk08/Apps/Calculator.G08",  "Desk08/Documents/Welcome.T08",
+    "Desk08/Documents/Picture.I08"};
 
 /* Bits: which parts are there, and the same as on the floppy */
 static int installed(void) {
@@ -427,29 +413,43 @@ static void test_setup(P08_Model model) {
   static uint8_t empty[P08_HARD_SIZE];
   static uint8_t floppy[P08_DISK_SIZE];
   FS08 fs;
-  load("dos08.img", floppy, sizeof(floppy));
+  load("Release/Disks/DOS08.K08", floppy, sizeof(floppy));
   FS08_open(&fs, floppy, sizeof(floppy));
-  FS08_delete(&fs, "Startup");
+  FS08_delete(&fs, "Startup.B08");
   static uint8_t rom[P08_AUTO_ROM_SIZE];
-  size_t size = load("auto.bin", rom, sizeof(rom));
+  size_t size = load("Release/AUTO.R08", rom, sizeof(rom));
   P08_init(&p08, model);
   P08_load_rom(&p08, rom, size);
   P08_insert_disk(&p08, 0, floppy, sizeof(floppy), false);
   P08_insert_disk(&p08, 2, empty, sizeof(empty), false);
-  insert(1, "desk08.img");
+  insert(1, "Release/Disks/Desk08.K08");
   CHECK(wait_prompt());
   type("b:install\n");
   CHECK(wait_for("Welcome to Desk08!"));
   key('\n');
-  CHECK(wait_for("Desk08 needs DOS08 on the hard drive."));
+  CHECK(wait_for("Desk08 needs DOS08 1.0 on the hard drive."));
   key(P08_KEY_ESCAPE);
   CHECK(wait_prompt());
 
+  /* The same with a DOS that does not have DOS_VERSION: as an unused service */
+  start(model, dos_hard, "Release/Disks/Desk08.K08");
+  memcpy(ram(0xFE00 + 0x1C * 2), ram(0xFE00 + 0x1D * 2), 2);
+  type("a:install\n");
+  CHECK(wait_for("Welcome to Desk08!"));
+  key('\n');
+  CHECK(wait_for("needs DOS08 1.0"));
+  key(P08_KEY_ESCAPE);
+  CHECK(wait_prompt());
+  type("cls\na:\\desk08\\desk08\n");
+  CHECK(wait_for("Desk08 needs DOS08 1.0."));
+  key(' ');
+  CHECK(wait_prompt());
+
   /* An app does not run in DOS */
-  SHOWS("b:\\desk08\\apps\\files", "This is an app for Desk08");
+  SHOWS("a:\\desk08\\apps\\files", "This is an app for Desk08");
 
   /* Complete, then it is started */
-  start(model, dos_hard, "desk08.img");
+  start(model, dos_hard, "Release/Disks/Desk08.K08");
   type("a:install\n");
   CHECK(wait_for("Welcome to Desk08!"));
   key(P08_KEY_ESCAPE);
@@ -461,8 +461,8 @@ static void test_setup(P08_Model model) {
   key('\n');
   CHECK(memcmp(p08.drives[2].data, dos_hard, P08_HARD_SIZE) == 0);
   finish_setup(false);
-  CHECK(installed() == 0x1FF && no_damage() && !exists(2, "Startup"));
-  CHECK(same(0, "Desk08/Desk08", 2, "Desk08/Desk08"));
+  CHECK(installed() == 0x1FF && no_damage() && !exists(2, "Startup.B08"));
+  CHECK(same(0, "Desk08/Desk08.E08", 2, "Desk08/Desk08.E08"));
   key('\n');
   frames(200);
   CHECK(desktop() && apps() == 5);
@@ -476,8 +476,8 @@ static void test_custom(P08_Model model) {
   FS08 fs;
   memcpy(with_startup, dos_hard, sizeof(dos_hard));
   FS08_open(&fs, with_startup, sizeof(with_startup));
-  FS08_write(&fs, "Startup", FS08_TEXT, (const uint8_t *)"ECHO Hello", 10);
-  start(model, with_startup, "desk08.img");
+  FS08_write(&fs, "Startup.B08", (const uint8_t *)"ECHO Hello", 10);
+  start(model, with_startup, "Release/Disks/Desk08.K08");
   type("a:install\n");
   CHECK(wait_for("Welcome to Desk08!"));
   key('\n');
@@ -495,7 +495,7 @@ static void test_custom(P08_Model model) {
   key('\n');
   finish_setup(true);
   CHECK(installed() == 0x05F && no_damage());
-  CHECK(text_is(2, "Startup", "ECHO Hello\nDESK08\n"));
+  CHECK(text_is(2, "Startup.B08", "ECHO Hello\nDESK08\n"));
   key(P08_KEY_DOWN);
   key('\n');
   CHECK(wait_prompt());
@@ -509,11 +509,10 @@ static void test_custom(P08_Model model) {
   quit_to_dos();
   CHECK(wait_prompt());
   fs = disk(2);
-  FS08_write(&fs, "Desk08/System/Desktop", FS08_PROGRAM, dos_hard, 3000);
-  FS08_write(&fs, "Desk08/Documents/Letter", FS08_TEXT,
-             (const uint8_t *)"Hello", 5);
-  add(&fs, "Desk08/Apps/Snake", FS08_PROGRAM, "snake.bin");
-  insert(0, "desk08.img");
+  FS08_write(&fs, "Desk08/System/Desktop.G08", dos_hard, 3000);
+  FS08_write(&fs, "Desk08/Documents/Letter.T08", (const uint8_t *)"Hello", 5);
+  add(&fs, "Desk08/Apps/Snake.G08", "Programs/Desk08/Snake.G08");
+  insert(0, "Release/Disks/Desk08.K08");
   type("a:install\n");
   CHECK(wait_for("Welcome to Desk08!"));
   key('\n');
@@ -521,9 +520,9 @@ static void test_custom(P08_Model model) {
   key('\n');
   finish_setup(false);
   CHECK(installed() == 0x05F && no_damage());
-  CHECK(text_is(2, "Desk08/Documents/Letter", "Hello"));
-  CHECK(text_is(2, "Startup", "ECHO Hello\n") &&
-        exists(2, "Desk08/Apps/Snake"));
+  CHECK(text_is(2, "Desk08/Documents/Letter.T08", "Hello"));
+  CHECK(text_is(2, "Startup.B08", "ECHO Hello\n") &&
+        exists(2, "Desk08/Apps/Snake.G08"));
 
   /* Removing it, the letter stays */
   key(P08_KEY_DOWN);
@@ -537,23 +536,23 @@ static void test_custom(P08_Model model) {
   key('\n');
   CHECK(wait_for("Setup will remove Desk08"));
   key('\n'); /* No */
-  CHECK(wait_for("Desk08 is already") && exists(2, "Desk08/Desk08"));
+  CHECK(wait_for("Desk08 is already") && exists(2, "Desk08/Desk08.E08"));
   key(P08_KEY_UP);
   key('\n');
   CHECK(wait_for("Setup will remove Desk08"));
   key(P08_KEY_DOWN);
   key('\n');
-  CHECK(wait_for("Desk08 is removed.") && on_screen("Your files are still"));
-  CHECK(!exists(2, "Desk08/Desk08") && !exists(2, "Desk08/Apps") &&
-        !exists(2, "Desk08/System") && exists(2, "Desk08/Documents/Letter"));
-  CHECK(exists(2, "Mine") && exists(2, "DOS/Command") && no_damage());
+  CHECK(wait_for("Desk08 is removed.") && wait_for("Your files are still"));
+  CHECK(!exists(2, "Desk08/Desk08.E08") && !exists(2, "Desk08/Apps") &&
+        !exists(2, "Desk08/System") && exists(2, "Desk08/Documents/Letter.T08"));
+  CHECK(exists(2, "Mine.R08") && exists(2, "DOS/Command.E08") && no_damage());
   key('\n');
   CHECK(wait_prompt());
 
   /* The hard drive is full */
   fs = disk(2);
   static uint8_t filler[P08_HARD_SIZE];
-  FS08_write(&fs, "Filler", FS08_DATA, filler, FS08_free_space(&fs) - 40000);
+  FS08_write(&fs, "Filler.W08", filler, FS08_free_space(&fs) - 40000);
   type("a:install\n");
   CHECK(wait_for("Welcome to Desk08!"));
   key('\n');
@@ -563,17 +562,16 @@ static void test_custom(P08_Model model) {
   key('\n');
   CHECK(wait_for("There is not enough space"));
   key(P08_KEY_ESCAPE);
-  CHECK(wait_prompt() && !exists(2, "Desk08/Desk08") && no_damage());
+  CHECK(wait_prompt() && !exists(2, "Desk08/Desk08.E08") && no_damage());
 }
 
 /* The power goes out during an upgrade */
 static void test_power(P08_Model model, const uint8_t *drive) {
   static P08 before;
   static uint8_t after[P08_HARD_SIZE];
-  start(model, drive, "desk08.img");
+  start(model, drive, "Release/Disks/Desk08.K08");
   FS08 fs = disk(2);
-  FS08_write(&fs, "Desk08/Documents/Letter", FS08_TEXT,
-             (const uint8_t *)"Hello", 5);
+  FS08_write(&fs, "Desk08/Documents/Letter.T08", (const uint8_t *)"Hello", 5);
   type("a:install\n");
   CHECK(wait_for("Welcome to Desk08!"));
   key('\n');
@@ -594,11 +592,11 @@ static void test_power(P08_Model model, const uint8_t *drive) {
     P08_press_key(&p08, '\n');
     frames(rand() % length);
     fs = disk(2);
-    bad += !text_is(2, "Desk08/Documents/Letter", "Hello") ||
-           !exists(2, "DOS/Command");
+    bad += !text_is(2, "Desk08/Documents/Letter.T08", "Hello") ||
+           !exists(2, "DOS/Command.E08");
     memcpy(after, p08.drives[2].data, sizeof(after));
     if (i % 6 == 0) { /* Setup can be started again */
-      start(model, after, "desk08.img");
+      start(model, after, "Release/Disks/Desk08.K08");
       type("a:install\n");
       CHECK(wait_for("Welcome to Desk08!"));
       key('\n');
@@ -683,7 +681,7 @@ static void test_desktop(P08_Model model, const uint8_t *drive) {
   CHECK(select_name("Documents"));
   press('\n');
   CHECK(strcmp((char *)ram(0x7A10), "C: Documents") == 0);
-  CHECK(select_name("Picture"));
+  CHECK(select_name("Picture.I08"));
   P08_press_key(&p08, '\n');
   frames(120);
   settle();
@@ -698,20 +696,26 @@ static void test_desktop(P08_Model model, const uint8_t *drive) {
   frames(60);
   CHECK(desktop());
   FS08 fs = disk(2);
-  FS08_write(&fs, "Desk08/Apps/Bad", FS08_PROGRAM, dos_hard, 100);
-  add(&fs, "Desk08/Apps/Big", FS08_PROGRAM, "calculator.bin");
+  FS08_write(&fs, "Desk08/Apps/Bad.G08", dos_hard, 100);
+  add(&fs, "Desk08/Apps/Big.G08", "Programs/Desk08/Calculator.G08");
   FS08_Entry big;
-  FS08_find(&fs, "Desk08/Apps/Big", &big);
+  FS08_find(&fs, "Desk08/Apps/Big.G08", &big);
   static uint8_t data[40000];
   FS08_read(&fs, &big, data);
   data[2] = 16; /* It needs a model 2 */
-  FS08_write(&fs, "Desk08/Apps/Big", FS08_PROGRAM, data, big.size);
+  FS08_write(&fs, "Desk08/Apps/Big.G08", data, big.size);
+  data[1] = 0x20; /* For another major version of Desk08 */
+  data[2] = 0;
+  FS08_write(&fs, "Desk08/Apps/Old.G08", data, big.size);
   menu(0, 2);
-  CHECK(desktop() && apps() == 7);
-  CHECK(open_app("Bad") && asking());
+  CHECK(desktop() && apps() == 8);
+  CHECK(open_app("Old.G08") && asking());
   press('\n');
   CHECK(desktop());
-  CHECK(open_app("Big") && asking() == (model == P08_MODEL_1));
+  CHECK(open_app("Bad.G08") && asking());
+  press('\n');
+  CHECK(desktop());
+  CHECK(open_app("Big.G08") && asking() == (model == P08_MODEL_1));
   P08_press_key(&p08, model == P08_MODEL_1 ? '\n' : P08_KEY_F1 + 9);
   frames(60);
   press(P08_KEY_ESCAPE);
@@ -721,8 +725,8 @@ static void test_desktop(P08_Model model, const uint8_t *drive) {
   fs = disk(2);
   for (int i = 0; i < 30; i++) {
     char name[40];
-    snprintf(name, sizeof(name), "Desk08/Apps/Number %d", i);
-    add(&fs, name, FS08_PROGRAM, "demo.bin");
+    snprintf(name, sizeof(name), "Desk08/Apps/Number %d.G08", i);
+    add(&fs, name, "Programs/Desk08/Demo.G08");
   }
   menu(0, 2);
   CHECK(apps() == 35 && *ram(0xF7F1) == 0);
@@ -730,7 +734,7 @@ static void test_desktop(P08_Model model, const uint8_t *drive) {
   CHECK(*ram(0xF7F1) == 15 && *ram(0xF7F2) == 15);
   press(P08_KEY_PAGE_DOWN);
   CHECK(*ram(0xF7F1) == 30);
-  CHECK(open_app("Number 29"));
+  CHECK(open_app("Number 29.G08"));
   press(P08_KEY_PAGE_DOWN);
   P08_power_cycle(&p08);
   CHECK(wait_prompt());
@@ -739,11 +743,11 @@ static void test_desktop(P08_Model model, const uint8_t *drive) {
 /* A DOS program from Files, and back */
 static void test_dos_programs(P08_Model model, const uint8_t *drive) {
   start_desk08(model, drive);
-  insert(0, "desk08_apps.img");
+  insert(0, "Release/Disks/Desk08 apps.K08");
   P08_press_key(&p08, 'a');
   frames(100);
   settle();
-  CHECK(strcmp((char *)ram(0x7C00), "Install") == 0);
+  CHECK(strcmp((char *)ram(0x7C00), "Install.E08") == 0);
   P08_press_key(&p08, '\n');
   CHECK(wait_for("Install more files for Desk08 on drive C? (Y/N)"));
   type("y");
@@ -751,7 +755,7 @@ static void test_dos_programs(P08_Model model, const uint8_t *drive) {
   type(" ");
   frames(200);
   CHECK(desktop() && apps() == 7 && no_damage());
-  CHECK(open_app("Snake"));
+  CHECK(open_app("Snake.G08"));
   press(P08_KEY_ESCAPE);
   frames(60);
   CHECK(desktop());
@@ -760,7 +764,7 @@ static void test_dos_programs(P08_Model model, const uint8_t *drive) {
   FS08 fs = disk(2);
   FS08_create_folder(&fs, "Some folder");
   FS08_create_folder(&fs, "Some folder/And one");
-  add(&fs, "Some folder/And one/My edit", FS08_PROGRAM, "dos08_edit.bin");
+  add(&fs, "Some folder/And one/My edit.E08", "Programs/DOS08/Edit.E08");
   P08_press_key(&p08, 'c');
   frames(100);
   settle();
@@ -783,7 +787,7 @@ static void test_dos_programs(P08_Model model, const uint8_t *drive) {
   CHECK(desktop());
   quit_to_dos();
   CHECK(wait_prompt() && strcmp(last_row(), "C:\\Some folder\\And one>") == 0);
-  SHOWS("ver", "DOS08 version 1");
+  SHOWS("ver", "DOS08 version 1.0");
   CHECK(no_damage());
 }
 
@@ -833,7 +837,7 @@ static void expected_text(long long value, char *text) {
 
 static void test_calculator(P08_Model model, const uint8_t *drive) {
   start_desk08(model, drive);
-  CHECK(open_app("Calculator") && shows("0"));
+  CHECK(open_app("Calculator.G08") && shows("0"));
   static const char *const examples[][2] = {
       {"C1+2\n", "3"},
       {"C0.1+0.2=", "0.3"},
@@ -949,7 +953,7 @@ static void write_input(const char *text) {
 
 static void test_notepad(P08_Model model, const uint8_t *drive) {
   start_desk08(model, drive);
-  CHECK(open_app("Notepad"));
+  CHECK(open_app("Notepad.G08"));
   calculate("One\nTwo\nThree\nFour");
   press(P08_KEY_UP);
   press(P08_KEY_UP); /* Two */
@@ -1010,16 +1014,17 @@ int main(int argc, char *argv[]) {
   folder = argv[1];
   P08_Model model = atoi(argv[2]);
   srand(argc > 4 ? atoi(argv[4]) : 8);
-  at.wait_event = find("desk08_kernel.lst", "wait_event");
-  at.wait_end = find("desk08_kernel.lst", "window_hit");
-  at.pointer_busy = find("desk08_kernel.lst", "pointer_busy");
-  at.window_count = find("desk08_kernel.lst", "window_count");
-  at.app_count = find("desktop.lst", "app_count");
-  at.pane = find("files.lst", "pane");
-  at.shown = find("calculator.lst", "shown");
-  at.length = find("notepad.lst", "length");
-  at.cursor = find("notepad.lst", "cursor");
-  at.gap = find("notepad.lst", "gap");
+  at.wait_event = ADDRESS(desk08_kernel, wait_event);
+  at.wait_end = ADDRESS(desk08_kernel, window_hit);
+  at.pointer_busy = ADDRESS(desk08_kernel, pointer_busy);
+  at.window_count = ADDRESS(desk08_kernel, window_count);
+  at.window_list = ADDRESS(desk08_kernel, window_list);
+  at.app_count = ADDRESS(desktop, app_count);
+  at.pane = ADDRESS(files, pane);
+  at.shown = ADDRESS(calculator, shown);
+  at.length = ADDRESS(notepad, length);
+  at.cursor = ADDRESS(notepad, cursor);
+  at.gap = ADDRESS(notepad, gap);
   make_hard_drive();
 
   /* The same as after a complete installation */
@@ -1029,7 +1034,7 @@ int main(int argc, char *argv[]) {
   FS08 from;
   FS08 to;
   memcpy(full, dos_hard, sizeof(full));
-  load("desk08.img", floppy, sizeof(floppy));
+  load("Release/Disks/Desk08.K08", floppy, sizeof(floppy));
   FS08_open(&from, floppy, sizeof(floppy));
   FS08_open(&to, full, sizeof(full));
   FS08_create_folder(&to, "Desk08");
@@ -1041,7 +1046,7 @@ int main(int argc, char *argv[]) {
     FS08_Entry file;
     FS08_find(&from, parts[order[i]], &file);
     FS08_read(&from, &file, data);
-    FS08_write(&to, parts[order[i]], file.type, data, file.size);
+    FS08_write(&to, parts[order[i]], data, file.size);
   }
 
   switch (atoi(argv[3])) {

@@ -6,7 +6,7 @@ DOS08 - The operating system of the Poly P08
 
 Installing it on the hard drive:
 
-    Start the computer with the disk of DOS08 (build/P08/dos08.img). Setup
+    Start the computer with the disk of DOS08 (DOS08.K08). Setup
     starts by itself, and finds out what is on the hard drive:
 
     +------------------+-----------------------------------------------------+
@@ -31,7 +31,7 @@ Installing it on the hard drive:
 Commands:
 
     +------------------+-----------------------------------------------------+
-    | DIR [path]       | Shows the files: DIR, DIR B:, DIR GAMES\S*          |
+    | DIR [path]       | Shows the files: DIR, DIR B:, DIR GAMES\*.T08       |
     | CD [folder]      | Changes the current folder, or shows it             |
     | A: B: C:         | Changes the current drive                           |
     | TYPE file        | Shows a text                                        |
@@ -60,20 +60,21 @@ Commands:
     EDIT, FORMAT and SYS are programs in the folder DOS, the others are in the
     command line itself.
 
-    The size of the letters does not matter. "*" at the end of a name means
-    any characters. Names with spaces need "": TYPE "READ ME". In a path, \
+    The size of the letters does not matter. "*" in a name means any
+    characters. Names with spaces need "": TYPE "READ ME.T08". In a path, \
     and / are the same, and .. is the folder above. Each drive has its own
     current folder: DIR B: shows that one.
 
-    A command can be 60 characters long, a path 56, and a list has the first
+    A command can be 60 characters long, a line of a batch file 80, its
+    arguments 60, a path 56, and a list has the first
     192 files of a folder.
 
 EDIT:
 
-    EDIT NOTES opens the text NOTES, or starts a new one with that name. The
+    EDIT NOTES opens the text Notes.T08, or starts a new one with that name. The
     limit is 24K. It can write batch files too, for example Startup:
 
-        EDIT C:\STARTUP
+        EDIT C:\STARTUP.B08
 
     +------------------+-----------------------------------------------------+
     | F2               | Saves the text                                      |
@@ -88,7 +89,7 @@ EDIT:
     +------------------+-----------------------------------------------------+
 
     Long lines are divided between words, but only on the screen. In a batch
-    file, a command can be 60 characters long. Characters that the font does
+    file, a command can be 80 characters long. Characters that the font does
     not have are shown as "?", they stay in the text.
 
     The text is saved with another name first, so the old one is not lost if
@@ -97,17 +98,18 @@ EDIT:
 Starting programs:
 
     The name of a program starts it, and what is written after it are the
-    arguments. DOS looks for it in this order:
+    arguments. The extension is not needed: a program (.E08) is the first one,
+    then a batch file (.B08). DOS looks for them in this order:
 
         1. The current folder, or the folder in the path
         2. The folder DOS
         3. The folder with the same name in the main folder of the current
-           drive, then of the drive of DOS. GAME is C:\Game\Game.
+           drive, then of the drive of DOS. GAME is C:\Game\Game.E08.
 
-    A text with commands is a batch file, its name starts it too. A line that
-    starts with @ is not shown. A batch file can start another one, but does
-    not continue after that. If there is a batch file with the name Startup in
-    the main folder, DOS starts it first.
+    A text with commands is a batch file (.B08), its name starts it too. A line
+    that starts with @ is not shown. A batch file can start another one, but does
+    not continue after that. If there is a batch file with the name Startup.B08
+    in the main folder, DOS starts it first.
 
     If a program needs more memory than the computer has, it does not start:
     "Not enough memory". Apps of Desk08 only run in Desk08, see Desk08.txt.
@@ -122,22 +124,22 @@ Installing programs:
     It copies the folders on its disk to drive C, or to another one: INSTALL
     B:. Old files with the same names are replaced, the others stay.
 
-    To make a disk like this, put Install (build/P08/dos08_install.bin) on it,
-    and a folder for each program. The main program has to have the name of its
-    folder: Game/Game. If there is no such program, the files belong to one
-    that has to be installed before, for example a disk with only Game/Levels.
+    To make a disk like this, put Install.E08 on it, and a folder for each
+    program. The main program has to have the name of its folder: Game/Game.E08.
+    If there is no such program, the files belong to one that has to be
+    installed before, for example a disk with only Game/Levels.W08. In build:
 
-        build/polydisk new game.img --label Game
-        build/polydisk put game.img build/P08/dos08_install.bin Install
-        build/polydisk folder game.img Game
-        build/polydisk put game.img game.bin Game/Game
+        Release/Tools/polydisk new Game.K08 --label Game
+        Release/Tools/polydisk put Game.K08 Programs/DOS08/Install.E08
+        Release/Tools/polydisk folder Game.K08 Game
+        Release/Tools/polydisk put Game.K08 Game.E08 Game/Game.E08
 
     At most 32 folders with 128 files in each, 4 - 5 folders inside each other
     depending on their names.
 
 Writing a program:
 
-    .INC "../DOS08/dos08.asm"
+    .INC "../API/dos08.A08"
 
     DOS_PROGRAM 32, 0   ; It needs 32K main memory, and no high memory
 
@@ -153,12 +155,18 @@ Writing a program:
     The second number is for the high memory: 0 for both models, 8 - 128 for
     model 2 only. Bank 0 is the first one.
 
+    A program starts with its header, DOS_PROGRAM makes it: "E", the version of
+    DOS that it was made for, the memory that it needs in K (main, high), then 4
+    bytes with 0. DOS does not start it if it is for another major version, or
+    for a newer minor one.
+
     It ends with RTS or DOS_EXIT. After that, the command line is loaded again
     from the disk, and it sets the screen, the sound and the interrupts, so the
     program can leave them in any state. O must be 0 for every INT.
 
-    The system uses E000 - FFFF: the files, AUTO, the interrupts and the stack.
-    F690 - FDFF is free for the data of programs.
+    The system uses E000 - F68F and FE00 - FFFF: the files, AUTO, the interrupts
+    and the stack. F690 - FDFF is free for the data of programs. API/API.txt has
+    the rules for everything that a program can use.
 
     +----+---------------+---------------------------------------------------+
     | NO | NAME          | DESCRIPTION                                       |
@@ -168,6 +176,9 @@ Writing a program:
     |    |               | instead of this one. It does not check anything.  |
     | 1A | DOS_HOME      | Selects the folder of the program. At the start,  |
     |    |               | the current folder of the user is selected.       |
+    | 1B | DOS_RUN       | Ends the program, then the command line runs the  |
+    |    |               | lines at Y:Z, at most 256 bytes with the 0        |
+    | 1C | DOS_VERSION   | X = version of DOS, $10 is 1.0                    |
     | 20 | FILE_MOUNT... | Files and folders, 20 - 2E, see File08.txt. They  |
     |    |               | have the same names with capital letters.         |
     +----+---------------+---------------------------------------------------+
@@ -177,27 +188,46 @@ Writing a program:
 
 Files:
 
-    +--------------+---------------------------------------------------------+
-    | dos08.asm    | Names and macros, every program includes this           |
-    | boot.asm     | AUTO loads this from the disk, and it stays in the      |
-    |              | memory: file routines, starting and ending programs     |
-    | command.asm  | The command line: DOS/Command                           |
-    | edit.asm     | EDIT, the text itself is in Common08/edit08.asm         |
-    | paths.asm    | Paths like B:\Games\Notes, for the command line and     |
-    |              | EDIT                                                    |
-    | format.asm   | FORMAT                                                  |
-    | sys.asm      | SYS                                                     |
-    | install.asm  | The program Install for other disks                     |
-    | copying.asm  | Copies a folder with everything in it, for SYS, INSTALL |
-    |              | and Setup. The program has the routines that select the |
-    |              | folders and the files.                                  |
-    | screen.asm   | Screens, questions and the bar of Setup, also for the   |
-    |              | Setup of Desk08                                         |
-    | bootcopy.asm | Copies the first sectors of the disk, for SYS and Setup  |
-    | tools.asm    | Questions and messages for FORMAT, SYS and INSTALL      |
-    | setup.asm    | Setup, only on the disk of DOS                          |
-    | startup.txt  | The batch file Startup of that disk, it starts Setup    |
-    +--------------+---------------------------------------------------------+
+    +----------------+---------------------------------------------------------+
+    | System         | What stays or always comes back:                        |
+    |  boot.A08      | AUTO loads this from the disk, and it stays in the      |
+    |                | memory                                                  |
+    |  programs.A08  | Starting and ending programs                            |
+    |  services.A08  | The services for programs                               |
+    |  state.A08     | Private memory of the system                            |
+    +----------------+---------------------------------------------------------+
+    | Shell          | The command line, DOS/Command.E08:                      |
+    |  command.A08   | Its start, and the list of its modules                  |
+    |  line.A08      | Runs a line                                             |
+    |  programs.A08  | Finds and starts programs                               |
+    |  batch.A08     | Batch files                                             |
+    |  files.A08     | Lists of files, "*"                                     |
+    |  screen.A08    | Messages, questions, numbers                            |
+    |  table.A08     | The table of the commands, and the text of HELP         |
+    |  Commands      | The commands: system, folders, files, dir, copy         |
+    +----------------+---------------------------------------------------------+
+    | Programs       | Programs in the folder DOS:                             |
+    |  edit.A08      | EDIT, the text itself is in General/edit08.A08          |
+    |  format.A08    | FORMAT                                                  |
+    |  sys.A08       | SYS                                                     |
+    |  install.A08   | The program Install for other disks                     |
+    |  tools.A08     | Questions and messages for these                        |
+    +----------------+---------------------------------------------------------+
+    | Shared         | paths.A08: paths like B:\Games\Notes.T08, for the       |
+    |                | command line and EDIT                                   |
+    +----------------+---------------------------------------------------------+
+    | Setup          | Only on the disk of DOS: Setup, and the batch file that |
+    |                | starts it                                               |
+    +----------------+---------------------------------------------------------+
+    | DOS08.L08      | The list of what is on the disk                         |
+    +----------------+---------------------------------------------------------+
+
+    API/dos08.A08 is what every program includes, and the file routines and what
+    the setups share are in Software/Library.
+
+    A new command needs three things: a routine in a file of Shell/Commands, its
+    name in table.A08, and a line in the text of HELP there. A new service needs
+    a routine, its address in boot.A08, and its number in API/system08.A08.
 
     Command is only in the memory while there is no program, so a program can
     use all of it. That is why DOS sometimes asks for its disk if there is no

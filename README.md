@@ -49,7 +49,7 @@ So far, it runs a BIOS with a setup screen, a DOS, and a graphical system with w
 | P08 | The original specification is Polyreef's. Claude extended it and wrote the emulator. |
 | PolyASM | Claude, with the syntax of Polyreef's older assembler plans. |
 | FS08, PolyDisk | Claude |
-| AUTO, Common08, DOS08, Desk08, Office08, Studio08, apps, examples | The idea and the names are Polyreef's, the code is Claude's. |
+| AUTO, API, DOS08, Desk08, Office08, Studio08, apps, examples | The idea and the names are Polyreef's, the code is Claude's. |
 
 ## State
 
@@ -61,7 +61,7 @@ So far, it runs a BIOS with a setup screen, a DOS, and a graphical system with w
 | FS08 file system | |
 | P08 emulator: two models, floppy drives, hard drive, mouse, setup memory, a toolbar for everything | |
 | PolyASM assembler, PolyDisk for disk images | |
-| AUTO (the BIOS) and the Common08 library | |
+| AUTO (the BIOS), and an API for programs | |
 | DOS08: command line, batch files, a text editor, a setup program, and installation of programs from floppy disks | |
 | Desk08: desktop, file manager, notepad, paint, calculator, settings, Snake, and its own setup program | |
 | Office08: word processor, spreadsheet with charts, presentations, database, and its own setup program | |
@@ -98,8 +98,22 @@ This was a personal project, and now AI is finishing it, so successors such as a
 | ------ | ------- |
 | [Components](Components) | Chips: [C080](Components/CPU/C080/C080.txt), [G020](Components/GPU/G020/G020.txt), [G160](Components/GPU/G160/G160.txt), [A040](Components/APU/A040/A040.txt) |
 | [Machines](Machines) | Computers built from the chips: [P08](Machines/P08/README.md) |
-| [Software](Software) | Programs for the P08: [AUTO](Software/AUTO/AUTO.txt), [Common08](Software/Common08/Common08.txt), [FS08](Software/Common08/FS08.txt), [DOS08](Software/DOS08/DOS08.txt), [Desk08](Software/Desk08/Desk08.txt), [Office08](Software/Office08/Office08.txt), [Studio08](Software/Studio08/Studio08.txt), [apps](Software/Apps), [examples](Software/Examples) |
+| [Software](Software) | Programs for the P08: [AUTO](Software/AUTO/AUTO.txt), [API](Software/API/API.txt), [library](Software/Library/Library.txt), [FS08](Software/Library/Files/FS08.txt), [DOS08](Software/DOS08/DOS08.txt), [Desk08](Software/Desk08/Desk08.txt), [Office08](Software/Office08/Office08.txt), [Studio08](Software/Studio08/Studio08.txt), [examples](Software/Examples) |
 | [Tools](Tools) | Programs for development: [PolyASM](Tools/PolyASM/PolyASM.txt), [PolyDisk](Tools/PolyDisk/PolyDisk.txt) |
+
+`build.sh` makes the folder `build`, which is not in the repository:
+
+| Folder | Content |
+| ------ | ------- |
+| `Release` | What a user needs: the emulator, the ROM, the disks, the tools and the documents |
+| `Programs` | Every program of the P08, the disks are made from these |
+| `Demos`, `Tests` | Test screens of the graphics chips, and what `test.sh` makes |
+
+## Files and versions
+
+Every file of the P08 has an extension with a letter and 08, on the P08 and on a PC too: `.A08` is assembly, `.E08` is a program for DOS08, `.G08` is an app for Desk08, `.T08` is a text, `.K08` is a disk image. One extension is always one type, [FS08.txt](Software/Library/Files/FS08.txt) has the list.
+
+Everything is on version 1.0. The first number changes if older programs or files do not work any more, the second one if there is something new.
 
 ## Building
 
@@ -107,12 +121,12 @@ Needs a C compiler, `pkg-config` and SDL3 (on Fedora: `sudo dnf install gcc pkgc
 
 ```sh
 ./build.sh
-build/P08/polyp08
+build/Release/polyp08
 ```
 
 The first time, this starts the computer with the disk of DOS08 in drive A. Setup starts by itself, and puts DOS08 on the hard drive. At the end, eject the disk in the menu of drive A.
 
-For Desk08, select "Desk08 disk" in the same menu, then write `A:` and `INSTALL`. Office08 and Studio08 are installed the same way after that, from "Office08 disk" and "Studio08 disk".
+For Desk08, select the disk of Desk08 in the same menu, then write `A:` and `INSTALL`. Office08 and Studio08 are installed the same way after that, from their own disks.
 
 Disks, models and the rest are in the toolbar of the window. See the [P08](Machines/P08/README.md) for more.
 

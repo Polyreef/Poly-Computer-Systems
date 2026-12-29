@@ -188,8 +188,8 @@ static void picture(const char *name) {
 static void start(int count, char *more[]) {
   static char config[600], hard[600], setup[600];
   SDL_strlcpy(config, in_folder("test.cfg"), sizeof(config));
-  SDL_strlcpy(hard, in_folder("hard.img"), sizeof(hard));
-  SDL_strlcpy(setup, in_folder("setup.bin"), sizeof(setup));
+  SDL_strlcpy(hard, in_folder("Hard.K08"), sizeof(hard));
+  SDL_strlcpy(setup, in_folder("Setup.U08"), sizeof(setup));
   char *args[16] = {"polyp08", "--config", config,   "--hard",  hard,
                     "--setup", setup,      "--mute", "--print", test_folder};
   for (int i = 0; i < count; i++) {
@@ -217,7 +217,7 @@ static void test_first_start(void) {
     light |= app->gui.state.drives[0].busy;
   }
   CHECK(light);
-  CHECK(app->p08.g160.mode == 80 && app->p08.main_ram[0] == 'P'); /* DOS */
+  CHECK(app->p08.g160.mode == 80 && app->p08.main_ram[0] == 'E'); /* DOS */
   picture("start.bmp");
 }
 
@@ -300,8 +300,8 @@ static void test_disks(void) {
   frames(2);
   CHECK(save_windows == 1 && last_error[0] == '\0');
   CHECK(app->p08.drives[1].inserted && !app->p08.drives[1].protected);
-  CHECK(SDL_strcmp(app->disk_paths[1], in_folder("Games.img")) == 0);
-  CHECK(SDL_strcmp(app->gui.state.drives[1].name, "Games.img") == 0);
+  CHECK(SDL_strcmp(app->disk_paths[1], in_folder("Games.K08")) == 0);
+  CHECK(SDL_strcmp(app->gui.state.drives[1].name, "Games.K08") == 0);
   FS08 fs;
   CHECK(FS08_open(&fs, app->p08.drives[1].data, P08_DISK_SIZE) == FS08_OK);
 
@@ -309,7 +309,7 @@ static void test_disks(void) {
   CHECK(choose_item(GUI_BUTTON_DRIVE_A, "New empty disk..."));
   frames(2);
   CHECK(SDL_strstr(last_error, "already a file") != NULL);
-  SDL_strlcpy(chosen_file, in_folder("Games.img"), sizeof(chosen_file));
+  SDL_strlcpy(chosen_file, in_folder("Games.K08"), sizeof(chosen_file));
   CHECK(choose_item(GUI_BUTTON_DRIVE_B, "New empty disk..."));
   frames(2);
   CHECK(SDL_strstr(last_error, "eject it first") != NULL);
@@ -336,7 +336,7 @@ static void test_disks(void) {
   press(SDLK_ESCAPE, 0);
   CHECK(app->gui.menu == GUI_NO_BUTTON);
   CHECK(choose_item(GUI_BUTTON_DRIVE_B, "Eject"));
-  CHECK(choose_item(GUI_BUTTON_DRIVE_A, "Games.img"));
+  CHECK(choose_item(GUI_BUTTON_DRIVE_A, "Games.K08"));
   CHECK(app->p08.drives[0].inserted && last_error[0] == '\0');
   CHECK(choose_item(GUI_BUTTON_DRIVE_B, "DOS08 disk"));
   CHECK(has_system(&app->p08.drives[1]));
@@ -354,8 +354,8 @@ static void test_disks(void) {
   CHECK(!app->p08.drives[0].inserted);
 
   /* A disk that was deleted leaves the list */
-  SDL_RemovePath(in_folder("Games.img"));
-  CHECK(choose_item(GUI_BUTTON_DRIVE_A, "Games.img"));
+  SDL_RemovePath(in_folder("Games.K08"));
+  CHECK(choose_item(GUI_BUTTON_DRIVE_A, "Games.K08"));
   CHECK(SDL_strstr(last_error, "does not exist") != NULL);
   CHECK(!app->recent[0] && !app->p08.drives[0].inserted);
   last_error[0] = '\0';
@@ -363,19 +363,19 @@ static void test_disks(void) {
   /* The list has a limit, and every disk is only there once */
   for (int i = 0; i < 9; i++) {
     char name[32];
-    SDL_snprintf(name, sizeof(name), "Disk %d.img", i % 8);
+    SDL_snprintf(name, sizeof(name), "Disk %d.K08", i % 8);
     if (i < 8) {
       SDL_strlcpy(chosen_file, in_folder(name), sizeof(chosen_file));
       CHECK(choose_item(GUI_BUTTON_DRIVE_A, "New empty disk..."));
       frames(2);
     }
   }
-  CHECK(SDL_strcmp(file_name(app->recent[0]), "Disk 7.img") == 0);
-  CHECK(SDL_strcmp(file_name(app->recent[5]), "Disk 2.img") == 0);
-  CHECK(choose_item(GUI_BUTTON_DRIVE_A, "Disk 4.img"));
-  CHECK(SDL_strcmp(file_name(app->recent[0]), "Disk 4.img") == 0);
-  CHECK(SDL_strcmp(file_name(app->recent[3]), "Disk 5.img") == 0);
-  CHECK(SDL_strcmp(file_name(app->recent[5]), "Disk 2.img") == 0);
+  CHECK(SDL_strcmp(file_name(app->recent[0]), "Disk 7.K08") == 0);
+  CHECK(SDL_strcmp(file_name(app->recent[5]), "Disk 2.K08") == 0);
+  CHECK(choose_item(GUI_BUTTON_DRIVE_A, "Disk 4.K08"));
+  CHECK(SDL_strcmp(file_name(app->recent[0]), "Disk 4.K08") == 0);
+  CHECK(SDL_strcmp(file_name(app->recent[3]), "Disk 5.K08") == 0);
+  CHECK(SDL_strcmp(file_name(app->recent[5]), "Disk 2.K08") == 0);
   CHECK(last_error[0] == '\0');
 
   /* Dropped on the button of drive B, then on the screen */
@@ -383,13 +383,13 @@ static void test_disks(void) {
   event.drop.windowID = SDL_GetWindowID(app->window);
   event.drop.x = app->gui.buttons[GUI_BUTTON_DRIVE_B].x + 5;
   event.drop.y = 10;
-  event.drop.data = in_folder("Disk 3.img");
+  event.drop.data = in_folder("Disk 3.K08");
   send(event);
-  CHECK(SDL_strcmp(file_name(app->disk_paths[1]), "Disk 3.img") == 0);
+  CHECK(SDL_strcmp(file_name(app->disk_paths[1]), "Disk 3.K08") == 0);
   event.drop.y = 300;
-  event.drop.data = in_folder("Disk 6.img");
+  event.drop.data = in_folder("Disk 6.K08");
   send(event);
-  CHECK(SDL_strcmp(file_name(app->disk_paths[0]), "Disk 6.img") == 0);
+  CHECK(SDL_strcmp(file_name(app->disk_paths[0]), "Disk 6.K08") == 0);
 }
 
 /* A big window: every label is visible */
@@ -462,7 +462,7 @@ static void test_printing(void) {
 }
 
 static void test_model(void) {
-  CHECK(choose_item(GUI_BUTTON_DRIVE_A, "Disk 6.img"));
+  CHECK(choose_item(GUI_BUTTON_DRIVE_A, "Disk 6.K08"));
   /* A change on the disk is saved before the other computer is started */
   app->p08.drives[0].data[5000] = 0x77;
   app->p08.drives[0].changed = true;
@@ -510,18 +510,18 @@ static void test_config(void) {
   quit();
   start(0, NULL);
   CHECK(app->p08.model == P08_MODEL_1 && app->volume == 2);
-  CHECK(SDL_strcmp(file_name(app->disk_paths[0]), "Disk 6.img") == 0);
-  CHECK(SDL_strcmp(file_name(app->disk_paths[1]), "Disk 3.img") == 0);
-  CHECK(SDL_strcmp(file_name(app->recent[0]), "Disk 6.img") == 0);
+  CHECK(SDL_strcmp(file_name(app->disk_paths[0]), "Disk 6.K08") == 0);
+  CHECK(SDL_strcmp(file_name(app->disk_paths[1]), "Disk 3.K08") == 0);
+  CHECK(SDL_strcmp(file_name(app->recent[0]), "Disk 6.K08") == 0);
   quit();
 
   /* The command line is more important, a missing disk is not a problem */
   char disk[600];
-  SDL_strlcpy(disk, in_folder("Disk 1.img"), sizeof(disk));
+  SDL_strlcpy(disk, in_folder("Disk 1.K08"), sizeof(disk));
   char *more[] = {"--model", "2", disk};
   start(3, more);
   CHECK(app->p08.model == P08_MODEL_2);
-  CHECK(SDL_strcmp(file_name(app->disk_paths[0]), "Disk 1.img") == 0);
+  CHECK(SDL_strcmp(file_name(app->disk_paths[0]), "Disk 1.K08") == 0);
   CHECK(!app->disk_paths[1]);
   quit();
   SDL_RemovePath(disk);

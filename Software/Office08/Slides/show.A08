@@ -1,0 +1,176 @@
+; Slides - Show
+
+show_menu:
+  IFEQ Z, 0, show_start
+  IFEQ Z, 1, show
+  IFEQ Z, 8, @dark
+  SUI Z, 3 ; EFFECT_...
+  LDR X, Z
+  LOAD Y, cur_slide
+  LDI Z, SLIDE_EFFECT
+  CALL store_write
+  GOTO @changed
+@dark:
+  LOAD X, dark
+  LDI Y, 1
+  EOR X, Y
+  STORE dark, X
+@changed:
+  STORE modified, S ; Not 0
+  GOTO slide_changed
+
+show_start:
+  PUT cur_slide, 0
+
+; Shows the slides on the whole screen from this one
+show:
+  PUT showing, 1
+  LDI Y, 0
+  LDI Z, 0
+  INT SET_MENUS
+  TEXT window
+  INT WINDOW_CLOSE
+  INT DRAW_BEGIN ; Without the pointer until the end
+@slide:
+  CALL show_effect
+  CALL draw_slide
+@event:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_DESKTOP, @next
+  IFEQ X, EVENT_KEY, @key
+  GOTO @event
+@key:
+  IFEQ Y, KEY_ESCAPE, @end
+  IFEQ Y, KEY_LEFT, @previous
+  IFEQ Y, KEY_UP, @previous
+  IFEQ Y, KEY_BACKSPACE, @previous
+  IFEQ Y, KEY_PAGE_UP, @previous
+  IFEQ Y, KEY_HOME, @first
+  IFEQ Y, KEY_RIGHT, @next
+  IFEQ Y, KEY_DOWN, @next
+  IFEQ Y, KEY_ENTER, @next
+  IFEQ Y, KEY_PAGE_DOWN, @next
+  IFEQ Y, ' ', @next
+  GOTO @event
+@first:
+  LDI X, 0
+  GOTO @go
+@previous:
+  LOAD X, cur_slide
+  IFEQ X, 0, @event
+  SUI X, 1
+  GOTO @go
+@next:
+  LOAD X, cur_slide
+  LOAD Y, slides
+  ADI X, 1
+  IFLESS X, Y, @go
+@end:
+  LDI X, 0
+  STORE showing, X
+  STORE cur_field, X
+  STORE cur_at, X
+  INT DRAW_END
+  TEXT menus
+  INT SET_MENUS
+  TEXT window
+  INT WINDOW_OPEN
+  GOTO loop
+@go:
+  STORE cur_slide, X
+  GOTO @slide
+
+; Covers the old slide
+show_effect:
+  LOAD Y, cur_slide
+  LDI Z, SLIDE_EFFECT
+  CALL store_read
+  IFEQ X, EFFECT_WIPE, @wipe
+  IFEQ X, EFFECT_CURTAIN, @curtain
+  IFEQ X, EFFECT_ZOOM, @zoom
+  BOX 0, 0, 40, 200
+  GOTO @fill
+@wipe:
+  LDI Z, 0
+@column:
+  PSH Z
+  STORE box_col, Z
+  PUT box_row, 0
+  PUT box_w, 1
+  PUT box_h, 200
+  CALL @fill_wait
+  POP Z
+  ADI Z, 1
+  IFLT Z, 40, @column
+  RTS
+@curtain:
+  LDI Z, 0
+@row:
+  PSH Z
+  STORE box_row, Z
+  PUT box_col, 0
+  PUT box_w, 40
+  PUT box_h, 8
+  CALL @fill_wait
+  POP Z
+  ADI Z, 8
+  IFLT Z, 200, @row
+  RTS
+@zoom: ; From the edges to the middle: 20 rings of 1 column and 5 rows
+  LDI Z, 0
+  LDI Y, 0
+@ring:
+  PSH Z
+  PSH Y
+  CALL @wide
+  LDI X, 195
+  SUB X, Y
+  LDR Y, X
+  CALL @wide
+  POP Y
+  POP Z
+  PSH Z
+  PSH Y
+  CALL @high
+  LDI X, 39
+  SUB X, Z
+  LDR Z, X
+  CALL @high
+  CALL @wait
+  POP Y
+  POP Z
+  ADI Y, 5
+  ADI Z, 1
+  IFLT Z, 20, @ring
+  RTS
+@wide: ; The whole row Y
+  STORE box_row, Y
+  PUT box_col, 0
+  PUT box_w, 40
+  PUT box_h, 5
+  GOTO @fill_keep
+@high: ; The whole column Z
+  STORE box_col, Z
+  PUT box_row, 0
+  PUT box_w, 1
+  PUT box_h, 200
+@fill_keep:
+  PSH Y
+  PSH Z
+  CALL @fill
+  POP Z
+  POP Y
+  RTS
+@fill_wait:
+  CALL @fill
+@wait: ; Until the next frame
+  LOAD X, ticks
+@same:
+  LOAD Y, ticks
+  EOR Y, X
+  IFEQ Y, 0, @same
+  RTS
+@fill:
+  CALL paper
+  INT DRAW_FILL
+  RTS

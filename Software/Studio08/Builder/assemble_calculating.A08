@@ -1,0 +1,396 @@
+; Builder, assembler - Calculating
+
+negate:
+  CALL invert
+  INC value + 2
+  IFNZ X, @end
+  INC value + 1
+  IFNZ X, @end
+  INC value
+@end:
+  RTS
+
+invert:
+  LOAD X, value
+  NOT X
+  STM X
+  LOAD X, value + 1
+  NOT X
+  STM X
+  LOAD X, value + 2
+  NOT X
+  STM X
+  RTS
+
+; value *= 2, X and Y change
+double_value:
+  LOAD X, value + 2
+  LDR Y, X
+  SHL X
+  STM X
+  CALL @bit
+  LOAD X, value + 1
+  PSH X
+  SHL X
+  ADD X, Y
+  STM X
+  POP Y
+  CALL @bit
+  LOAD X, value
+  SHL X
+  ADD X, Y
+  STM X
+  RTS
+@bit: ; Y = its highest bit
+  SHR Y
+  SHR Y
+  SHR Y
+  SHR Y
+  SHR Y
+  SHR Y
+  SHR Y
+  RTS
+
+; value += left
+add_values:
+  LOAD X, value + 2
+  LOAD Y, left + 2
+  ADD X, Y
+  STORE value + 2, X
+  LDI Z, 0
+  IFLESS X, Y, @carry
+@middle:
+  LOAD X, value + 1
+  LOAD Y, left + 1
+  ADD X, Y
+  IFLESS X, Y, @full
+  ADD X, Z
+  IFEQ X, 0, @high ; The carry stays the same: 255 + 1, or 0 + 0
+  LDI Z, 0
+@high:
+  STORE value + 1, X
+  LOAD X, value
+  LOAD Y, left
+  ADD X, Y
+  ADD X, Z
+  STORE value, X
+  RTS
+@carry:
+  LDI Z, 1
+  GOTO @middle
+@full:
+  ADD X, Z
+  LDI Z, 1
+  GOTO @high
+
+; value = left (operator X) value
+calculate:
+  IFEQ X, '+', add_values
+  IFEQ X, '-', @subtract
+  IFEQ X, '>', @right
+  IFEQ X, '&', @and
+  IFEQ X, '<', @left
+  IFEQ X, '*', multiply
+  IFEQ X, '/', divide
+  IFEQ X, '%', @rest
+  IFEQ X, '|', @or
+  LDI Z, 0
+@eor_next:
+  GET X, value, Z
+  GET Y, left, Z
+  EOR X, Y
+  SET value, Z, X
+  ADI Z, 1
+  IFLT Z, 3, @eor_next
+  RTS
+@or:
+  LDI Z, 0
+@or_next:
+  GET X, value, Z
+  GET Y, left, Z
+  IOR X, Y
+  SET value, Z, X
+  ADI Z, 1
+  IFLT Z, 3, @or_next
+  RTS
+@and:
+  LDI Z, 0
+@and_next:
+  GET X, value, Z
+  GET Y, left, Z
+  AND X, Y
+  SET value, Z, X
+  ADI Z, 1
+  IFLT Z, 3, @and_next
+  RTS
+@subtract:
+  CALL negate
+  GOTO add_values
+@rest:
+  CALL divide
+  COPY value, rest
+  COPY value + 1, rest + 1
+  COPY value + 2, rest + 2
+  RTS
+
+@left:
+  CALL @count
+@left_next:
+  IFEQ X, 0, @end
+  PSH X
+  CALL double_value
+  POP X
+  SUI X, 1
+  GOTO @left_next
+@right:
+  CALL @count
+@right_byte:
+  IFLT X, 8, @right_next
+  PSH X
+  COPY value + 2, value + 1
+  COPY value + 1, value
+  LDI Y, 0
+  IFLT X, $80, @sign
+  LDI Y, $FF
+@sign:
+  STORE value, Y
+  POP X
+  SUI X, 8
+  GOTO @right_byte
+@right_next:
+  IFEQ X, 0, @end
+  PSH X
+  LOAD X, value + 2
+  SHR X
+  LOAD Y, value + 1
+  CALL @low_bit
+  STORE value + 2, X
+  LOAD X, value + 1
+  SHR X
+  LOAD Y, value
+  CALL @low_bit
+  STORE value + 1, X
+  LOAD X, value
+  LDI Y, $80
+  AND Y, X
+  SHR X
+  IOR X, Y
+  STORE value, X
+  POP X
+  SUI X, 1
+  GOTO @right_next
+@low_bit: ; The lowest bit of Y is the highest one of X
+  LDI Z, 1
+  AND Y, Z
+  IFEQ Y, 0, @end
+  ADI X, $80
+@end:
+  RTS
+
+@count: ; X = how many bits, value = left
+  LOAD2 value
+  IOR Y, Z
+  IFNZ Y, @bad
+  LOAD X, value + 2
+  IFLT X, 17, @possible
+@bad:
+  PUT name_length, 0
+  FAIL ERROR_SHIFT
+@possible:
+  PSH X
+  COPY value, left
+  COPY value + 1, left + 1
+  COPY value + 2, left + 2
+  POP X
+  RTS
+
+; The signs of multiply and divide: both numbers are positive after this. The
+; sign of the result is in result_sign, the one of the rest in rest_sign.
+signs:
+  LOAD X, left
+  LDI Y, $80
+  AND X, Y
+  STORE rest_sign, X
+  STORE result_sign, X
+  LOAD X, value
+  AND X, Y
+  IFEQ X, 0, @first
+  LOAD Y, result_sign
+  EOR X, Y
+  STORE result_sign, X
+  CALL negate
+@first:
+  LOAD X, rest_sign
+  IFEQ X, 0, @end
+  CALL swap_values
+  CALL negate
+  GOTO swap_values
+@end:
+  RTS
+
+swap_values:
+  LDI Z, 0
+@next:
+  GET X, value, Z
+  GET Y, left, Z
+  SET value, Z, Y
+  SET left, Z, X
+  ADI Z, 1
+  IFLT Z, 3, @next
+  RTS
+
+multiply:
+  CALL signs
+  COPY factor, value
+  COPY factor + 1, value + 1
+  COPY factor + 2, value + 2
+  LDI X, 0
+  STORE value, X
+  STORE value + 1, X
+  STORE value + 2, X
+  LDI X, 24
+@bit: ; value = value * 2 + left if the next bit of factor is 1
+  PSH X
+  CALL double_value
+  LOAD X, factor
+  PSH X
+  CALL shift_factor
+  POP X
+  IFLT X, $80, @zero
+  CALL add_values
+@zero:
+  POP X
+  SUI X, 1
+  IFNZ X, @bit
+  LOAD X, result_sign
+  IFNZ X, negate
+  RTS
+
+shift_factor: ; factor *= 2
+  LOAD X, factor + 2
+  LDR Z, X
+  SHL X
+  STM X
+  LOAD Y, factor + 1
+  LDR X, Y
+  SHL Y
+  IFLT Z, $80, @low
+  ADI Y, 1
+@low:
+  STORE factor + 1, Y
+  LOAD Y, factor
+  SHL Y
+  IFLT X, $80, @middle
+  ADI Y, 1
+@middle:
+  STORE factor, Y
+  RTS
+
+; value = left / value, rest = the rest
+divide:
+  LOAD2 value
+  IOR Y, Z
+  LOAD X, value + 2
+  IOR X, Y
+  IFNZ X, @possible
+  LOAD X, unknown
+  IFNZ X, @end ; It will be known later
+  PUT name_length, 0
+  FAIL ERROR_ZERO
+@end:
+  RTS
+@possible:
+  CALL signs
+  LDI X, 0
+  STORE rest, X
+  STORE rest + 1, X
+  STORE rest + 2, X
+  COPY factor, left
+  COPY factor + 1, left + 1
+  COPY factor + 2, left + 2
+  LDI X, 24
+@bit: ; factor moves into rest, the bits of the result come into factor
+  PSH X
+  LOAD X, rest
+  SHL X
+  LOAD Y, rest + 1
+  IFLT Y, $80, @1
+  ADI X, 1
+@1:
+  STORE rest, X
+  SHL Y
+  LOAD X, rest + 2
+  IFLT X, $80, @2
+  ADI Y, 1
+@2:
+  STORE rest + 1, Y
+  SHL X
+  LOAD Y, factor
+  IFLT Y, $80, @3
+  ADI X, 1
+@3:
+  STORE rest + 2, X
+  CALL shift_factor
+  LDI Z, 0 ; rest < value?
+@compare:
+  GET X, rest, Z
+  GET Y, value, Z
+  IFLESS X, Y, @smaller
+  IFLESS Y, X, @subtract
+  ADI Z, 1
+  IFLT Z, 3, @compare
+@subtract:
+  INC factor + 2
+  LOAD X, rest + 2
+  LOAD Y, value + 2
+  LDI Z, 0
+  IFLESS X, Y, @borrow
+@middle:
+  SUB X, Y
+  STORE rest + 2, X
+  LOAD X, rest + 1
+  LOAD Y, value + 1
+  PSH Z
+  LDI Z, 0
+  IFLESS X, Y, @borrow_2
+@high:
+  SUB X, Y
+  POP Y
+  IFLESS X, Y, @borrow_3
+@higher:
+  SUB X, Y
+  STORE rest + 1, X
+  LOAD X, rest
+  LOAD Y, value
+  SUB X, Y
+  SUB X, Z
+  STORE rest, X
+@smaller:
+  POP X
+  SUI X, 1
+  IFNZ X, @bit
+  LOAD X, rest_sign
+  IFEQ X, 0, @rest_done
+  COPY value, rest
+  COPY value + 1, rest + 1
+  COPY value + 2, rest + 2
+  CALL negate
+  COPY rest, value
+  COPY rest + 1, value + 1
+  COPY rest + 2, value + 2
+@rest_done:
+  COPY value, factor
+  COPY value + 1, factor + 1
+  COPY value + 2, factor + 2
+  LOAD X, result_sign
+  IFNZ X, negate
+  RTS
+@borrow:
+  LDI Z, 1
+  GOTO @middle
+@borrow_2:
+  LDI Z, 1
+  GOTO @high
+@borrow_3:
+  LDI Z, 1
+  GOTO @higher

@@ -1,0 +1,178 @@
+; FS08 - The table of the blocks: which one is after which
+;
+; A part of file08.A08.
+
+; Y:Z += X
+fs_add:
+  ADD Z, X
+  POINT @carry
+  JLR Z, X
+  RTS
+@carry:
+  ADI Y, 1
+  RTS
+
+; Y:Z *= 2
+fs_shift:
+  SHL Y
+  IFLT Z, $80, @low
+  ADI Y, 1
+@low:
+  SHL Z
+  RTS
+
+; Selects sector X of block Y:Z
+fs_select_block:
+  PSH X
+  IFNZ Z, @no_borrow
+  SUI Y, 1
+@no_borrow:
+  SUI Z, 1
+  LOAD X, fs_block_size
+@double:
+  IFLT X, 2, @add
+  CALL fs_shift
+  SHR X
+  GOTO @double
+@add:
+  LOAD X, fs_first_data + 1
+  CALL fs_add
+  LOAD X, fs_first_data
+  ADD Y, X
+  POP X
+
+; Selects sector Y:Z + X
+fs_select_sector:
+  CALL fs_add
+  STORE2 IO_SECTOR_H
+  LOAD X, fs_volume
+  STORE IO_DRIVE, X
+  RTS
+
+fs_select_page:
+  LOAD2 fs_table
+  LOAD X, fs_page
+  CALL fs_select_sector
+  PUT IO_ADDR_H, file_table >> 8
+  PUT IO_ADDR_L, 0
+  RTS
+
+; Loads sector X of the table
+fs_load_page:
+  LOAD Y, fs_page
+  POINT @loaded
+  JER X, Y
+  PSH X
+  CALL fs_flush
+  POP X
+  STORE fs_page, X
+  CALL fs_select_page
+  INT READ_SECTOR
+  IFNZ X, fs_disk_error
+@loaded:
+  RTS
+
+; Writes the table to the disk if it has changed
+fs_flush:
+  LOAD X, fs_changed
+  IFNZ X, @write
+  RTS
+@write:
+  CALL fs_select_page
+  INT WRITE_SECTOR
+  IFNZ X, fs_disk_error
+  STORE fs_changed, X
+  RTS
+
+; M:N = place of the block with the low byte Z in the loaded sector
+fs_point_block:
+  LDR X, Z
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  ADI X, file_table >> 8
+  LDR M, X
+  LDR N, Z
+  SHL N
+  RTS
+
+; Y:Z = the block after block Y:Z, $FFFF if it is the last, 0 if it is free
+fs_get:
+  PSH Z
+  LDR X, Y
+  CALL fs_load_page
+  POP Z
+  CALL fs_point_block
+  LDM Y
+  ADI N, 1
+  LDM Z
+  RTS
+
+; The block after block fs_temp will be Y:Z
+fs_set:
+  PSH Y
+  PSH Z
+  LOAD X, fs_temp
+  CALL fs_load_page
+  LOAD Z, fs_temp + 1
+  CALL fs_point_block
+  POP Z
+  POP Y
+  STM Y
+  ADI N, 1
+  STM Z
+  PUT fs_changed, 1
+  RTS
+
+; Y:Z = a free block, it is marked as the last one of a file
+fs_allocate:
+  LOAD2 fs_last
+  STORE2 fs_temp ; The search ends here
+@next:
+  ADI Z, 1
+  IFNZ Z, @same_page
+  ADI Y, 1
+@same_page:
+  LOAD X, fs_blocks
+  POINT @check
+  JLR Y, X
+  POINT @last_page
+  JER X, Y
+  GOTO @start
+@last_page:
+  LOAD X, fs_blocks + 1
+  POINT @start
+  JLR X, Z
+  GOTO @check
+@start: ; Block 0 is never free
+  LDI Y, 0
+  LDI Z, 0
+@check:
+  PSH Y
+  PSH Z
+  CALL fs_get
+  LDR X, Y
+  IOR X, Z
+  POP Z
+  POP Y
+  IFEQ X, 0, @found
+  LOAD X, fs_temp
+  EOR X, Y
+  IFNZ X, @next
+  LOAD X, fs_temp + 1
+  EOR X, Z
+  IFNZ X, @next
+  FAIL FILE_FULL
+
+@found:
+  STORE2 fs_last
+  STORE2 fs_temp
+  LDI Y, $FF
+  LDI Z, $FF
+  CALL fs_set
+  LOAD2 fs_last
+  RTS

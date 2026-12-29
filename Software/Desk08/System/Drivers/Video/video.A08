@@ -1,0 +1,42 @@
+; Video driver - Draws on the screen of both models
+;
+; The screen is 320x200 on both models. Model 1 has 1 bit for a pixel (40 bytes
+; in a row), model 2 has 2 (80 bytes). Everything starts at a multiple of 8
+; pixels: a column is 1 or 2 whole bytes, and columns fit into a register.
+;
+; The code is for model 1. On model 2, draw_start changes some of its
+; instructions (see patches), so the inner loops do not have to check the model.
+;
+; The tricks that make it fast:
+; - The stack pointer is used as an address register. Interrupts are turned off
+;   until the original one is restored.
+; - Loops are unrolled, and they are entered in the middle. A jump needs M and
+;   N, so if they already contain the address of the pixels, the target is
+;   pushed to the stack, and RTS jumps there.
+
+WINDOW_END = $E0 ; The page after the video window
+
+OP_NOP   = $00 ; For the patches
+OP_SHL_X = $35
+OP_SHL_Z = $37
+OP_SHR_Y = $3E
+
+; After the stack pointer was used for something else
+.MAC RESTORE_STACK
+  LDI S, STACK >> 8
+  LOAD T, draw_stack
+  INTERRUPTS_ON
+.CAM
+
+; Y:Z = address of the unrolled loop, so that X bytes of it are left
+.MAC LOOP_ENTRY end
+  TEXT end
+  CALL subtract
+.CAM
+
+.INC "address.A08"
+.INC "fill.A08"
+.INC "lines.A08"
+.INC "blocks.A08"
+.INC "text.A08"
+.INC "tables.A08"

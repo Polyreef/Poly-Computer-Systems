@@ -1,0 +1,21 @@
+; Library - The small icon of a file, for lists
+
+; X = the character for a file with type X
+type_icon:
+  SUI X, 'A'
+  IFLT X, 26, @letter
+  LDI X, CHAR_FOLDER ; TYPE_FOLDER
+  RTS
+@letter:
+  POINT type_icons
+  LDR O, X
+  LDM X
+  LDI O, 0
+  RTS
+
+type_icons: ; From .A08 to .Z08
+  .DEF CHAR_TEXT, CHAR_TEXT, CHAR_OFFICE, CHAR_OFFICE, CHAR_PROGRAM, CHAR_FILE
+  .DEF CHAR_PROGRAM, CHAR_TEXT, CHAR_PICTURE, CHAR_TEXT, CHAR_FILE, CHAR_TEXT
+  .DEF CHAR_FILE, CHAR_FILE, CHAR_FILE, CHAR_OFFICE, CHAR_FILE, CHAR_FILE
+  .DEF CHAR_OFFICE, CHAR_TEXT, CHAR_FILE, CHAR_TEXT, CHAR_FILE, CHAR_FILE
+  .DEF CHAR_FILE, CHAR_FILE

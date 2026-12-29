@@ -1,0 +1,67 @@
+; Desk08 - Loads the desktop and the apps, and cleans up after them
+
+; Starts the desktop. When a program ends, it is loaded again.
+desktop:
+  CALL program_clear
+  INT DOS_HOME
+  TEXT name_system
+  INT FOLDER_OPEN
+  IFNZ X, program_error
+  TEXT name_desktop
+  INT FILE_OPEN
+  IFNZ X, program_error
+
+; Loads the open file and starts it. Only the first 19.5K if it is longer: an app
+; can load the rest itself, file_data shows where it is.
+program_load:
+  PUT IO_ADDR_H, APP_START >> 8
+  PUT IO_ADDR_L, 0
+  LDI X, (APP_END - APP_START) / 512
+  INT FILE_READ
+  IFNZ X, program_error
+  LOAD2 APP_START
+  IFEQ Y, TYPE_APP, @maybe
+  GOTO program_error
+@maybe: ; Only for this major version, and not for a newer minor one
+  IFLT Z, VERSION_DESK08 & $F0, program_error
+  IFLT Z, VERSION_DESK08 + 1, @app
+  GOTO program_error
+@app:
+  LOAD X, SYS_BANKS
+  LOAD Y, APP_START + APP_BANKS
+  POINT program_error
+  JLR X, Y
+  CALL APP_CODE
+  GOTO desktop
+
+program_error:
+  TEXT text_no_program
+  LDI X, 0
+  CALL ask
+  GOTO desktop
+
+; Starts the program with the name at Y:Z in the selected folder. It only
+; returns if that is not possible, X = FILE_...
+run:
+  INT FILE_OPEN
+  IFEQ X, 0, @found
+  RTS
+@found:
+  LDI T, STACK & $FF
+  CALL program_clear
+  GOTO program_load
+
+; Removes everything that belongs to the last program
+program_clear:
+  LDI X, 0
+  STORE window_count, X
+  STORE SND_CTRL, X
+  STORE SND_PLAY, X
+  STORE SND_PLAY + SND_VOICE, X
+  STORE SND_PLAY + SND_VOICE * 2, X
+  LDI Y, 0
+  LDI Z, 0
+  CALL set_menus
+  LDI Y, 0
+  LDI Z, 0
+  GOTO set_desktop

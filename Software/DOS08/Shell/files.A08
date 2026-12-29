@@ -1,0 +1,231 @@
+; The command line - Lists of files, for every command that uses more of them
+
+; Reads X sectors at most to buffer
+read_buffer:
+  PSH X
+  PUT IO_ADDR_H, buffer >> 8
+  PUT IO_ADDR_L, 0
+  POP X
+  INT FILE_READ
+  RTS
+
+; Finds the files that match leaf in the selected folder. "*" means any
+; characters, there can be one. X = FILE_..., count = number of files.
+make_list:
+  LDI X, 0
+  STORE count, X
+  TEXT leaf ; "*.*" is everything too
+  STORE2 copy_from
+  LOAD X, leaf
+  IFEQ X, '*', @maybe_all
+  GOTO @start
+@maybe_all:
+  LOAD X, leaf + 1
+  IFEQ X, '.', @dot
+  GOTO @start
+@dot:
+  LOAD X, leaf + 2
+  IFEQ X, '*', @all
+  GOTO @start
+@all:
+  PUT leaf + 1, 0
+@start:
+  PUT entry, list >> 8
+  PUT entry + 1, 0
+  INT FOLDER_FIRST
+@next:
+  IFEQ X, FILE_END, @end
+  IFNZ X, @error
+  CALL matches
+  IFEQ X, 0, @skip
+  LOAD X, count
+  IFEQ X, LIST_MAX, @end
+  ADI X, 1
+  STORE count, X
+  LDI Z, 0
+@copy:
+  POINT FILE_ENTRY
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  PSH X
+  LOAD X, entry
+  LOAD N, entry + 1
+  LDR M, X
+  LDR O, Z
+  POP X
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, LIST_BYTES, @copy
+  LOAD2 entry
+  LDI X, LIST_BYTES
+  CALL add
+  STORE2 entry
+@skip:
+  INT FOLDER_NEXT
+  GOTO @next
+@end:
+  LDI X, 0
+  LOAD Y, count
+  IFNZ Y, @error
+  LDI X, FILE_NOT_FOUND
+@error:
+  RTS
+
+; X is not 0 if FILE_ENTRY matches leaf. ".." never does.
+matches:
+  LOAD X, FILE_ENTRY
+  IFEQ X, '.', @maybe_dots
+@start:
+  LDI Z, 0
+  PUT match_skip, 0
+@next:
+  LDI M, leaf >> 8
+  LDR N, Z
+  ADI N, leaf & $FF
+  LDM X
+  IFEQ X, '*', @star
+@compare:
+  CALL capital
+  PSH X
+  LOAD Y, match_skip
+  ADD Y, Z
+  POINT FILE_ENTRY
+  LDR O, Y
+  LDM X
+  LDI O, 0
+  CALL capital
+  LDR Y, X
+  POP X
+  POINT @same
+  JER X, Y
+@no:
+  LDI X, 0
+  RTS
+@same:
+  ADI Z, 1
+  IFNZ X, @next
+@yes:
+  LDI X, 1
+  RTS
+@star: ; The rest has to be the end of the name
+  STORE match_star, Z
+  LDI Y, 0
+@name_length:
+  POINT FILE_ENTRY
+  LDR O, Y
+  LDM X
+  LDI O, 0
+  ADI Y, 1
+  IFNZ X, @name_length
+@leaf_length: ; Y = length of the name - length of leaf + 1
+  LDI M, leaf >> 8
+  LDR N, Z
+  ADI N, leaf & $FF
+  LDM X
+  SUI Y, 1
+  ADI Z, 1
+  IFNZ X, @leaf_length
+  LOAD Z, match_star
+  SUB Y, Z ; It is at least the place of the "*"
+  IFLT Y, $80, @enough
+  IFEQ Y, $FF, @enough ; "*" can be nothing
+  GOTO @no
+@enough:
+  ADD Y, Z
+  STORE match_skip, Y
+  ADI Z, 1
+  GOTO @next
+@maybe_dots:
+  LOAD X, FILE_ENTRY + 1
+  IFEQ X, '.', @second
+  GOTO @start
+@second:
+  LOAD X, FILE_ENTRY + 2
+  IFEQ X, 0, @no
+  GOTO @start
+
+; Y:Z += X
+add:
+  ADD Z, X
+  POINT @carry
+  JLR Z, X
+  RTS
+@carry:
+  ADI Y, 1
+  RTS
+
+; Copies the name of file X in the list to leaf, X = its type
+take_item:
+  TEXT list
+@next:
+  IFEQ X, 0, @found
+  PSH X
+  LDI X, LIST_BYTES
+  CALL add
+  POP X
+  SUI X, 1
+  GOTO @next
+@found:
+  STORE2 copy_from
+  LDI O, ENTRY_TYPE
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LDI O, 0
+  PSH X
+  TEXT leaf
+  CALL copy_text
+  POP X
+  RTS
+
+; Y:Z = address of file X in the list
+item_address:
+  TEXT list
+@next:
+  IFEQ X, 0, @end
+  PSH X
+  LDI X, LIST_BYTES
+  CALL add
+  POP X
+  SUI X, 1
+  GOTO @next
+@end:
+  RTS
+
+; X is not 0 if there is a "*" in leaf
+has_star:
+  LDI Z, leaf & $FF
+@next:
+  LDI M, leaf >> 8
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFEQ X, 0, @end
+  IFEQ X, '*', @end
+  GOTO @next
+@end:
+  RTS
+
+; X = type of the file leaf, or $FF after a message
+leaf_type:
+  CALL make_list
+  IFNZ X, @error
+  LOAD X, count
+  IFEQ X, 1, @one
+  LDI X, FILE_BAD_NAME
+@error:
+  CALL error
+  LDI X, $FF
+  RTS
+@one:
+  LDI X, 0
+  GOTO take_item
+
+match_skip: .RES 1
+match_star: .RES 1
+count:      .RES 1
+item:       .RES 1
+done:       .RES 1
+type:       .RES 1

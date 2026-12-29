@@ -1,0 +1,177 @@
+; Slides - Slides
+
+slide_menu:
+  LOAD X, cur_slide
+  IFEQ Z, 0, @new
+  IFEQ Z, 1, @copy
+  IFEQ Z, 2, @delete
+  IFEQ Z, 4, @up
+  LOAD Y, slides ; Down: the next one goes up
+  ADI X, 1
+  IFLESS X, Y, @exchange
+  GOTO loop
+@up:
+  IFEQ X, 0, loop
+  CALL @swap
+  LOAD X, cur_slide
+  SUI X, 1
+  GOTO @moved
+@exchange:
+  CALL @swap
+  LOAD X, cur_slide
+  ADI X, 1
+@moved:
+  STORE modified, S ; Not 0
+  GOTO go_to_slide
+
+@swap: ; Slides X - 1 and X
+  STORE swapped, X
+  LDI Z, 0
+@byte:
+  LOAD Y, swapped
+  CALL store_read
+  STORE letter, X
+  SUI Y, 1
+  CALL store_read
+  PSH X
+  LOAD X, letter
+  CALL store_write
+  POP X
+  ADI Y, 1
+  CALL store_write
+  ADI Z, 1
+  IFNZ Z, @byte
+  RTS
+
+@new:
+  CALL make_space
+  IFEQ X, 0, loop
+  LOAD Y, cur_slide
+  ADI Y, 1
+  CALL empty_slide
+  GOTO @go_there
+@copy:
+  CALL make_space
+  IFEQ X, 0, loop
+  LOAD Y, cur_slide
+  STORE move_from, Y
+  ADI Y, 1
+  STORE move_to, Y
+  PUT2 move_size, 256
+  LDI X, 0
+  STORE move_from + 1, X
+  STORE move_to + 1, X
+  CALL store_move
+@go_there:
+  LOAD X, cur_slide
+  ADI X, 1
+  GOTO @moved
+
+@delete:
+  LOAD Y, slides
+  IFEQ Y, 1, @only
+  STORE move_to, X
+  ADI X, 1
+  STORE move_from, X
+  SUB Y, X
+  STORE move_size, Y
+  LDI X, 0
+  STORE move_from + 1, X
+  STORE move_to + 1, X
+  STORE move_size + 1, X
+  IFEQ Y, 0, @last
+  CALL store_move
+@last:
+  DEC slides
+  LOAD Y, cur_slide
+  IFLESS Y, X, @same
+  SUI X, 1
+  GOTO @moved
+@same:
+  LDR X, Y
+  GOTO @moved
+@only:
+  LDI Y, 0
+  CALL empty_slide
+  LDI X, 0
+  GOTO @moved
+
+; Moves the slides after the current one, X is 0 if there are too many
+make_space:
+  LOAD X, slides
+  IFLT X, MAX_SLIDES, @fits
+  TEXT text_many
+  LDI X, 0
+  INT ASK
+  LDI X, 0
+  RTS
+@fits:
+  LOAD Y, cur_slide
+  ADI Y, 1
+  STORE move_from, Y
+  SUB X, Y
+  STORE move_size, X
+  ADI Y, 1
+  STORE move_to, Y
+  LDI Y, 0
+  STORE move_from + 1, Y
+  STORE move_to + 1, Y
+  STORE move_size + 1, Y
+  IFEQ X, 0, @end
+  CALL store_move
+@end:
+  INC slides
+  RTS
+
+; Slide Y is an empty list
+empty_slide:
+  LDI Z, 0
+@next:
+  LDI X, 0
+  CALL store_write
+  ADI Z, 1
+  IFNZ Z, @next
+  LDI X, LAYOUT_LIST
+  GOTO store_write
+
+layout_menu: ; Z = layout
+  IFEQ Z, LAYOUT_PICTURE, @picture
+@store:
+  LOAD Y, cur_slide
+  LDR X, Z
+  LDI Z, SLIDE_LAYOUT
+  CALL store_write
+  STORE modified, S ; Not 0
+  GOTO slide_changed
+@picture:
+  PUT pick_type + 5, TYPE_PICTURE
+  PUT pick_type_2 + 5, TYPE_PICTURE
+  LDI X, 0
+  CALL pick
+  PSH X
+  PUT pick_type + 5, DOCUMENT_TYPE
+  PUT pick_type_2 + 5, DOCUMENT_TYPE_2
+  CALL pick_restore
+  POP X
+  IFEQ X, 0, loop
+  TEXT input_text
+  CALL picture_open
+  IFEQ X, 0, @found
+  TEXT text_folder
+  LDI X, 0
+  INT ASK
+  GOTO loop
+@found:
+  INT FILE_CLOSE
+  LDI Z, 0
+@name:
+  GET X, input_text, Z
+  PSH Z
+  LOAD Y, cur_slide
+  ADI Z, SLIDE_PICTURE
+  CALL store_write
+  POP Z
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @name
+  LDI Z, LAYOUT_PICTURE
+  GOTO @store

@@ -1,0 +1,88 @@
+; FS08 - The selected folder: finding, listing and making folders
+;
+; A part of file08.A08.
+
+; Selects the disk in drive X and its main folder
+file_mount:
+  FS_START
+  CALL fs_load_volume
+  LOAD X, fs_volume
+  STORE fs_drive, X
+  GOTO fs_root
+
+; Selects the main folder
+folder_root:
+  FS_START
+fs_root:
+  PUT fs_folder, 0
+  PUT fs_folder + 1, ROOT_BLOCK
+  GOTO fs_done
+
+; Selects the folder with the name at Y:Z, ".." is the one above it
+folder_open:
+  FS_START
+  CALL fs_begin
+  CALL fs_find_existing
+  LOAD X, file_entry + ENTRY_TYPE
+  IFEQ X, TYPE_FOLDER, @folder
+  FAIL FILE_DENIED
+@folder:
+  LOAD2 file_entry + ENTRY_FIRST
+  STORE2 fs_folder
+  GOTO fs_done
+
+; Copies the first entry of the folder to file_entry
+folder_first:
+  FS_START
+  LOAD X, fs_drive
+  CALL fs_load_volume
+  CALL fs_first_entry
+  GOTO fs_list
+
+; The next one, X is FILE_END after the last one
+folder_next:
+  FS_START
+fs_skip:
+  CALL fs_next_entry
+  IFEQ X, 0, fs_list
+  FAIL FILE_END
+
+fs_list:
+  CALL fs_point_entry
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, fs_skip
+  CALL fs_take_entry
+  GOTO fs_done
+
+; Creates a folder with the name at Y:Z
+folder_create:
+  FS_START
+  CALL fs_begin_new
+  LOAD X, fs_type
+  IFEQ X, TYPE_FOLDER, @no_extension
+  GOTO fs_bad_name
+@no_extension:
+  CALL fs_reserve
+  CALL fs_save_place
+  CALL fs_allocate
+  PSH Y
+  PSH Z
+  CALL fs_clear_block
+
+  ; The first entry leads back to this folder
+  PUT file_buffer, '.'
+  STORE file_buffer + 1, X
+  PUT file_buffer + ENTRY_TYPE, TYPE_FOLDER
+  LOAD2 fs_folder
+  STORE2 file_buffer + ENTRY_FIRST
+  CALL fs_write_place
+
+  CALL fs_return_to_place
+  CALL fs_new_entry
+  POP Z
+  POP Y
+  STORE2 file_entry + ENTRY_FIRST
+  CALL fs_put_entry
+  GOTO fs_done

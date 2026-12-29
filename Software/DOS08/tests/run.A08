@@ -1,0 +1,22 @@
+; A program for the test of DOS: it shows the version, and the command line runs
+; its lines after it
+
+.INC "../../API/dos08.A08"
+
+DOS_PROGRAM 32, 0
+
+  LDI X, 0
+  INT DOS_VERSION
+  PSH X
+  SAY text_version
+  POP X
+  INT PRINT_NUMBER
+  SAY text_end
+  TEXT lines
+  INT DOS_RUN
+  SAY text_wrong ; It does not come back
+
+text_version: .DEF "Version [", 0
+text_end:     .DEF "]\n", 0
+text_wrong:   .DEF "Wrong\n", 0
+lines:        .DEF "@echo First\n@echo Second\n@b:\n", 0

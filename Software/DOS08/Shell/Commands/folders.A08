@@ -1,0 +1,132 @@
+; Commands: CD, MD, RD
+
+command_cd:
+  CALL get_word
+  IFNZ X, @change
+  LOAD X, dos_drive
+  CALL print_drive
+  LOAD X, dos_drive
+  CALL drive_path
+  GOTO say_line
+@change:
+  CALL resolve
+  IFNZ X, error
+  CALL enter
+  IFNZ X, @error
+  LOAD X, path_drive
+  CALL drive_path
+  STORE2 copy_to
+  TEXT path
+  STORE2 copy_from
+  LOAD2 copy_to
+  GOTO copy_text
+@error:
+  IFEQ X, FILE_DENIED, @not_folder
+  GOTO error
+@not_folder:
+  TEXT text_not_folder
+  GOTO say_line
+
+command_md:
+  CALL need_path
+  IFNZ X, @end
+  TEXT leaf
+  INT FOLDER_CREATE
+  IFNZ X, error
+@end:
+  RTS
+
+command_rd:
+  CALL need_path
+  IFNZ X, @end
+  CALL leaf_type
+  IFEQ X, TYPE_FOLDER, @delete
+  IFEQ X, $FF, @end
+  TEXT text_not_folder
+  GOTO say_line
+@delete:
+  CALL is_current
+  IFNZ X, @current
+  TEXT leaf
+  INT FILE_DELETE
+  IFNZ X, error
+@end:
+  RTS
+@current:
+  TEXT text_current
+  GOTO say_line
+
+; X is not 0 if path and leaf are the start of the current folder of the drive
+is_current:
+  CALL path_end
+  IFEQ Z, path & $FF, @compare
+  LDI M, path >> 8
+  LDR N, Z
+  LDI X, '\\'
+  STM X
+  ADI Z, 1
+@compare: ; First path, then leaf: Y is the place in the current folder
+  LDI Y, 0
+  PSH Z
+  LOAD X, path_drive
+  CALL drive_path
+  STORE2 entry
+  POP Z
+  STORE index, Z
+  LDI Z, 0
+@path:
+  LOAD X, index
+  POINT @leaf
+  JER X, Z
+  LDI M, path >> 8
+  LDR N, Z
+  LDM X
+  CALL @same
+  IFNZ X, @no
+  ADI Z, 1
+  GOTO @path
+@leaf:
+  STORE index, Z
+  LDI Z, 0
+@next:
+  LDI M, leaf >> 8
+  LDR N, Z
+  ADI N, leaf & $FF
+  LDM X
+  IFEQ X, 0, @end
+  CALL @same
+  IFNZ X, @no
+  ADI Z, 1
+  GOTO @next
+@end: ; The name has to end there too
+  CALL @take
+  IFEQ X, 0, @yes
+  IFEQ X, '\\', @yes
+@no:
+  LDI X, 0
+  RTS
+@yes:
+  LDI X, 1
+  RTS
+@same: ; X is 0 if it is the same as the next one in the current folder
+  CALL capital
+  PSH X
+  CALL @take
+  CALL capital
+  LDR Y, X
+  POP X
+  EOR X, Y
+  RTS
+@take:
+  PSH Z
+  LOAD2 entry
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL next_byte
+  STORE2 entry
+  POP Z
+  RTS
+
+text_not_folder: .DEF "This is not a folder.", 0
+text_current:    .DEF "This folder is being used, go to another one first.", 0

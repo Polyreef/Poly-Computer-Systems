@@ -18,6 +18,7 @@
 | DESCRIPTION | Studio08: setup, editor, Builder and the other tools - test    |
 +-------------+---------------------------------------------------------------*/
 
+#include "addresses.h"
 #include "fs08.h"
 #include "p08.h"
 
@@ -195,41 +196,26 @@ static void insert(int drive, const char *name) {
   P08_insert_disk(&p08, drive, buffer, P08_DISK_SIZE, false);
 }
 
-/* Finds the address of a name in a listing */
-static uint16_t find(const char *listing, const char *name) {
-  char path[1024];
-  char line[1024];
-  unsigned address = 0;
-  snprintf(path, sizeof(path), "%s/%s", folder, listing);
-  FILE *file = fopen(path, "r");
-  while (file && fgets(line, sizeof(line), file)) {
-    unsigned number;
-    char found[256];
-    if (sscanf(line, "%4X : %255s", &number, found) == 2 &&
-        strcmp(found, name) == 0) {
-      address = number;
-    }
-  }
-  if (file) {
-    fclose(file);
-  }
-  if (!address) {
-    printf("%s is not in %s\n", name, path);
-    exit(1);
-  }
-  return address;
-}
-
 /*---------------------------------- Desk08 ----------------------------------*/
 
 static struct {
-  uint16_t wait_event, wait_end, pointer_busy, window_count;
+  uint16_t wait_event, wait_end, pointer_busy, window_count, window_list;
   uint16_t app_count, name;
 } at;
 
 static uint8_t *ram(uint16_t addr) {
   return addr < 0xE000 ? &p08.main_ram[addr - 0x2000]
                        : &p08.auto_ram[addr - 0xE000];
+}
+
+/* The top window is a dialog: FLAG_MODAL, see desk08.A08 */
+static bool modal(void) {
+  int count = *ram(at.window_count);
+  if (count == 0) {
+    return false;
+  }
+  const uint8_t *top = ram(at.window_list + (count - 1) * 2);
+  return ram(top[0] << 8 | top[1])[4] & 2;
 }
 
 static bool settle(void) {
@@ -269,14 +255,14 @@ static void menu(int number, int item) {
   settle();
 }
 
-static bool asking(void) { return *ram(0xF7F3) == 1; }
+static bool asking(void) { return modal(); }
 static int windows(void) { return *ram(at.window_count); }
 static int apps(void) { return *ram(at.app_count); }
 static const char *app_name(int i) { return (char *)ram(0x7000 + i * 32); }
 
 static bool desktop(void) { /* It is waiting, with its icons */
   return settle() && windows() == 0 && !asking() && apps() >= 3 &&
-         strcmp(app_name(0), "Files") == 0;
+         strcmp(app_name(0), "Files.G08") == 0;
 }
 
 static bool open_app(const char *name) {
@@ -299,21 +285,21 @@ static uint8_t studio_hard[P08_HARD_SIZE];
 
 static void start(P08_Model model, const uint8_t *drive_c, const char *floppy) {
   static uint8_t rom[P08_AUTO_ROM_SIZE];
-  size_t size = load("auto.bin", rom, sizeof(rom));
+  size_t size = load("Release/AUTO.R08", rom, sizeof(rom));
   P08_init(&p08, model);
   P08_load_rom(&p08, rom, size);
   P08_insert_disk(&p08, 2, drive_c, P08_HARD_SIZE, false);
   P08_set_mouse(&p08, 319, 199, 0);
-  CHECK(wait_for("DOS08 version 1"));
+  CHECK(wait_for("DOS08 version 1.0"));
   CHECK(wait_prompt());
   if (floppy) {
     insert(0, floppy);
   }
 }
 
-static void write_file(FS08 *fs, const char *path, uint8_t type,
-                       const void *data, size_t size) {
-  if (FS08_write(fs, path, type, data, size) != FS08_OK) {
+static void write_file(FS08 *fs, const char *path, const void *data,
+                       size_t size) {
+  if (FS08_write(fs, path, data, size) != FS08_OK) {
     printf("Cannot write %s\n", path);
     exit(1);
   }
@@ -345,7 +331,7 @@ static void copy_folder(const char *image, const char *path, FS08 *to) {
       load(image, floppy, sizeof(floppy)); /* It is static */
     } else {
       FS08_read(&from, &entries[i], data);
-      write_file(to, name, entries[i].type, data, entries[i].size);
+      write_file(to, name, data, entries[i].size);
     }
   }
 }
@@ -355,12 +341,13 @@ static void make_hard_drives(void) {
   static uint8_t boot[8192];
   FS08_format(desk_hard, sizeof(desk_hard), "Hard drive");
   FS08_open(&fs, desk_hard, sizeof(desk_hard));
-  FS08_install_boot(&fs, boot, load("dos08_boot.bin", boot, sizeof(boot)));
-  copy_folder("dos08.img", "DOS", &fs);
-  copy_folder("desk08.img", "Desk08", &fs);
+  FS08_install_boot(&fs, boot,
+                    load("Programs/DOS08/Boot.O08", boot, sizeof(boot)));
+  copy_folder("Release/Disks/DOS08.K08", "DOS", &fs);
+  copy_folder("Release/Disks/Desk08.K08", "Desk08", &fs);
   memcpy(studio_hard, desk_hard, sizeof(studio_hard));
   FS08_open(&fs, studio_hard, sizeof(studio_hard));
-  copy_folder("studio08.img", "Desk08", &fs);
+  copy_folder("Release/Disks/Studio08.K08", "Desk08", &fs);
 }
 
 static size_t read_file(const char *path, void *data, size_t max) {
@@ -394,15 +381,15 @@ static bool text_is(const char *path, const char *text) {
 /* The hard drive of the test, before it is inserted */
 static uint8_t drive_c[P08_HARD_SIZE];
 
-/* An empty project, its main file is Test.asm */
+/* An empty project, its main file is Test.A08 */
 static FS08 new_drive(const char *source) {
   FS08 fs;
   memcpy(drive_c, studio_hard, sizeof(drive_c));
   FS08_open(&fs, drive_c, sizeof(drive_c));
   if (source) {
     FS08_create_folder(&fs, "Desk08/Projects/Test");
-    write_file(&fs, PROJECT "Project", 3, "Test.asm\n", 9);
-    write_file(&fs, PROJECT "Test.asm", 3, source, strlen(source));
+    write_file(&fs, PROJECT "Project.J08", "Test.A08\n", 9);
+    write_file(&fs, PROJECT "Test.A08", source, strlen(source));
   }
   return fs;
 }
@@ -413,7 +400,7 @@ static void set_session(FS08 *fs, const char *project, const char *name) {
   memcpy(session + 1, "Desk08\0Projects", 16);
   snprintf((char *)session + 17, 22, "%s", project);
   snprintf((char *)session + 168, 21, "%s", name);
-  write_file(fs, "Desk08/Studio/Session", 0, session, sizeof(session));
+  write_file(fs, "Desk08/Studio/Session.Z08", session, sizeof(session));
 }
 
 /* Which program is running: its icon and its first instructions */
@@ -424,7 +411,8 @@ static bool running(const char *file) {
 }
 
 static bool in_studio(void) {
-  return settle() && !asking() && windows() == 1 && running("studio.bin");
+  return settle() && !asking() && windows() == 1 &&
+         running("Programs/Studio08/Studio.G08");
 }
 
 static void start_studio(P08_Model model, const char *floppy) {
@@ -432,7 +420,7 @@ static void start_studio(P08_Model model, const char *floppy) {
   type_text("desk08\n");
   frames(100);
   CHECK(desktop());
-  CHECK(open_app("Studio"));
+  CHECK(open_app("Studio.G08"));
   CHECK(in_studio());
 }
 
@@ -540,14 +528,23 @@ static void test_setup(P08_Model model) {
   FS08 fs;
   memcpy(drive_c, desk_hard, sizeof(drive_c));
   FS08_open(&fs, drive_c, sizeof(drive_c));
-  FS08_delete(&fs, "Desk08/Desk08");
-  start(model, drive_c, "studio08.img");
-  start_setup("Studio08 needs Desk08 on the hard drive.");
+  FS08_delete(&fs, "Desk08/Desk08.E08");
+  start(model, drive_c, "Release/Disks/Studio08.K08");
+  start_setup("Studio08 needs Desk08 1.0 on the hard drive.");
+  key(0x1B);
+  CHECK(wait_prompt());
+
+  /* The apps are not for an older Desk08 */
+  memcpy(drive_c, desk_hard, sizeof(drive_c));
+  FS08_open(&fs, drive_c, sizeof(drive_c));
+  write_file(&fs, "Desk08/System/Desktop.G08", "G\x20", 2);
+  start(model, drive_c, "Release/Disks/Studio08.K08");
+  start_setup("Studio08 needs Desk08 1.0");
   key(0x1B);
   CHECK(wait_prompt());
 
   /* Only the help, without the examples */
-  start(model, desk_hard, "studio08.img");
+  start(model, desk_hard, "Release/Disks/Studio08.K08");
   start_setup("How would you like to install");
   key(P08_KEY_DOWN);
   key('\n');
@@ -568,13 +565,13 @@ static void test_setup(P08_Model model) {
   CHECK(compare_folder("Desk08/Studio/Topics") == 0);
   CHECK(compare_folder("Desk08/Studio/Library") == 0);
   CHECK(compare_folder("Desk08/Studio/Templates") == 0);
-  CHECK(exists(2, "Desk08/Studio/Help"));
-  CHECK(exists(2, "Desk08/Studio/Builder"));
-  CHECK(!exists(2, "Desk08/Studio/Debugger"));
-  CHECK(!exists(2, "Desk08/Studio/Designer"));
-  CHECK(!exists(2, "Desk08/Studio/Icon editor"));
-  CHECK(!exists(2, "Desk08/Studio/Disk maker"));
-  CHECK(!exists(2, "Desk08/Studio/App setup"));
+  CHECK(exists(2, "Desk08/Studio/Help.G08"));
+  CHECK(exists(2, "Desk08/Studio/Builder.G08"));
+  CHECK(!exists(2, "Desk08/Studio/Debugger.G08"));
+  CHECK(!exists(2, "Desk08/Studio/Designer.G08"));
+  CHECK(!exists(2, "Desk08/Studio/Icon editor.G08"));
+  CHECK(!exists(2, "Desk08/Studio/Disk maker.G08"));
+  CHECK(!exists(2, "Desk08/Studio/App setup.E08"));
   CHECK(!exists(2, "Desk08/Projects"));
   CHECK(no_damage());
 
@@ -596,12 +593,12 @@ static void test_setup(P08_Model model) {
   key('\n');
   frames(100);
   CHECK(desktop());
-  CHECK(open_app("Studio"));
+  CHECK(open_app("Studio.G08"));
   CHECK(in_studio());
 
   /* Removing, the projects stay */
   fs = new_drive("");
-  start(model, drive_c, "studio08.img");
+  start(model, drive_c, "Release/Disks/Studio08.K08");
   start_setup("Studio08 is already on the hard drive.");
   key(P08_KEY_DOWN);
   key(P08_KEY_DOWN);
@@ -619,9 +616,9 @@ static void test_setup(P08_Model model) {
   key('\n');
   CHECK(wait_prompt());
   CHECK(!exists(2, "Desk08/Studio"));
-  CHECK(!exists(2, "Desk08/Apps/Studio"));
-  CHECK(exists(2, PROJECT "Test.asm"));
-  CHECK(exists(2, "Desk08/Desk08"));
+  CHECK(!exists(2, "Desk08/Apps/Studio.G08"));
+  CHECK(exists(2, PROJECT "Test.A08"));
+  CHECK(exists(2, "Desk08/Desk08.E08"));
   CHECK(no_damage());
 }
 
@@ -639,9 +636,9 @@ static void test_editor(P08_Model model, int count) {
   }
   text[--length] = '\0';
   FS08 fs = new_drive(text);
-  set_session(&fs, "Test", "Test.asm");
+  set_session(&fs, "Test", "Test.A08");
   start_studio(model, NULL);
-  CHECK(open_name("Test.asm"));
+  CHECK(open_name("Test.A08"));
   for (int i = 0; i < count; i++) {
     int line = cursor, end = cursor;
     while (line > 0 && text[line - 1] != '\n') {
@@ -730,7 +727,7 @@ static void test_editor(P08_Model model, int count) {
     if (i % 100 == 99) {
       press('S' - 0x40);
       CHECK(!asking());
-      if (!text_is(PROJECT "Test.asm", text)) {
+      if (!text_is(PROJECT "Test.A08", text)) {
         CHECK(!"The text is different");
         return;
       }
@@ -758,7 +755,7 @@ static void test_editor(P08_Model model, int count) {
   int both = strchr(text + first, '\n') + 1 - text;
   snprintf(copied, sizeof(copied), "%.*s%.*s%s", first, text, both, text,
            text + first);
-  CHECK(text_is(PROJECT "Test.asm", copied));
+  CHECK(text_is(PROJECT "Test.A08", copied));
   CHECK(no_damage());
 }
 
@@ -768,27 +765,27 @@ static void build_project(P08_Model model, const char *project,
                           const char *file) {
   char name[32], path[64];
   FS08 fs = new_drive(NULL);
-  snprintf(name, sizeof(name), "%s.asm", project);
+  snprintf(name, sizeof(name), "%s.A08", project);
   set_session(&fs, project, name);
   start_studio(model, NULL);
   CHECK(open_name(name));
   change_program(F(8));
-  CHECK(running("builder.bin"));
-  snprintf(path, sizeof(path), "Desk08/Projects/%s/%s", project, project);
+  CHECK(running("Programs/Studio08/Builder.G08"));
+  snprintf(path, sizeof(path), "Desk08/Projects/%s/%s.G08", project, project);
   CHECK(same_program(path, file));
   CHECK(no_damage());
 }
 
-/* An app that needs more files from Software/Apps */
+/* An app that needs more files from this repository */
 static void build_app(P08_Model model, const char *name, const char *file,
                       const char *const *more) {
   static char source[60000];
   char path[1200];
   FS08 fs = new_drive("");
-  FS08_delete(&fs, PROJECT "Test.asm");
+  FS08_delete(&fs, PROJECT "Test.A08");
   for (int i = -1; i < 0 || more[i]; i++) {
     const char *from = i < 0 ? name : more[i];
-    snprintf(path, sizeof(path), "%s/../../Software/%s", folder, from);
+    snprintf(path, sizeof(path), "%s/../Software/%s", folder, from);
     FILE *input = fopen(path, "rb");
     if (!input) {
       printf("Cannot open %s\n", path);
@@ -797,29 +794,32 @@ static void build_app(P08_Model model, const char *name, const char *file,
     size_t size = fread(source, 1, sizeof(source), input);
     fclose(input);
     snprintf(path, sizeof(path), PROJECT "%s",
-             i < 0 ? "Test.asm" : strrchr(from, '/') + 1);
-    write_file(&fs, path, 3, source, size);
+             i < 0 ? "Test.A08" : strrchr(from, '/') + 1);
+    write_file(&fs, path, source, size);
   }
-  set_session(&fs, "Test", "Test.asm");
+  set_session(&fs, "Test", "Test.A08");
   start_studio(model, NULL);
   change_program(F(8));
-  CHECK(running("builder.bin"));
-  CHECK(same_program(PROJECT "Test", file));
+  CHECK(running("Programs/Studio08/Builder.G08"));
+  CHECK(same_program(PROJECT "Test.G08", file));
 }
 
 static void test_builder(P08_Model model) {
-  static const char *const files[] = {"Apps/rundos.asm", "Desk08/startup.asm",
-                                      NULL};
+  static const char *const files[] = {"Library/Desk08/rundos.A08",
+                                      "Library/Setup/startup.A08",
+                                      "Desk08/System/shell.A08", NULL};
   static const char *const none[] = {NULL};
-  build_project(model, "Snake", "snake.bin");
-  build_project(model, "Calculator", "calculator.bin");
-  build_app(model, "Apps/desktop.asm", "desktop.bin", files);
-  build_app(model, "Apps/settings.asm", "settings.bin", files);
-  build_app(model, "Apps/demo.asm", "demo.bin", none);
+  build_project(model, "Snake", "Programs/Desk08/Snake.G08");
+  build_project(model, "Calculator", "Programs/Desk08/Calculator.G08");
+  build_app(model, "Desk08/Apps/desktop.A08", "Programs/Desk08/Desktop.G08",
+            files);
+  build_app(model, "Desk08/Apps/settings.A08", "Programs/Desk08/Settings.G08",
+            files);
+  build_app(model, "Desk08/Apps/demo.A08", "Programs/Desk08/Demo.G08", none);
 }
 
 static void test_errors(P08_Model model) {
-  static const char source[] = ".INC \"desk08.asm\"\n"
+  static const char source[] = ".INC \"desk08.A08\"\n"
                                "\n"
                                "  APP 0, APP_NO_FILES\n"
                                "  APP_BEGIN\n"
@@ -828,11 +828,11 @@ static void test_errors(P08_Model model) {
                                "  WHAT X\n"
                                "  RTS\n";
   FS08 fs = new_drive(source);
-  set_session(&fs, "Test", "Test.asm");
+  set_session(&fs, "Test", "Test.A08");
   start_studio(model, NULL);
   change_program(F(9)); /* It must not start */
-  CHECK(running("builder.bin"));
-  CHECK(!exists(2, PROJECT "Test"));
+  CHECK(running("Programs/Studio08/Builder.G08"));
+  CHECK(!exists(2, PROJECT "Test.G08"));
 
   /* The third error, in line 7 */
   press(P08_KEY_DOWN);
@@ -840,7 +840,7 @@ static void test_errors(P08_Model model) {
   P08_press_key(&p08, '\n');
   frames(60);
   CHECK(in_studio());
-  CHECK(open_name("Test.asm"));
+  CHECK(open_name("Test.A08"));
   CHECK(*ram(0x9F07) == 6); /* line_number, from 0 */
 
   /* Correcting them */
@@ -853,7 +853,7 @@ static void test_errors(P08_Model model) {
   press(P08_KEY_HOME);
   write_text(";");
   change_program(F(9));
-  CHECK(exists(2, PROJECT "Test"));
+  CHECK(exists(2, PROJECT "Test.G08"));
   CHECK(in_studio()); /* The app has only an RTS */
   CHECK(no_damage());
 }
@@ -877,16 +877,17 @@ static void test_templates(P08_Model model) {
   start_studio(model, NULL);
   for (int i = 0; i < 5; i++) {
     new_project(i, names[i]);
-    snprintf(file, sizeof(file), "%s.asm", names[i]);
+    snprintf(file, sizeof(file), "%s.A08", names[i]);
     CHECK(open_name(file));
-    snprintf(path, sizeof(path), "Desk08/Projects/%s/%s", names[i], names[i]);
+    snprintf(path, sizeof(path), "Desk08/Projects/%s/%s.%s", names[i], names[i],
+             i == 3 ? "E08" : "G08");
     P08_press_key(&p08, F(9));
     if (i == 2) { /* The game never waits */
       for (int j = 0; j < 4000 && !exists(2, path); j++) {
         frames(1);
       }
       frames(400);
-      CHECK(windows() == 1 && !running("builder.bin"));
+      CHECK(windows() == 1 && !running("Programs/Studio08/Builder.G08"));
       click(7 * 8 + 4, 36);
     } else if (i == 3) { /* The one for DOS */
       CHECK(wait_for("Press a key:"));
@@ -898,7 +899,8 @@ static void test_templates(P08_Model model) {
       frames(60);
       settle();
       CHECK(windows() == 1);
-      CHECK(!running("builder.bin") && !running("studio.bin"));
+      CHECK(!running("Programs/Studio08/Builder.G08") &&
+            !running("Programs/Studio08/Studio.G08"));
       if (i == 4) {
         press('\n');
       } else {
@@ -910,7 +912,7 @@ static void test_templates(P08_Model model) {
     CHECK(in_studio());
     CHECK(open_name(file));
   }
-  CHECK(text_is("Desk08/Projects/One/Project", "One.asm\n"));
+  CHECK(text_is("Desk08/Projects/One/Project.J08", "One.A08\n"));
   CHECK(no_damage());
 
   /* This name is used */
@@ -925,8 +927,9 @@ static void test_templates(P08_Model model) {
 /*----------------------------------- Tools ----------------------------------*/
 
 enum { DESIGNER, ICONS, SOUNDS, MAKER };
-static const char *const tools[] = {"designer.bin", "icons.bin", "sounds.bin",
-                                    "maker.bin"};
+static const char *const tools[] = {
+    "Programs/Studio08/Designer.G08", "Programs/Studio08/Icon editor.G08",
+    "Programs/Studio08/Sound editor.G08", "Programs/Studio08/Disk maker.G08"};
 
 static void open_tool(int tool) {
   menu_start(4, tool);
@@ -944,7 +947,7 @@ static void close_tool(void) { /* With its menu */
 static char before[60000], after[60000];
 
 static size_t read_source(char *text) {
-  size_t size = read_file(PROJECT "Test.asm", text, 59999);
+  size_t size = read_file(PROJECT "Test.A08", text, 59999);
   text[size] = '\0';
   return size;
 }
@@ -953,7 +956,7 @@ static size_t read_source(char *text) {
 static const char *template_text(const char *name) {
   static char text[20000];
   char path[1200];
-  snprintf(path, sizeof(path), "%s/../../Software/Studio08/%s", folder, name);
+  snprintf(path, sizeof(path), "%s/../Software/Studio08/%s", folder, name);
   FILE *input = fopen(path, "rb");
   if (!input) {
     printf("Cannot open %s\n", path);
@@ -971,7 +974,7 @@ static const char *template_text(const char *name) {
 
 static void start_tool(P08_Model model, const char *template) {
   FS08 fs = new_drive(template_text(template));
-  set_session(&fs, "Test", "Test.asm");
+  set_session(&fs, "Test", "Test.A08");
   start_studio(model, NULL);
   read_source(before);
 }
@@ -989,7 +992,7 @@ static bool same_outside(const char *start, const char *end) {
 }
 
 static void test_designer(P08_Model model) {
-  start_tool(model, "Templates/Window.txt");
+  start_tool(model, "Templates/Window.A08");
   open_tool(DESIGNER);
 
   /* Saving without a change does not change the file */
@@ -1037,13 +1040,14 @@ static void test_designer(P08_Model model) {
 
   close_tool();
   change_program(F(9)); /* It works */
-  CHECK(!running("builder.bin") && windows() == 1 && !asking());
+  CHECK(!running("Programs/Studio08/Builder.G08") && windows() == 1 &&
+        !asking());
   click(9 * 8 + 4, 56);
   frames(60);
   CHECK(in_studio());
 
   /* A file without a window gets one */
-  start_tool(model, "Templates/Empty.txt");
+  start_tool(model, "Templates/Empty.A08");
   open_tool(DESIGNER);
   menu(1, 1);
   press('S' - 0x40);
@@ -1055,7 +1059,7 @@ static void test_designer(P08_Model model) {
 }
 
 static void test_icons(P08_Model model) {
-  start_tool(model, "Templates/Game.txt");
+  start_tool(model, "Templates/Game.A08");
   open_tool(ICONS);
   menu(1, 1); /* Invert */
   press('S' - 0x40);
@@ -1083,7 +1087,7 @@ static void test_icons(P08_Model model) {
 }
 
 static void test_sounds(P08_Model model) {
-  start_tool(model, "Templates/Game.txt");
+  start_tool(model, "Templates/Game.A08");
   open_tool(SOUNDS);
   press(P08_KEY_RIGHT); /* The pitch of the first one */
   press('S' - 0x40);
@@ -1104,22 +1108,22 @@ static void test_sounds(P08_Model model) {
   CHECK(strncmp(before, after, strstr(before, "sound_caught:") - before) == 0);
   close_tool();
   change_program(F(8));
-  CHECK(exists(2, PROJECT "Test"));
+  CHECK(exists(2, PROJECT "Test.G08"));
   CHECK(no_damage());
 }
 
 /* The disk of an app, then its setup in DOS */
 static void test_maker(P08_Model model, bool dos) {
   static uint8_t made[P08_DISK_SIZE];
-  const char *name = dos ? "Test/Test" : "Desk08/Apps/Test";
-  const char *data = dos ? "Test/Level" : "Desk08/Documents/Level";
+  const char *name = dos ? "Test/Test.E08" : "Desk08/Apps/Test.G08";
+  const char *data = dos ? "Test/Level.W08" : "Desk08/Documents/Level.W08";
   FS08 fs = new_drive(
-      template_text(dos ? "Templates/DOS.txt" : "Templates/Empty.txt"));
-  write_file(&fs, PROJECT "Level", 0, "12345", 5);
-  write_file(&fs, PROJECT "Not this", 0, "12345", 5);
-  write_file(&fs, PROJECT "Read me", 3, "A good app.\n\nReally!\n", 21);
-  set_session(&fs, "Test", "Test.asm");
-  start_studio(model, "dos08.img");
+      template_text(dos ? "Templates/DOS.A08" : "Templates/Empty.A08"));
+  write_file(&fs, PROJECT "Level.W08", "12345", 5);
+  write_file(&fs, PROJECT "Not this.W08", "12345", 5);
+  write_file(&fs, PROJECT "Read me.T08", "A good app.\n\nReally!\n", 21);
+  set_session(&fs, "Test", "Test.A08");
+  start_studio(model, "Release/Disks/DOS08.K08");
 
   /* It has to be built first */
   menu_start(4, MAKER);
@@ -1143,11 +1147,12 @@ static void test_maker(P08_Model model, bool dos) {
   CHECK(settle());
   CHECK(asking()); /* It is ready */
   press('\n');
-  CHECK(same(0, name, 2, PROJECT "Test"));
-  CHECK(same(0, data, 2, PROJECT "Level"));
-  CHECK(!exists(0, dos ? "Test/Not this" : "Desk08/Documents/Not this"));
-  CHECK(same(0, "Install", 2, "Desk08/Studio/App setup"));
-  CHECK(same(0, "Read me", 2, PROJECT "Read me"));
+  CHECK(same(0, name, 2, dos ? PROJECT "Test.E08" : PROJECT "Test.G08"));
+  CHECK(same(0, data, 2, PROJECT "Level.W08"));
+  CHECK(
+      !exists(0, dos ? "Test/Not this.W08" : "Desk08/Documents/Not this.W08"));
+  CHECK(same(0, "Install.E08", 2, "Desk08/Studio/App setup.E08"));
+  CHECK(same(0, "Read me.T08", 2, PROJECT "Read me.T08"));
   CHECK(!exists(0, "DOS")); /* The disk was full of other files */
   CHECK(no_damage());
   memcpy(made, p08.drives[0].data, sizeof(made));
@@ -1193,18 +1198,18 @@ static void test_maker(P08_Model model, bool dos) {
   CHECK(wait_prompt());
   CHECK(!exists(2, name));
   CHECK(exists(2, data) == !dos); /* A document stays */
-  CHECK(exists(2, "Desk08/Desk08"));
+  CHECK(exists(2, "Desk08/Desk08.E08"));
   CHECK(no_damage());
 }
 
 /*---------------------------------- Debugger --------------------------------*/
 
 static void test_debugger(P08_Model model) {
-  FS08 fs = new_drive(template_text("Templates/Window.txt"));
-  set_session(&fs, "Test", "Test.asm");
+  FS08 fs = new_drive(template_text("Templates/Window.A08"));
+  set_session(&fs, "Test", "Test.A08");
   start_studio(model, NULL);
   change_program(F(5));
-  CHECK(running("debugger.bin") && windows() == 1);
+  CHECK(running("Programs/Studio08/Debugger.G08") && windows() == 1);
   for (int i = 0; i < 4; i++) { /* Until it waits for an event */
     P08_press_key(&p08, F(i % 2 ? 7 : 8));
     frames(20);
@@ -1212,7 +1217,7 @@ static void test_debugger(P08_Model model) {
   }
   P08_press_key(&p08, F(9));
   frames(300); /* The app waits, but not in the system */
-  CHECK(!running("debugger.bin"));
+  CHECK(!running("Programs/Studio08/Debugger.G08"));
   click(14 * 8, 118); /* Its button */
   frames(100);
   P08_set_mods(&p08, 6); /* Control and Alt */
@@ -1220,15 +1225,15 @@ static void test_debugger(P08_Model model) {
   P08_set_mods(&p08, 0);
   frames(60);
   settle();
-  CHECK(running("debugger.bin"));
+  CHECK(running("Programs/Studio08/Debugger.G08"));
   press(F(5)); /* Restart */
   frames(60);
   settle();
-  CHECK(running("debugger.bin"));
+  CHECK(running("Programs/Studio08/Debugger.G08"));
   P08_press_key(&p08, 0x1B);
   frames(100);
   CHECK(in_studio());
-  CHECK(open_name("Test.asm"));
+  CHECK(open_name("Test.A08"));
   CHECK(no_damage());
 }
 
@@ -1237,12 +1242,12 @@ static void test_debugger(P08_Model model) {
 /* The examples of the first tutorial are copied to Studio one by one, that is a
    complete app */
 static void test_help(P08_Model model) {
-  uint16_t topic = find("help.lst", "topic");
-  uint16_t top = find("help.lst", "top");
+  uint16_t topic = ADDRESS(help, topic);
+  uint16_t top = ADDRESS(help, top);
   static char tutorial[20000];
   int length = 0, blocks = 0;
   bool inside = false;
-  const char *text = template_text("Manual/Tutorial 1.txt");
+  const char *text = template_text("Help/Manual/Tutorial 1.H08");
   for (const char *line = text; *line; line = strchr(line, '\n') + 1) {
     if (*line == '|') {
       length += sprintf(tutorial + length, "%.*s",
@@ -1256,7 +1261,7 @@ static void test_help(P08_Model model) {
   new_drive(NULL);
   start_studio(model, NULL);
   change_program(F(1));
-  CHECK(running("help.bin"));
+  CHECK(running("Programs/Studio08/Help.G08"));
   CHECK(strcmp((char *)ram(topic), "Contents") == 0);
   P08_press_key(&p08, 0x1B);
   frames(60);
@@ -1264,13 +1269,13 @@ static void test_help(P08_Model model) {
   CHECK(open_name(""));
 
   FS08 fs = new_drive("  LDI X, 5\n");
-  set_session(&fs, "Test", "Test.asm");
+  set_session(&fs, "Test", "Test.A08");
   start_studio(model, NULL);
   press(P08_KEY_RIGHT);
   press(P08_KEY_RIGHT);
   press(P08_KEY_RIGHT);
   change_program(F(1));
-  CHECK(running("help.bin"));
+  CHECK(running("Programs/Studio08/Help.G08"));
   CHECK(strcmp((char *)ram(topic), "Instructions") == 0);
   P08_press_key(&p08, 0x1B);
   frames(60);
@@ -1280,7 +1285,7 @@ static void test_help(P08_Model model) {
 
   for (int i = 0; i < blocks; i++) {
     change_program(F(1));
-    CHECK(running("help.bin"));
+    CHECK(running("Programs/Studio08/Help.G08"));
     menu(1, 0);
     write_name("tutorial 1");
     CHECK(strcmp((char *)ram(topic), "Tutorial 1") == 0);
@@ -1324,7 +1329,8 @@ static void test_help(P08_Model model) {
     printf("[%s]\n", after);
   }
   change_program(F(9));
-  CHECK(!running("builder.bin") && windows() == 1 && !asking());
+  CHECK(!running("Programs/Studio08/Builder.G08") && windows() == 1 &&
+        !asking());
   CHECK(no_damage());
 }
 
@@ -1338,12 +1344,13 @@ int main(int argc, char *argv[]) {
   folder = argv[1];
   P08_Model model = atoi(argv[2]);
   srand(argc > 4 ? atoi(argv[4]) : 8);
-  at.wait_event = find("desk08_kernel.lst", "wait_event");
-  at.wait_end = find("desk08_kernel.lst", "window_hit");
-  at.pointer_busy = find("desk08_kernel.lst", "pointer_busy");
-  at.window_count = find("desk08_kernel.lst", "window_count");
-  at.app_count = find("desktop.lst", "app_count");
-  at.name = find("studio.lst", "name");
+  at.wait_event = ADDRESS(desk08_kernel, wait_event);
+  at.wait_end = ADDRESS(desk08_kernel, window_hit);
+  at.pointer_busy = ADDRESS(desk08_kernel, pointer_busy);
+  at.window_count = ADDRESS(desk08_kernel, window_count);
+  at.window_list = ADDRESS(desk08_kernel, window_list);
+  at.app_count = ADDRESS(desktop, app_count);
+  at.name = ADDRESS(studio, name);
   make_hard_drives();
   switch (atoi(argv[3])) {
   case 1:

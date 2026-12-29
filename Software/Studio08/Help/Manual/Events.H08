@@ -1,0 +1,53 @@
+= Events
+= WAIT_EVENT - Waits for something to happen
+X is the event, Y and Z depend on it. The system
+moves the windows, opens the menus and presses
+the buttons alone.
+|loop:
+|  INT WAIT_EVENT
+|  IFEQ X, EVENT_KEY, key
+|  IFEQ X, EVENT_MENU, menu
+|  IFEQ X, EVENT_CLOSE, quit
+|  GOTO loop
+
+= POLL_EVENT - The same without waiting
+X is 0 if there is nothing. For games.
+
+= The events
+= EVENT_KEY - A key
+Y is its code, see Keys. The system keeps F6,
+F10, and Tab and Enter if there are buttons.
+= EVENT_MENU - An item of a menu
+Y is the menu, Z is the item, both from 0. The
+lines in the menu count too.
+= EVENT_CONTROL - A button or a checkbox
+Y is its number from 0, texts count too.
+= EVENT_CLICK - The mouse in the top window
+Y is the column, Z the pixel row.
+= EVENT_CLOSE - The close box
+The app decides what happens. Usually it ends.
+= EVENT_DESKTOP - The mouse on the desktop
+Y is the column, Z the row on the screen.
+
+= The mouse
+! mouse_col mouse_row mouse_buttons
+! BUTTON_LEFT BUTTON_RIGHT
+Where it is now: mouse_col, mouse_row on the
+screen. mouse_buttons contains BUTTON_LEFT and
+BUTTON_RIGHT:
+|  LOAD X, mouse_buttons
+|  LDI Y, BUTTON_LEFT
+|  AND X, Y
+|  IFNZ X, still_down
+! mouse_x click_x
+mouse_x is its pixel (0 - 319, 2 bytes), click_x
+is that of the last EVENT_CLICK. Turn off the
+interrupts while reading them:
+|  LDI X, $80
+|  SIR X
+|  LOAD2 mouse_x
+|  LDI X, 0
+|  SIR X
+
+> Keys
+> Windows & menus

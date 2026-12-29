@@ -1,0 +1,265 @@
+; Sheet, charts - Values
+
+; Reads the selected cells, X is 0 if there is nothing to draw
+read_values:
+  CALL order_selection
+  LDI X, 0
+  STORE chart_title, X
+  STORE value_count, X
+  TEXT sum_of_values
+  CALL set_zero
+  TEXT biggest
+  CALL set_zero
+  COPY at_row, row_1
+  COPY at_col, col_2
+  CALL load_cell
+  IFEQ X, 0, @first
+  LOAD X, cell + CELL_KIND
+  IFEQ X, KIND_TEXT, @title
+  GOTO @first
+@title:
+  INC row_1
+  LDI Z, 0
+@letter:
+  GET X, cell + CELL_TEXT, Z
+  SET chart_title, Z, X
+  ADI Z, 1
+  IFNZ X, @letter
+
+@first:
+  LOAD X, row_1
+@next:
+  STORE at_row, X
+  LOAD Y, row_2
+  IFLESS Y, X, @done
+  LOAD X, value_count
+  LDI Y, MAX_VALUES
+  LOAD Z, chart_kind
+  IFLT Z, CHART_PIE, @limit
+  LDI Y, MAX_SLICES
+@limit:
+  IFSAME X, Y, @none
+  CALL read_one ; -> entry
+  TEXT sum_of_values
+  CALL number_to_total
+  CALL add
+  TEXT sum_of_values
+  CALL total_to_number
+  TEXT biggest
+  CALL number_to_total
+  CALL compare_numbers
+  IFEQ X, 1, @bigger
+  GOTO @named
+@bigger:
+  CALL entry_to_total
+  TEXT biggest
+  CALL total_to_number
+@named:
+  CALL @names
+  INC value_count
+  LOAD X, at_row
+  ADI X, 1
+  GOTO @next
+@done:
+  LDI Z, 0
+@zero:
+  GET X, biggest, Z
+  IFNZ X, @sizes
+  ADI Z, 1
+  IFLT Z, DIGITS, @zero
+@none:
+  LDI X, 0
+  RTS
+
+@sizes: ; value / biggest * 100, or value / sum * 255 for a pie
+  LDI X, 0
+  STORE value, X
+  STORE angle, X
+  STORE error, X
+@size:
+  LOAD X, row_1
+  LOAD Y, value
+  ADD X, Y
+  STORE at_row, X
+  COPY at_col, col_2
+  CALL read_one
+  CALL entry_to_total
+  LOAD X, chart_kind
+  IFEQ X, CHART_PIE, @slice
+  TEXT biggest
+  CALL number_to_entry
+  CALL divide
+  TEXT number_100
+  CALL @scale
+  GOTO @store
+@slice:
+  TEXT sum_of_values
+  CALL number_to_entry
+  CALL divide
+  TEXT number_255
+  CALL @scale
+  LOAD Y, angle
+  ADD X, Y
+  STORE angle, X
+@store:
+  LOAD Y, value
+  SET sizes, Y, X
+  ADI Y, 1
+  STORE value, Y
+  LOAD X, value_count
+  IFLESS Y, X, @size
+  LDI X, 1
+  RTS
+@scale: ; X = total * the number at Y:Z, rounded
+  CALL number_to_entry
+  CALL multiply
+  LDI X, 0
+  CALL round_to
+  LDI Y, WHOLE - 3
+  LDI X, 0
+@digit:
+  SHL X
+  LDR Z, X
+  SHL X
+  SHL X
+  ADD X, Z
+  GET Z, total, Y
+  ADD X, Z
+  ADI Y, 1
+  IFLT Y, WHOLE, @digit
+  RTS
+
+@names: ; The name and the value, 8 letters of them
+  LOAD X, value_count
+  CALL label_place
+  LDI X, names & $FF
+  CALL add2
+  ADI Y, names >> 8
+  PSH Y
+  PSH Z
+  CALL value_text
+  LOAD X, value_count
+  CALL label_place
+  LDI X, values & $FF
+  CALL add2
+  ADI Y, values >> 8
+  CALL copy_label
+  LOAD X, col_1
+  LOAD Y, col_2
+  IFSAME X, Y, @no_name
+  STORE at_col, X
+  CALL load_cell
+  IFEQ X, 0, @no_name
+  LOAD X, cell + CELL_KIND
+  IFEQ X, KIND_TEXT, @text_name
+  CALL value_text
+  GOTO @copy_name
+@text_name:
+  LDI Z, 0
+@text:
+  GET X, cell + CELL_TEXT, Z
+  SET shown, Z, X
+  ADI Z, 1
+  IFLT Z, LABEL, @text
+  GOTO @copy_name
+@no_name:
+  PUT shown, 0
+@copy_name:
+  POP Z
+  POP Y
+  GOTO copy_label
+
+; Y:Z = X * LABEL
+label_place:
+  LDR Z, X
+  SHL Z
+  SHL Z
+  SHL Z
+  ADD Z, X
+  LDI Y, 0
+  RTS
+
+; Copies shown to Y:Z, LABEL - 1 letters at most
+copy_label:
+  STORE @to + 1, Y
+  STORE @to + 3, Z
+  LDI Z, 0
+@next:
+  GET X, shown, Z
+  IFLT Z, LABEL - 1, @to
+  LDI X, 0
+@to:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Z
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFNZ X, @next
+  RTS
+
+; entry = the value of the cell, 0 if there is none or it is negative
+read_one:
+  COPY at_col, col_2
+  TEXT entry
+  CALL set_zero
+  CALL load_cell
+  IFEQ X, 0, @empty
+  LOAD X, cell + CELL_KIND
+  IFEQ X, KIND_TEXT, @empty
+  LOAD X, cell + CELL_ERROR
+  IFNZ X, @end
+  LOAD X, cell + CELL_SIGN
+  IFNZ X, @end
+  GOTO unpack
+@empty: ; For its label
+  TEXT total
+  CALL set_zero
+  CALL pack
+  LDI X, 0
+  STORE cell + CELL_ERROR, X
+  COPY cell + CELL_COL, col_2
+@end:
+  RTS
+
+; Copies a number between total or entry and Y:Z
+number_to_total:
+  CALL number_from
+  TEXT total
+  GOTO copy_number
+number_to_entry:
+  CALL number_from
+  TEXT entry
+  GOTO copy_number
+total_to_number:
+  PSH Y
+  PSH Z
+  TEXT total
+  CALL number_from
+  POP Z
+  POP Y
+copy_number:
+  STORE copy_to + 1, Y
+  STORE copy_to + 3, Z
+  LDI Z, 0
+copy_from:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Z
+  LDM X
+copy_to:
+  LDI M, 0
+  LDI N, 0
+  LDR O, Z
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, NUMBER, copy_from
+  RTS
+number_from:
+  STORE copy_from + 1, Y
+  STORE copy_from + 3, Z
+  RTS
+
+number_100: .DEF 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0
+number_255: .DEF 0, 0, 0, 0, 0, 2, 5, 5, 0, 0, 0, 0, 0

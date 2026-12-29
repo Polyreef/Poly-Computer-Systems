@@ -1,0 +1,219 @@
+; Debugger - Instructions
+
+; Does what the instruction at app_pc would do. X is not 0 if it is a service.
+simulate:
+  LOADW app_pc
+  CALL app_read
+  STORE opcode, X
+  LDI X, 1
+  CALL add2
+  LOAD X, opcode
+  IFLT X, $80, @short
+  PSH X
+  CALL app_read
+  STORE operand, X
+  LDI X, 1
+  CALL add2
+  POP X
+@short:
+  SHR X
+  SHR X
+  SHR X
+  IFEQ X, 16, @service
+  STOREW app_pc
+  SHL X
+  GET Y, routines, X
+  ADI X, 1
+  GET Z, routines, X
+  PSH Y
+  PSH Z
+  LOAD Z, opcode ; Z = register, Y = second register, X = operand
+  LDI X, 7
+  AND Z, X
+  LOAD Y, operand
+  AND Y, X
+  STORE register, Z
+  POP N
+  POP M
+  JSR
+  LDI X, 0
+  RTS
+@service:
+  LDI X, 1
+  RTS
+
+routines:
+  WORD do_nothing
+  WORD do_jump
+  WORD do_routine
+  WORD do_return
+  WORD do_return
+  WORD do_not
+  WORD do_shl
+  WORD do_shr
+  WORD do_sir
+  WORD do_gir
+  WORD do_nothing
+  WORD do_gtr
+  WORD do_stm
+  WORD do_ldm
+  WORD do_psh
+  WORD do_pop
+  WORD do_nothing
+  WORD do_adi
+  WORD do_sui
+  WORD do_jei
+  WORD do_jli
+  WORD do_ldi
+  WORD do_ldr
+  WORD do_lsr
+  WORD do_add
+  WORD do_sub
+  WORD do_and
+  WORD do_ior
+  WORD do_eor
+  WORD do_jer
+  WORD do_jlr
+  WORD do_nothing
+
+do_nothing:
+  RTS
+
+pointed: ; Y:Z = M:N + O of the app
+  LOAD Y, REG_M
+  LOAD Z, REG_N
+  LOAD X, REG_O
+  GOTO add2
+
+do_routine:
+  LOAD X, app_pc
+  CALL app_push
+  LOAD X, app_pc + 1
+  CALL app_push
+do_jump:
+  CALL pointed
+  STOREW app_pc
+  RTS
+
+do_return:
+  CALL app_pop
+  STORE app_pc + 1, X
+  CALL app_pop
+  STORE app_pc, X
+  RTS
+
+do_not:
+  GET X, app_regs, Z
+  NOT X
+  GOTO set_register
+do_shl:
+  GET X, app_regs, Z
+  SHL X
+  GOTO set_register
+do_shr:
+  GET X, app_regs, Z
+  SHR X
+set_register: ; The first one = X
+  LOAD Z, register
+  SET app_regs, Z, X
+  RTS
+
+do_sir:
+  GET X, app_regs, Z
+  STORE app_irq, X
+  RTS
+do_gir:
+  LOAD X, app_irq
+  GOTO set_register
+do_gtr:
+  LDI X, IVT >> 8
+  GOTO set_register
+
+do_stm:
+  CALL pointed
+  LOAD X, register
+  GET X, app_regs, X
+  GOTO app_write
+do_ldm:
+  CALL pointed
+  CALL app_read
+  GOTO set_register
+do_psh:
+  GET X, app_regs, Z
+  GOTO app_push
+do_pop:
+  CALL app_pop
+  GOTO set_register
+
+do_adi:
+  GET X, app_regs, Z
+  LOAD Y, operand
+  ADD X, Y
+  GOTO set_register
+do_sui:
+  GET X, app_regs, Z
+  LOAD Y, operand
+  SUB X, Y
+  GOTO set_register
+do_ldi:
+  LOAD X, operand
+  GOTO set_register
+do_ldr:
+  GET X, app_regs, Y
+  GOTO set_register
+do_lsr:
+  GET X, app_regs, Z
+  PSH X
+  GET X, app_regs, Y
+  STORE operand, X
+  POP X
+  SET app_regs, Y, X
+  LOAD X, operand
+  GOTO set_register
+
+do_jei:
+  GET X, app_regs, Z
+  LOAD Y, operand
+  IFSAME X, Y, do_jump
+  RTS
+do_jli:
+  GET X, app_regs, Z
+  LOAD Y, operand
+  IFLESS X, Y, do_jump
+  RTS
+do_jer:
+  GET X, app_regs, Z
+  GET Y, app_regs, Y
+  IFSAME X, Y, do_jump
+  RTS
+do_jlr:
+  GET X, app_regs, Z
+  GET Y, app_regs, Y
+  IFLESS X, Y, do_jump
+  RTS
+
+do_add:
+  GET X, app_regs, Z
+  GET Y, app_regs, Y
+  ADD X, Y
+  GOTO set_register
+do_sub:
+  GET X, app_regs, Z
+  GET Y, app_regs, Y
+  SUB X, Y
+  GOTO set_register
+do_and:
+  GET X, app_regs, Z
+  GET Y, app_regs, Y
+  AND X, Y
+  GOTO set_register
+do_ior:
+  GET X, app_regs, Z
+  GET Y, app_regs, Y
+  IOR X, Y
+  GOTO set_register
+do_eor:
+  GET X, app_regs, Z
+  GET Y, app_regs, Y
+  EOR X, Y
+  GOTO set_register

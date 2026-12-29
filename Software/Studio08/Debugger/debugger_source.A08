@@ -1,0 +1,220 @@
+; Debugger - Source
+
+; Shows where the app has stopped
+show_stop:
+  PUT known, 0
+  LOAD X, state
+  IFEQ X, STOPPED, @find
+  GOTO @draw
+@find:
+  LOADW app_pc
+  CALL find_line
+  STORE known, X
+  IFEQ X, 0, @draw
+  LOAD X, now_file
+  LOAD Y, view_file
+  IFSAME X, Y, @same_file
+  STORE view_file, X
+  PUT text_end, 0
+@same_file:
+  COPY2 cursor, now_line
+  CALL show_cursor
+@draw:
+  LOAD X, really_ran
+  IFEQ X, 0, @only_changes
+  PUT really_ran, 0
+  CALL refresh ; This draws everything
+  GOTO @message
+@only_changes:
+  INT DRAW_BEGIN
+  CALL draw_source
+  CALL draw_registers
+  CALL draw_memory
+  INT DRAW_END
+@message:
+  LOAD X, state
+  IFEQ X, ENDED, @ended
+  RTS
+@ended:
+  TEXT text_ended
+  LDI X, 0
+  INT ASK
+  RTS
+
+show_now:
+  CALL show_stop
+  GOTO loop
+
+; Loads what is needed, and moves the window
+show_cursor:
+  LOADW cursor
+  IFLESS2 top, @move
+  LOAD X, top + 1
+  CALL sub2
+  LOAD X, top
+  SUB Y, X
+  IFNZ Y, @move
+  IFLT Z, ROWS, @load
+@move:
+  LOADW cursor
+  LDI X, ROWS / 2
+  IFNZ Y, @far
+  IFLESS Z, X, @first
+@far:
+  CALL sub2
+  GOTO @set
+@first:
+  LDI Z, 0
+@set:
+  STOREW top
+@load:
+  LOAD X, text_end
+  IFEQ X, 0, load_text
+  LOADW top
+  IFLESS2 text_line, load_text
+  LOADW top ; Is the last line there?
+  LDI X, ROWS
+  CALL add2
+  IFLESS2 text_last, @end
+  LOAD X, text_whole
+  IFEQ X, 0, load_text
+@end:
+  RTS
+
+; Loads the text from some lines before top
+load_text:
+  PUT draw_all, 1
+  PUT2 text_end, source_text
+  LOADW top
+  IFNZ Y, @far
+  IFLT Z, 24, @start
+@far:
+  LDI X, 24
+  CALL sub2
+  GOTO @wanted
+@start:
+  LDI Y, 0
+  LDI Z, 0
+@wanted:
+  STOREW text_line
+  STOREW text_last
+  STOREW wanted
+  PUT text_whole, 1
+  CALL open_view
+  IFNZ X, @end
+  LOAD2 FILE_SIZE + 1
+  STOREW place
+@sector:
+  LOADW place
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @end
+  PUT IO_ADDR_H, line_bits >> 8
+  PUT IO_ADDR_L, 0
+  LDI X, 1
+  INT FILE_READ
+  IFNZ X, @end
+  LOADW place ; count = 512 or what is left
+  IFLT Y, 2, @last
+  SUI Y, 2
+  STOREW place
+  LDI Y, 2
+  LDI Z, 0
+  GOTO @count
+@last:
+  PUT2 place, 0
+@count:
+  STORE count, Y
+  STORE count + 1, Z
+  PUT @from + 1, line_bits >> 8
+  LDI Z, 0
+@next:
+  LOAD X, @from + 1
+  SUI X, line_bits >> 8
+  LOAD Y, count
+  IFLESS X, Y, @from
+  LOAD Y, count + 1
+  IFLESS Z, Y, @from
+  GOTO @sector
+@from:
+  LDI M, 0 ; Patched
+  LDR N, Z
+  LDM X
+  LOAD Y, wanted
+  IFNZ Y, @skip
+  LOAD Y, wanted + 1
+  IFNZ Y, @skip
+  LOAD Y, text_end
+  IFEQ Y, (source_text + TEXT_SIZE) >> 8, @full
+  PSH Z
+  LOAD Z, text_end + 1
+  LDR M, Y
+  LDR N, Z
+  STM X
+  POP Z
+  PSH X
+  INC2 text_end
+  POP X
+  IFEQ X, '\n', @line
+@step:
+  ADI Z, 1
+  IFNZ Z, @check
+  INC @from + 1
+@check:
+  IFEQ Z, 0, @next
+  LOAD X, count
+  IFEQ X, 2, @from
+  GOTO @next
+@line:
+  INC2 text_last
+  GOTO @step
+@skip:
+  IFEQ X, '\n', @skipped
+  GOTO @step
+@skipped:
+  DEC2 wanted
+  GOTO @step
+@full:
+  PUT text_whole, 0
+@end:
+  RTS
+
+open_view: ; Opens the file view_file, X = FILE_...
+  LDI X, INFO_FILES
+  CALL read_info
+  LOAD X, view_file
+  LDI Y, info >> 8
+  IFLT X, 8, @first_half
+  ADI Y, 1
+@first_half:
+  LDR Z, X
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  STORE2 name_at
+  LDR M, Y
+  LDR N, Z
+  LDI O, 21 ; It belongs to Desk08
+  LDM X
+  LDI O, 0
+  IFNZ X, @library
+  CALL document_folder
+  GOTO @open
+@library:
+  CALL studio_folder
+  TEXT name_library
+  INT FOLDER_OPEN
+@open:
+  IFNZ X, @end
+  LOAD2 name_at
+  INT FILE_OPEN
+@end:
+  RTS
+
+studio_folder:
+  INT DOS_HOME
+  TEXT name_studio
+  INT FOLDER_OPEN
+  RTS

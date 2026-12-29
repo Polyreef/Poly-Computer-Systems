@@ -1,0 +1,7 @@
+# More apps for Desk08, INSTALL is the one of DOS08 here
+label	Desk08 apps
+file	@DOS08/Install.E08	Install.E08
+folder	Desk08
+folder	Desk08/Apps
+file	@Desk08/Snake.G08	Desk08/Apps/Snake.G08
+file	@Desk08/Demo.G08	Desk08/Apps/Demo.G08

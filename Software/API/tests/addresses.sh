@@ -1,0 +1,39 @@
+#!/bin/bash
+# Makes addresses.h with the addresses that the C tests look at, written there
+# as ADDRESS(program, name): addresses.sh FOLDER
+#
+# A program with its names after it is assembled for this, the addresses are the
+# last bytes. FOLDER is build/Tests.
+set -e
+cd "$(dirname "$0")/../../.."
+folder=$1
+wanted=$(cat Software/*/tests/*.c | tr -d '\n' | grep -oE 'ADDRESS\([a-z0-9_]+, *[a-z0-9_]+\)' |
+  sed -E 's/ADDRESS\((.*), *(.*)\)/\1 \2/' | sort -u)
+
+{
+  echo "/* Made by addresses.sh */"
+  echo "#define ADDRESS(program, name) address_##program##__##name"
+  echo "enum {"
+  for program in $(cut -d ' ' -f 1 <<< "$wanted" | uniq); do
+    # Modules can have the same name, but only a program has one of these
+    source=$(find Software -name "${program#*08_}.A08" -not -path "*/tests/*" -print0 |
+      xargs -0 grep -lE '^ +(APP|DOS_PROGRAM) |^ *(DOS_PROGRAM|APP|\.ORG (MAIN_RAM|BOOT_AREA|\$0000))\b' || true)
+    if [ "$(wc -l <<< "$source")" != 1 ] || [ ! "$source" ]; then
+      echo "addresses.sh: which program is $program?" >&2
+      exit 1
+    fi
+    mapfile -t names < <(sed -n "s/^$program //p" <<< "$wanted")
+    {
+      echo ".INC \"$PWD/$source\""
+      for name in "${names[@]}"; do
+        echo "  .DEF $name >> 8, $name & \$FF"
+      done
+    } > "$folder/names_$program.A08"
+    build/Release/Tools/polyasm "$folder/names_$program.A08" -o "$folder/names_$program.E08" > /dev/null
+    bytes=($(tail -c $((${#names[@]} * 2)) "$folder/names_$program.E08" | od -An -v -tx1))
+    for i in "${!names[@]}"; do
+      echo "  address_${program}__${names[$i]} = 0x${bytes[$((i * 2))]}${bytes[$((i * 2 + 1))]},"
+    done
+  done
+  echo "};"
+} > "$folder/addresses.h"

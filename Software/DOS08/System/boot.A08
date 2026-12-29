@@ -1,0 +1,72 @@
+; DOS08 - The part that is always in the memory
+;
+; AUTO loads this to the boot area. It contains the file routines, and it loads
+; the command line, DOS/Command, when a program ends. So the whole main memory
+; belongs to the program.
+
+.INC "../../API/dos08.A08"
+.INC "state.A08"
+
+.ORG BOOT_AREA
+
+  GOTO boot
+
+.INC "programs.A08"
+
+.ORG DOS_STATE
+  .DEF 1, 0 ; dos_first, dos_run
+  .RES 3
+
+; Only needed once, the state will be here
+boot:
+  STORE dos_system, X
+  LOAD2 IVT + IRQ_FRAME * 2
+  STORE2 dos_vector
+  LDI X, 0
+  STORE file_mode, X
+  STORE file_other, X
+  LDI Z, 0
+@vector:
+  POINT file_services
+  LDR O, Z
+  LDM X
+  POINT IVT + FILE_MOUNT * 2
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, file_services_end - file_services, @vector
+  HANDLER DOS_EXIT, exit
+  HANDLER DOS_START, start
+  HANDLER DOS_HOME, home
+  HANDLER DOS_RUN, run
+  HANDLER DOS_VERSION, version
+  GOTO exit
+
+; A new service needs its address here, and its number in API/system08.A08
+file_services: ; From FILE_MOUNT
+  WORD file_mount
+  WORD folder_root
+  WORD folder_open
+  WORD folder_first
+  WORD folder_next
+  WORD folder_create
+  WORD file_open
+  WORD file_create
+  WORD file_read
+  WORD file_write
+  WORD file_close
+  WORD file_swap
+  WORD file_delete
+  WORD file_rename
+  WORD file_space
+file_services_end:
+
+; The FS08 header is before the signature
+SYSTEM_DISK 8
+
+.INC "../../Library/Files/file08.A08"
+
+.INC "services.A08"
+
+resident_end:
+  .RES dos_home - resident_end ; An error here means that it is too long

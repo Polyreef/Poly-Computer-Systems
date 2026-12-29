@@ -4,12 +4,12 @@ Studio08 - Development on the P08
     itself. The language is assembly, the same as in PolyASM.
 
     This file is about how it works. How to use it is in its own help: press F1
-    in Studio. The source of the help is in the folder Manual.
+    in Studio. The source of the help is in the folder Help/Manual.
 
 Installing:
 
     Desk08 has to be on the hard drive first. Then start the setup of Studio08
-    from DOS, with its disk (build/P08/studio08.img) in drive A:
+    from DOS, with its disk (Studio08.K08) in drive A:
 
         A:
         INSTALL
@@ -25,9 +25,9 @@ Installing:
     +-------------------+----------------------------------------------------+
     | IN C:\Desk08      | CONTENT                                            |
     +-------------------+----------------------------------------------------+
-    | Apps\Studio       | The only app that is on the desktop                |
+    | Apps\Studio.G08   | The only app that is on the desktop                |
     | Studio            | The other apps, and the files they need            |
-    | Studio\Library    | desk08.asm, common08.asm, dos08.asm and more       |
+    | Studio\Library    | desk08.A08, common08.A08, dos08.A08 and more       |
     | Studio\Templates  | New projects start as these, ` is the name         |
     | Studio\Topics     | The help                                           |
     | Projects          | The projects, each has its own folder              |
@@ -51,12 +51,12 @@ Apps:
 
 Projects:
 
-    A project is a folder with source files. The text file "Project" contains
-    the name of the main one. Builder makes the program next to it, with the
-    same name without ".asm".
+    A project is a folder with source files. Project.J08 contains the name of
+    the main one. Builder makes the program next to it, with the same name:
+    .G08 for Desk08, .E08 for DOS08, or .M08 if it has no header.
 
     .INC looks for a file in the folder of the project, then in the library.
-    Folders in the name do not count: "../Desk08/desk08.asm" is desk08.asm. So
+    Folders in the name do not count: "../../API/desk08.A08" is desk08.A08. So
     the source files of this repository can be built without a change.
 
 Builder:
@@ -80,7 +80,7 @@ Builder:
 Debugger:
 
     It only works with apps of Desk08. The app and the debugger are never in the
-    memory at the same time: a small part (stub.asm, $4E00 - $51FF) stays there,
+    memory at the same time: a small part (stub.A08, $4E00 - $51FF) stays there,
     and exchanges them through the hard drive.
 
     A breakpoint replaces 2 bytes of the program, or 3 if the instruction there
@@ -89,7 +89,7 @@ Debugger:
 
     Control and Alt together stop the app while it is running.
 
-    Builder writes the file Studio\Debug for it:
+    Builder writes the file Studio\Debug.N08 for it:
 
     +---------------------+--------------------------------------------------+
     | Name of the program | 32 bytes                                         |
@@ -104,10 +104,10 @@ Debugger:
 
 Disk maker:
 
-    The disk has the program, the files that are selected, "Read me" if the
-    project has one, and the file Install: app_setup.asm. It works from DOS and
+    The disk has the program, the files that are selected, Read me.T08 if the
+    project has one, and Install.E08: app_setup.A08. It works from DOS and
     installs, upgrades or removes the program. "Setup data" says what it has to
-    install, see setup_data.asm.
+    install, see setup_data.A08.
 
     An app of Desk08 goes to Desk08\Apps and its files to Desk08\Documents. A
     program of DOS gets its own folder.
@@ -121,7 +121,7 @@ Designer:
 
 Help:
 
-    Manual/make.sh makes the files of the help from the texts in Manual: the
+    Help/Manual/make.sh makes the files of the help from the texts there: the
     pages, the list of the words, and an index for finding them quickly. It
     checks the links and the width of the lines too. In a text:
 
@@ -134,23 +134,36 @@ Help:
 
 Source files:
 
-    +--------------------+---------------------------------------------------+
-    | studio.asm         | Studio, with studio_tools.asm                     |
-    | builder.asm        | Builder, with builder_end.asm                     |
-    | assemble.asm       | The assembler, with assemble_data.asm,            |
-    |                    | assemble_macros.asm and assemble_start.asm        |
-    | debugger.asm       | Debugger, with debugger_start.asm                 |
-    | stub.asm           | Its part that stays in the memory, stub_code.asm  |
-    | designer.asm       | Designer                                          |
-    | icons.asm          | Icon editor                                       |
-    | sounds.asm         | Sound editor                                      |
-    | maker.asm          | Disk maker                                        |
-    | app_setup.asm      | The setup on the disks of Disk maker              |
-    | help.asm           | Help                                              |
-    | studio08.asm       | Names that they share                             |
-    | code.asm           | Shows source lines, code_start.asm prepares it    |
-    | splice.asm         | Changes a part of a source file                   |
-    | setup.asm          | Setup, a program for DOS: INSTALL on the disk     |
-    | Templates, Manual  | New projects, the help                            |
-    | tests              | Tests, test.sh runs them                          |
-    +--------------------+---------------------------------------------------+
+    +----------------+---------------------------------------------------------+
+    | Studio         | studio.A08 with studio_projects, studio_keys,           |
+    |                | studio_lines, studio_view, studio_drawing,              |
+    |                | studio_files, and studio_tools                          |
+    +----------------+---------------------------------------------------------+
+    | Builder        | builder.A08 with builder_end.A08, and the assembler:    |
+    |                | assemble.A08 with its modules (assemble_...)            |
+    +----------------+---------------------------------------------------------+
+    | Debugger       | debugger.A08 with its modules (debugger_...). stub.A08  |
+    |                | is the part that stays in the memory, its code is       |
+    |                | stub_code.A08.                                          |
+    +----------------+---------------------------------------------------------+
+    | Editors        | designer.A08 (Windows) with its modules (designer_...), |
+    |                | icons.A08, sounds.A08                                   |
+    +----------------+---------------------------------------------------------+
+    | Maker          | Disk maker. app_setup.A08 is the setup on its disks.    |
+    +----------------+---------------------------------------------------------+
+    | Help           | help.A08, and the texts in Manual                       |
+    +----------------+---------------------------------------------------------+
+    | Shared         | What more than one app uses:                            |
+    |  studio08.A08  | Names                                                   |
+    |  return.A08    | Coming back to Studio                                   |
+    |  code.A08      | Shows source lines, code_start.A08 prepares it          |
+    |  splice.A08    | Changes a part of a source file                         |
+    +----------------+---------------------------------------------------------+
+    | Setup          | INSTALL on the disk                                     |
+    +----------------+---------------------------------------------------------+
+    | Templates      | New projects                                            |
+    +----------------+---------------------------------------------------------+
+    | Examples       | Project files of the examples                           |
+    +----------------+---------------------------------------------------------+
+    | Studio08.L08   | The list of what is on the disk                         |
+    +----------------+---------------------------------------------------------+

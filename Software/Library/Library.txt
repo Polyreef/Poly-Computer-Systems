@@ -1,0 +1,73 @@
+Library - Routines that the programs of the P08 share
+
+A program includes only what it needs, and the routines become a part of it. The
+names of the systems and their services are in the folder API instead.
+
+    +----------------+--------------------------------------------------------+
+    | Files          | File08.txt describes the routines, FS08.txt the disks  |
+    |  file08.A08    | Files and folders, its parts are in the folder FS08.   |
+    |                | DOS08 has it, programs use it through the services.    |
+    |  format08.A08  | Making a new disk                                      |
+    |  copying.A08   | Copying a folder with everything in it                 |
+    |  deltree.A08   | Deleting a folder with everything in it                |
+    |  chain.A08     | The sectors of a file, for reading them in any order   |
+    |  stream.A08    | A file as single bytes                                 |
+    +----------------+--------------------------------------------------------+
+    | General        |                                                        |
+    |  edit08.A08    | Editing a text: EDIT, Notepad and the others           |
+    |  types.A08     | Extensions of files                                    |
+    |  decimal.A08   | Decimal numbers: Calculator and Sheet                  |
+    |  words.A08     | Arithmetic with 2 bytes                                |
+    |  small_font.A08| Small letters                                          |
+    +----------------+--------------------------------------------------------+
+    | Desk08         | Only for apps                                          |
+    |  document.A08  | Selects the folder that is open in Files               |
+    |  filemenu.A08  | The File menu: New, Open, Save...                      |
+    |  pick.A08      | The window with the folders                            |
+    |  icons.A08     | The icon of a type in a list of files                  |
+    |  rundos.A08    | Leaves Desk08 for a program of DOS                     |
+    |  store.A08     | 56K memory for a document on both models               |
+    |  parts.A08     | Parts of an app that are not always in the memory      |
+    |  macros08.A08  | Macros for bigger apps                                 |
+    +----------------+--------------------------------------------------------+
+    | Setup          | For the setup programs                                 |
+    |  installer.A08 | The common part of those that install to Desk08        |
+    |  screen.A08    | Screens, questions and the bar                         |
+    |  bootcopy.A08  | Copies the first sectors of a disk                     |
+    |  startup.A08   | Starts Desk08 with the computer                        |
+    +----------------+--------------------------------------------------------+
+
+    The comment at the start of each file says what the program has to contain
+    for it.
+
+Rules:
+
+    - O is always 0, except inside a short piece of code. Every jump goes to
+      M:N + O, so a forgotten O sends the CPU to the wrong place.
+    - M and N are changed by almost every macro.
+    - X, Y and Z are for the values, the routines can change them.
+
+Macros in API/common08.A08:
+
+    GOTO addr               Jump
+    CALL addr               Call a routine, it returns with RTS
+    IFEQ reg, value, addr   Jump if reg == value
+    IFLT reg, value, addr   Jump if reg < value
+    IFNZ reg, addr          Jump if reg != 0
+
+    LOAD reg, addr          reg = byte at addr
+    STORE addr, reg         Byte at addr = reg
+    PUT addr, value         Byte at addr = value (uses X)
+
+    POINT addr              M:N = addr
+    TEXT addr               Y:Z = addr
+    SAY addr                Print the text at addr
+
+    SYSTEM_DISK sectors     Makes the program a system disk, use it at the
+                            end. AUTO loads this many sectors (1 - 8). A
+                            longer program than 509 bytes must leave out
+                            0xE1FD - 0xE1FF.
+
+    HANDLER number, addr    Set the handler of an interrupt (uses X)
+    SAVE, RESTORE           Start and end of a handler: they keep the
+                            registers. RTI (hardware) or RTS (INT) follows.

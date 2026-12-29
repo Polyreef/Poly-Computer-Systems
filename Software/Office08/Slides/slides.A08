@@ -1,0 +1,188 @@
+; Slides - Presentations of Office08
+;
+; A slide is 256 bytes of the document memory (store.A08):
+;
+;   0        Layout
+;   1        Effect when it appears
+;   2        Title, FIELD bytes with the 0 at the end
+;   32       6 lines, FIELD bytes each
+;   212      Name of the picture, it is in the folder of the document
+
+.INC "../../Library/Desk08/macros08.A08"
+
+DOCUMENT_TYPE   = TYPE_SLIDES
+DOCUMENT_TYPE_2 = TYPE_SLIDES
+DOCUMENT_SAVE   = DOCUMENT_TYPE
+
+FILE_VERSION = 1
+MAX_SLIDES   = 200
+
+SLIDE_LAYOUT  = 0
+SLIDE_EFFECT  = 1
+SLIDE_TITLE   = 2
+SLIDE_PICTURE = 212
+FIELD         = 30
+FIELDS        = 7
+
+LAYOUT_TITLE   = 0
+LAYOUT_LIST    = 1
+LAYOUT_TEXT    = 2
+LAYOUT_PICTURE = 3
+
+EFFECT_NONE    = 0
+EFFECT_WIPE    = 1
+EFFECT_CURTAIN = 2
+EFFECT_ZOOM    = 3
+
+LINE_HEIGHT = 18
+CANVAS      = 162 ; Rows of a slide in the window
+PICTURE_TOP = 28
+SHOW_TOP    = 11  ; The slide is lower on the full screen
+STATUS_TOP  = 165
+
+move_from = words
+move_to   = words + 2
+move_size = words + 4
+
+line_text  = bytes      ; The field that is drawn
+input_name = bytes + 32 ; Picture
+
+  APP 0, TYPE_SLIDES
+  .DEF $FF, $FF, $FF
+  .DEF $80, $00, $01
+  .DEF $FF, $FF, $FF
+  .DEF $40, $00, $02
+  .DEF $4F, $FE, $02
+  .DEF $40, $00, $02
+  .DEF $40, $00, $02
+  .DEF $49, $FF, $02
+  .DEF $40, $00, $02
+  .DEF $49, $FC, $02
+  .DEF $40, $00, $02
+  .DEF $49, $FF, $82
+  .DEF $40, $00, $02
+  .DEF $40, $00, $02
+  .DEF $7F, $FF, $FE
+  .DEF $00, $30, $00
+  .DEF $00, $78, $00
+  .DEF $00, $CC, $00
+  .DEF $01, $86, $00
+  .DEF $03, $03, $00
+  APP_BEGIN
+
+  CALL store_start
+  IFEQ X, 0, @start
+  TEXT text_no_space
+  LDI X, 0
+  INT ASK
+  RTS
+@start:
+  LDI X, 0
+  STORE showing, X
+  STORE printing, X
+  CALL start_files
+
+loop:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_KEY, key
+  IFEQ X, EVENT_MENU, menu
+  IFEQ X, EVENT_CLICK, click
+  IFEQ X, EVENT_CLOSE, quit
+  GOTO loop
+
+menu: ; Y = menu, Z = item
+  IFEQ Y, 1, slide_menu
+  IFEQ Y, 2, layout_menu
+  IFEQ Y, 3, show_menu
+  IFEQ Z, 5, print
+  GOTO file_menu
+
+.INC "keys.A08"
+.INC "deck.A08"
+.INC "fields.A08"
+.INC "drawing.A08"
+.INC "show.A08"
+.INC "print.A08"
+.INC "files.A08"
+
+.INC "../../Library/Desk08/store.A08"
+.INC "../Shared/type.A08"
+.INC "../Shared/picture.A08"
+.INC "../Shared/print.A08"
+.INC "../../Library/Desk08/filemenu.A08"
+.INC "../../Library/Desk08/filedata.A08"
+
+;------------------------------------ Texts -----------------------------------
+
+menus:
+  .DEF "File", 0, "New", 0, "Open...", 0, "Save", 0, "Save as...", 0, "-", 0
+  .DEF "Print", 0, "-", 0, "Quit", 0, 0
+  .DEF "Slide", 0, "New slide", 0, "Copy slide", 0, "Delete slide", 0, "-", 0
+  .DEF "Move up", 0, "Move down", 0, 0
+  .DEF "Layout", 0, "Title", 0, "List", 0, "Text", 0, "Picture...", 0, 0
+  .DEF "Show", 0, "From start", 0, "From here", 0, "-", 0, "No effect", 0
+  .DEF "Wipe", 0, "Curtain", 0, "Zoom", 0, "-", 0, "Dark/light", 0, 0
+  .DEF 0
+
+window: WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_new, draw_canvas, 0
+
+layout_names:
+  WORD name_title
+  WORD name_list
+  WORD name_text
+  WORD name_picture
+effect_names:
+  WORD name_none
+  WORD name_wipe
+  WORD name_curtain
+  WORD name_zoom
+
+name_title:   .DEF "Title", 0
+name_list:    .DEF "List", 0
+name_text:    .DEF "Text", 0
+name_picture: .DEF "Picture", 0
+name_none:    .DEF "No effect", 0
+name_wipe:    .DEF "Wipe", 0
+name_curtain: .DEF "Curtain", 0
+name_zoom:    .DEF "Zoom", 0
+
+text_new:        .DEF "New slides", 0
+text_slide:      .DEF "Slide ", 0
+text_of:         .DEF " of ", 0
+text_hint_title: .DEF "Title", 0
+text_hint_line:  .DEF "Text", 0
+text_missing:    .DEF "The picture is missing", 0
+text_save_as:    .DEF "Save them with this name:", 0
+text_discard:    .DEF "The slides are not saved.\nContinue without saving them?", 0
+text_wrong:      .DEF "These are not slides.", 0
+text_many:       .DEF "There can be 200 slides.", 0
+text_folder:     .DEF "The picture has to be in the\nfolder of the slides.", 0
+text_no_space:   .DEF "There is no space for the swap\nfile on drive C.", 0
+name_temporary:  .DEF "Slides new.W08", 0
+
+;---------------------------------- Variables ---------------------------------
+
+slides:      .RES 1
+dark:        .RES 1
+cur_slide:   .RES 1
+cur_field:   .RES 1
+cur_at:      .RES 1 ; Place of the cursor in the field
+old_field:   .RES 1
+new_field:   .RES 1
+new_at:      .RES 1
+fields_here: .RES 1
+field:       .RES 1 ; The one in text
+layout:      .RES 1 ; Of the current slide
+showing:     .RES 1 ; 1 on the whole screen
+printing:    .RES 1
+part:        .RES 1
+letter:      .RES 1
+swapped:     .RES 1
+click_col:   .RES 1
+click_row:   .RES 1
+
+program_end:
+  .RES STORE_LIMIT - program_end ; An error here means that it is too long
+
+  .ORG program_end
+.INC "../../Library/Desk08/store_start.A08"

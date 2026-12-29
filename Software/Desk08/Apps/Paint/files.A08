@@ -1,0 +1,47 @@
+; Paint - Files
+
+new_file:
+  CALL clear_canvas
+  CALL mark_all
+  GOTO keep_picture
+
+load_data:
+  LOAD X, FILE_ENTRY + ENTRY_TYPE
+  IFEQ X, TYPE_PICTURE, @picture
+  GOTO @wrong
+@picture:
+  LOAD X, FILE_SIZE
+  LOAD2 FILE_SIZE + 1
+  IFNZ X, @wrong
+  IFEQ Y, FILE_BYTES >> 8, @high
+  GOTO @wrong
+@high:
+  IFEQ Z, FILE_BYTES & $FF, @size
+  GOTO @wrong
+@size:
+  PUT IO_ADDR_H, (canvas - 2) >> 8
+  PUT IO_ADDR_L, (canvas - 2) & $FF
+  LDI X, FILE_BYTES / 512 + 1 ; The end of the last one is in undo_picture
+  INT FILE_READ
+  IFNZ X, set_message
+  LOAD2 canvas - 2
+  IFEQ Y, COLUMNS, @columns
+  GOTO @wrong
+@columns:
+  IFEQ Z, ROWS, @good
+@wrong:
+  TEXT message_wrong
+  STORE2 message
+  RTS
+@good:
+  CALL mark_all
+  GOTO keep_picture
+
+write_data:
+  PUT canvas - 2, COLUMNS
+  PUT canvas - 1, ROWS
+  PUT IO_ADDR_H, (canvas - 2) >> 8
+  PUT IO_ADDR_L, (canvas - 2) & $FF
+  TEXT FILE_BYTES
+  INT FILE_WRITE
+  RTS

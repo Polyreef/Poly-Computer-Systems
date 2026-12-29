@@ -1,0 +1,62 @@
+; Library - Files and folders on FS08 disks
+;
+; See FS08.txt for the format of the disks, and File08.txt for how to use
+; these routines. They need AUTO, common08.A08, and these addresses:
+;
+;   file_data      FILE_DATA_SIZE free bytes in the RAM
+;   file_table     512 free bytes, at the beginning of a page
+;   file_buffer    512 free bytes, at the beginning of a page
+;
+; Every name that starts with fs_ is internal.
+
+;----------------------------------- Format -----------------------------------
+
+FS_HEADER       = $1E0 ; In the first sector
+FS_HEADER_CHECK = 5    ; Signature and version
+FS_HEADER_SIZE  = 7    ; The part after them, in the order of fs_block_size
+
+ENTRIES       = 16 ; In a sector
+ROOT_BLOCK    = 1
+
+.INC "file08_data.A08"
+
+;----------------------------------- Macros -----------------------------------
+
+; Every public routine starts with this. An error can then return from any
+; depth, see fs_fail.
+.MAC FS_START
+  STORE fs_stack, T
+.CAM
+
+.MAC FAIL error
+  LDI X, error
+  GOTO fs_fail
+.CAM
+
+.MAC COPY to, from, size
+  PUT fs_to, (to) >> 8
+  PUT fs_to + 1, (to) & $FF
+  TEXT from
+  LDI X, size
+  CALL fs_copy
+.CAM
+
+; The same, but both of them are in the page of file_data
+.MAC KEEP to, from, size
+  LDI Y, (to) & $FF
+  LDI Z, (from) & $FF
+  LDI X, size
+  CALL fs_keep
+.CAM
+
+;------------------------------------ Parts -----------------------------------
+
+.INC "FS08/folders.A08"
+.INC "FS08/files.A08"
+.INC "FS08/changes.A08"
+.INC "FS08/calls.A08"
+.INC "FS08/volume.A08"
+.INC "FS08/table.A08"
+.INC "FS08/entries.A08"
+.INC "FS08/names.A08"
+.INC "FS08/transfer.A08"

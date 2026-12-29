@@ -1,0 +1,67 @@
+; FS08 - Moves data between the disk and the memory
+;
+; A part of file08.A08.
+
+; X is 0 if every byte of the file has been read
+fs_is_left:
+  LOAD X, file_left
+  LOAD Y, file_left + 1
+  IOR X, Y
+  LOAD Y, file_left + 2
+  IOR X, Y
+  RTS
+
+; Selects the next sector of the file, and fs_address
+fs_select_data:
+  LOAD2 file_block
+  LOAD X, file_sector
+  CALL fs_select_block
+  LOAD2 fs_address
+  STORE2 IO_ADDR_H
+  RTS
+
+fs_take_address:
+  LOAD2 IO_ADDR_H
+  STORE2 fs_address
+  RTS
+
+; Copies X bytes from Z to Y, both are in the page of file_data
+fs_keep:
+  LDI M, file_data >> 8
+  LDI N, fs_to & $FF
+  LDI O, 0
+  STM M
+  ADI N, 1
+  STM Y
+  LDR Y, M
+
+; Copies X bytes from Y:Z to fs_to
+fs_copy:
+  STORE fs_copied, X
+@next:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  PSH X
+  LOAD X, fs_to
+  LOAD N, fs_to + 1
+  LDR M, X
+  POP X
+  STM X
+  ADI Z, 1
+  IFNZ Z, @same_page
+  ADI Y, 1
+@same_page:
+  LOAD X, fs_to + 1
+  ADI X, 1
+  STORE fs_to + 1, X
+  IFNZ X, @to_same_page
+  LOAD X, fs_to
+  ADI X, 1
+  STORE fs_to, X
+@to_same_page:
+  LOAD X, fs_copied
+  SUI X, 1
+  STORE fs_copied, X
+  IFNZ X, @next
+  RTS

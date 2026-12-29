@@ -1,0 +1,25 @@
+Poly P08 VERSION
+
+    A fantasy personal computer from the 8-bit era, with everything for it.
+
+Starting it:
+
+    Open polyp08. The first time, the disk of DOS08 is in drive A, and Setup
+    puts DOS08 on the hard drive. After that, insert the disk of Desk08 from the
+    menu of drive A, and write:
+
+        A:
+        INSTALL
+
+    Office08, Studio08 and the disk "Desk08 apps" are installed the same way.
+
+What is here:
+
+    polyp08       The computer
+    AUTO.R08      Its ROM, it has to stay next to polyp08
+    Disks         The floppy disks
+    Documents     The manuals: start with DOS08.txt and Desk08.txt
+    Tools         PolyASM makes programs, PolyDisk copies files to the disks
+
+    Every file of the P08 has a type at the end of its name, such as .T08 for a
+    text and .K08 for a disk. FS08.txt has the list.

@@ -1,0 +1,164 @@
+; Cards - Fields
+
+field_menu:
+  IFEQ Z, 0, sort
+  IFEQ Z, 2, @add
+  IFEQ Z, 3, @rename
+  LOAD X, fields
+  IFEQ X, 1, loop ; The last one stays
+  TEXT text_delete_field
+  LDI X, 1
+  INT ASK
+  IFEQ X, 0, loop
+  LOAD X, cur_field
+@next:
+  STORE field, X
+  LOAD Y, fields
+  SUI Y, 1
+  IFSAME X, Y, @last
+  ADI X, 1
+  CALL name_to_probe
+  LOAD X, field
+  CALL probe_to_name
+  LDI X, 0
+@card: ; The next value moves here
+  STORE card, X
+  LOAD Y, cards
+  IFSAME X, Y, @cards_end
+  GET Y, order, X
+  LOAD X, field
+  ADI X, 1
+  PSH Y
+  CALL get_value
+  POP Y
+  LOAD X, field
+  CALL put_value
+  LOAD X, card
+  ADI X, 1
+  GOTO @card
+@cards_end:
+  LOAD X, field
+  ADI X, 1
+  GOTO @next
+@last:
+  STORE fields, Y
+  CALL clear_field ; It can be added again later
+  GOTO @changed
+
+@add:
+  LOAD X, fields
+  IFEQ X, MAX_FIELDS, @full
+  PUT input_text, 0
+  CALL @ask
+  LOAD X, fields
+  STORE cur_field, X
+  CALL probe_to_name
+  LOAD X, fields
+  CALL clear_field
+  INC fields
+  GOTO @changed
+@full:
+  TEXT text_fields
+  LDI X, 0
+  INT ASK
+  GOTO loop
+
+@rename:
+  LOAD X, cur_field
+  CALL name_to_probe
+  LDI Z, 0
+@old:
+  GET X, probe, Z
+  SET input_text, Z, X
+  ADI Z, 1
+  IFNZ X, @old
+  CALL @ask
+  LOAD X, cur_field
+  CALL probe_to_name
+@changed:
+  PUT modified, 1
+  LDI X, 0
+  STORE open, X
+  LOAD X, cur_field
+  LOAD Y, fields
+  IFLESS X, Y, @fits
+  LDR X, Y
+  SUI X, 1
+@fits:
+  LDI Y, 0
+  STORE first_field, Y
+  GOTO select_field
+
+@ask: ; probe = the name that the user types
+  TEXT text_name
+  INT INPUT
+  IFEQ X, 0, @no
+  LOAD X, input_text
+  IFEQ X, 0, @no
+  LDI Z, 0
+@copy:
+  GET X, input_text, Z
+  SET probe, Z, X
+  ADI Z, 1
+  IFLT Z, FIELD_NAME, @copy
+  RTS
+@no:
+  POP X ; Does not return
+  POP X
+  GOTO loop
+
+; Value X of every card is empty
+clear_field:
+  STORE field, X
+  PUT edit, 0
+  LDI X, 0
+@card:
+  STORE card, X
+  LOAD Y, cards
+  IFSAME X, Y, @end
+  GET Y, order, X
+  LOAD X, field
+  CALL put_value
+  LOAD X, card
+  ADI X, 1
+  GOTO @card
+@end:
+  RTS
+
+; Y = place of name X
+name_at:
+  LDI Y, 0
+@next:
+  IFEQ X, 0, @end
+  ADI Y, FIELD_NAME
+  SUI X, 1
+  GOTO @next
+@end:
+  RTS
+
+; probe = name X
+name_to_probe:
+  CALL name_at
+  LDI Z, 0
+@next:
+  GET X, names, Y
+  SET probe, Z, X
+  ADI Y, 1
+  ADI Z, 1
+  IFLT Z, FIELD_NAME, @next
+  RTS
+
+; Name X = probe
+probe_to_name:
+  CALL name_at
+  LDI Z, 0
+@next:
+  GET X, probe, Z
+  IFLT Z, FIELD_NAME - 1, @store
+  LDI X, 0
+@store:
+  SET names, Y, X
+  ADI Y, 1
+  ADI Z, 1
+  IFLT Z, FIELD_NAME, @next
+  RTS

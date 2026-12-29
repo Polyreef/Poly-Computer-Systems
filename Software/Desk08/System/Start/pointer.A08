@@ -1,0 +1,173 @@
+; Desk08 - Prepares the shapes of the mouse pointer
+
+; Makes the shapes for every position inside a byte: 8 on model 1, 4 on model 2.
+; For each byte: the pixels that stay, then the white ones.
+pointer_start:
+  LDI X, 0
+  STORE pointer_busy, X
+  STORE pointer_shift, X
+@shape:
+  LOAD X, pointer_shift
+  CALL pointer_shape
+  STORE2 pointer_to
+  PUT pointer_line, 0
+@line:
+  PUT pointer_invert, $FF
+  TEXT pointer_solid
+  CALL @part
+  PUT pointer_invert, 0
+  CALL pointer_bytes ; Back to the second byte of the row
+  LDR X, Y
+  SHL X
+  SUI X, 1
+  LOAD2 pointer_to
+  CALL subtract
+  STORE2 pointer_to
+  TEXT pointer_white
+  CALL @part
+  LDI X, 1
+  LOAD2 pointer_to
+  CALL subtract
+  STORE2 pointer_to
+  LOAD X, pointer_line
+  ADI X, 1
+  STORE pointer_line, X
+  IFLT X, POINTER_ROWS, @line
+  LOAD X, pointer_shift
+  ADI X, 1
+  STORE pointer_shift, X
+  CALL pointer_positions
+  LOAD X, pointer_shift
+  POINT @shape
+  JLR X, Y
+  RTS
+
+; One row of the shape at Y:Z, moved to the right by pointer_shift pixels
+@part:
+  LOAD X, pointer_line
+  CALL add
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE pointer_pixels, X
+  PUT pointer_pixels + 1, 0
+  STORE pointer_pixels + 2, X
+  LOAD X, SYS_MODEL
+  IFEQ X, 1, @wide_enough
+
+  ; 2 bits for a pixel
+  LOAD X, pointer_pixels
+  LDI Y, $0F
+  AND X, Y
+  POINT pixel_pairs
+  LDR O, X
+  LDM X
+  LDI O, 0
+  STORE pointer_pixels + 1, X
+  LOAD X, pointer_pixels
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  POINT pixel_pairs
+  LDR O, X
+  LDM X
+  LDI O, 0
+  STORE pointer_pixels, X
+@wide_enough:
+
+  LOAD X, pointer_shift
+@shift:
+  IFEQ X, 0, @store
+  PSH X
+  CALL shift_pixels
+  LOAD X, SYS_MODEL
+  IFEQ X, 1, @shifted
+  CALL shift_pixels
+@shifted:
+  POP X
+  SUI X, 1
+  GOTO @shift
+
+@store:
+  CALL pointer_bytes
+  LDI Z, 0
+@byte:
+  POINT pointer_pixels
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  PSH Y
+  PSH Z
+  LOAD Y, pointer_invert
+  EOR X, Y
+  LOAD2 pointer_to
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LDI X, 2
+  CALL add
+  STORE2 pointer_to
+  POP Z
+  POP Y
+  ADI Z, 1
+  POINT @byte
+  JLR Z, Y
+  RTS
+
+; The 3 bytes of pointer_pixels >> 1
+shift_pixels:
+  LOAD Y, pointer_pixels + 1
+  LOAD Z, pointer_pixels + 2
+  SHR Z
+  LDR X, Y
+  CALL top_bit
+  IOR Z, X
+  STORE pointer_pixels + 2, Z
+  SHR Y
+  LOAD X, pointer_pixels
+  CALL top_bit
+  IOR Y, X
+  STORE pointer_pixels + 1, Y
+  LOAD X, pointer_pixels
+  SHR X
+  STORE pointer_pixels, X
+  RTS
+
+; X = its lowest bit as the highest one
+top_bit:
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  RTS
+
+pointer_solid:
+  .DEF %10000000
+  .DEF %11000000
+  .DEF %11100000
+  .DEF %11110000
+  .DEF %11111000
+  .DEF %11111100
+  .DEF %11111110
+  .DEF %11111111
+  .DEF %11111100
+  .DEF %11111110
+  .DEF %00011110
+  .DEF %00001100
+pointer_white:
+  .DEF %00000000
+  .DEF %00000000
+  .DEF %01000000
+  .DEF %01100000
+  .DEF %01110000
+  .DEF %01111000
+  .DEF %01111100
+  .DEF %01110000
+  .DEF %01011000
+  .DEF %00001100
+  .DEF %00001100
+  .DEF %00000000

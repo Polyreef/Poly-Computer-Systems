@@ -18,6 +18,7 @@
 | DESCRIPTION | Office08: setup, Write, Sheet, Slides, Cards - test            |
 +-------------+---------------------------------------------------------------*/
 
+#include "addresses.h"
 #include "fs08.h"
 #include "p08.h"
 
@@ -195,35 +196,10 @@ static void insert(int drive, const char *name) {
   P08_insert_disk(&p08, drive, buffer, P08_DISK_SIZE, false);
 }
 
-/* Finds the address of a name in a listing */
-static uint16_t find(const char *listing, const char *name) {
-  char path[1024];
-  char line[1024];
-  unsigned address = 0;
-  snprintf(path, sizeof(path), "%s/%s", folder, listing);
-  FILE *file = fopen(path, "r");
-  while (file && fgets(line, sizeof(line), file)) {
-    unsigned number;
-    char found[256];
-    if (sscanf(line, "%4X : %255s", &number, found) == 2 &&
-        strcmp(found, name) == 0) {
-      address = number;
-    }
-  }
-  if (file) {
-    fclose(file);
-  }
-  if (!address) {
-    printf("%s is not in %s\n", name, path);
-    exit(1);
-  }
-  return address;
-}
-
 /*---------------------------------- Desk08 ----------------------------------*/
 
 static struct {
-  uint16_t wait_event, wait_end, pointer_busy, window_count;
+  uint16_t wait_event, wait_end, pointer_busy, window_count, window_list;
   uint16_t app_count, pick_selected;
   uint16_t sheet_row, sheet_col, cur_slide, cur, cards, shown_count;
 } at;
@@ -231,6 +207,16 @@ static struct {
 static uint8_t *ram(uint16_t addr) {
   return addr < 0xE000 ? &p08.main_ram[addr - 0x2000]
                        : &p08.auto_ram[addr - 0xE000];
+}
+
+/* The top window is a dialog: FLAG_MODAL, see desk08.A08 */
+static bool modal(void) {
+  int count = *ram(at.window_count);
+  if (count == 0) {
+    return false;
+  }
+  const uint8_t *top = ram(at.window_list + (count - 1) * 2);
+  return ram(top[0] << 8 | top[1])[4] & 2;
 }
 
 static bool settle(void) {
@@ -270,7 +256,7 @@ static void menu(int number, int item) {
   settle();
 }
 
-static bool asking(void) { return *ram(0xF7F3) == 1; }
+static bool asking(void) { return modal(); }
 static int windows(void) { return *ram(at.window_count); }
 static int apps(void) { return *ram(at.app_count); }
 static const char *app_name(int i) { return (char *)ram(0x7000 + i * 32); }
@@ -291,7 +277,7 @@ static bool select_name(const char *name) {
 
 static bool desktop(void) { /* It is waiting, with its icons */
   return settle() && windows() == 0 && !asking() && apps() >= 3 &&
-         strcmp(app_name(0), "Files") == 0;
+         strcmp(app_name(0), "Files.G08") == 0;
 }
 
 static bool open_app(const char *name) {
@@ -314,21 +300,21 @@ static uint8_t office_hard[P08_HARD_SIZE];
 
 static void start(P08_Model model, const uint8_t *drive_c, const char *floppy) {
   static uint8_t rom[P08_AUTO_ROM_SIZE];
-  size_t size = load("auto.bin", rom, sizeof(rom));
+  size_t size = load("Release/AUTO.R08", rom, sizeof(rom));
   P08_init(&p08, model);
   P08_load_rom(&p08, rom, size);
   P08_insert_disk(&p08, 2, drive_c, P08_HARD_SIZE, false);
   P08_set_mouse(&p08, 319, 199, 0);
-  CHECK(wait_for("DOS08 version 1"));
+  CHECK(wait_for("DOS08 version 1.0"));
   CHECK(wait_prompt());
   if (floppy) {
     insert(0, floppy);
   }
 }
 
-static void write_file(FS08 *fs, const char *path, uint8_t type,
-                       const void *data, size_t size) {
-  if (FS08_write(fs, path, type, data, size) != FS08_OK) {
+static void write_file(FS08 *fs, const char *path, const void *data,
+                       size_t size) {
+  if (FS08_write(fs, path, data, size) != FS08_OK) {
     printf("Cannot write %s\n", path);
     exit(1);
   }
@@ -360,7 +346,7 @@ static void copy_folder(const char *image, const char *path, FS08 *to) {
       load(image, floppy, sizeof(floppy)); /* It is static */
     } else {
       FS08_read(&from, &entries[i], data);
-      write_file(to, name, entries[i].type, data, entries[i].size);
+      write_file(to, name, data, entries[i].size);
     }
   }
 }
@@ -370,12 +356,13 @@ static void make_hard_drives(void) {
   static uint8_t boot[8192];
   FS08_format(desk_hard, sizeof(desk_hard), "Hard drive");
   FS08_open(&fs, desk_hard, sizeof(desk_hard));
-  FS08_install_boot(&fs, boot, load("dos08_boot.bin", boot, sizeof(boot)));
-  copy_folder("dos08.img", "DOS", &fs);
-  copy_folder("desk08.img", "Desk08", &fs);
+  FS08_install_boot(&fs, boot,
+                    load("Programs/DOS08/Boot.O08", boot, sizeof(boot)));
+  copy_folder("Release/Disks/DOS08.K08", "DOS", &fs);
+  copy_folder("Release/Disks/Desk08.K08", "Desk08", &fs);
   memcpy(office_hard, desk_hard, sizeof(office_hard));
   FS08_open(&fs, office_hard, sizeof(office_hard));
-  copy_folder("office08.img", "Desk08", &fs);
+  copy_folder("Release/Disks/Office08.K08", "Desk08", &fs);
 }
 
 static size_t read_file(const char *path, void *data, size_t max) {
@@ -409,15 +396,15 @@ static bool text_is(const char *path, const char *text) {
 /* Desk08 starts with this file in the folder of the documents */
 static uint8_t with_file[P08_HARD_SIZE];
 
-static void start_desk08(P08_Model model, const char *name, uint8_t type,
-                         const void *data, size_t size) {
+static void start_desk08(P08_Model model, const char *name, const void *data,
+                         size_t size) {
   char path[64];
   memcpy(with_file, office_hard, sizeof(with_file));
   if (name) {
     FS08 fs;
     FS08_open(&fs, with_file, sizeof(with_file));
     snprintf(path, sizeof(path), DOCUMENTS "%s", name);
-    write_file(&fs, path, type, data, size);
+    write_file(&fs, path, data, size);
   }
   start(model, with_file, NULL);
   type_text("desk08\n");
@@ -519,17 +506,16 @@ static void key(uint8_t code) {
 }
 
 static const char *const parts[] = {
-    "Desk08/Apps/Write",       "Desk08/Apps/Sheet",
-    "Desk08/Apps/Slides",      "Desk08/Apps/Cards",
-    DOCUMENTS "Office letter", DOCUMENTS "Office budget",
-    DOCUMENTS "Office talk",   DOCUMENTS "Office people",
-    DOCUMENTS "Office chart",  "Desk08/Desk08",
-    "Desk08/Apps/Files",       "Desk08/System/Desktop"};
+    "Desk08/Apps/Write.G08",       "Desk08/Apps/Sheet.G08",
+    "Desk08/Apps/Slides.G08",      "Desk08/Apps/Cards.G08",
+    DOCUMENTS "Office letter.D08", DOCUMENTS "Office budget.S08",
+    DOCUMENTS "Office talk.P08",   DOCUMENTS "Office people.C08",
+    DOCUMENTS "Office chart.I08"};
 
 /* Bits: which parts are there, and the same as on the floppy */
 static int installed(void) {
   int result = 0;
-  for (int i = 0; i < 12; i++) {
+  for (int i = 0; i < 9; i++) {
     result |= same(0, parts[i], 2, parts[i]) << i;
   }
   return result;
@@ -557,24 +543,32 @@ static void test_setup(P08_Model model) {
   /* Desk08 is missing */
   memcpy(drive, desk_hard, sizeof(drive));
   FS08_open(&fs, drive, sizeof(drive));
-  FS08_delete(&fs, "Desk08/Desk08");
-  start(model, drive, "office08.img");
-  start_setup("Office08 needs Desk08 on the hard drive.");
+  FS08_delete(&fs, "Desk08/Desk08.E08");
+  start(model, drive, "Release/Disks/Office08.K08");
+  start_setup("Office08 needs Desk08 1.0 on the hard drive.");
   key(P08_KEY_ESCAPE);
   CHECK(wait_prompt());
 
-  /* Complete, over an old Desk08 that does not know Office08 */
+  /* The apps are not for an older Desk08 */
   memcpy(drive, desk_hard, sizeof(drive));
   FS08_open(&fs, drive, sizeof(drive));
-  write_file(&fs, "Desk08/Desk08", FS08_PROGRAM, dummy, 5000);
-  write_file(&fs, DOCUMENTS "Mine", FS08_TEXT, "Hello", 5);
-  start(model, drive, "office08.img");
+  write_file(&fs, "Desk08/System/Desktop.G08", "G\x20", 2);
+  start(model, drive, "Release/Disks/Office08.K08");
+  start_setup("Office08 needs Desk08 1.0");
+  key(0x1B);
+  CHECK(wait_prompt());
+
+  /* Complete */
+  memcpy(drive, desk_hard, sizeof(drive));
+  FS08_open(&fs, drive, sizeof(drive));
+  write_file(&fs, DOCUMENTS "Mine.T08", "Hello", 5);
+  start(model, drive, "Release/Disks/Office08.K08");
   start_setup("How would you like to install");
   key('\n');
   CHECK(wait_for("Go back") && on_screen("Write, Sheet, "));
   CHECK(memcmp(p08.drives[2].data, drive, P08_HARD_SIZE) == 0);
   finish_setup();
-  CHECK(installed() == 0xFFF && no_damage());
+  CHECK(installed() == 0x1FF && no_damage());
   key('\n');
   frames(200);
   CHECK(desktop() && apps() == 9);
@@ -589,16 +583,16 @@ static void test_setup(P08_Model model) {
   /* Upgrade: only what is there, and the changed example stays */
   memcpy(drive, p08.drives[2].data, sizeof(drive));
   FS08_open(&fs, drive, sizeof(drive));
-  FS08_delete(&fs, "Desk08/Apps/Slides");
-  write_file(&fs, "Desk08/Apps/Write", FS08_PROGRAM, dummy, 3000);
-  write_file(&fs, DOCUMENTS "Office letter", FS08_DOCUMENT, "Changed", 7);
-  start(model, drive, "office08.img");
+  FS08_delete(&fs, "Desk08/Apps/Slides.G08");
+  write_file(&fs, "Desk08/Apps/Write.G08", dummy, 3000);
+  write_file(&fs, DOCUMENTS "Office letter.D08", "Changed", 7);
+  start(model, drive, "Release/Disks/Office08.K08");
   start_setup("Office08 is already on the hard drive.");
   key('\n');
   finish_setup();
-  CHECK(installed() == 0xFEB && no_damage());
-  CHECK(text_is(DOCUMENTS "Office letter", "Changed"));
-  CHECK(!exists(2, "Desk08/Apps/Slides"));
+  CHECK(installed() == 0x1EB && no_damage());
+  CHECK(text_is(DOCUMENTS "Office letter.D08", "Changed"));
+  CHECK(!exists(2, "Desk08/Apps/Slides.G08"));
   key(P08_KEY_DOWN);
   key('\n');
   CHECK(wait_prompt());
@@ -611,8 +605,9 @@ static void test_setup(P08_Model model) {
   key(P08_KEY_DOWN);
   key('\n');
   CHECK(wait_for("Office08 is removed."));
-  CHECK(installed() == 0xFE0 && no_damage());
-  CHECK(text_is(DOCUMENTS "Mine", "Hello") && !exists(2, "Desk08/Office swap"));
+  CHECK(installed() == 0x1E0 && no_damage());
+  CHECK(text_is(DOCUMENTS "Mine.T08", "Hello") &&
+        !exists(2, "Desk08/Office swap.W08"));
   key('\n');
   CHECK(wait_prompt());
 
@@ -632,7 +627,7 @@ static void test_setup(P08_Model model) {
   CHECK(wait_for("Go back") && !on_screen("Write, "));
   finish_setup();
   CHECK((installed() & 0xF) == 2 && no_damage());
-  CHECK(text_is(DOCUMENTS "Office letter", "Changed"));
+  CHECK(text_is(DOCUMENTS "Office letter.D08", "Changed"));
   key(P08_KEY_DOWN);
   key('\n');
   CHECK(wait_prompt());
@@ -640,7 +635,7 @@ static void test_setup(P08_Model model) {
   /* The hard drive is full */
   fs = disk(2);
   static uint8_t filler[P08_HARD_SIZE];
-  write_file(&fs, "Filler", FS08_DATA, filler, FS08_free_space(&fs) - 90000);
+  write_file(&fs, "Filler.W08", filler, FS08_free_space(&fs) - 90000);
   start_setup("Office08 is already");
   key(P08_KEY_DOWN);
   key('\n');
@@ -663,8 +658,8 @@ static void test_write(P08_Model model, int count) {
   int cursor = 0;
   int anchor = -1;
   clip[0] = '\0';
-  start_desk08(model, NULL, 0, NULL, 0);
-  CHECK(open_app("Write"));
+  start_desk08(model, NULL, NULL, 0);
+  CHECK(open_app("Write.G08"));
   for (int i = 0; i < count; i++) {
     int action = rand() % 100;
     bool shift = rand() % 4 == 0;
@@ -738,7 +733,7 @@ static void test_write(P08_Model model, int count) {
     }
   }
   save_with_name(3, "Test");
-  CHECK(text_is(DOCUMENTS "Test", text) && no_damage());
+  CHECK(text_is(DOCUMENTS "Test.D08", text) && no_damage());
 
   /* Bold letters, a title and a list are codes in the file, not in the text */
   press('A' - 0x40);
@@ -750,16 +745,16 @@ static void test_write(P08_Model model, int count) {
   write_text(" three");
   save();
   static char data[100];
-  size_t size = read_file(DOCUMENTS "Test", data, sizeof(data));
+  size_t size = read_file(DOCUMENTS "Test.D08", data, sizeof(data));
   CHECK(size == 21 && memcmp(data, "Title\nOne \1two\1 three", 21) == 0);
   save_with_name(5, "Plain");
-  CHECK(text_is(DOCUMENTS "Plain", "Title\nOne two three"));
+  CHECK(text_is(DOCUMENTS "Plain.T08", "Title\nOne two three"));
   CHECK(print_document() == 1);
   menu(0, 6);
   frames(60);
   CHECK(desktop());
 
-  open_document("Office letter");
+  open_document("Office letter.D08");
   CHECK(print_document() >= 1);
   printf("The letter: %08X\n", print_hash);
   menu(0, 6);
@@ -1082,11 +1077,11 @@ static void test_formulas(P08_Model model, int count) {
         sheet_cell(j / COLUMNS, j % COLUMNS, texts[j / COLUMNS][j % COLUMNS]);
       }
     }
-    start_desk08(model, "Test", FS08_SHEET, sheet, sheet_size);
-    open_document("Test");
+    start_desk08(model, "Test.S08", sheet, sheet_size);
+    open_document("Test.S08");
     CHECK(!asking());
     save_with_name(5, "Values");
-    int wrong = wrong_values(DOCUMENTS "Values");
+    int wrong = wrong_values(DOCUMENTS "Values.V08");
     if (wrong) {
       for (int j = 0; j < ROWS * COLUMNS && failures < 1; j++) {
         printf("  %c%d %s\n", 'A' + j % COLUMNS, j / COLUMNS + 1,
@@ -1118,7 +1113,7 @@ static void put(const char *cell, const char *text) {
 static const char *cell_text(const char *cell) {
   static char text[64];
   static uint8_t data[60000];
-  size_t size = read_file(DOCUMENTS "Test", data, sizeof(data));
+  size_t size = read_file(DOCUMENTS "Test.S08", data, sizeof(data));
   strcpy(text, "");
   for (size_t i = 53; i + 3 < size; i += 3 + data[i + 2]) {
     if (data[i] == atoi(cell + 1) - 1 && data[i + 1] == cell[0] - 'A') {
@@ -1132,8 +1127,8 @@ static const char *cell_text(const char *cell) {
 #define CELL_IS(cell, text) CHECK(strcmp(cell_text(cell), text) == 0)
 
 static void test_sheet(P08_Model model) {
-  start_desk08(model, NULL, 0, NULL, 0);
-  CHECK(open_app("Sheet"));
+  start_desk08(model, NULL, NULL, 0);
+  CHECK(open_app("Sheet.G08"));
   put("A1", "1");
   put("A2", "2");
   put("A3", "3.5");
@@ -1158,11 +1153,11 @@ static void test_sheet(P08_Model model) {
   CELL_IS("B2", "=A2*2+$A$1");
   CELL_IS("B4", "=A4*2+$A$1");
   save_with_name(5, "Values");
-  CHECK(text_is(DOCUMENTS "Values", "1,3,10.5,\"Text\"\n"
-                                    "2,5,Div/0,\"A \"\"b\"\", c\"\n"
-                                    "3.5,8,Loop,\n"
-                                    "4,9,Loop,\n"
-                                    ",,Too big,\n"));
+  CHECK(text_is(DOCUMENTS "Values.V08", "1,3,10.5,\"Text\"\n"
+                                        "2,5,Div/0,\"A \"\"b\"\", c\"\n"
+                                        "3.5,8,Loop,\n"
+                                        "4,9,Loop,\n"
+                                        ",,Too big,\n"));
 
   /* A new row, and it is deleted again */
   go("A3");
@@ -1203,9 +1198,9 @@ static void test_sheet(P08_Model model) {
   menu(0, 6);
   frames(60);
   CHECK(desktop());
-  CHECK(open_app("Sheet"));
-  at.pick_selected = find("sheet.lst", "pick_selected");
-  open_file("Values");
+  CHECK(open_app("Sheet.G08"));
+  at.pick_selected = ADDRESS(sheet, pick_selected);
+  open_file("Values.V08");
   save_with_name(3, "Test");
   CELL_IS("A1", "71");
   CELL_IS("B1", "213");
@@ -1229,7 +1224,7 @@ static void test_sheet(P08_Model model) {
     write_name(kind == 0 ? "Chart 0" : kind == 1 ? "Chart 1" : "Chart 2");
     CHECK(windows() == 1 && !asking());
     char path[64];
-    snprintf(path, sizeof(path), DOCUMENTS "Chart %d", kind);
+    snprintf(path, sizeof(path), DOCUMENTS "Chart %d.I08", kind);
     CHECK(read_file(path, picture, sizeof(picture)) == 5122);
     CHECK(picture[0] == 32 && picture[1] == 160);
     int dots = 0;
@@ -1244,9 +1239,9 @@ static void test_sheet(P08_Model model) {
 /* Files that are damaged must not stop the computer */
 static void test_damaged(P08_Model model) {
   static uint8_t data[60000];
-  static const char *const names[] = {"Office letter", "Office budget",
-                                      "Office talk", "Office people"};
-  start_desk08(model, NULL, 0, NULL, 0);
+  static const char *const names[] = {"Office letter.D08", "Office budget.S08",
+                                      "Office talk.P08", "Office people.C08"};
+  start_desk08(model, NULL, NULL, 0);
   for (int i = 0; i < 12; i++) {
     int kind = i % 4;
     char path[64];
@@ -1257,8 +1252,9 @@ static void test_damaged(P08_Model model) {
       data[rand() % (j < 2 ? 4 : size)] = rand() & 0xFF;
     }
     size = i < 8 ? size : size / 2;
-    start_desk08(model, "Test", FS08_DOCUMENT + kind, data, size);
-    open_document("Test");
+    snprintf(path, sizeof(path), "Test%s", strrchr(names[kind], '.'));
+    start_desk08(model, path, data, size);
+    open_document(path);
     if (asking()) {
       press('\n');
     }
@@ -1277,8 +1273,8 @@ static void test_damaged(P08_Model model) {
 
 static void test_slides(P08_Model model) {
   static uint8_t data[60000];
-  start_desk08(model, NULL, 0, NULL, 0);
-  CHECK(open_app("Slides"));
+  start_desk08(model, NULL, NULL, 0);
+  CHECK(open_app("Slides.G08"));
   write_text("First");
   press('\n');
   write_text("sub\btitle");
@@ -1292,7 +1288,7 @@ static void test_slides(P08_Model model) {
   write_text("!");
   menu(1, 3); /* Up */
   save_with_name(3, "Test");
-  CHECK(read_file(DOCUMENTS "Test", data, sizeof(data)) == 3 + 3 * 256);
+  CHECK(read_file(DOCUMENTS "Test.P08", data, sizeof(data)) == 3 + 3 * 256);
   CHECK(data[0] == 1 && data[1] == 3 && data[2] == 0);
   CHECK(strcmp((char *)data + 5, "First") == 0);
   CHECK(strcmp((char *)data + 35, "sutitle") == 0);
@@ -1302,7 +1298,7 @@ static void test_slides(P08_Model model) {
   CHECK(strcmp((char *)data + 35 + 512, "Point") == 0);
   menu(1, 2); /* Delete */
   save();
-  read_file(DOCUMENTS "Test", data, sizeof(data));
+  read_file(DOCUMENTS "Test.P08", data, sizeof(data));
   CHECK(data[1] == 2 && strcmp((char *)data + 5 + 256, "Second") == 0);
   CHECK(print_document() == 1);
 
@@ -1324,7 +1320,7 @@ static void test_slides(P08_Model model) {
   menu(0, 5);
   frames(60);
   CHECK(desktop() && no_damage());
-  open_document("Office talk");
+  open_document("Office talk.P08");
   CHECK(print_document() == 3);
   printf("The slides: %08X\n", print_hash);
 }
@@ -1356,8 +1352,8 @@ static int compare_cards(const char *a, const char *b) { /* < 0: a is first */
 
 static void test_cards(P08_Model model, int count) {
   static char text[20000];
-  start_desk08(model, NULL, 0, NULL, 0);
-  CHECK(open_app("Cards"));
+  start_desk08(model, NULL, NULL, 0);
+  CHECK(open_app("Cards.G08"));
   int current = 0;
   for (int i = 0; i < count; i++) {
     int action = rand() % 10;
@@ -1417,7 +1413,7 @@ static void test_cards(P08_Model model, int count) {
     }
   }
   save_with_name(5, "Values");
-  CHECK(text_is(DOCUMENTS "Values", text));
+  CHECK(text_is(DOCUMENTS "Values.V08", text));
 
   /* A new field, and one is deleted */
   menu(3, 1);
@@ -1435,20 +1431,20 @@ static void test_cards(P08_Model model, int count) {
   }
   save_with_name(3, "Test");
   save_with_name(5, "Second");
-  CHECK(text_is(DOCUMENTS "Second", text));
+  CHECK(text_is(DOCUMENTS "Second.V08", text));
 
   /* The files are opened again */
   menu(0, 6);
   frames(60);
   CHECK(desktop());
-  open_document("Test");
+  open_document("Test.C08");
   save_with_name(5, "Third");
-  CHECK(text_is(DOCUMENTS "Third", text));
-  at.pick_selected = find("cards.lst", "pick_selected");
-  open_file("Third");
+  CHECK(text_is(DOCUMENTS "Third.V08", text));
+  at.pick_selected = ADDRESS(cards, pick_selected);
+  open_file("Third.V08");
   CHECK(*ram(at.cards) == card_count);
   save_with_name(5, "Fourth");
-  CHECK(text_is(DOCUMENTS "Fourth", text));
+  CHECK(text_is(DOCUMENTS "Fourth.V08", text));
 
   /* Find */
   int found = 0;
@@ -1472,17 +1468,18 @@ int main(int argc, char *argv[]) {
   folder = argv[1];
   P08_Model model = atoi(argv[2]);
   srand(argc > 4 ? atoi(argv[4]) : 8);
-  at.wait_event = find("desk08_kernel.lst", "wait_event");
-  at.wait_end = find("desk08_kernel.lst", "window_hit");
-  at.pointer_busy = find("desk08_kernel.lst", "pointer_busy");
-  at.window_count = find("desk08_kernel.lst", "window_count");
-  at.app_count = find("desktop.lst", "app_count");
-  at.sheet_row = find("sheet.lst", "cur_row");
-  at.sheet_col = find("sheet.lst", "cur_col");
-  at.cur_slide = find("slides.lst", "cur_slide");
-  at.cur = find("cards.lst", "cur");
-  at.cards = find("cards.lst", "cards");
-  at.shown_count = find("cards.lst", "shown_count");
+  at.wait_event = ADDRESS(desk08_kernel, wait_event);
+  at.wait_end = ADDRESS(desk08_kernel, window_hit);
+  at.pointer_busy = ADDRESS(desk08_kernel, pointer_busy);
+  at.window_count = ADDRESS(desk08_kernel, window_count);
+  at.window_list = ADDRESS(desk08_kernel, window_list);
+  at.app_count = ADDRESS(desktop, app_count);
+  at.sheet_row = ADDRESS(sheet, cur_row);
+  at.sheet_col = ADDRESS(sheet, cur_col);
+  at.cur_slide = ADDRESS(slides, cur_slide);
+  at.cur = ADDRESS(cards, cur);
+  at.cards = ADDRESS(cards, cards);
+  at.shown_count = ADDRESS(cards, shown_count);
   make_hard_drives();
   switch (atoi(argv[3])) {
   case 1:

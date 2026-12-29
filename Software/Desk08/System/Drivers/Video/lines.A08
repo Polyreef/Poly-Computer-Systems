@@ -1,0 +1,129 @@
+; Video driver - Frames
+
+; A black frame around the box
+draw_frame:
+  LOAD X, box_h
+  STORE frame_h, X
+  LOAD X, box_row
+  STORE frame_row, X
+  PUT box_h, 1
+  LDI X, FILL_BLACK
+  CALL draw_fill
+  LOAD X, frame_row
+  LOAD Y, frame_h
+  ADD X, Y
+  SUI X, 1
+  STORE box_row, X
+  LDI X, FILL_BLACK
+  CALL draw_fill
+  LOAD X, frame_row
+  STORE box_row, X
+  LOAD X, frame_h
+  STORE box_h, X
+  LDI Z, 0
+  CALL set_sides
+
+; Changes the pixels at the left and the right side of the box
+draw_sides:
+  LOAD Z, box_col
+  CALL column_bytes
+  STORE side_byte, Z
+  CALL left_masks
+  CALL draw_side
+  LOAD Z, box_col
+  LOAD X, box_w
+  ADD Z, X
+  CALL column_bytes
+  SUI Z, 1
+  STORE side_byte, Z
+  CALL right_masks
+  GOTO draw_side
+
+; Z = 0: the sides will be black, 1: inverted
+set_sides:
+  STORE side_invert, Z
+  RTS
+
+left_masks:
+  LDI X, $80 ; Patched
+  GOTO side_masks
+right_masks:
+  LDI X, $01 ; Patched
+; Y = bits that are kept, Z = bits that are inverted
+side_masks:
+  LDR Z, X
+  LDR Y, X
+  NOT Y
+  LOAD X, side_invert
+  IFNZ X, @invert
+  LDI Z, 0
+  RTS
+@invert:
+  LDI Y, $FF
+  RTS
+
+; Changes byte side_byte in every row of the box to (old & Y) ^ Z
+draw_side:
+  STORE side_and, Y
+  STORE side_xor, Z
+  LOAD X, box_row
+  STORE draw_row, X
+  LOAD X, box_h
+  STORE draw_left, X
+side_rows:
+  LOAD Y, draw_row
+  LOAD Z, side_byte
+  CALL draw_address
+  STORE draw_page, Y
+  STORE draw_low, Z
+
+  ; The next rows can be reached with O, but not in another bank
+  LDI X, 1
+  IFEQ Y, WINDOW_END - 1, side_count
+  LOAD X, draw_left
+side_limit:
+  LDI Y, 7 ; Patched
+  POINT side_count
+  JLR X, Y
+  LDR X, Y
+side_count:
+  LOAD Y, draw_row
+  ADD Y, X
+  STORE draw_row, Y
+  LOAD Y, draw_left
+  SUB Y, X
+  STORE draw_left, Y
+  SHL X
+  SHL X
+  SHL X
+  LOOP_ENTRY side_end
+  PSH Y
+  PSH Z
+  LOAD Y, side_and
+  LOAD Z, side_xor
+  LOAD X, draw_page
+  LOAD N, draw_low
+  LDR M, X
+  RTS
+
+.MAC SIDE_ROW
+  LDM X
+  AND X, Y
+  EOR X, Z
+  STM X
+  ADI O, 40 ; Patched
+.CAM
+
+side_loop:
+  SIDE_ROW
+  SIDE_ROW
+  SIDE_ROW
+  SIDE_ROW
+  SIDE_ROW
+  SIDE_ROW
+  SIDE_ROW
+side_end:
+  LDI O, 0
+  LOAD X, draw_left
+  IFNZ X, side_rows
+  RTS

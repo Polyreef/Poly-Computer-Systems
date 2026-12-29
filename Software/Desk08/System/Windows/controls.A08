@@ -1,0 +1,275 @@
+; Desk08 - Labels, buttons and checkboxes in windows
+
+; Loads control X of the loaded window to control_type - control_text, its
+; position will be on the screen. X = its type, 0 after the last one.
+control_load:
+  STORE control_index, X
+  LOAD2 window_controls
+  LDR X, Y
+  IOR X, Z
+  IFNZ X, @exists
+  STORE control_type, X
+  RTS
+@exists:
+  LOAD X, control_index
+  SHL X
+  CALL add
+  SHL X
+  CALL add
+  STORE2 control_address
+  LDI X, 0
+@byte:
+  PSH X
+  LOAD2 control_address
+  CALL add
+  LDR M, Y
+  LDR N, Z
+  LDM Y
+  POP X
+  POINT control_type
+  LDR O, X
+  STM Y
+  LDI O, 0
+  ADI X, 1
+  IFLT X, CONTROL_BYTES, @byte
+  LOAD X, control_col
+  LOAD Y, origin_col
+  ADD X, Y
+  STORE control_col, X
+  LOAD X, control_row
+  LOAD Y, origin_row
+  ADD X, Y
+  STORE control_row, X
+  LOAD X, control_type
+  RTS
+
+controls_draw:
+  LDI X, 0
+@next:
+  CALL control_load
+  IFEQ X, 0, @end
+  CALL control_draw
+  LOAD X, control_index
+  ADI X, 1
+  GOTO @next
+@end:
+  RTS
+
+; The style of a button or checkbox that has the focus is different
+control_style:
+  LOAD X, control_index
+  LOAD Y, focus_shown
+  POINT @focus
+  JER X, Y
+  LDI X, STYLE_NORMAL
+  GOTO set_style
+@focus:
+  LDI X, STYLE_TITLE
+  GOTO set_style
+
+control_draw:
+  LOAD X, control_col
+  STORE text_col, X
+  STORE text_left, X
+  LOAD X, control_row
+  STORE text_row, X
+  LOAD X, control_type
+  IFEQ X, CONTROL_BUTTON, @button
+  IFEQ X, CONTROL_CHECKBOX, @checkbox
+  LDI X, STYLE_NORMAL
+  CALL set_style
+@text:
+  LOAD2 control_text
+  GOTO draw_text
+
+@checkbox:
+  LDI X, STYLE_NORMAL
+  CALL set_style
+  LOAD X, control_w
+  ADI X, CHAR_UNCHECKED ; CHAR_CHECKED is the next one
+  CALL draw_char
+  LOAD X, text_col
+  ADI X, 1
+  STORE text_col, X
+  CALL control_style
+  GOTO @text
+
+@button:
+  CALL control_box
+  LDI X, FILL_WHITE
+  LOAD Y, control_index
+  LOAD Z, focus_shown
+  POINT @focus
+  JER Y, Z
+  GOTO @fill
+@focus:
+  LDI X, FILL_BLUE
+@fill:
+  CALL draw_fill
+  CALL draw_frame
+  CALL control_style
+
+  ; The text is in the middle
+  LOAD2 control_text
+  CALL string_end
+  LOAD Y, control_w
+  SUB Y, X
+  SHR Y
+  LOAD X, control_col
+  ADD X, Y
+  STORE text_col, X
+  LOAD X, control_row
+  ADI X, 3
+  STORE text_row, X
+  GOTO @text
+
+control_box:
+  LOAD X, control_col
+  STORE box_col, X
+  LOAD X, control_row
+  STORE box_row, X
+  LOAD X, control_w
+  STORE box_w, X
+  PUT box_h, BUTTON_HEIGHT
+  RTS
+
+; Y:Z = the address after the text at Y:Z, X = its length
+string_end:
+  PUT string_length, 0
+@next:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFNZ Z, @same_page
+  ADI Y, 1
+@same_page:
+  IFEQ X, 0, @end
+  LOAD X, string_length
+  ADI X, 1
+  STORE string_length, X
+  GOTO @next
+@end:
+  LOAD X, string_length
+  RTS
+
+; Is Y, Z on the loaded control? X is not 0 if it is. Only for buttons and
+; checkboxes.
+control_hit:
+  STORE hit_col, Y
+  STORE hit_row, Z
+  LOAD X, control_type
+  IFEQ X, CONTROL_LABEL, @no
+  CALL control_box
+  LOAD X, control_type
+  IFEQ X, CONTROL_BUTTON, @check
+  LOAD2 control_text
+  CALL string_end
+  ADI X, 2
+  STORE box_w, X
+  LOAD X, box_row
+  SUI X, 2
+  STORE box_row, X
+@check:
+  LOAD X, hit_col
+  LOAD Y, box_col
+  POINT @no
+  JLR X, Y
+  SUB X, Y
+  LOAD Y, box_w
+  POINT @column
+  JLR X, Y
+@no:
+  LDI X, 0
+  RTS
+@column:
+  LOAD X, hit_row
+  LOAD Y, box_row
+  POINT @no
+  JLR X, Y
+  SUB X, Y
+  LOAD Y, box_h
+  POINT @yes
+  JLR X, Y
+  GOTO @no
+@yes:
+  LDI X, 1
+  RTS
+
+; X = control at click_col, click_row, or FOCUS_NONE
+control_find:
+  LDI X, 0
+@next:
+  CALL control_load
+  IFEQ X, 0, @none
+  LOAD Y, click_col
+  LOAD Z, click_row
+  CALL control_hit
+  IFNZ X, @found
+  LOAD X, control_index
+  ADI X, 1
+  GOTO @next
+@found:
+  LOAD X, control_index
+  RTS
+@none:
+  LDI X, FOCUS_NONE
+  RTS
+
+; Inverts the loaded control
+control_invert:
+  CALL pointer_hide
+  LOAD Y, control_col
+  LOAD Z, control_row
+  CALL control_hit ; Sets the box
+  CALL draw_invert
+  GOTO pointer_show
+
+; The button is held down on the loaded control. X is not 0 if it was released
+; there.
+control_press:
+  PUT press_inside, 0
+@loop:
+  LOAD X, mouse_buttons
+  LDI Y, BUTTON_LEFT
+  AND X, Y
+  STORE press_button, X
+  LOAD Y, mouse_col
+  LOAD Z, mouse_row
+  CALL control_hit
+  LOAD Y, press_inside
+  POINT @same
+  JER X, Y
+  STORE press_inside, X
+  CALL control_invert
+@same:
+  LOAD X, press_button
+  IFNZ X, @loop
+  LOAD X, press_inside
+  IFEQ X, 0, @outside
+  CALL control_invert
+  GOTO control_use
+@outside:
+  RTS
+
+; Uses the loaded control, X is not 0
+control_use:
+  LOAD X, control_type
+  IFEQ X, CONTROL_CHECKBOX, @checkbox
+  RTS
+@checkbox: ; Also changes it in the memory of the program
+  LOAD X, control_w
+  LDI Y, 1
+  EOR X, Y
+  STORE control_w, X
+  LOAD2 control_address
+  LDR M, Y
+  LDR N, Z
+  LDI O, 3
+  STM X
+  LDI O, 0
+  CALL pointer_hide
+  CALL control_draw
+  CALL pointer_show
+  LDI X, 1
+  RTS

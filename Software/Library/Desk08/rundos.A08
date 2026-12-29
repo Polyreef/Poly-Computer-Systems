@@ -1,0 +1,96 @@
+; Runs a program in DOS from an app, then starts Desk08 again. The app contains:
+;
+;   dos_return   The arguments of Desk08 after that, or 0
+
+DOS_FOLDER_PLACE = 10 ; Where the folder is in dos_lines
+
+; Runs the program with the name at Y:Z in the folder that is open in Files. It
+; only returns if that is not possible: the folder is too deep for DOS.
+run_dos_program:
+  STORE2 dos_name
+  PUT dos_place, 0
+  LOAD X, desktop_state
+  ADI X, 'A' - 1
+  STORE dos_text_1 + 1, X
+  TEXT dos_text_1
+  CALL dos_add
+  LDI X, 1 ; desktop_state: drive + 1, names with a 0 after each, 0
+@folder:
+  STORE dos_from, X
+  POINT desktop_state
+  LDR O, X
+  LDM X
+  LDI O, 0
+  IFNZ X, @letter
+  LOAD X, dos_from ; A name has ended, or all of them
+  POINT desktop_state + 1
+  LDR O, X
+  LDM X
+  LDI O, 0
+  IFEQ X, 0, @path_end
+  LOAD X, dos_from
+  IFEQ X, 1, @path_end
+  LDI X, '\\'
+@letter:
+  LOAD Y, dos_place
+  IFLT Y, DOS_FOLDER_PLACE + DOS_PATH_BYTES - 1, @fits
+  RTS
+@fits:
+  CALL dos_put
+  LOAD X, dos_from
+  ADI X, 1
+  GOTO @folder
+@path_end:
+  TEXT dos_text_2
+  CALL dos_add
+  LOAD2 dos_name
+  CALL dos_add
+  LOAD X, dos_home
+  ADI X, 'A'
+  STORE dos_text_3 + 10, X
+  TEXT dos_text_3
+  CALL dos_add
+  TEXT dos_return
+  CALL dos_add
+  LDI X, '\n'
+  CALL dos_put
+  LDI X, 0
+  CALL dos_put
+  TEXT dos_lines
+  INT DOS_RUN
+
+; Adds the text at Y:Z
+dos_add:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFNZ X, @letter
+  RTS
+@letter:
+  PSH Y
+  CALL dos_put
+  POP Y
+  ADI Z, 1
+  IFNZ Z, dos_add
+  ADI Y, 1
+  GOTO dos_add
+
+; Adds character X, Z does not change
+dos_put:
+  LOAD Y, dos_place
+  POINT dos_lines
+  LDR O, Y
+  STM X
+  LDI O, 0
+  ADI Y, 1
+  STORE dos_place, Y
+  RTS
+
+dos_text_1: .DEF "@C:\n@CD \"\\", 0
+dos_text_2: .DEF "\"\n@\".\\", 0
+dos_text_3: .DEF "\"\n@PAUSE\n@C:\\DESK08\\DESK08 ", 0
+
+dos_name:  .RES 2
+dos_place: .RES 1
+dos_from:  .RES 1
+dos_lines: .RES 150

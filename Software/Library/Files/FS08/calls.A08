@@ -1,0 +1,28 @@
+; FS08 - How a routine ends, also after an error at any depth
+;
+; A part of file08.A08.
+
+fs_done:
+  CALL fs_flush
+  LDI X, FILE_OK
+  RTS
+
+fs_disk_error:
+  LDI X, FILE_ERROR
+
+; Returns from the public routine with error X
+fs_fail:
+  LOAD T, fs_stack
+  IFEQ X, FILE_ERROR, @forget
+  PSH X
+  CALL fs_flush
+  POP X
+  RTS
+
+  ; Nothing in the memory can be trusted, the disk will be read again
+@forget:
+  PUT fs_volume, $FF
+  STORE fs_page, X
+  PUT fs_changed, 0
+  LDI X, FILE_ERROR
+  RTS

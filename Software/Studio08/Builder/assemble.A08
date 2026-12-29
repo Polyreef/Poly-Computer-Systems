@@ -1,0 +1,242 @@
+; The assembler of Studio08: PolyASM on the P08. PolyASM.txt describes the
+; language, the only difference is that .OPT does nothing here.
+;
+; The program that includes this has to contain:
+;
+;   main_name          Name of the file with the source, then 0
+;   output_name        Name of the new program
+;   project_folder     Selects the folder of the project, X = FILE_...
+;   library_folder     Selects the folder with the files of Desk08
+;   show_progress      Called after every few lines, X is 1 to stop
+;
+; assemble returns 0 in X if it worked, 1 if there are errors (see error_list),
+; 2 if it was stopped.
+;
+; The names, the macros and the lines for the debugger are in the document memory
+; (store.A08). An entry for a name is never divided between two pages:
+;
+;   0  Next one in the list, 2 bytes. 0 if this is the last one.
+;   2  Value, 3 bytes
+;   5  Flags: bit 0 = label, bits 1 - 3 = the run that has defined it
+;   6  Length of the name
+;   7  The name. A local one starts with the number of its scope: 2 bytes, both
+;      with bit 7. An instruction or a macro starts with "!", a directive with ".".
+;
+; The value of an instruction is 1, opcode, 0. The value of a macro is 2 and the
+; place of its lines, the value of a directive is 3 and its number.
+;
+; A macro starts with the number of its parameters, its flags and its size if
+; that is always the same (or 0). A line is: what it is, 2 bytes for that, the
+; text, 0. The text contains these codes, + the number of the parameter:
+;
+;   80  The parameter
+;   A0  Its high byte, it was: (name) >> 8
+;   C0  Its low byte, it was:  (name) & $FF
+;
+; assemble_macros.A08 and assemble_start.A08 belong to this too, a program can load
+; them as parts: prepare must be called before assemble.
+;
+; When a macro is used, a parameter that is a known value stays a value, it does
+; not have to be a text. That is a code in the line, then the number of the value:
+; 2 = the value, 3 = its high byte, 4 = its low byte. 1 is a local name with its
+; scope.
+
+ENTRY_VALUE  = 2
+ENTRY_FLAGS  = 5
+ENTRY_LENGTH = 6
+ENTRY_TEXT   = 7
+NAME_MAX     = 40
+
+WORD_INSTRUCTION = 1
+WORD_MACRO       = 2
+WORD_DIRECTIVE   = 3
+LINE_END         = $FE ; End of a macro
+LINE_PAGE        = $FF ; It continues in the next page
+
+MACRO_LOCALS  = 1 ; It has names with @
+MACRO_TEXTUAL = 2 ; Its parameters must stay texts
+
+MAX_FILES    = 16
+MAX_INCLUDES = 6
+MAX_MACROS   = 15 ; Inside each other
+MAX_PARAMS   = 12
+MAX_ERRORS   = 12
+ERROR_BYTES  = 32
+ERROR_NAME   = 24 ; Characters
+
+ERROR_UNKNOWN_NAME  = 1
+ERROR_USED_NAME     = 2
+ERROR_UNKNOWN_WORD  = 3
+ERROR_EXPRESSION    = 4
+ERROR_MISSING       = 5
+ERROR_REGISTER      = 6
+ERROR_NOT_REGISTER  = 7
+ERROR_NUMBER        = 8
+ERROR_BYTE          = 9
+ERROR_ZERO          = 10
+ERROR_SHIFT         = 11
+ERROR_TOO_MANY      = 12
+ERROR_FEW           = 13
+ERROR_STRING        = 14
+ERROR_ESCAPE        = 15
+ERROR_ADDRESS       = 16
+ERROR_USED_ADDRESS  = 17
+ERROR_KNOWN         = 18
+ERROR_DEEP          = 19
+ERROR_FILE          = 20
+ERROR_MACRO         = 21
+ERROR_CAM           = 22
+ERROR_LONG          = 23
+ERROR_MEMORY        = 24
+ERROR_OUTPUT        = 25
+ERROR_LABELS        = 26
+ERROR_PARAMETER     = 27
+ERROR_FILES         = 28
+
+.MAC FAIL error
+  LDI X, error
+  GOTO fail
+.CAM
+
+; reg = character of the line at Z
+.MAC CHAR reg
+  LDI M, line >> 8
+  LDR N, Z
+  LDM reg
+.CAM
+
+;----------------------------------- Memory -----------------------------------
+
+; There are no menus while a program is made, so the memory for the picture under
+; them is free: $4B00 - $51FF
+line       = $4B00
+heads      = $4C00 ; 2 pages
+classes    = $4E00
+args       = $4F00
+arg_texts  = $5000
+includes   = $5100
+taken      = args      ; These are only for .MAC
+params     = arg_texts
+
+.INC "assemble_passes.A08"
+.INC "assemble_lines.A08"
+.INC "assemble_names.A08"
+.INC "assemble_expressions.A08"
+.INC "assemble_calculating.A08"
+.INC "assemble_instructions.A08"
+.INC "assemble_directives.A08"
+.INC "assemble_reading.A08"
+.INC "assemble_output.A08"
+
+;------------------------------------ Data ------------------------------------
+
+PARAM_BYTES = 20
+MAX_DEBUG   = 64
+
+assemble_t: .RES 1
+run_t:      .RES 1
+pass:       .RES 1 ; 1: finding the values, 2: writing the program
+run_number: .RES 1
+changed:    .RES 1
+unknown_constants: .RES 1
+events:     .RES 2 ; Counts the labels, and what changes the address
+
+address: .RES 2
+moved:   .RES 2 ; .RUN: a label has the address + this
+
+error_count: .RES 1
+error_at:    .RES 2
+fatal:       .RES 1
+quiet:       .RES 1
+quiet_t:     .RES 1
+
+name_start:  .RES 1
+name_length: .RES 1
+name_hash:   .RES 1
+name_place:  .RES 1
+name_text:   .RES NAME_MAX + 1
+kept_name:   .RES NAME_MAX + 1
+kept_length: .RES 1
+kept_hash:   .RES 1
+
+value:     .RES 3
+left:      .RES 3
+factor:    .RES 3
+rest:      .RES 3
+new_value: .RES 3
+new_label: .RES 1
+unknown:   .RES 1
+result_sign: .RES 1
+rest_sign:   .RES 1
+
+heap:        .RES 2
+entry:       .RES 2
+entry_flags: .RES 1
+labelled:    .RES 1
+
+scope_last: .RES 2 ; A scope is a number for the local names after a label
+
+macro_depth:  .RES 1
+macro_params: .RES 1
+macro_flags:  .RES 1
+macro_size:   .RES 1
+macro_fixed:  .RES 1
+macro_start:  .RES 2
+macro_place:  .RES 32
+macro_args:   .RES 16
+macro_texts:  .RES 16
+macro_scope:  .RES 32
+
+arg_count: .RES 1
+arg_end:   .RES 1
+arg_start: .RES 1
+arg_stop:  .RES 1
+arg_first: .RES 1
+first_arg: .RES 1
+line_from: .RES 2
+
+param_code: .RES 1
+param_arg:  .RES 1
+
+take_type:    .RES 1
+take_1:       .RES 1
+take_2:       .RES 1
+take_start:   .RES 1
+take_operand: .RES 1
+take_length:  .RES 1
+take_place:   .RES 1
+
+file_count:  .RES 1
+file_wanted: .RES 1
+file_index:  .RES 1
+file_offset: .RES 1
+files_page:  .RES 1
+folder_now:  .RES 1
+include_depth: .RES 1
+word_index:  .RES 1
+
+source_state: .RES FILE_STATE_BYTES ; These are kept while another file is included
+source_low:   .RES 1
+source_high:  .RES 1
+line_number:  .RES 2
+file_now:     .RES 1
+old_address:  .RES 2
+old_events:   .RES 2
+scope:        .RES 2
+source_end:
+SOURCE_BYTES = source_end - source_state
+
+read_quote: .RES 1
+
+line_address: .RES 2
+emitted:      .RES 1
+debug_page:   .RES 1
+debug_low:    .RES 1
+debug_count:  .RES 1
+debug_pages:  .RES MAX_DEBUG
+
+output_started: .RES 1
+output_address: .RES 2
+output_first:   .RES 2
+output_size:    .RES 2
+output_place:   .RES 2

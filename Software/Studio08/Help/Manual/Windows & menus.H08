@@ -1,0 +1,83 @@
+= Windows & menus
+Columns are 8 pixels wide, there are 40. Rows
+are pixels, 200. The menu bar needs the first
+12. In a window, 0, 0 is the first place under
+the title.
+
+= WINDOW_OPEN - Opens the window at Y:Z
+It will be on the top. At most 6 can be open,
+and ASK needs one of them.
+|  TEXT window
+|  INT WINDOW_OPEN
+= WINDOW_CLOSE - Closes the window at Y:Z
+Not needed when the app ends.
+= WINDOW_REDRAW - Draws the window at Y:Z again
+The easy way to show that something has changed.
+= WINDOW_TOP - Y:Z = the top window
+X is 0 if there is none.
+
+= The data of a window
+|window:
+|  WINDOW 5,40,30,90,FLAG_CLOSE,title,draw,parts
+|title: .DEF "Title", 0
+Column, row, width, height with the title,
+flags, title, routine, controls. The last two
+can be 0. The frame needs the first and the last
+column.
+! FLAG_CLOSE
+FLAG_CLOSE: it has a close box, 0: it does not.
+! FLAG_MODAL
+FLAG_CLOSE + FLAG_MODAL: a dialog. Only this
+window can be used until it is closed, the menus
+and the others cannot.
+! WINDOW_COL WINDOW_ROW WINDOW_WIDTH WINDOW_HEIGHT
+! WINDOW_FLAGS WINDOW_TITLE WINDOW_DRAW
+! WINDOW_CONTROLS WINDOW_FOCUS WINDOW_BYTES
+! TITLE_HEIGHT
+The program can also read and change it, for
+example window + WINDOW_ROW. WINDOW_COL,
+WINDOW_WIDTH, WINDOW_HEIGHT, WINDOW_FLAGS,
+WINDOW_TITLE, WINDOW_DRAW, WINDOW_CONTROLS and
+WINDOW_FOCUS are the others. Close it before
+changing its place or size. The title is 12
+pixels high (TITLE_HEIGHT).
+
+= Controls
+|parts:
+|  CONTROL CONTROL_LABEL, 2, 8, 0, text_colour
+|  CONTROL CONTROL_CHECKBOX, 2, 20, 1, text_sound
+|  CONTROL CONTROL_BUTTON, 2, 40, 9, text_ok
+|  .DEF CONTROL_END
+= CONTROL_LABEL - A text
+! BUTTON_HEIGHT
+= CONTROL_BUTTON - A button
+13 pixels high (BUTTON_HEIGHT).
+= CONTROL_CHECKBOX - A box with a text
+Its width is 1 if it is checked, the system
+changes it. For the second one:
+|  LOAD X, parts + CONTROL_BYTES + 3
+! CONTROL_END CONTROL_BYTES
+= CONTROL_END - The end of the list
+A control has 6 bytes (CONTROL_BYTES).
+
+= Menus
+= SET_MENUS - Shows the menus at Y:Z
+0 for none. Each menu is a title and its items,
+then an empty text. Another empty text is the
+end. "-" is a line.
+|menus:
+|  .DEF "File", 0, "Open", 0, "-", 0, "End", 0, 0
+|  .DEF "Help", 0, "About", 0, 0
+|  .DEF 0
+On model 1 there are only 1792 bytes for what is
+under an open menu: 15 items with 5 letters, or
+8 with 13. It works with a bigger one too, but
+the windows are drawn again after it.
+
+= SET_DESKTOP - Draws on the desktop
+Y:Z is a routine, the BOX is what it has to
+draw. Its X must be 1 if it has drawn something.
+
+> Windows
+> Events
+> Drawing

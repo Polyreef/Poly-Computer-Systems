@@ -1,0 +1,132 @@
+FS08 - File system of the Poly P08
+
+    The same format is used on floppy disks and on the hard drive. Numbers
+    that are longer than a byte start with the high byte, like on the C080.
+
+Parts of a disk:
+
+    +------------------------+------------------+--------------------+
+    | PART                   | FLOPPY (720)     | HARD DRIVE (20480) |
+    +------------------------+------------------+--------------------+
+    | System and header      | Sectors 0 - 7    | Sectors 0 - 7      |
+    +------------------------+------------------+--------------------+
+    | Table                  | Sectors 8 - 10   | Sectors 8 - 27     |
+    +------------------------+------------------+--------------------+
+    | Blocks                 | Sectors 11 - 719 | Sectors 28 - 20479 |
+    +------------------------+------------------+--------------------+
+    | Size of a block        | 512 bytes        | 2K                 |
+    +------------------------+------------------+--------------------+
+    | Number of blocks       | 709              | 5113               |
+    +------------------------+------------------+--------------------+
+
+    Sectors 0 - 7 are what AUTO can load from a system disk. They are always
+    reserved, so any disk can become a system disk later.
+
+Header (at the end of sector 0):
+
+    +---------------+------------------------------------------------+
+    | BYTES         | DESCRIPTION                                    |
+    +---------------+------------------------------------------------+
+    | 0x1E0 - 0x1E3 | "FS08"                                         |
+    +---------------+------------------------------------------------+
+    | 0x1E4         | Version: 0x10 is 1.0                           |
+    +---------------+------------------------------------------------+
+    | 0x1E5         | Sectors in a block: a power of 2               |
+    +---------------+------------------------------------------------+
+    | 0x1E6, 0x1E7  | Number of blocks                               |
+    +---------------+------------------------------------------------+
+    | 0x1E8, 0x1E9  | First sector of the table                      |
+    +---------------+------------------------------------------------+
+    | 0x1EA, 0x1EB  | First sector of block 1                        |
+    +---------------+------------------------------------------------+
+    | 0x1EC - 0x1F8 | Label: 12 characters at most, then 0           |
+    +---------------+------------------------------------------------+
+    | 0x1F9 - 0x1FC | Reserved: 0                                    |
+    +---------------+------------------------------------------------+
+    | 0x1FD - 0x1FF | Signature of a system disk, see AUTO.txt       |
+    +---------------+------------------------------------------------+
+
+Table:
+
+    2 bytes for each block, starting with block 0:
+
+        0x0000          The block is free
+        0xFFFF          The last block of a file or a folder
+        Anything else   The next block of the file or the folder
+
+    The first block is block 1, it is the start of the main folder. Block 0
+    does not exist, its place is 0xFFFF.
+
+Folders:
+
+    A folder is a chain of blocks, like a file. It contains entries of 32
+    bytes, and it gets longer if there is no place for a new one.
+
+    +---------+------------------------------------------------------+
+    | BYTES   | DESCRIPTION                                          |
+    +---------+------------------------------------------------------+
+    | 0 - 20  | Name: 20 characters at most, then 0                  |
+    +---------+------------------------------------------------------+
+    | 21      | Type: the letter of the extension, or 1 for a folder |
+    +---------+------------------------------------------------------+
+    | 22, 23  | First block, 0 if the file is empty                  |
+    +---------+------------------------------------------------------+
+    | 24 - 26 | Size in bytes, 0 for a folder                        |
+    +---------+------------------------------------------------------+
+    | 27 - 31 | Reserved: 0                                          |
+    +---------+------------------------------------------------------+
+
+    An entry is free if its first byte is 0. The next entries can be used.
+
+    The first entry of every folder is "..", which leads to the folder above
+    it. The main folder does not have one.
+
+Names:
+
+    1 - 20 ASCII characters (0x20 - 0x7E) except /. The size of the letters is
+    kept, but it does not matter: "Notes.T08" and "NOTES.t08" are the same file.
+
+    The name of a file ends with an extension: a dot, a letter and 08. The name
+    of a folder cannot end like that.
+
+Types:
+
+    Every file has one, and an extension always means the same type. It is the
+    same on a P08 and on a PC. Something new gets one of the free letters.
+
+    +-----+--------------+---------------------------------------------------+
+    | EXT | TYPE         | CONTENT                                           |
+    +-----+--------------+---------------------------------------------------+
+    | A08 | Source       | Assembly, for PolyASM and Studio08                |
+    | B08 | Batch file   | Commands of DOS08                                 |
+    | C08 | Cards        | Office08: Cards                                   |
+    | D08 | Document     | Office08: Write                                   |
+    | E08 | Program      | For DOS08, see DOS08.txt                          |
+    | F08 |              | Free                                              |
+    | G08 | App          | For Desk08, see Desk08.txt                        |
+    | H08 | Help         | A topic of the help in Studio08                   |
+    | I08 | Picture      | See below                                         |
+    | J08 | Project      | Studio08: the name of the main source file        |
+    | K08 | Disk image   | PC only: a floppy disk or a hard drive            |
+    | L08 | Disk list    | PC only: what make_disk.sh puts on a disk         |
+    | M08 | Module       | A part of a program, without a header             |
+    | N08 | Names        | Studio08: names and lines for the debugger        |
+    | O08 | System       | PC only: the first sectors of a system disk       |
+    | P08 | Slides       | Office08: Slides                                  |
+    | Q08 |              | Free                                              |
+    | R08 | ROM          | PC only: the ROM of the computer                  |
+    | S08 | Sheet        | Office08: Sheet                                   |
+    | T08 | Text         | Lines that end with $0A                           |
+    | U08 | Setup memory | PC only: the battery-backed memory                |
+    | V08 | Table        | CSV: values between commas, a line for each row   |
+    | W08 | Work file    | Only needed while a program is running            |
+    | X08 | Index        | Of the help in Studio08                           |
+    | Y08 |              | Free                                              |
+    | Z08 | Settings     | What a program remembers                          |
+    +-----+--------------+---------------------------------------------------+
+
+    Files that only a PC uses keep the usual ones there, such as .c or .png.
+
+    The content of a picture is the number of columns (8 pixels each) and rows,
+    1 byte each, then the rows from the top: 1 = black, 0 = white, the highest
+    bit is on the left.

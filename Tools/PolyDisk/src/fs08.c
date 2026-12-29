@@ -24,7 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VERSION 1
+#define VERSION 0x10 // 1.0
 #define ROOT 1
 #define LAST 0xFFFF
 #define ENTRY_SIZE 32
@@ -90,6 +90,8 @@ const char *FS08_error(FS08_Result result) {
   return "Unknown error";
 }
 
+static char capital(char c) { return c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c; }
+
 static bool is_name(const char *name, size_t length) {
   if (length == 0 || length > FS08_NAME_LENGTH) {
     return false;
@@ -100,6 +102,16 @@ static bool is_name(const char *name, size_t length) {
     }
   }
   return true;
+}
+
+uint8_t FS08_type(const char *name) {
+  size_t length = strlen(name);
+  const char *end = name + length - 4;
+  if (length < 5 || end[0] != '.' || end[2] != '0' || end[3] != '8') {
+    return FS08_FOLDER;
+  }
+  char letter = capital(end[1]);
+  return letter >= 'A' && letter <= 'Z' ? letter : FS08_FOLDER;
 }
 
 FS08_Result FS08_format(uint8_t *data, size_t size, const char *label) {
@@ -224,8 +236,6 @@ bool FS08_next(const FS08 *fs, const FS08_Entry *folder, uint32_t *position,
   }
   return false;
 }
-
-static char capital(char c) { return c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c; }
 
 static bool same_name(const char *a, const char *b, size_t length) {
   for (size_t i = 0; i < length; i++) {
@@ -367,8 +377,8 @@ static FS08_Result prepare(FS08 *fs, const char *path, FS08_Entry *folder,
   return FS08_OK;
 }
 
-FS08_Result FS08_write(FS08 *fs, const char *path, uint8_t type,
-                       const uint8_t *data, uint32_t size) {
+FS08_Result FS08_write(FS08 *fs, const char *path, const uint8_t *data,
+                       uint32_t size) {
   FS08_Entry folder;
   FS08_Entry old;
   const char *name;
@@ -376,8 +386,12 @@ FS08_Result FS08_write(FS08 *fs, const char *path, uint8_t type,
   if (result != FS08_OK) {
     return result;
   }
-  if (type == FS08_FOLDER || (old.place && old.type == FS08_FOLDER)) {
+  if (old.place && old.type == FS08_FOLDER) {
     return FS08_DENIED;
+  }
+  uint8_t type = FS08_type(name);
+  if (type == FS08_FOLDER) {
+    return FS08_BAD_NAME;
   }
 
   /* Check the space first, so a failed write keeps the old file */
@@ -432,6 +446,9 @@ FS08_Result FS08_create_folder(FS08 *fs, const char *path) {
   }
   if (old.place) {
     return FS08_EXISTS;
+  }
+  if (FS08_type(name) != FS08_FOLDER) {
+    return FS08_BAD_NAME;
   }
   if (free_blocks(fs) < (has_free_entry(fs, &folder) ? 1U : 2U)) {
     return FS08_FULL;
@@ -496,7 +513,12 @@ FS08_Result FS08_rename(FS08 *fs, const char *path, const char *name) {
       other.place != entry.place) {
     return FS08_EXISTS;
   }
+  uint8_t type = FS08_type(name);
+  if ((type == FS08_FOLDER) != (entry.type == FS08_FOLDER)) {
+    return FS08_BAD_NAME;
+  }
   memcpy(entry.name, name, strlen(name) + 1);
+  entry.type = type;
   store_entry(fs, &entry);
   return FS08_OK;
 }
@@ -592,6 +614,9 @@ static void check_folder(Check *check, const FS08_Entry *folder,
     if (!is_name(entry.name, length) ||
         fs->data[entry.place + FS08_NAME_LENGTH] != 0) {
       problem(check, "is a wrong name", entry.name);
+    }
+    if (entry.type != FS08_type(entry.name)) {
+      problem(check, "its extension is not its type", entry.name);
     }
 
     uint32_t other_position = 0;

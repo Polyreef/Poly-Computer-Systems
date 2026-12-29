@@ -1,0 +1,559 @@
+; Debugger - Running
+
+; Every command is only possible while the app is stopped
+is_stopped: ; X is not 0 if it is
+  LOAD X, state
+  IFEQ X, STOPPED, @end
+  TEXT text_ended
+  LDI X, 0
+  INT ASK
+  LDI X, 0
+@end:
+  RTS
+
+restart:
+  CALL start_app
+  GOTO stopped
+
+go:
+  CALL is_stopped
+  IFEQ X, 0, loop
+  PUT2 stop_at, 0
+go_on:
+  CALL one ; There can be a breakpoint at the first one
+  CALL must_stop
+  IFNZ X, stopped
+  CALL run_app
+stopped:
+  CALL show_stop
+  GOTO loop
+
+go_to_cursor:
+  CALL is_stopped
+  IFEQ X, 0, loop
+  CALL cursor_address
+  IFEQ X, 0, loop
+  STOREW stop_at
+  GOTO go_on
+
+; X is not 0 if the app has ended, or there is a breakpoint, or the user has
+; stopped it
+must_stop:
+  LOAD X, state
+  IFEQ X, STOPPED, @still
+  LDI X, 1
+  RTS
+@still:
+  LOAD X, stub_reason
+  IFEQ X, 0, is_break
+  RTS
+
+step_into:
+  LDI X, 0
+  GOTO step
+step_over:
+  LDI X, 1
+step: ; Until the next line, X is not 0 if routines are not shown
+  STORE over, X
+  CALL is_stopped
+  IFEQ X, 0, loop
+  PUT2 stop_at, 0
+  PUT steps, 0
+@next:
+  INC steps
+  IFNZ X, @no_key
+  INT POLL_EVENT ; A key stops it if it takes too long
+  IFEQ X, EVENT_KEY, stopped
+@no_key:
+  LOADW app_pc
+  CALL app_read
+  SHR X
+  SHR X
+  SHR X
+  IFEQ X, 2, @routine
+@one:
+  CALL one
+  LOAD X, state
+  IFEQ X, STOPPED, @still
+  GOTO stopped
+@still:
+  LOAD X, stub_reason
+  IFNZ X, stopped
+@check: ; Is it still in the line, but not at its start?
+  LOADW app_pc
+  LOAD X, line_start
+  EOR X, Y
+  IFNZ X, @not_start
+  LOAD X, line_start + 1
+  EOR X, Z
+  IFEQ X, 0, stopped
+@not_start:
+  IFLESS2 line_start, @left
+  IFLESS2 line_stop, @next
+@left: ; Something without a source is not interesting
+  LOADW app_pc
+  CALL find_line
+  IFEQ X, 0, @next
+  GOTO stopped
+
+@routine:
+  LOAD X, over
+  IFEQ X, 0, @one
+  LOADW app_pc
+  LDI X, 1
+  CALL add2
+  STOREW over_at
+  CALL one
+  COPY over_t, REG_T ; The place of the return address
+  PUT inside, 0
+  PUT inside + 1, STEP_LIMIT
+@inside: ; Short ones are faster without starting the app
+  CALL one
+  CALL must_stop
+  IFNZ X, stopped
+  CALL is_back
+  IFNZ X, @check
+  INC inside
+  IFNZ X, @inside
+  DEC inside + 1
+  IFNZ X, @inside
+  COPY back_t, over_t
+  COPY2 back_at, over_at
+  CALL run_back
+  CALL must_stop
+  IFNZ X, stopped
+  CALL is_back
+  IFNZ X, @check
+  GOTO stopped
+
+is_back: ; X is not 0 if the routine has returned
+  LOADW app_pc
+  LOAD X, over_at
+  EOR Y, X
+  LOAD X, over_at + 1
+  EOR Z, X
+  IOR Y, Z
+  LOAD X, over_t
+  ADI X, 2
+  LOAD Z, REG_T
+  EOR X, Z
+  IOR Y, X
+  LDI X, 1
+  IFEQ Y, 0, @end
+  LDI X, 0
+@end:
+  RTS
+
+; One instruction. A service needs the app itself, it returns to stub_back.
+one:
+  PUT stub_reason, 0
+  CALL simulate
+  IFNZ X, @service
+  RTS
+@service:
+  LOADW app_pc
+  LDI X, 2
+  CALL add2
+  STOREW back_at
+  LDR X, Y
+  CALL app_push
+  LOAD X, back_at + 1
+  CALL app_push
+  COPY back_t, REG_T
+  LDI Y, IVT >> 8
+  LOAD Z, operand
+  SHL Z
+  CALL app_read
+  STORE app_pc, X
+  ADI Z, 1
+  CALL app_read
+  STORE app_pc + 1, X
+
+; Runs it until it returns to back_at, that address is at back_t in the stack
+run_back:
+  LOAD Y, REG_S
+  LOAD Z, back_t
+  LDI X, stub_back & $FF
+  CALL app_write
+  ADI Z, 1
+  LDI X, stub_back >> 8
+  CALL app_write
+  CALL run_app
+  LOAD Y, REG_S ; Another stop: the real address has to be there again
+  LOAD Z, back_t
+  CALL app_read
+  IFEQ X, stub_back & $FF, @maybe
+  RTS
+@maybe:
+  ADI Z, 1
+  CALL app_read
+  IFEQ X, stub_back >> 8, @restore
+  RTS
+@restore:
+  LOAD X, back_at
+  CALL app_write
+  SUI Z, 1
+  LOAD X, back_at + 1
+  GOTO app_write
+
+; Starts it from the beginning, it stops at its first instruction
+start_app:
+  LDI X, NOT_STARTED
+  STORE state, X
+  PUT really_ran, 1
+  PUT2 stop_at, 0
+  CALL copy_app
+  IFNZ X, @problem
+  CALL forget_frames
+  LDI Z, 0
+@hook: ; Only the app gets these
+  GET Y, hooks, Z
+  LDI M, IVT >> 8
+  LDR N, Y
+  LDM X
+  SET own_vectors, Z, X
+  LDI O, 1
+  ADI Z, 1
+  LDI M, IVT >> 8
+  LDR N, Y
+  LDM X
+  LDI O, 0
+  SET own_vectors, Z, X
+  ADI Z, 1
+  GET X, hooks, Z
+  LDI M, IVT >> 8
+  LDR N, Y
+  STM X
+  ADI Z, 1
+  GET X, hooks, Z
+  LDI M, IVT >> 8
+  LDR N, Y
+  LDI O, 1
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, 12, @hook
+  LDI X, 0
+  CALL STUB
+  LDI Z, 0
+@unhook:
+  GET Y, hooks, Z
+  GET X, own_vectors, Z
+  LDI M, IVT >> 8
+  LDR N, Y
+  STM X
+  ADI Z, 1
+  GET X, own_vectors, Z
+  LDI M, IVT >> 8
+  LDR N, Y
+  LDI O, 1
+  STM X
+  LDI O, 0
+  ADI Z, 3
+  IFLT Z, 12, @unhook
+  PUT stub_skip, (own_data - APP_START) / $800
+  CALL take_state
+  LDI Y, APP_CODE >> 8 ; The first instruction was not there yet
+  LDI Z, APP_CODE & $FF
+  LOAD X, first_bytes
+  CALL app_write
+  ADI Z, 1
+  LOAD X, first_bytes + 1
+  CALL app_write
+  LDI Y, $FF ; Its last RTS goes to the stub
+  LDI Z, $FE
+  LDI X, stub_ended & $FF
+  CALL app_write
+  ADI Z, 1
+  LDI X, stub_ended >> 8
+  CALL app_write
+  CALL document_folder ; Its folder is that of the project
+  LDI Y, FOLDER_NOW >> 8
+  LDI Z, FOLDER_NOW & $FF ; The first byte is the drive
+@folder:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL app_write
+  ADI Z, 1
+  IFLT Z, (FOLDER_NOW & $FF) + 3, @folder
+  RTS
+@problem:
+  TEXT text_no_copy
+  IFLT X, $FF, @ask
+  TEXT text_no_banks
+@ask:
+  LDI X, 0
+  INT ASK
+  RTS
+
+; Runs it until a breakpoint or stop_at
+run_app:
+  PUT really_ran, 1
+@again:
+  LDI X, 0
+@break:
+  STORE index, X
+  CALL break_place
+  IFEQ Y, 0, @next
+  CALL is_covered
+  IFEQ X, 0, @put ; It would stop at once
+  LDI X, 0
+  GOTO @count
+@put:
+  LDI X, 0
+@byte:
+  STORE length, X
+  CALL old_place
+  CALL app_read
+  PSH Y
+  LOAD Y, old_index
+  SET old_bytes, Y, X
+  POP Y
+  LDI X, BREAK
+  CALL app_write
+  LDI X, 1
+  CALL add2
+  INC length
+  IFLT X, 2, @byte
+  IFEQ X, 3, @count
+  CALL old_first ; The next instruction can be there if this has only 1 byte
+  IFLT X, $80, @third
+  LDI X, 2
+  GOTO @count
+@third:
+  LDI X, 2
+  GOTO @byte
+@count:
+  LOAD Y, index
+  SET break_bytes, Y, X
+@next:
+  LOAD X, index
+  ADI X, 1
+  IFLT X, MAX_BREAKS + 1, @break
+
+  CALL give_state
+  CALL write_frames
+  LDI X, 1
+  CALL STUB
+  CALL forget_frames
+  CALL take_state
+  LDI X, MAX_BREAKS ; The other way, two of them can be at the same place
+@remove:
+  STORE index, X
+  CALL break_place
+  IFEQ Y, 0, @removed
+  LDI X, 0
+@old:
+  STORE length, X
+  LOAD X, index
+  GET X, break_bytes, X
+  PSH Y
+  LOAD Y, length
+  SUB X, Y
+  POP Y
+  IFEQ X, 0, @removed
+  CALL app_read
+  LDI N, BREAK
+  EOR X, N
+  IFNZ X, @changed ; The app has written something else there
+  CALL old_place
+  LOAD X, old_index
+  GET X, old_bytes, X
+  CALL app_write
+@changed:
+  LDI X, 1
+  CALL add2
+  LOAD X, length
+  ADI X, 1
+  GOTO @old
+@removed:
+  LOAD X, index
+  SUI X, 1
+  IFLT X, MAX_BREAKS + 1, @remove
+
+  CALL must_stop
+  IFNZ X, @end
+  LOAD X, returned
+  IFNZ X, @end
+  ; It went to the second or third byte of a breakpoint
+@covered:
+  CALL simulate
+  IFNZ X, @again
+  CALL covered_by_any
+  IFNZ X, @covered
+  CALL must_stop
+  IFEQ X, 0, @again
+@end:
+  RTS
+
+; old_index = place of byte length of breakpoint index in old_bytes
+old_place:
+  LOAD X, index
+  PSH X
+  SHL X
+  STORE old_index, X
+  POP X
+  PSH Y
+  LOAD Y, old_index
+  ADD X, Y
+  LOAD Y, length
+  ADD X, Y
+  STORE old_index, X
+  POP Y
+  RTS
+
+old_first: ; X = the first byte
+  LOAD X, old_index
+  SUI X, 1
+  GET X, old_bytes, X
+  RTS
+
+covered_by_any: ; X is not 0 if app_pc is in one of the breakpoints
+  LDI X, 0
+@next:
+  STORE index, X
+  CALL break_place
+  IFEQ Y, 0, @no
+  CALL is_covered
+  IFNZ X, @end
+@no:
+  LOAD X, index
+  ADI X, 1
+  IFLT X, MAX_BREAKS + 1, @next
+  LDI X, 0
+@end:
+  RTS
+
+is_covered: ; The same for the one at Y:Z
+  PSH Y
+  PSH Z
+  STOREW place
+  LOADW app_pc
+  LOAD X, place + 1
+  CALL sub2
+  LOAD X, place
+  SUB Y, X
+  LDI X, 0
+  IFNZ Y, @end
+  IFLT Z, 3, @yes
+  GOTO @end
+@yes:
+  LDI X, 1
+@end:
+  POP Z
+  POP Y
+  RTS
+
+; Y:Z = address of breakpoint X, Y is 0 if there is none
+break_place:
+  IFEQ X, MAX_BREAKS, @stop
+  GET Y, break_high, X
+  GET Z, break_low, X
+  RTS
+@stop:
+  LOADW stop_at
+  RTS
+
+is_break: ; X is not 0 if there is a breakpoint at app_pc
+  LDI X, 0
+@next:
+  STORE index, X
+  CALL break_place
+  LOAD X, app_pc
+  EOR X, Y
+  IFNZ X, @other
+  LOAD X, app_pc + 1
+  EOR X, Z
+  IFEQ X, 0, @yes
+@other:
+  LOAD X, index
+  ADI X, 1
+  IFLT X, MAX_BREAKS + 1, @next
+  LDI X, 0
+  RTS
+@yes:
+  LDI X, 1
+  RTS
+
+; The registers are on the stack of the app after it stops, see stub_trap
+take_state:
+  LOAD X, app_s
+  STORE REG_S, X
+  LOAD X, app_t
+  STORE REG_T, X
+  CALL app_pop
+  STORE REG_Z, X
+  CALL app_pop
+  STORE REG_Y, X
+  CALL app_pop
+  STORE REG_X, X
+  CALL app_pop
+  STORE REG_O, X
+  CALL app_pop
+  STORE REG_N, X
+  CALL app_pop
+  STORE REG_M, X
+  CALL app_pop
+  PSH X
+  CALL app_pop
+  LDR Y, X
+  POP Z
+  PUT state, STOPPED
+  PUT returned, 0
+  IFEQ Y, STUB >> 8, @stub
+@breakpoint: ; Back to the INT that has stopped it
+  LDI X, 2
+  CALL sub2
+  STOREW app_pc
+  RTS
+@stub:
+  IFEQ Z, (stub_ended & $FF) + 2, @ended
+  IFEQ Z, (stub_back & $FF) + 2, @back
+  LOADW back_at ; The keys, while the debugger waited for the service
+  GOTO @breakpoint
+@back:
+  COPY2 app_pc, back_at
+  PUT returned, 1
+  RTS
+@ended:
+  PUT state, ENDED
+  RTS
+
+give_state:
+  LOAD X, app_pc
+  CALL app_push
+  LOAD X, app_pc + 1
+  CALL app_push
+  LOAD X, REG_M
+  CALL app_push
+  LOAD X, REG_N
+  CALL app_push
+  LOAD X, REG_O
+  CALL app_push
+  LOAD X, REG_X
+  CALL app_push
+  LOAD X, REG_Y
+  CALL app_push
+  LOAD X, REG_Z
+  CALL app_push
+  COPY app_s, REG_S
+  COPY app_t, REG_T
+  RTS
+
+app_push: ; X
+  PSH X
+  LOAD Z, REG_T
+  SUI Z, 1
+  STORE REG_T, Z
+  LOAD Y, REG_S
+  POP X
+  GOTO app_write
+
+app_pop: ; -> X
+  LOAD Y, REG_S
+  LOAD Z, REG_T
+  CALL app_read
+  ADI Z, 1
+  STORE REG_T, Z
+  RTS

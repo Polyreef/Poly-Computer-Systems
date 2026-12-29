@@ -1,0 +1,272 @@
+; Paint - Fill
+
+; Fills the area around start_x, start_y that has the same colour. It inverts
+; the area first, 8 pixels at once, then the difference from undo_picture gets
+; the pattern. So a pattern cannot stop it.
+fill:
+  LDI X, STYLE_NORMAL
+  INT SET_STYLE
+  WRITE 1, STATUS_ROW, text_filling
+  LDI X, 0
+  STORE queue_first, X
+  STORE queue_last, X
+  STORE queue_full, X
+
+  LOAD X, start_x
+  LDI Y, 7
+  AND Y, X
+  SHR X
+  SHR X
+  SHR X
+  LDR Z, X
+  POINT pixel_bits
+  LDR O, Y
+  LDM X
+  LDI O, 0
+  STORE fill_bits, X
+  LOAD Y, start_y
+  CALL canvas_address
+  LDM X
+  PSH Y
+  LOAD Y, fill_bits
+  AND X, Y
+  LDI Y, OP_NOP
+  IFNZ X, @black
+  LDI Y, OP_NOT_X
+@black: ; After these, 1 is a pixel that can be filled
+  STORE fill_colour_2, Y
+  STORE fill_colour_3, Y
+  STORE fill_colour_4, Y
+  STORE fill_colour_5, Y
+  IFEQ Y, OP_NOP, @black_y
+  LDI Y, OP_NOT_Y
+@black_y:
+  STORE fill_colour_1, Y
+  POP Y
+  LOAD X, fill_bits
+  CALL fill_byte
+
+; This runs for every byte of the area, so it uses addresses instead of rows and
+; columns
+fill_next:
+  LOAD X, queue_first
+  LOAD Y, queue_last
+  SUB Y, X ; Bytes in the queue
+  IFEQ Y, 0, fill_empty
+  PSH Y
+  LDR Z, X
+  ADI Z, 1
+  STORE queue_first, Z
+  LDR N, X
+  LDI M, queue_bits >> 8
+  LDM X
+  LDI M, queue_high >> 8
+  LDM Y
+  LDI M, queue_low >> 8
+  LDM Z
+  STORE fill_bits, X
+  STORE2 fill_high
+  POP X
+  IFLT X, QUEUE_MAX, @neighbours
+  PUT queue_full, 1
+  GOTO fill_next
+@neighbours:
+  CALL fill_neighbours
+  GOTO fill_next
+
+; Inverts the pixels X in the byte at Y:Z, and the ones next to them until they
+; reach the other colour, then adds them to the queue
+fill_byte:
+  LDR M, Y
+  LDR N, Z
+  PSH Y
+  PSH Z
+  LDM Y
+fill_colour_1:
+  NOP ; Patched
+  IFEQ Y, $FF, @whole
+@spread: ; X grows in both directions
+  LDR Z, X
+  SHL Z
+  IOR Z, X
+  PSH X
+  SHR X
+  IOR Z, X
+  POP X
+  AND Z, Y
+  POINT @found
+  JER X, Z
+  LDR X, Z
+  GOTO @spread
+@whole:
+  LDR X, Y
+@found:
+  POP Z
+  POP Y
+  LDR M, Y
+  LDR N, Z
+  PSH Y
+  LDM Y
+  EOR Y, X
+  STM Y
+  POP Y
+  PSH X
+  LOAD X, queue_last
+  ADI X, 1
+  STM X
+  SUI X, 1
+  LDR N, X
+  LDI M, queue_high >> 8
+  STM Y
+  LDI M, queue_low >> 8
+  STM Z
+  POP X
+  LDI M, queue_bits >> 8
+  STM X
+  RTS
+
+; Some bytes did not fit into the queue: their neighbours are searched again
+fill_empty:
+  LOAD X, queue_full
+  IFEQ X, 0, fill_pattern
+  PUT queue_full, 0
+  LDI Y, canvas >> 8
+  LDI Z, 0
+@byte:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  ADI M, UNDO_PAGES
+  LDM O
+  EOR X, O
+  LDI O, 0
+  IFNZ X, @filled
+@next:
+  ADI Z, 1
+  IFNZ Z, @byte
+  ADI Y, 1
+  IFLT Y, undo_picture >> 8, @byte
+  GOTO fill_next
+@filled:
+  STORE fill_bits, X
+  STORE2 fill_high
+  CALL fill_neighbours
+  LOAD X, queue_last
+  LOAD Y, queue_first
+  SUB X, Y
+  LOAD2 fill_high
+  IFLT X, QUEUE_MAX, @next
+  PUT queue_full, 1 ; Continues after these
+  GOTO fill_next
+
+; Fills the pixels next to fill_bits in the byte at fill_high, fill_low
+fill_neighbours:
+  LOAD2 fill_high
+  SUI Z, COLUMNS ; Above
+  IFLT Z, 256 - COLUMNS, @above
+  SUI Y, 1
+  IFLT Y, canvas >> 8, fill_below
+@above:
+  FILL_TRY fill_colour_2
+fill_below:
+  LOAD2 fill_high
+  ADI Z, COLUMNS
+  IFLT Z, COLUMNS, @next_page
+@check:
+  IFLT Y, undo_picture >> 8, @inside
+  GOTO fill_left
+@next_page:
+  ADI Y, 1
+  GOTO @check
+@inside:
+  FILL_TRY fill_colour_3
+
+fill_left:
+  LOAD2 fill_high
+  LDR X, Z ; The first column?
+  SHL X
+  SHL X
+  SHL X
+  IFEQ X, 0, fill_right
+  LOAD X, fill_bits
+  IFLT X, $80, fill_right
+  PSH X
+  PUT fill_bits, $01
+  SUI Z, 1
+  FILL_TRY fill_colour_4
+  POP X
+  STORE fill_bits, X
+fill_right:
+  LOAD2 fill_high
+  LOAD X, fill_bits
+  LDI O, $01
+  AND X, O
+  LDI O, 0
+  IFEQ X, 0, fill_end
+  ADI Z, 1
+  LDR X, Z ; Was it the last column?
+  SHL X
+  SHL X
+  SHL X
+  IFEQ X, 0, fill_end
+  PUT fill_bits, $80
+  FILL_TRY fill_colour_5
+fill_end:
+  RTS
+
+; The inverted pixels get the pattern
+fill_pattern:
+  PUT fill_row, 0
+@row:
+  LOAD X, fill_row
+  LDI Y, 3
+  AND X, Y
+  POINT pattern
+  LDR O, X
+  LDM X
+  LDI O, 0
+  STORE fill_bits, X
+  LOAD Y, fill_row
+  LDI Z, 0
+  CALL canvas_address
+@byte:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  ADI M, UNDO_PAGES
+  PSH Y
+  LDM Y
+  EOR X, Y
+  STORE fill_old, Y
+  POP Y
+  IFEQ X, 0, @next
+  PSH Y
+  PSH Z
+  LOAD Y, fill_old
+  LOAD Z, fill_bits
+  EOR Z, Y
+  AND X, Z
+  EOR X, Y
+  POP Z
+  POP Y
+  LDR M, Y
+  LDR N, Z
+  STM X
+  PSH Y
+  LOAD Y, fill_row
+  CALL mark_row
+  POP Y
+@next:
+  ADI Z, 1
+  LDR X, Z ; Until the end of the row: every 32 bytes
+  SHL X
+  SHL X
+  SHL X
+  IFNZ X, @byte
+  LOAD X, fill_row
+  ADI X, 1
+  STM X
+  IFLT X, ROWS, @row
+  CALL draw_changed
+  CALL draw_status
+  GOTO loop

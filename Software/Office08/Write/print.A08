@@ -1,0 +1,54 @@
+; Write - Print
+
+print:
+  CALL print_start
+  LDI X, 0
+  STORE line_from, X
+  STORE line_from + 1, X
+  STORE style, X
+  STORE with_cursor, X
+  PUT state, FIRST
+@line:
+  CALL lay_line
+  LOAD X, style
+  LDI Y, PAGE
+  AND Y, X
+  IFNZ Y, @page
+  LDI Y, PICTURE
+  AND Y, X
+  IFNZ Y, @picture
+  LOAD X, height
+  CALL print_need
+  CALL type_clear
+  COPY type_col, left_col
+  COPY type_bit, left_bit
+  CALL render_text
+  CALL render_line
+  LOAD X, height
+  CALL print_line
+@next:
+  LOAD X, next_state
+  IFEQ X, LAST, @end
+  CALL next_line
+  GOTO @line
+@page:
+  CALL print_end_page
+  LDI X, 2
+  CALL print_command
+  CALL print_new_page
+  GOTO @next
+@picture:
+  LOAD X, height
+  CALL print_need
+  CALL render_text
+  CALL picture_name
+  LDI X, 1
+  CALL print_feed
+  TEXT found_name
+  CALL picture_print
+  LDI X, 3
+  CALL print_feed
+  GOTO @next
+@end:
+  CALL print_end ; Everything is drawn again
+  GOTO loop

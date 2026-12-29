@@ -1,0 +1,129 @@
+API - What programs can use of the systems
+
+    +------------------+---------------+--------------------------------------+
+    | FILE TO INCLUDE  | FOR           | CONTAINS                             |
+    +------------------+---------------+--------------------------------------+
+    | desk08.A08       | Desk08 apps   | Desk08, and system08.A08             |
+    | dos08.A08        | DOS programs  | The start of a program, and          |
+    |                  |               | system08.A08                         |
+    | system08.A08     | Both          | DOS08: programs, files, information, |
+    |                  |               | and common08.A08                     |
+    | common08.A08     | Programs that | Hardware, services of AUTO, macros   |
+    |                  | start alone   |                                      |
+    +------------------+---------------+--------------------------------------+
+
+    versions.A08 has the version of everything, common08.A08 includes it.
+
+    A program includes only one of them. They contain names and macros, so they
+    do not make the program longer.
+
+Layers:
+
+    +--------+----------------+-----------------------------------------------+
+    | LAYER  | SERVICES (INT) | WHAT IT DOES                                  |
+    +--------+----------------+-----------------------------------------------+
+    | Desk08 | 30 - 4C        | Windows, menus, mouse, drawing, sounds        |
+    | DOS08  | 18 - 2E        | Starting and ending programs, files, folders  |
+    | AUTO   | 08 - 14        | BIOS in ROM: text screen, keyboard, sectors   |
+    +--------+----------------+-----------------------------------------------+
+
+    Each one is built on those below it. A DOS program can use the services of
+    AUTO and DOS08. An app of Desk08 can use those of DOS08 and Desk08, but not
+    the ones of AUTO that write on the text screen: the screen has windows.
+
+    There are two ways to use a system:
+
+        Services      INT with the name of the service. The registers are the
+                      parameters, X is the result.
+        Information   Names of bytes in the memory that the system shares, for
+                      example ticks or dos_arguments.
+
+Rules:
+
+    - Only the names in this folder are for programs. Everything else in E000 -
+      FFFF, and in 2000 - 51FF when Desk08 is running, is private: it can be in
+      another place in the next version.
+    - Always use the names, never the numbers or the addresses.
+    - Information is only for reading, except what the files say can be written.
+    - O must be 0 when a service is called. The services can change M, N, X, Y
+      and Z.
+    - An app includes routines from Software/Library, it does not jump into the
+      system.
+
+    tests/test_api.sh checks these for every program in the repository. These
+    are the exceptions:
+
+        FORMAT, Setup of DOS and Disk maker contain the file routines, because
+        they make disks. They use the memory of DOS for that.
+        EDIT belongs to DOS, the desktop and Files belong to Desk08: they share
+        a file with their system.
+
+Versions:
+
+    A version is major.minor, in one byte: $10 is 1.0. The major number changes
+    if older programs or files do not work any more, the minor one if there is
+    something new, for example a service.
+
+    versions.A08 is the only place for them on the P08, and Tools/version.h for
+    the programs of the PC. The macro VERSION writes one in a text.
+
+    A program for DOS and an app for Desk08 have the version in their header that
+    they were made for. The system starts them if the major number is the same,
+    and the minor one is not newer than its own. DOS_VERSION returns the version
+    of DOS in X.
+
+Services of DOS08:
+
+    +----+---------------+----------------------------------------------------+
+    | NO | NAME          | DESCRIPTION                                        |
+    +----+---------------+----------------------------------------------------+
+    | 18 | DOS_EXIT      | Ends the program, the same as RTS                  |
+    | 19 | DOS_START     | Starts the program that was opened with FILE_OPEN  |
+    |    |               | instead of this one. It does not check anything.   |
+    | 1A | DOS_HOME      | Selects the folder of the program                  |
+    | 1B | DOS_RUN       | Ends the program, then the command line runs the   |
+    |    |               | lines at Y:Z like a batch file. At most RUN_BYTES  |
+    |    |               | with the 0 at the end.                             |
+    | 1C | DOS_VERSION   | X = version                                        |
+    | 20 | FILE_MOUNT... | Files and folders, 20 - 2E, see                    |
+    |    |               | Library/Files/File08.txt                           |
+    +----+---------------+----------------------------------------------------+
+
+    Desk08.txt has the services of Desk08, and AUTO.txt those of AUTO.
+
+Information:
+
+    system08.A08 has the names of DOS08: the open file (FILE_SIZE...), the disk
+    (DISK_BLOCK...), the drives, the current folders and dos_arguments.
+
+    desk08.A08 has those of Desk08. They are all in one block at system_data:
+
+    +---------------+---------------------------------------------------------+
+    | box_...       | Area for drawing, the macro BOX sets it                 |
+    | mouse_...     | Place and buttons of the mouse                          |
+    | ticks         | Clock: 60 in a second                                   |
+    | click_x       | Exact place of the last click                           |
+    | double_click  | Frames between the two clicks                           |
+    | input_text    | Text of the service INPUT                               |
+    | document      | Name of the file that the app has to open               |
+    | return_app    | App that starts after the next one                      |
+    | app_message   | 4 bytes for the next app                                |
+    | desktop_state | The folder that is open in Files                        |
+    +---------------+---------------------------------------------------------+
+
+    Programs can write box_..., input_text, document, return_app, app_message
+    and desktop_state.
+
+Starting another app and coming back:
+
+    Only one app is in the memory. An app that wants to continue after another
+    one writes its own name to return_app, then starts the other one with RUN.
+    When that ends, the desktop finds the name, clears it, and starts the app
+    again. app_message stays the same meanwhile, so the two can tell something
+    to each other: Studio and Builder work like this.
+
+Dialogs:
+
+    A window with FLAG_MODAL is a dialog. While it is the top one, the menus and
+    the other windows do not work. Closing it ends this, nothing else is needed.
+    ASK and INPUT are the same.

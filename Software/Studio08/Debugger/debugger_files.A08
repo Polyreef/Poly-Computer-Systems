@@ -1,0 +1,78 @@
+; Debugger - Files
+
+; Makes the file "Debug app.G08": the same app, but it stops at its start. X is not 0
+; if there is a problem.
+copy_app:
+  CALL studio_folder
+  IFNZ X, @end
+  TEXT stub_name
+  INT FILE_DELETE
+  CALL document_folder
+  IFNZ X, @end
+  TEXT app_name
+  INT FILE_OPEN
+  IFNZ X, @end
+  LOAD2 FILE_SIZE + 1
+  STOREW place
+  CALL studio_folder
+  IFNZ X, @end
+  INT FILE_SWAP
+  TEXT stub_name
+  INT FILE_CREATE
+  PSH X
+  INT FILE_SWAP
+  POP X
+  IFNZ X, @end
+  PUT first_sector, 1
+@next:
+  LOADW place
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @close
+  PUT IO_ADDR_H, line_bits >> 8
+  PUT IO_ADDR_L, 0
+  LDI X, 1
+  INT FILE_READ
+  IFNZ X, @end
+  LOAD X, first_sector
+  IFEQ X, 0, @write
+  PUT first_sector, 0
+  LOAD X, SYS_BANKS
+  LOAD Y, line_bits + APP_BANKS
+  IFLESS X, Y, @no_banks
+  COPY first_bytes, line_bits + APP_HEADER
+  COPY first_bytes + 1, line_bits + APP_HEADER + 1
+  PUT line_bits + APP_HEADER, BREAK
+  PUT line_bits + APP_HEADER + 1, BREAK
+@write:
+  LOADW place
+  IFLT Y, 2, @last
+  SUI Y, 2
+  STOREW place
+  LDI Y, 2
+  LDI Z, 0
+  GOTO @sector
+@last:
+  PUT2 place, 0
+@sector:
+  PSH Y
+  PSH Z
+  INT FILE_SWAP
+  PUT IO_ADDR_H, line_bits >> 8
+  PUT IO_ADDR_L, 0
+  POP Z
+  POP Y
+  INT FILE_WRITE
+  PSH X
+  INT FILE_SWAP
+  POP X
+  IFEQ X, 0, @next
+@end:
+  RTS
+@close:
+  INT FILE_SWAP
+  INT FILE_CLOSE
+  RTS
+@no_banks:
+  LDI X, $FF
+  RTS

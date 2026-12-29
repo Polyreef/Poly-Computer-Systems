@@ -1,0 +1,278 @@
+; Sheet, charts - Drawing
+
+; Draws the rows band - band + 15 in line_bits
+draw_band:
+  CALL type_clear
+  PUT type_style, BOLD
+  LOAD X, band
+  IFNZ X, @no_title
+  LDI X, 8
+  LDI Y, 250
+  TEXT chart_title
+  CALL draw_label_at_8
+  LDI Y, (line_bits + FONT_ROWS * LINE_BYTES) >> 8 ; It moves 2 rows down
+  LDI Z, (line_bits + FONT_ROWS * LINE_BYTES) & $FF
+@down:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LDI O, LINE_BYTES * 2
+  STM X
+  LDI O, 0
+  LDI X, 0
+  STM X
+  SUI Z, 1
+  IFLT Z, $FF, @down
+  SUI Y, 1
+  IFEQ Y, line_bits >> 8, @down
+@no_title:
+  PUT type_style, 0
+  LOAD X, chart_kind
+  IFEQ X, CHART_PIE, draw_pie
+
+  LDI X, 8 ; The axes
+  STORE x_1, X
+  STORE x_2, X
+  PUT y_1, 20
+  PUT y_2, BASELINE
+  AREA SOLID
+  PUT x_2, 250
+  PUT y_1, BASELINE
+  AREA SOLID
+  LDI X, 25 ; Dotted lines at 100, 75, 50 and 25 %
+@level:
+  STORE y_1, X
+  STORE y_2, X
+  PSH X
+  AREA DOTS
+  POP X
+  ADI X, 25
+  IFLT X, BASELINE, @level
+
+  LOAD Y, value_count ; Width of a value: 240 / count
+  LDI X, 240
+  LDI Z, 0
+@divide:
+  IFLESS X, Y, @divided
+  SUB X, Y
+  ADI Z, 1
+  GOTO @divide
+@divided:
+  IFLT Z, 60, @store_step
+  LDI Z, 60
+@store_step:
+  STORE value_step, Z
+  LDI X, 10
+  STORE value_x, X
+  LDI X, 0
+@value:
+  STORE value, X
+  LOAD X, chart_kind
+  IFEQ X, CHART_LINES, @line
+  CALL draw_bar
+  GOTO @labels
+@line:
+  CALL draw_point
+@labels:
+  LOAD X, band ; Under it: the name and the value
+  TEXT names
+  IFEQ X, 128, @label
+  TEXT values
+  IFEQ X, 144, @label
+  GOTO @next
+@label:
+  PSH Y
+  PSH Z
+  LOAD X, value
+  CALL label_place
+  POP X
+  CALL add2
+  POP X
+  ADD Y, X
+  CALL draw_label_here
+@next:
+  LOAD X, value_x
+  LOAD Y, value_step
+  ADD X, Y
+  STORE value_x, X
+  LOAD X, value
+  ADI X, 1
+  LOAD Y, value_count
+  IFLESS X, Y, @value
+  RTS
+
+draw_bar:
+  LOAD X, value
+  GET X, sizes, X
+  IFNZ X, @visible
+  RTS
+@visible:
+  LDI Y, BASELINE
+  SUB Y, X
+  STORE y_1, Y
+  PUT y_2, BASELINE
+  LOAD X, value_x
+  ADI X, 2
+  STORE x_1, X
+  LOAD X, value_x
+  LOAD Y, value_step
+  ADD X, Y
+  SUI X, 3
+  STORE x_2, X
+  AREA STRIPES
+  LOAD X, x_1 ; Its edges
+  LOAD Y, x_2
+  PSH Y
+  STORE x_2, X
+  AREA SOLID
+  POP X
+  STORE x_2, X
+  LOAD Y, x_1
+  PSH Y
+  STORE x_1, X
+  AREA SOLID
+  POP X
+  STORE x_1, X
+  COPY y_2, y_1
+  AREA SOLID
+  RTS
+
+; A point, and the line from the one before it
+draw_point:
+  LOAD X, value_x
+  LOAD Y, value_step
+  SHR Y
+  ADD X, Y
+  STORE point_x, X
+  LOAD Y, value
+  GET Y, sizes, Y
+  LDI Z, BASELINE - 1
+  SUB Z, Y
+  STORE point_y, Z
+  SUI X, 2
+  STORE x_1, X
+  ADI X, 4
+  STORE x_2, X
+  LDR X, Z
+  SUI X, 2
+  STORE y_1, X
+  ADI X, 4
+  STORE y_2, X
+  AREA SOLID
+  LOAD X, value
+  IFEQ X, 0, @end
+
+  COPY line_x, last_x
+  COPY line_y, last_y
+  LDI X, 1 ; Down or up?
+  LOAD Y, point_y
+  LOAD Z, last_y
+  IFLESS Z, Y, @down
+  LDI X, $FF
+  LSR Y, Z
+@down:
+  STORE line_way, X
+  SUB Y, Z
+  STORE line_dy, Y
+  LOAD X, value_step
+  SHR X
+  STORE line_rest, X
+@step: ; One more column: how many rows is it?
+  LOAD X, line_y
+  STORE y_1, X
+  LOAD X, line_rest
+  LOAD Y, line_dy
+@rows:
+  IFLESS X, Y, @row
+  SUB X, Y
+  STORE line_rest, X
+  LOAD X, line_y
+  LOAD Y, y_1
+  IFLESS Y, X, @order
+  LSR X, Y
+@order:
+  STORE y_1, Y
+  ADI X, 1
+  STORE y_2, X
+  LOAD X, line_x
+  STORE x_1, X
+  STORE x_2, X
+  AREA SOLID
+  INC line_x
+  LOAD Y, point_x
+  IFLESS X, Y, @step
+@end:
+  COPY last_x, point_x
+  COPY last_y, point_y
+  RTS
+@row:
+  PSH X
+  LOAD X, line_y
+  LOAD Z, line_way
+  ADD X, Z
+  STORE line_y, X
+  POP X
+  LOAD Z, value_step
+  ADD X, Z
+  GOTO @rows
+
+; Draws the text at Y:Z at value_x, until the next value
+draw_label_here:
+  PSH Y
+  LOAD X, value_x
+  LOAD Y, value_step
+  ADD X, Y
+  STORE label_end, X
+  POP Y
+  LOAD X, value_x
+  ADI X, 3
+  GOTO draw_label_at
+
+draw_label_at_8:
+  STORE label_end, Y
+  TEXT chart_title
+
+; Draws the text at Y:Z from pixel X, until label_end
+draw_label_at:
+  PSH X
+  PSH Y
+  LDI Y, 7
+  AND Y, X
+  STORE type_bit, Y
+  SHR X
+  SHR X
+  SHR X
+  ADI X, CHART_LEFT
+  STORE type_col, X
+  POP Y
+  POP X
+@next: ; X = pixel
+  STORE label_x, X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @end
+  STORE letter, X
+  PSH Y
+  PSH Z
+  CALL type_width
+  LOAD Y, label_x
+  ADD X, Y
+  IFLESS X, Y, @full
+  LOAD Y, label_end
+  IFLESS Y, X, @full
+  PSH X
+  LOAD X, letter
+  CALL type_char
+  POP X
+  POP Z
+  POP Y
+  ADI Z, 1
+  IFNZ Z, @next
+  ADI Y, 1
+  GOTO @next
+@full:
+  POP Z
+  POP Y
+@end:
+  RTS

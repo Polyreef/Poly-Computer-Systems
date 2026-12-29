@@ -1,0 +1,132 @@
+; Desk08 - Moving a window with the mouse
+
+; Moves the top window while the button is held down. It started at click_col,
+; click_row, and the window is loaded.
+window_drag:
+  LOAD X, window_col
+  STORE drag_col, X
+  LOAD X, window_row
+  STORE drag_row, X
+  CALL drag_outline
+@loop:
+  LOAD X, mouse_buttons
+  LDI Y, BUTTON_LEFT
+  AND X, Y
+  STORE drag_button, X
+
+  PUT limit_min, 0
+  LDI X, 40
+  LOAD Y, window_w
+  SUB X, Y
+  STORE limit_max, X
+  LOAD X, window_col
+  LOAD Y, mouse_col
+  LOAD Z, click_col
+  CALL move_limited
+  STORE drag_new_col, X
+  PUT limit_min, MENU_HEIGHT
+  LDI X, 200
+  LOAD Y, window_h
+  SUB X, Y
+  STORE limit_max, X
+  LOAD X, window_row
+  LOAD Y, mouse_row
+  LOAD Z, click_row
+  CALL move_limited
+  STORE drag_new_row, X
+
+  LOAD Y, drag_row
+  EOR X, Y
+  LOAD Y, drag_new_col
+  LOAD Z, drag_col
+  EOR Y, Z
+  IOR X, Y
+  IFEQ X, 0, @same_place
+  CALL drag_outline ; Removes it
+  LOAD X, drag_new_col
+  STORE drag_col, X
+  LOAD X, drag_new_row
+  STORE drag_row, X
+  CALL drag_outline
+@same_place:
+  LOAD X, drag_button
+  IFNZ X, @loop
+
+  CALL drag_outline
+  LOAD X, drag_col
+  LOAD Y, window_col
+  EOR X, Y
+  LOAD Y, drag_row
+  LOAD Z, window_row
+  EOR Y, Z
+  IOR X, Y
+  IFNZ X, @moved
+  RTS
+@moved:
+  CALL pointer_hide
+  CALL window_box
+  LOAD2 window_address
+  LDR M, Y
+  LDR N, Z
+  PSH M
+  PSH N
+  LOAD X, drag_row
+  LOAD Y, drag_col
+  POP N
+  POP M
+  STM Y
+  LDI O, WINDOW_ROW
+  STM X
+  LDI O, 0
+  CALL window_box_repair
+  GOTO pointer_show
+
+; X += Y - Z, but it stays between limit_min and limit_max
+move_limited:
+  POINT @back
+  JLR Y, Z
+  SUB Y, Z
+  LOAD Z, limit_max
+  SUB Z, X
+  POINT @max
+  JLR Z, Y
+  ADD X, Y
+  RTS
+@max:
+  LOAD X, limit_max
+  RTS
+@back:
+  SUB Z, Y
+  PSH X
+  LOAD Y, limit_min
+  SUB X, Y
+  LDR Y, X
+  POP X
+  POINT @min
+  JLR Y, Z
+  SUB X, Z
+  RTS
+@min:
+  LOAD X, limit_min
+  RTS
+
+; Inverts the edges of the window at drag_col, drag_row
+drag_outline:
+  CALL pointer_hide
+  CALL window_box
+  LOAD X, drag_col
+  STORE box_col, X
+  LOAD X, drag_row
+  STORE box_row, X
+  LDI Z, 1
+  CALL set_sides
+  CALL draw_sides
+  PUT box_h, 1
+  CALL draw_invert
+  LOAD X, drag_row
+  LOAD Y, window_h
+  ADD X, Y
+  SUI X, 1
+  STORE box_row, X
+  CALL draw_invert
+  GOTO pointer_show

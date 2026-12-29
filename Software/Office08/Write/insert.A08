@@ -1,0 +1,67 @@
+; Write - Insert
+
+insert_picture:
+  PUT pick_type + 5, TYPE_PICTURE
+  PUT pick_type_2 + 5, TYPE_PICTURE
+  LDI X, 0
+  CALL pick
+  PSH X
+  PUT pick_type + 5, DOCUMENT_TYPE
+  PUT pick_type_2 + 5, DOCUMENT_TYPE_2
+  CALL pick_restore
+  POP X
+  IFEQ X, 0, loop
+  TEXT input_text
+  CALL picture_open
+  IFEQ X, 0, @found
+  TEXT text_folder
+  LDI X, 0
+  INT ASK
+  GOTO loop
+@found:
+  INT FILE_CLOSE
+  LDI X, CODE_STYLE + PICTURE
+
+; A paragraph with the style X, input_text is the name of the picture
+insert_object:
+  STORE letter, X
+  CALL replace_selection
+  LOADW cursor
+  CALL paragraph_end
+  CALL go_to
+  LOADW cursor
+  CALL start_edit
+  LOADW cursor ; An empty paragraph is replaced
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @here
+  CALL previous
+  CALL text_at
+  IFEQ X, '\n', @here
+  LDI X, '\n'
+  CALL insert
+@here:
+  LOAD X, letter
+  CALL insert
+  LOAD X, letter
+  IFEQ X, CODE_STYLE + PAGE, @end
+  LDI Z, 0
+@name:
+  GET X, input_text, Z
+  IFEQ X, 0, @end
+  PSH Z
+  CALL insert
+  POP Z
+  ADI Z, 1
+  GOTO @name
+@end:
+  LDI X, '\n'
+  CALL insert
+
+  GOTO end_edit
+
+problem:
+  LOAD X, message
+  IFEQ X, 0, loop
+  CALL show_message
+  GOTO loop

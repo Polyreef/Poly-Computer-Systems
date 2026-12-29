@@ -1,0 +1,179 @@
+; Paint - Drawing
+
+; Draws the rows from changed_first to changed_last
+draw_changed:
+  LOAD Y, changed_first
+  LOAD X, changed_last
+  POINT @end
+  JLR X, Y
+  SUB X, Y
+  ADI X, 1
+  STORE box_h, X
+  LDR X, Y
+  ADI X, CANVAS_ROW
+  STORE box_row, X
+  PUT box_col, CANVAS_COL
+  PUT box_w, COLUMNS
+  LDI Z, 0
+  CALL canvas_address
+  INT DRAW_PICTURE
+@end:
+  RTS
+
+; The system draws the window
+draw:
+  BOX CANVAS_COL - 1, CANVAS_ROW - 1, COLUMNS + 2, ROWS + 2
+  LDI X, FILL_GREY
+  INT DRAW_FILL
+  BOX CANVAS_COL - 1, CANVAS_ROW - 1, COLUMNS + 2, ROWS + 2
+  INT DRAW_FRAME
+  LDI X, 0
+@tool:
+  STORE draw_index, X
+  LDI Y, TOOLS_ROW
+  CALL place
+  LOAD X, draw_index
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  TEXT tool_icons
+  ADD Z, X
+  POINT @same_page
+  JER Z, X
+  JLR X, Z
+  ADI Y, 1
+@same_page:
+  INT DRAW_PICTURE
+  LOAD X, draw_index
+  ADI X, 1
+  IFLT X, TOOLS, @tool
+  LOAD X, tool
+  CALL invert_tool
+  LDI X, 0
+@ink:
+  STORE draw_index, X
+  LDI Y, INKS_ROW
+  CALL place
+  LOAD X, draw_index
+  CALL draw_swatch
+  LOAD X, draw_index
+  LDI Y, INKS_ROW
+  CALL place
+  INT DRAW_FRAME
+  LOAD X, draw_index
+  ADI X, 1
+  IFLT X, INKS, @ink
+  CALL draw_sample
+  CALL draw_status
+  BOX CANVAS_COL, CANVAS_ROW, COLUMNS, ROWS
+  TEXT canvas
+  INT DRAW_PICTURE
+  RTS
+
+; The box of number X, the first ones are in row Y
+place:
+  LDI Z, 1
+  AND Z, X
+  SHL Z
+  ADI Z, 1
+  STORE box_col, Z
+  SHR X
+@next:
+  IFEQ X, 0, @found
+  SUI X, 1
+  ADI Y, SIZE
+  GOTO @next
+@found:
+  STORE box_row, Y
+  PUT box_w, 2
+  PUT box_h, 16
+  RTS
+
+invert_tool:
+  LDI Y, TOOLS_ROW
+  CALL place
+  INT DRAW_INVERT
+  RTS
+
+select_tool:
+  PSH X
+  INT DRAW_BEGIN
+  LOAD X, tool
+  CALL invert_tool
+  POP X
+  STORE tool, X
+  CALL invert_tool
+  CALL draw_status
+  INT DRAW_END
+  RTS
+
+select_ink:
+  STORE ink, X
+
+; The selected pattern
+draw_sample:
+  BOX 1, SAMPLE_ROW, 4, 20
+  LOAD X, ink
+  CALL draw_swatch
+  BOX 1, SAMPLE_ROW, 4, 20
+  INT DRAW_FRAME
+  RTS
+
+; Fills the box with pattern X, 80 bytes at most
+draw_swatch:
+  SHL X
+  SHL X
+  STORE swatch_pattern, X
+  LDI Y, 0 ; Row
+  LDI Z, 0 ; Byte
+@row:
+  LDI X, 3
+  AND X, Y
+  PSH Y
+  LOAD Y, swatch_pattern
+  ADD X, Y
+  POINT patterns
+  LDR O, X
+  LDM X
+  LDI O, 0
+  LOAD Y, box_w
+@byte:
+  POINT swatch
+  LDR O, Z
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  SUI Y, 1
+  IFNZ Y, @byte
+  POP Y
+  ADI Y, 1
+  LOAD X, box_h
+  POINT @row
+  JLR Y, X
+  TEXT swatch
+  INT DRAW_PICTURE
+  RTS
+
+; The name of the tool
+draw_status:
+  LDI X, STYLE_NORMAL
+  INT SET_STYLE
+  LDI X, 1
+  LDI Y, STATUS_ROW
+  INT SET_CURSOR
+  TEXT tool_names
+  LOAD X, tool
+@next:
+  IFEQ X, 0, @found
+  SUI X, 1
+  ADI Z, NAME_LENGTH
+  IFLT Z, NAME_LENGTH, @carry
+  GOTO @next
+@carry:
+  ADI Y, 1
+  GOTO @next
+@found:
+  INT DRAW_TEXT
+  RTS

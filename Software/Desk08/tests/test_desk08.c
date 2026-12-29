@@ -18,6 +18,7 @@
 | DESCRIPTION | Desk08 - test program                                          |
 +-------------+---------------------------------------------------------------*/
 
+#include "addresses.h"
 #include "p08.h"
 #include "p08.h"
 
@@ -25,10 +26,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The names in the listings of the assembler */
+/* Addresses in the programs */
 static struct {
   uint16_t event, answer, count, window_test, window_about, controls;
-  uint16_t menu_texts, window_list, window_count, pointer_busy, modal, kernel_end;
+  uint16_t menu_texts, window_list, window_count, pointer_busy, kernel_end;
 } at;
 
 static P08 p08;
@@ -65,35 +66,19 @@ static bool load(const char *name, uint8_t *data, size_t max, size_t *size) {
   return true;
 }
 
-/* Finds the address of a name in a listing: "F600 : name" or "F600 = name" */
-static uint16_t find(const char *listing, const char *name) {
-  char path[1024];
-  char line[1024];
-  unsigned address = 0;
-  snprintf(path, sizeof(path), "%s/%s", folder, listing);
-  FILE *file = fopen(path, "r");
-  while (file && fgets(line, sizeof(line), file)) {
-    unsigned number;
-    char kind;
-    char found[256];
-    if (sscanf(line, "%4X %c %255s", &number, &kind, found) == 3 &&
-        (kind == ':' || kind == '=') && strcmp(found, name) == 0) {
-      address = number;
-    }
-  }
-  if (file) {
-    fclose(file);
-  }
-  if (!address) {
-    printf("%s is not in %s\n", name, path);
-    exit(1);
-  }
-  return address;
-}
-
 static uint8_t *ram(uint16_t addr) {
   return addr < 0xE000 ? &p08.main_ram[addr - 0x2000]
                        : &p08.auto_ram[addr - 0xE000];
+}
+
+/* The top window is a dialog: FLAG_MODAL, see desk08.A08 */
+static bool modal(void) {
+  int count = *ram(at.window_count);
+  if (count == 0) {
+    return false;
+  }
+  const uint8_t *top = ram(at.window_list + (count - 1) * 2);
+  return ram(top[0] << 8 | top[1])[4] & 2;
 }
 
 static void frames(int count) {
@@ -147,7 +132,7 @@ static void turn_on(P08_Model model) {
   static uint8_t rom[P08_AUTO_ROM_SIZE];
   size_t size;
   P08_init(&p08, model);
-  load("auto.bin", rom, sizeof(rom), &size);
+  load("Release/AUTO.R08", rom, sizeof(rom), &size);
   P08_load_rom(&p08, rom, size);
   P08_insert_disk(&p08, 0, image, sizeof(image), false);
   P08_set_mouse(&p08, 300, 190, 0);
@@ -180,7 +165,7 @@ static bool event(int type, int y, int z) {
 }
 
 static bool ready(void) { /* The system is waiting, nothing is left behind */
-  return *ram(at.pointer_busy) == 0 && *ram(at.modal) == 0 &&
+  return *ram(at.pointer_busy) == 0 && !modal() &&
          p08.cpu.regs[C080_S] == 0xFF && p08.cpu.regs[C080_T] > 0xE0;
 }
 
@@ -462,7 +447,7 @@ static void test_controls(P08_Model model) {
   uint8_t with_number[16000];
   memcpy(with_number, screen(0), sizeof(before));
   click(230, 143);
-  CHECK(window_count() == 3 && *ram(at.modal) == 1);
+  CHECK(window_count() == 3 && modal());
   click(20, 40);
   click(30, 5);
   CHECK(window_count() == 3);
@@ -590,21 +575,20 @@ int main(int argc, char *argv[]) {
   }
   folder = argv[1];
   size_t size;
-  if (!load("desk08_demo.img", image, sizeof(image), &size)) {
+  if (!load("Tests/Demo.K08", image, sizeof(image), &size)) {
     return 1;
   }
-  at.event = find("demo.lst", "event");
-  at.answer = find("demo.lst", "answer");
-  at.count = find("demo.lst", "count");
-  at.window_test = find("demo.lst", "window_test");
-  at.window_about = find("demo.lst", "window_about");
-  at.controls = find("demo.lst", "controls");
-  at.window_list = find("desk08_kernel.lst", "window_list");
-  at.window_count = find("desk08_kernel.lst", "window_count");
-  at.menu_texts = find("desk08_kernel.lst", "menu_texts");
-  at.pointer_busy = find("desk08_kernel.lst", "pointer_busy");
-  at.modal = 0xF7F3; /* See desk08.asm */
-  at.kernel_end = find("desk08_kernel.lst", "kernel_end");
+  at.event = ADDRESS(demo, event);
+  at.answer = ADDRESS(demo, answer);
+  at.count = ADDRESS(demo, count);
+  at.window_test = ADDRESS(demo, window_test);
+  at.window_about = ADDRESS(demo, window_about);
+  at.controls = ADDRESS(demo, controls);
+  at.window_list = ADDRESS(desk08_kernel, window_list);
+  at.window_count = ADDRESS(desk08_kernel, window_count);
+  at.menu_texts = ADDRESS(desk08_kernel, menu_texts);
+  at.pointer_busy = ADDRESS(desk08_kernel, pointer_busy);
+  at.kernel_end = ADDRESS(desk08_kernel, kernel_end);
 
   srand(8);
   for (int model = P08_MODEL_1; model <= P08_MODEL_2; model++) {

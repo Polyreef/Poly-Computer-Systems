@@ -1,41 +1,41 @@
 Writing apps for Desk08
 
     This is a guide with two complete apps. The list of the services is in
-    Desk08.txt, the files are in FS08.txt and File08.txt, the assembler is in
-    PolyASM.txt, and the processor is in C080.txt.
+    Desk08.txt, the rules are in API.txt, the files are in File08.txt, the
+    assembler is in PolyASM.txt, and the processor is in C080.txt.
 
     Studio08 makes apps on the P08 itself, and has its own help with tutorials,
     see Software/Studio08.
 
-    Bigger examples are in Software/Apps: snake.asm is a game, settings.asm
-    has buttons, notepad.asm uses the keyboard, the mouse and files.
+    Bigger examples are in the folder Apps: snake.A08 is a game, settings.A08
+    has buttons, notepad.A08 uses the keyboard, the mouse and files.
 
     Programs for DOS are different, they get the whole computer, but they have
     to do everything themselves. See DOS08.txt.
 
 Building and starting one:
 
-    Save the app as Software/Apps/count.asm, then:
+    Save the app as Software/Desk08/Apps/count.A08, then:
 
     ./build.sh
-    build/polyasm Software/Apps/count.asm -o build/P08/count.bin
-    build/polydisk put build/P08/desk08_apps.img build/P08/count.bin \
-        Desk08/Apps/Count
+    build/Release/Tools/polyasm Software/Desk08/Apps/count.A08 -o Count.G08
+    build/Release/Tools/polydisk put "build/Release/Disks/Desk08 apps.K08" \
+        Count.G08 Desk08/Apps/Count.G08
 
-    Insert build/P08/desk08_apps.img in drive A, and start Desk08. Open the
+    Insert the disk "Desk08 apps" in drive A, and start Desk08. Open the
     drive, then Desk08, Apps, Count. It runs from the floppy disk too. To have
     its icon on the desktop, open Install in the first window of the disk.
 
     build.sh makes new disks every time, so "put" is needed again after it. An
-    app that is in the list in build.sh is always on the disk.
+    app that is in build.sh and in "Desk08 apps.L08" is always on the disk.
 
 1. A window with a button
 
     It counts how many times the button was pressed, and it keeps the number
     in a file.
 
---- count.asm
-.INC "../Desk08/desk08.asm"
+--- count.A08
+.INC "../../API/desk08.A08"
 
 APP 0, APP_NO_FILES ; It works on both models, and it does not open files
   .DEF %00000000, %00000000, %00000000
@@ -135,7 +135,7 @@ save:
 @end:
   RTS
 
-.INC "document.asm"
+.INC "../../Library/Desk08/document.A08"
 
 window:   WINDOW 8, 60, 24, 60, FLAG_CLOSE, title, draw, controls
 controls: CONTROL CONTROL_BUTTON, 6, 24, 12, text_press
@@ -186,8 +186,8 @@ buffer: .RES 512
     is nothing. The time comes from ticks: the system adds 1 to it in every
     frame, 60 times in a second.
 
---- ball.asm
-.INC "../Desk08/desk08.asm"
+--- ball.A08
+.INC "../../API/desk08.A08"
 
 SPEED  = 4 ; Frames for a step
 WIDTH  = 28
@@ -370,6 +370,3 @@ last:     .RES 1
 
     - Try it on both models. On model 1, a big menu may not fit into the
       memory for it, see Desk08.txt.
-
-    - ./build/polyasm FILE -o OUTPUT -l LISTING writes the address of every
-      name, it is useful for finding a problem.

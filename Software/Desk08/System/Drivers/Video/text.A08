@@ -1,0 +1,248 @@
+; Video driver - Characters, texts and numbers
+
+; X = style of the text
+set_style:
+  SHL X
+  POINT styles
+  LDR O, X
+  LDM Y
+  ADI O, 1
+  LDM Z
+  LDI O, 0
+  STORE text_and, Y
+  STORE text_xor, Z
+  RTS
+
+; Draws the text at Y:Z from text_col, text_row. '\n' starts a new line below
+; text_left.
+draw_text:
+  LOAD X, SYS_BANK
+  PSH X
+  PUT SYS_BANK, 0
+@next:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @end
+  PSH Y
+  PSH Z
+  IFEQ X, '\n', @new_line
+  CALL char
+@drawn:
+  POP Z
+  POP Y
+  ADI Z, 1
+  IFNZ Z, @next
+  ADI Y, 1
+  GOTO @next
+@new_line:
+  LOAD X, text_left
+  STORE text_col, X
+  LOAD X, text_row
+  ADI X, LINE_HEIGHT
+  STORE text_row, X
+  GOTO @drawn
+@end:
+  POP X
+  STORE SYS_BANK, X
+  RTS
+
+; Draws character X, and moves to the next column
+draw_char:
+  LOAD Y, SYS_BANK
+  PSH Y
+  LDI Y, 0
+  STORE SYS_BANK, Y
+  CALL char
+  POP X
+  STORE SYS_BANK, X
+  RTS
+
+; The same, but bank 0 must be selected
+char:
+  LDI Y, $7F
+  AND X, Y
+
+  ; The address of its pixels: 8 or 16 bytes for each character
+  LDR Y, X
+  SHR Y
+  SHR Y
+  SHR Y
+  SHR Y
+char_shift_1:
+  SHR Y ; Patched
+char_font:
+  ADI Y, (font >> 8) ; Patched
+  SHL X
+  SHL X
+  SHL X
+char_shift_2:
+  NOP ; Patched
+  STORE char_s, Y
+  STORE char_t, X
+
+  LOAD Z, text_col
+  LDR X, Z
+  ADI X, 1
+  STM X
+  CALL column_bytes
+  STORE char_byte, Z
+  LOAD Y, text_row
+  CALL draw_address
+  STORE draw_page, Y
+  STORE draw_low, Z
+char_limit: ; The last rows of a bank need another way
+  IFLT Y, $DE, char_fast ; Patched
+
+; An address for every byte
+  PUT char_count, 0
+char_next:
+  LOAD Y, char_count
+char_slow_and:
+  LDI X, 0 ; Patched
+  LDR Z, Y
+  AND Z, X
+char_slow_shift:
+  NOP ; Patched
+  LOAD X, text_row
+  ADD Y, X
+  LOAD X, char_byte
+  ADD Z, X
+  CALL draw_address
+  PSH Y
+  PSH Z
+  LOAD Y, char_count
+  LOAD X, char_t
+  ADD Y, X
+  LOAD X, char_s
+  LDR M, X
+  LDR N, Y
+  LDM X
+  LOAD Y, text_and
+  AND X, Y
+  LOAD Y, text_xor
+  EOR X, Y
+  POP N
+  POP M
+  STM X
+  LOAD X, char_count
+  ADI X, 1
+  STORE char_count, X
+char_slow_end:
+  IFLT X, 8, char_next ; Patched
+  RTS
+
+; S:T = pixels of the character, M:N = its place
+.MAC CHAR_START
+  STORE draw_stack, T
+  INTERRUPTS_OFF
+  LOAD S, char_s
+  LOAD T, char_t
+  LOAD Y, text_and
+  LOAD Z, text_xor
+  LOAD X, draw_page
+  LOAD N, draw_low
+  LDR M, X
+.CAM
+
+.MAC CHAR_BYTE offset
+  LDI O, offset
+  POP X
+  AND X, Y
+  EOR X, Z
+  STM X
+.CAM
+
+char_fast: ; For model 2, start.A08 replaces it on model 1
+  CHAR_START
+  CHAR_BYTE 0
+  CHAR_BYTE 1
+  CHAR_BYTE 80
+  CHAR_BYTE 81
+  CHAR_BYTE 160
+  CHAR_BYTE 161
+  CHAR_BYTE 240
+  CHAR_BYTE 241
+  ADI M, 1
+  CHAR_BYTE 320 - 256
+  CHAR_BYTE 321 - 256
+  CHAR_BYTE 400 - 256
+  CHAR_BYTE 401 - 256
+  CHAR_BYTE 480 - 256
+  CHAR_BYTE 481 - 256
+  ADI M, 1
+  CHAR_BYTE 560 - 512
+  CHAR_BYTE 561 - 512
+char_done:
+  LDI O, 0
+  RESTORE_STACK
+  RTS
+
+; Draws the number Y:Z
+draw_number:
+  STORE number, Y
+  STORE number + 1, Z
+  PUT number_place, 0
+  STORE number_started, X
+@place:
+  PUT number_digit, 0
+@subtract:
+  LOAD X, number_place
+  POINT number_places
+  LDR O, X
+  LDM Y
+  ADI O, 1
+  LDM Z
+  LDI O, 0
+
+  ; Y:Z = place, is it larger than the rest?
+  LOAD X, number
+  POINT @digit
+  JLR X, Y
+  POINT @same_high
+  JER X, Y
+  GOTO @fits
+@same_high:
+  LOAD X, number + 1
+  POINT @digit
+  JLR X, Z
+@fits:
+  LOAD X, number + 1
+  POINT @no_borrow
+  JLR Z, X
+  JER Z, X
+  ADI Y, 1
+@no_borrow:
+  SUB X, Z
+  STORE number + 1, X
+  LOAD X, number
+  SUB X, Y
+  STORE number, X
+  LOAD X, number_digit
+  ADI X, 1
+  STORE number_digit, X
+  STORE number_started, X
+  GOTO @subtract
+
+@digit: ; The zeros at the start are left out, except for the last one
+  LOAD X, number_started
+  IFNZ X, @draw
+  LOAD X, number_place
+  IFLT X, 8, @next
+@draw:
+  LOAD X, number_digit
+  ADI X, '0'
+  CALL draw_char
+@next:
+  LOAD X, number_place
+  ADI X, 2
+  STORE number_place, X
+  IFLT X, 10, @place
+  RTS
+
+number_places:
+  WORD 10000
+  WORD 1000
+  WORD 100
+  WORD 10
+  WORD 1

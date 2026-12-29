@@ -1,0 +1,11 @@
+; Studio comes back after the app that is started next, see desk08.A08
+return_to_studio:
+  LDI Y, 0
+@next:
+  GET X, text_return, Y
+  SET return_app, Y, X
+  ADI Y, 1
+  IFNZ X, @next
+  RTS
+
+text_return: .DEF "Studio.G08", 0

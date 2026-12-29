@@ -1,0 +1,49 @@
+; DOS08 - Starts programs, and loads the command line when they end. Must be in the
+; first sector: this is before DOS_STATE.
+
+; Loads the open file and starts it
+start:
+  LDI X, $80
+  SIR X
+  LDI S, STACK >> 8
+  LDI T, STACK & $FF
+  CALL load
+  IFNZ X, exit
+  CALL PROGRAM + DOS_HEADER
+
+; Starts the command line
+exit:
+  LDI O, 0
+  LDI X, $80
+  SIR X
+  LDI S, STACK >> 8
+  LDI T, STACK & $FF
+  LOAD X, dos_system
+  INT FILE_MOUNT
+  IFNZ X, @missing
+  TEXT name_folder
+  INT FOLDER_OPEN
+  IFNZ X, @missing
+  TEXT name_command
+  INT FILE_OPEN
+  IFNZ X, @missing
+  CALL load
+  IFNZ X, @missing
+  GOTO PROGRAM + DOS_HEADER
+@missing:
+  PUT GPU_MODE, 80
+  INT CLEAR
+  SAY text_missing
+  INT GET_KEY
+  GOTO exit
+
+load:
+  PUT IO_ADDR_H, PROGRAM >> 8
+  PUT IO_ADDR_L, 0
+  LDI X, (PROGRAM_END - PROGRAM) / 512
+  INT FILE_READ
+  RTS
+
+name_folder:  .DEF "DOS", 0
+name_command: .DEF "Command.E08", 0
+text_missing: .DEF "Insert the disk of DOS, press a key ", 0

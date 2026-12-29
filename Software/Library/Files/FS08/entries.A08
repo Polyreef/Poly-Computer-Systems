@@ -1,0 +1,239 @@
+; FS08 - The entries of a folder
+;
+; A part of file08.A08.
+
+fs_buffer_address:
+  PUT IO_ADDR_H, file_buffer >> 8
+  PUT IO_ADDR_L, 0
+  RTS
+
+fs_select_place:
+  LOAD2 fs_place
+  LOAD X, fs_place_sec
+  CALL fs_select_block
+  GOTO fs_buffer_address
+
+fs_write_place:
+  CALL fs_select_place
+  INT WRITE_SECTOR
+  IFNZ X, fs_disk_error
+  RTS
+
+fs_save_place:
+  KEEP fs_saved, fs_place, 4
+  RTS
+
+fs_return_to_place:
+  KEEP fs_place, fs_saved, 4
+  GOTO fs_read_place
+
+; Goes to the first entry of the folder
+fs_first_entry:
+  LOAD2 fs_folder
+
+; Goes to the first entry of block Y:Z
+fs_open_place:
+  STORE2 fs_place
+  PUT fs_place_sec, 0
+  STORE fs_place_num, X
+
+fs_read_place:
+  CALL fs_select_place
+  INT READ_SECTOR
+  IFNZ X, fs_disk_error
+  RTS
+
+; Goes to the next entry, X is not 0 if there are no more
+fs_next_entry:
+  LOAD X, fs_place_num
+  ADI X, 1
+  IFLT X, ENTRIES, @entry
+  LOAD X, fs_place_sec
+  ADI X, 1
+  LOAD Y, fs_block_size
+  POINT @sector
+  JLR X, Y
+  LOAD2 fs_place
+  CALL fs_get
+  IFEQ Y, $FF, @end
+  GOTO fs_open_place
+@sector:
+  STORE fs_place_sec, X
+  PUT fs_place_num, 0
+  GOTO fs_read_place
+@entry:
+  STORE fs_place_num, X
+  LDI X, 0
+  RTS
+@end:
+  LDI X, 1
+  RTS
+
+; Y:Z = address of the entry
+fs_point_entry:
+  LOAD Z, fs_place_num
+  LDR Y, Z
+  SHR Y
+  SHR Y
+  SHR Y
+  ADI Y, file_buffer >> 8
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  RTS
+
+; Copies the entry to file_entry
+fs_take_entry:
+  PUT fs_to, file_entry >> 8
+  PUT fs_to + 1, file_entry & $FF
+  CALL fs_point_entry
+  LDI X, ENTRY_BYTES
+  GOTO fs_copy
+
+; Writes file_entry to its place
+fs_put_entry:
+  CALL fs_point_entry
+  STORE2 fs_to
+  TEXT file_entry
+  LDI X, ENTRY_BYTES
+  CALL fs_copy
+  GOTO fs_write_place
+
+; file_entry = an empty file with the name fs_name and the type fs_type
+fs_new_entry:
+  LDI Z, 0
+@clear:
+  POINT file_entry
+  LDR O, Z
+  LDI X, 0
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, ENTRY_BYTES, @clear
+  KEEP file_entry, fs_name, NAME_BYTES
+  LOAD X, fs_type
+  STORE file_entry + ENTRY_TYPE, X
+  RTS
+
+; Fills block Y:Z with 0, then goes to its first entry
+fs_clear_block:
+  STORE2 fs_place
+  LDI Z, 0
+@byte:
+  LDI M, file_buffer >> 8
+  LDR N, Z
+  STM O
+  ADI M, 1
+  STM O
+  ADI Z, 1
+  IFNZ Z, @byte
+  STORE fs_place_num, Z
+  LOAD X, fs_block_size
+@sector:
+  SUI X, 1
+  STORE fs_place_sec, X
+  CALL fs_write_place
+  LOAD X, fs_place_sec
+  IFNZ X, @sector
+  RTS
+
+; Looks for fs_name in the folder. X is 0 if it is there. If not, fs_saved is
+; the first free entry, or fs_has_free is 0.
+fs_find:
+  PUT fs_has_free, 0
+fs_find_next:
+  CALL fs_first_entry
+@entry:
+  CALL fs_point_entry
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFNZ X, @used
+  LOAD X, fs_has_free
+  IFNZ X, @next
+  PUT fs_has_free, 1
+  CALL fs_save_place
+  GOTO @next
+@used:
+  CALL fs_compare
+  IFEQ X, 0, @found
+@next:
+  CALL fs_next_entry
+  IFEQ X, 0, @entry
+@found:
+  RTS
+
+; The same, but it has to be there, and it is copied to file_entry
+fs_find_existing:
+  CALL fs_find
+fs_take_found:
+  IFEQ X, 0, fs_take_entry
+  FAIL FILE_NOT_FOUND
+
+; X is 0 if the entry at Y:Z has the name fs_name, the size of the letters does
+; not matter
+fs_compare:
+  PUT fs_index, 0
+@next:
+  LOAD X, fs_index
+  POINT fs_name
+  LDR O, X
+  LDM X
+  LDI O, 0
+  CALL fs_capital
+  STORE fs_char, X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL fs_capital
+  PSH Y
+  LOAD Y, fs_char
+  EOR X, Y
+  POP Y
+  IFNZ X, @end
+  LOAD X, fs_char
+  IFEQ X, 0, @end
+  ADI Z, 1
+  LOAD X, fs_index
+  ADI X, 1
+  STORE fs_index, X
+  GOTO @next
+@end:
+  RTS
+
+fs_capital:
+  IFLT X, 'a', @done
+  IFLT X, 'z' + 1, @small
+@done:
+  RTS
+@small:
+  SUI X, 'a' - 'A'
+  RTS
+
+; The start of the routines that create something: the name must be new
+fs_begin_new:
+  CALL fs_begin
+  CALL fs_no_dots
+  CALL fs_find
+  IFEQ X, 0, fs_exists
+  RTS
+
+; Goes to a free entry, the folder gets a new block if there is none
+fs_reserve:
+  LOAD X, fs_has_free
+  IFNZ X, fs_return_to_place
+  CALL fs_allocate
+  PSH Y
+  PSH Z
+  LOAD2 fs_place
+  STORE2 fs_temp
+  POP Z
+  POP Y
+  PSH Y
+  PSH Z
+  CALL fs_set
+  POP Z
+  POP Y
+  GOTO fs_clear_block

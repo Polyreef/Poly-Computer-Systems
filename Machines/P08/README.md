@@ -6,7 +6,7 @@ Build it with `./build.sh` in the main folder of the repository.
 
 ## Running
 
-Open `build/P08/polyp08`, everything else is in the toolbar:
+Open `build/Release/polyp08`, everything else is in the toolbar:
 
 | Button | Function |
 | ------ | -------- |
@@ -40,10 +40,11 @@ What the P08 prints is saved as a PDF in your Documents folder. `--print FOLDER`
 The command line is optional, for example:
 
 ```sh
-build/P08/polyp08 --model 1                # The other model
-build/P08/polyp08 a.img b.img              # Disks in both drives
-build/P08/polyp08 build/P08/mouse.img      # Draw with the mouse
-build/P08/polyp08 --help                   # Every option
+cd build/Release
+./polyp08 --model 1                       # The other model
+./polyp08 One.K08 Two.K08                 # Disks in both drives
+./polyp08 Disks/Examples/Mouse.K08        # Draw with the mouse
+./polyp08 --help                          # Every option
 ```
 
 **The computer writes to the disk images.** Make an image read-only to protect it. `build.sh` makes the example disks again each time.
@@ -56,12 +57,12 @@ The startup program is [AUTO](../../Software/AUTO/AUTO.txt).
 
 ## Making a system disk
 
-Start from [hello.asm](../../Software/Examples/hello.asm). It uses [Common08](../../Software/Common08/Common08.txt), and it is assembled with [PolyASM](../../Tools/PolyASM/PolyASM.txt):
+Start from [hello.A08](../../Software/Examples/hello.A08). It uses [common08.A08](../../Software/API/API.txt), and it is assembled with [PolyASM](../../Tools/PolyASM/PolyASM.txt):
 
 ```sh
-build/polyasm Software/Examples/hello.asm -o hello.img
-truncate -s 368640 hello.img
-build/P08/polyp08 hello.img
+build/Release/Tools/polyasm Software/Examples/hello.A08 -o Hello.K08
+truncate -s 368640 Hello.K08
+build/Release/polyp08 Hello.K08
 ```
 
 `truncate` makes it as big as a 360K disk.

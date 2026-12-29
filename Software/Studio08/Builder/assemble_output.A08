@@ -1,0 +1,146 @@
+; Builder, assembler - Output
+
+; The new program has another name until it is complete
+start_output:
+  LDI X, 0
+  STORE output_started, X
+  STORE output_type, X
+  STORE output_size, X
+  STORE output_size + 1, X
+  STORE output_place, X
+  STORE output_place + 1, X
+  STORE debug_count, X
+  STORE debug_page, X
+  LDI X, 1
+  CALL select_folder
+  TEXT output_temporary
+  INT FILE_DELETE
+  TEXT output_temporary
+  INT FILE_CREATE
+  IFNZ X, output_error
+  INT FILE_SWAP
+  RTS
+
+output_byte: ; The next byte of the file is X
+  LOAD2 output_place
+  ADI Y, line_bits >> 8
+  LDR M, Y
+  LDR N, Z
+  STM X
+  INC2 output_address
+  INC2 output_size
+  LOAD2 output_place
+  ADI Z, 1
+  STORE output_place + 1, Z
+  IFNZ Z, @end
+  ADI Y, 1
+  STORE output_place, Y
+  IFEQ Y, 2, output_write
+@end:
+  RTS
+
+output_write:
+  INT FILE_SWAP
+  PUT IO_ADDR_H, line_bits >> 8
+  PUT IO_ADDR_L, 0
+  LOAD2 output_place
+  INT FILE_WRITE
+  PSH X
+  INT FILE_SWAP
+  PUT2 output_place, 0
+  LOAD X, output_type
+  IFNZ X, @known
+  COPY output_type, line_bits ; Its header starts with its type
+@known:
+  POP X
+  IFNZ X, output_error
+  RTS
+
+output_error:
+  PUT fatal, 1
+  PUT name_length, 0
+  FAIL ERROR_OUTPUT
+
+end_output:
+  LOAD X, run_t ; An error comes back here
+  STORE run_t, T
+  LOAD2 output_place
+  IOR Y, Z
+  IFEQ Y, 0, @written
+  CALL output_write
+@written:
+  INT FILE_SWAP
+  INT FILE_CLOSE
+  IFNZ X, output_error
+  PUT folder_now, 0
+  LDI X, 1
+  CALL select_folder
+  LOAD X, output_type ; The type is known now
+  IFEQ X, TYPE_APP, @typed
+  IFEQ X, TYPE_PROGRAM, @typed
+  LDI X, TYPE_MODULE ; It has no header
+@typed:
+  TEXT output_name
+  CALL set_type
+  TEXT output_name
+  INT FILE_DELETE
+  TEXT output_name
+  STORE2 FILE_NEW
+  TEXT output_temporary
+  INT FILE_RENAME
+  IFNZ X, output_error
+  RTS
+
+delete_output:
+  INT FILE_SWAP
+  INT FILE_CLOSE
+  PUT folder_now, 0
+  LDI X, 1
+  CALL select_folder
+  TEXT output_temporary
+  INT FILE_DELETE
+  RTS
+
+output_temporary: .DEF "Studio new.W08", 0
+
+; For the debugger: if the last line of a file made something, its address is kept:
+; address, line (2 bytes both), file. 51 of them are in a page.
+debug_line:
+  LOAD X, emitted
+  IFEQ X, 0, @end
+  PUT emitted, 0
+  LOAD X, debug_page
+  IFEQ X, 0, @page
+  LOAD X, debug_low
+  IFEQ X, 255, @page
+@store:
+  LOAD Y, debug_page
+  LOAD Z, debug_low
+  LOAD X, line_address
+  CALL store_put
+  LOAD X, line_address + 1
+  CALL store_put
+  LOAD X, line_number
+  CALL store_put
+  LOAD X, line_number + 1
+  CALL store_put
+  LOAD X, file_now
+  CALL store_write
+  ADI Z, 1
+  STORE debug_low, Z
+@end:
+  RTS
+@page:
+  LOAD X, debug_count
+  IFEQ X, MAX_DEBUG, @end
+  LDI X, 255
+  CALL allocate
+  IFEQ Z, 0, @found
+  GOTO @end
+@found:
+  STORE debug_page, Y
+  LOAD X, debug_count
+  SET debug_pages, X, Y
+  INC debug_count
+  PUT debug_low, 0
+  GOTO @store

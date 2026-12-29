@@ -1,0 +1,130 @@
+; ` - An app that keeps something in a file
+;
+; It counts how many times it was started. The number is in the file "` data",
+; in the folder that is open in Files, or in Documents.
+
+.INC "desk08.A08"
+
+  APP 0, APP_NO_FILES
+  .DEF %00000000, %00000000, %00000000
+  .DEF %01111111, %11111111, %11111110
+  .DEF %01000000, %00000000, %00000010
+  .DEF %01111111, %11111111, %11111110
+  .DEF %01000000, %00000000, %00000010
+  .DEF %01000000, %00000000, %00000010
+  .DEF %01000000, %00011000, %00000010
+  .DEF %01000000, %00111100, %00000010
+  .DEF %01000000, %01111110, %00000010
+  .DEF %01000000, %11111111, %00000010
+  .DEF %01000000, %11111111, %00000010
+  .DEF %01000000, %01111110, %00000010
+  .DEF %01000000, %00111100, %00000010
+  .DEF %01000000, %00011000, %00000010
+  .DEF %01000000, %00000000, %00000010
+  .DEF %01000000, %00000000, %00000010
+  .DEF %01111111, %11111111, %11111110
+  .DEF %00000000, %00000000, %00000000
+  .DEF %00000000, %00000000, %00000000
+  .DEF %00000000, %00000000, %00000000
+  APP_BEGIN
+
+  CALL load
+  LOAD X, count
+  ADI X, 1
+  STORE count, X
+  CALL save
+  STORE problem, X
+  TEXT window
+  INT WINDOW_OPEN
+
+loop:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_CONTROL, clear ; There is only one button
+  IFEQ X, EVENT_CLOSE, quit
+  GOTO loop
+
+quit:
+  RTS
+
+clear:
+  PUT count, 0
+  CALL save
+  STORE problem, X
+  TEXT window
+  INT WINDOW_REDRAW
+  GOTO loop
+
+draw:
+  WRITE 2, 10, text_count
+  LDI Y, 0
+  LOAD Z, count
+  INT DRAW_NUMBER
+  LOAD X, problem
+  IFEQ X, 0, @end
+  WRITE 2, 24, text_problem
+@end:
+  RTS
+
+;------------------------------------ Files -----------------------------------
+
+; Reads count from the file, it is 0 if there is no file yet
+load:
+  PUT count, 0
+  CALL document_folder
+  IFNZ X, @end
+  TEXT file_name
+  INT FILE_OPEN
+  IFNZ X, @end
+  PUT IO_ADDR_H, buffer >> 8
+  PUT IO_ADDR_L, buffer & $FF
+  LDI X, 1 ; Sectors, 512 bytes each
+  INT FILE_READ
+  IFNZ X, @end
+  LOAD X, buffer
+  STORE count, X
+@end:
+  RTS
+
+; Makes the file again, X is not 0 if there is a problem
+save:
+  CALL document_folder
+  IFNZ X, @end
+  TEXT file_name
+  INT FILE_DELETE
+  TEXT file_name
+  INT FILE_CREATE
+  IFNZ X, @end
+  LOAD X, count
+  STORE buffer, X
+  PUT IO_ADDR_H, buffer >> 8
+  PUT IO_ADDR_L, buffer & $FF
+  LDI Y, 0
+  LDI Z, 1 ; Bytes
+  INT FILE_WRITE
+  PSH X
+  INT FILE_CLOSE
+  POP Y
+  IOR X, Y
+@end:
+  RTS
+
+.INC "document.A08"
+
+;------------------------------------ Data ------------------------------------
+
+; Made with Windows, change it there:
+window: WINDOW 7, 50, 26, 76, FLAG_CLOSE, window_title, draw, window_controls
+window_title: .DEF "`", 0
+window_controls:
+  CONTROL CONTROL_BUTTON, 8, 42, 9, window_text_1
+  .DEF CONTROL_END
+window_text_1: .DEF "Clear", 0
+; End of Windows
+
+text_count:   .DEF "Times started: ", 0
+text_problem: .DEF "Cannot save it.", 0
+file_name:    .DEF "Counter.Z08", 0
+
+count:   .RES 1
+problem: .RES 1
+buffer:  .RES 512

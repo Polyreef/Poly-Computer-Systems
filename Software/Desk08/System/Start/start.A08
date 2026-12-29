@@ -1,0 +1,115 @@
+; Desk08 - Prepares the system, runs only once
+
+; Copies the bytes at Y:Z to addr, not more than 255
+.MAC COPY_TO addr, count
+  PUT copy_to + 1, (addr) >> 8
+  PUT copy_to + 3, (addr) & $FF
+  LDI X, count
+  CALL copy
+.CAM
+
+copy: ; From the last one to the first
+  SUI X, 1
+  LDR M, Y
+  LDR N, Z
+  LDR O, X
+  PSH X
+  LDM X
+copy_to:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  STM X
+  LDI O, 0
+  POP X
+  IFNZ X, copy
+  RTS
+
+kernel_start:
+  LDI X, 0 ; An older DOS does not have this service
+  INT DOS_VERSION
+  IFLT X, VERSION_DOS08, @old_dos
+  GOTO @right_dos
+@old_dos:
+  SAY text_old_dos
+  INT GET_KEY
+  INT DOS_EXIT
+@right_dos:
+  TEXT moved_from
+  COPY_TO moved, MOVED_BYTES
+  CALL draw_start
+  CALL pointer_start
+
+  ; The services
+  LDI Z, 0
+@service:
+  POINT services
+  LDR O, Z
+  LDM X
+  POINT IVT + DRAW_BEGIN * 2
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, services_end - services, @service
+  HANDLER IRQ_FRAME, frame_handler
+  HANDLER IRQ_MOUSE, mouse_handler
+  HANDLER KEEP_VECTOR, keep_page ; Not a service, the debugger changes it
+
+  LDI X, 0
+  STORE click_new, X
+  STORE window_count, X
+  STORE menu_texts, X
+  STORE menu_texts + 1, X
+  STORE desktop_routine, X
+  STORE desktop_routine + 1, X
+  STORE desktop_state, X
+  STORE shell_files, X
+  STORE shell_page, X
+  STORE shell_selected, X
+  LDI Z, 0 ; DESK08 NAME: this app is the first one
+@argument:
+  POINT dos_arguments
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  IFLT Z, NAME_BYTES - 1, @letter
+  LDI X, 0
+@letter:
+  POINT return_app
+  LDR O, Z
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFNZ X, @argument
+  STORE app_message, X
+  PUT mouse_buttons, 0
+
+  BOX 0, MENU_HEIGHT, 40, 200 - MENU_HEIGHT
+  LDI X, FILL_DESKTOP
+  CALL draw_fill
+  PUT pointer_busy, 1 ; Nothing is drawn yet
+  CALL menu_bar
+  LOAD X, MOUSE_STATUS ; Forgets the old clicks
+  LOAD Y, MOUSE_X_H
+  LOAD Z, MOUSE_X_L
+  STORE2 mouse_x
+  CALL mouse_column
+  STORE mouse_col, Z
+  LOAD X, MOUSE_Y
+  STORE mouse_row, X
+  CALL pointer_show
+  CALL load_settings
+  PUT GPU_CTRL, 1
+  STORE MOUSE_CTRL, X
+  INTERRUPTS_ON
+  GOTO desktop
+
+text_old_dos:
+  .DEF "Desk08 needs DOS08 "
+  VERSION VERSION_DOS08
+  .DEF ". Press a key ", 0
+
+.INC "settings.A08"
+.INC "video.A08"
+.INC "pointer.A08"
+.INC "texts.A08"
+.INC "table.A08"

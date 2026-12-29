@@ -1,0 +1,77 @@
+; Slides - Print
+
+PRINT_MIDDLE = 540 ; Row of the printer where the second slide starts
+
+print: ; Two slides on a page
+  PUT printing, 1
+  LOAD X, cur_slide
+  PSH X
+  CALL print_start
+  LDI X, 0
+@slide:
+  STORE cur_slide, X
+  CALL field_count
+  LDI X, 0
+@field:
+  PSH X
+  PSH Y
+  CALL render_field
+  LDI X, LINE_HEIGHT
+  CALL print_line
+  LDI X, 3
+  CALL print_feed
+  POP Y
+  POP X
+  ADI X, 1
+  IFLESS X, Y, @field
+  LOAD X, layout
+  IFEQ X, LAYOUT_PICTURE, @picture
+  GOTO @printed
+@picture:
+  CALL picture_name
+  CALL picture_print
+  IFNZ X, @printed
+  INT FILE_CLOSE
+@printed:
+  LOAD X, cur_slide
+  LOAD Y, slides
+  ADI X, 1
+  IFLESS X, Y, @more
+  POP X
+  STORE cur_slide, X
+  PUT printing, 0
+  CALL print_end
+  GOTO loop
+@more:
+  PSH X
+  LDI Y, 1
+  AND X, Y
+  IFNZ X, @middle
+  CALL print_end_page
+  LDI X, 2
+  CALL print_command
+  CALL print_new_page
+  POP X
+  GOTO @slide
+@middle:
+  CALL print_wait
+  LOAD Y, PRINT_LINE_H
+  LOAD Z, PRINT_LINE_L
+  IFLT Y, PRINT_MIDDLE >> 8, @feed
+  IFLT Z, PRINT_MIDDLE & $FF, @feed
+  CALL type_clear ; A line between them
+  LDI Z, 0
+  LDI X, $FF
+@line:
+  SET line_bits, Z, X
+  ADI Z, 1
+  IFLT Z, LINE_BYTES, @line
+  LDI X, 1
+  CALL print_line
+  LDI X, 12
+  CALL print_feed
+  POP X
+  GOTO @slide
+@feed:
+  PUT PRINT_FEED, 1
+  GOTO @middle

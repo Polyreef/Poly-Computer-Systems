@@ -1,0 +1,6 @@
+; Desk08 - What the desktop and Files remember while an app is running. Only the
+; two of them and the system include this.
+
+shell_files    = $F7F0 ; 1: Files has to open the current folder
+shell_page     = $F7F1 ; First app on the desktop
+shell_selected = $F7F2

@@ -1,0 +1,126 @@
+; Cards - Keys
+
+key: ; Y = key
+  IFEQ Y, 'N' - $40, new_card
+  IFEQ Y, 'F' - $40, find
+  LOAD X, open
+  IFNZ X, card_key
+
+  LOAD X, cur ; In the list
+  IFEQ Y, KEY_LEFT, @left
+  IFEQ Y, KEY_RIGHT, @right
+  LOAD Z, shown_count
+  IFEQ Z, 0, loop
+  SUI Z, 1 ; The last one
+  IFEQ Y, KEY_UP, @up
+  IFEQ Y, KEY_DOWN, @down
+  IFEQ Y, KEY_PAGE_UP, @page_up
+  IFEQ Y, KEY_PAGE_DOWN, @page_down
+  IFEQ Y, KEY_HOME, @home
+  IFEQ Y, KEY_END, @end_key
+  IFEQ Y, KEY_ENTER, open_card
+  IFEQ Y, KEY_DELETE, delete_card
+  GOTO loop
+@up:
+  IFEQ X, 0, loop
+  SUI X, 1
+  GOTO select_card
+@down:
+  IFSAME X, Z, loop
+  ADI X, 1
+  GOTO select_card
+@page_up:
+  IFLT X, LIST_ROWS, @home
+  SUI X, LIST_ROWS
+  GOTO select_card
+@page_down:
+  SUB Z, X
+  IFLT Z, LIST_ROWS, @end_key
+  ADI X, LIST_ROWS
+  GOTO select_card
+@home:
+  LDI X, 0
+  GOTO select_card
+@end_key:
+  LOAD X, shown_count
+  SUI X, 1
+  GOTO select_card
+@left:
+  LOAD X, cur_field
+  IFEQ X, 0, loop
+  SUI X, 1
+  GOTO select_field
+@right:
+  LOAD X, cur_field
+  LOAD Y, fields
+  ADI X, 1
+  IFLESS X, Y, select_field
+  GOTO loop
+
+select_field: ; X = field, the list scrolls to it
+  STORE cur_field, X
+  LOAD Y, first_field
+  IFLESS X, Y, @first
+  SUB X, Y
+  IFLT X, LIST_FIELDS, @draw
+  LOAD X, cur_field
+  SUI X, LIST_FIELDS - 1
+@first:
+  STORE first_field, X
+@draw:
+  GOTO draw_and_loop
+
+select_card: ; X = place in the list
+  LOAD Y, cur
+  STORE old_cur, Y
+  STORE cur, X
+  LOAD Y, top
+  STORE old_top, Y
+  CALL show_cur
+  LOAD X, top
+  LOAD Y, old_top
+  EOR X, Y
+  IFNZ X, draw_and_loop
+  INT DRAW_BEGIN ; Only the two rows
+  LOAD X, old_cur
+  CALL draw_row
+  LOAD X, cur
+  CALL draw_row
+  CALL draw_status
+  INT DRAW_END
+  GOTO loop
+
+; Scrolls until cur is visible
+show_cur:
+  LOAD X, cur
+  LOAD Y, top
+  IFLESS X, Y, @up
+  SUB X, Y
+  IFLT X, LIST_ROWS, @end
+  LOAD X, cur
+  SUI X, LIST_ROWS - 4
+  LOAD Y, shown_count ; No empty rows at the end
+  SUI Y, LIST_ROWS
+  IFLESS X, Y, @store
+  LDR X, Y
+  GOTO @store
+@up:
+  IFLT X, 4, @first
+  SUI X, 3
+  GOTO @store
+@first:
+  LDI X, 0
+@store:
+  STORE top, X
+@end:
+  RTS
+
+open_card:
+  PUT open, 1
+  PUT cur_field, 0
+  CALL field_to_edit
+draw_and_loop:
+  INT DRAW_BEGIN
+  CALL draw
+  INT DRAW_END
+  GOTO loop

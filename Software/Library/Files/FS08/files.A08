@@ -1,0 +1,228 @@
+; FS08 - The open file: reading and writing
+;
+; A part of file08.A08.
+
+; Opens the file with the name at Y:Z for reading
+file_open:
+  FS_START
+  CALL fs_begin
+  CALL fs_find_existing
+  LOAD X, file_entry + ENTRY_TYPE
+  IFEQ X, TYPE_FOLDER, fs_denied
+  PUT file_mode, 1
+fs_set_file:
+  LOAD X, fs_volume
+  STORE file_drive, X
+  KEEP file_first, file_entry + ENTRY_FIRST, 5
+  KEEP file_block, file_entry + ENTRY_FIRST, 5
+  PUT file_sector, 0
+  KEEP file_place, fs_place, 4
+  GOTO fs_done
+
+; Creates a file with the name at Y:Z, and opens it for writing. The extension is
+; its type.
+file_create:
+  FS_START
+  CALL fs_begin_new
+  LOAD X, fs_type
+  IFEQ X, TYPE_FOLDER, fs_bad_name
+  CALL fs_reserve
+  CALL fs_new_entry
+  CALL fs_put_entry
+  PUT file_mode, 2
+  GOTO fs_set_file
+
+fs_bad_name:
+  FAIL FILE_BAD_NAME
+
+fs_denied:
+  FAIL FILE_DENIED
+
+; Reads X sectors at most to IO_ADDR. X is FILE_END if every byte has already
+; been read. IO_ADDR moves after the last sector.
+file_read:
+  FS_START
+  STORE fs_count, X
+  LOAD X, file_mode
+  IFEQ X, 1, @open
+  GOTO fs_denied
+@open:
+  CALL fs_take_address
+  LOAD X, file_drive
+  CALL fs_use_volume
+  CALL fs_is_left
+  IFNZ X, @next
+  FAIL FILE_END
+
+@next:
+  LOAD X, fs_count
+  IFEQ X, 0, fs_give_address
+  SUI X, 1
+  STORE fs_count, X
+  CALL fs_is_left
+  IFEQ X, 0, fs_give_address
+  CALL fs_select_data
+  INT READ_SECTOR
+  IFNZ X, fs_disk_error
+  CALL fs_take_address
+
+  ; 512 bytes less are left, or 0
+  LOAD Y, file_left + 1
+  LOAD X, file_left
+  IFNZ X, @subtract
+  IFLT Y, 2, @last
+@subtract:
+  IFLT Y, 2, @borrow
+  GOTO @no_borrow
+@borrow:
+  SUI X, 1
+  STORE file_left, X
+@no_borrow:
+  SUI Y, 2
+  STORE file_left + 1, Y
+  GOTO @move
+@last:
+  PUT file_left + 1, 0
+  STORE file_left + 2, X
+@move:
+
+  LOAD X, file_sector
+  ADI X, 1
+  STORE file_sector, X
+  LOAD Y, fs_block_size
+  POINT @next
+  JLR X, Y
+  PUT file_sector, 0
+  CALL fs_is_left
+  IFEQ X, 0, @next
+  LOAD2 file_block
+  CALL fs_get
+  STORE2 file_block
+  GOTO @next
+
+fs_give_address:
+  LOAD2 fs_address
+  STORE2 IO_ADDR_H
+  GOTO fs_done
+
+; Writes Y:Z bytes from IO_ADDR to the end of the file, and moves IO_ADDR after
+; the last sector. Only the last write can have a size that is not a multiple
+; of 512.
+file_write:
+  FS_START
+  STORE2 fs_count
+  LOAD X, file_mode
+  IFEQ X, 2, @open
+  GOTO fs_denied
+@open:
+  LOAD X, file_size + 2
+  IFNZ X, fs_denied
+  LOAD X, file_size + 1
+  LDI Y, 1
+  AND X, Y
+  IFNZ X, fs_denied
+  CALL fs_take_address
+  LOAD X, file_drive
+  CALL fs_use_volume
+
+@next:
+  LOAD2 fs_count
+  IOR Y, Z
+  IFEQ Y, 0, fs_give_address
+
+  ; A new block if the file has none, or the last one is full
+  LOAD2 file_first
+  IOR Y, Z
+  IFEQ Y, 0, @first_block
+  LOAD X, file_sector
+  LOAD Y, fs_block_size
+  POINT @write
+  JLR X, Y
+  CALL fs_allocate
+  PSH Y
+  PSH Z
+  LOAD2 file_block
+  STORE2 fs_temp
+  POP Z
+  POP Y
+  PSH Y
+  PSH Z
+  CALL fs_set
+  POP Z
+  POP Y
+  GOTO @new_block
+@first_block:
+  CALL fs_allocate
+  STORE2 file_first
+@new_block:
+  STORE2 file_block
+  PUT file_sector, 0
+
+@write:
+  CALL fs_select_data
+  INT WRITE_SECTOR
+  IFNZ X, fs_disk_error
+  CALL fs_take_address
+  LOAD X, file_sector
+  ADI X, 1
+  STORE file_sector, X
+
+  LOAD Y, fs_count
+  LOAD X, file_size + 1
+  IFLT Y, 2, @last
+  SUI Y, 2
+  STORE fs_count, Y
+  ADI X, 2
+  STORE file_size + 1, X
+  IFNZ X, @next
+  LOAD X, file_size
+  ADI X, 1
+  STORE file_size, X
+  GOTO @next
+@last:
+  ADD X, Y
+  STORE file_size + 1, X
+  LOAD X, fs_count + 1
+  STORE file_size + 2, X
+  GOTO fs_give_address
+
+; Closes the file. The size of a new file is only written here.
+file_close:
+  FS_START
+  LOAD X, file_mode
+  IFEQ X, 2, @new
+  PUT file_mode, 0
+  RTS
+@new:
+  LOAD X, file_drive
+  CALL fs_use_volume
+  KEEP fs_place, file_place, 4
+  CALL fs_read_place
+  CALL fs_point_entry
+  ADI Z, ENTRY_FIRST
+  STORE2 fs_to
+  TEXT file_first
+  LDI X, 5
+  CALL fs_copy
+  CALL fs_write_place
+  PUT file_mode, 0
+  GOTO fs_done
+
+; Swaps the open file with the other one, so 2 files can be used. The other
+; one is closed at the start.
+file_swap:
+  LDI Z, 0
+@next:
+  POINT file_mode
+  LDR O, Z
+  LDM X
+  POINT file_other
+  LDM Y
+  STM X
+  POINT file_mode
+  STM Y
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, FILE_STATE_SIZE, @next
+  LDI X, FILE_OK
+  RTS

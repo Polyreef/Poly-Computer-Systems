@@ -1,0 +1,26 @@
+; Sound driver
+
+; Starts the sound at Y:Z on voice X. The last one of its 8 bytes is for SND_PLAY.
+play_sound:
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  ADI X, SND_PITCH_H & $FF
+  STORE @to + 1, X
+  LDI X, 0
+@next:
+  LDR M, Y
+  LDR N, Z
+  LDR O, X
+  PSH Y
+  LDM Y
+  LDI M, SND_PITCH_H >> 8
+@to:
+  LDI N, 0 ; Patched
+  STM Y
+  POP Y
+  LDI O, 0
+  ADI X, 1
+  IFLT X, 8, @next
+  RTS

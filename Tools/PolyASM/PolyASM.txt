@@ -2,11 +2,12 @@ PolyASM - Assembler for the Poly C080
 
 Usage:
 
-    polyasm input.asm [-o output.bin] [-l listing.lst]
+    polyasm INPUT.A08 [-o OUTPUT]
 
-    Without -o, the output of program.asm is program.bin. It contains
+    Without -o, the output of Name.A08 is Name.G08 for an app of Desk08,
+    Name.E08 for a program of DOS08, or Name.M08 for anything else: the first
+    byte of an app or a program is the letter of its type. The output contains
     everything from the first to the last used byte, gaps are filled with 0.
-    The listing shows the address and the bytes of each line.
 
 Lines:
 

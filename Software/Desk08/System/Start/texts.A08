@@ -1,0 +1,34 @@
+; Desk08 - The texts and the window of ASK
+
+; These are copied to the unused memory after the variables, so they are not in
+; the way of the code
+moved_from:
+name_system_from:  .DEF "System", 0
+name_desktop_from: .DEF "Desktop.G08", 0
+text_no_program_from:
+  .DEF "This needs a model 2, or is\n"
+  .DEF "for another Desk08.", 0
+ask_sound_from: SOUND 660, WAVE_TRIANGLE, 12, 2, 0, 0
+ask_window_from:
+  WINDOW 0, 0, 0, 0, FLAG_MODAL, ask_title, ask_draw, ask_ok
+ask_ok_from:
+  CONTROL CONTROL_BUTTON, 0, 0, 8, ask_text_ok
+ask_cancel_from:
+  CONTROL CONTROL_BUTTON, 0, 0, 8, ask_text_cancel
+  .DEF CONTROL_END
+ask_title_from:       .DEF "Desk08", 0
+ask_text_ok_from:     .DEF "OK", 0
+ask_text_cancel_from: .DEF "Cancel", 0
+.ORG moved_from + MOVED_BYTES ; An error here means that MOVED_BYTES is too small
+
+; Their final addresses
+name_system = moved + name_system_from - moved_from
+name_desktop = moved + name_desktop_from - moved_from
+text_no_program = moved + text_no_program_from - moved_from
+ask_sound = moved + ask_sound_from - moved_from
+ask_window = moved + ask_window_from - moved_from
+ask_ok = moved + ask_ok_from - moved_from
+ask_cancel = moved + ask_cancel_from - moved_from
+ask_title = moved + ask_title_from - moved_from
+ask_text_ok = moved + ask_text_ok_from - moved_from
+ask_text_cancel = moved + ask_text_cancel_from - moved_from

@@ -1,0 +1,90 @@
+; Write - Find
+
+find:
+  LDI Z, 0
+@copy:
+  GET X, find_text, Z
+  SET input_text, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @copy
+  TEXT text_find
+  INT INPUT
+  IFEQ X, 0, loop
+  LDI Z, 0
+@keep:
+  GET X, input_text, Z
+  SET find_text, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @keep
+find_next:
+  LOAD X, find_text
+  IFEQ X, 0, find
+  LOADW cursor
+@next:
+  STOREW place
+  CALL found_here
+  IFNZ X, @found
+  LOADW place
+  CALL after
+  IFLESS2 length, @next
+  LDI Y, 0 ; Then from the beginning, until the cursor
+  LDI Z, 0
+@start:
+  STOREW place
+  CALL found_here
+  IFNZ X, @found
+  LOADW place
+  CALL after
+  IFLESS2 cursor, @start
+  TEXT text_nothing
+  LDI X, 0
+  INT ASK
+  GOTO loop
+@found: ; It is selected, and the cursor is after it
+  COPY2 marked, place
+  PUT selecting, 1
+  LOADW last_place
+  CALL go_to
+  CALL find_cursor
+  GOTO show_lines
+
+; X is not 0 if find_text is at Y:Z, last_place = its end
+found_here:
+  LDI X, 0
+@next:
+  STORE find_index, X
+  GET X, find_text, X
+  IFEQ X, 0, @yes
+  CALL @capital
+  STORE letter, X
+@skip:
+  CALL text_next
+  IFEQ X, 0, @no
+  IFLT X, UNDERLINE + 1, @skip
+  IFLT X, CODE_STYLE, @compare
+  GOTO @skip
+@compare:
+  CALL @capital
+  PSH Y
+  LOAD Y, letter
+  EOR X, Y
+  POP Y
+  IFNZ X, @no
+  STOREW last_place
+  LOAD X, find_index
+  ADI X, 1
+  GOTO @next
+@yes:
+  LDI X, 1
+  RTS
+@no:
+  LDI X, 0
+  RTS
+@capital:
+  IFLT X, 'a', @end
+  IFLT X, 'z' + 1, @small
+@end:
+  RTS
+@small:
+  SUI X, 'a' - 'A'
+  RTS

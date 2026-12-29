@@ -1,0 +1,125 @@
+; Library - Extensions of names: "Notes.T08" has the type 'T'
+;
+; The names are at Y:Z, they need space for NAME_BYTES.
+
+; X = the type of the name, TYPE_FOLDER if it has no extension
+get_type:
+  STORE2 type_name
+  PUT type_length, 0
+@next:
+  LOAD X, type_length
+  CALL @letter
+  IFEQ X, 0, @end
+  LOAD X, type_length
+  ADI X, 1
+  STORE type_length, X
+  GOTO @next
+@end:
+  LOAD X, type_length
+  IFLT X, 5, @none
+  SUI X, 4
+  CALL @letter
+  SUI X, '.'
+  IFNZ X, @none
+  LOAD X, type_length
+  SUI X, 2
+  CALL @letter
+  SUI X, '0'
+  IFNZ X, @none
+  LOAD X, type_length
+  SUI X, 1
+  CALL @letter
+  SUI X, '8'
+  IFNZ X, @none
+  LOAD X, type_length
+  SUI X, 3
+  CALL @letter
+  IFLT X, 'a', @capital
+  SUI X, 'a' - 'A'
+@capital:
+  IFLT X, 'A', @none
+  IFLT X, 'Z' + 1, @known
+@none:
+  LDI X, TYPE_FOLDER
+@known:
+  RTS
+
+@letter: ; X = character X of the name
+  LOAD Y, type_name
+  LOAD Z, type_name + 1
+  LDR M, Y
+  LDR N, Z
+  LDR O, X
+  LDM X
+  LDI O, 0
+  RTS
+
+; Adds the extension of type X if the name does not have any. A name that is
+; empty or too long for it does not change, so the system will refuse it.
+add_type:
+  STORE type_wanted, X
+  CALL get_type
+  IFEQ X, TYPE_FOLDER, @add
+  RTS
+@add:
+  LOAD X, type_length
+  IFEQ X, 0, @end
+  IFLT X, NAME_BYTES - 4, type_append
+@end:
+  RTS
+
+type_append:
+  LOAD Z, type_wanted
+  LOAD Y, type_length
+  LOAD X, type_name
+  LOAD N, type_name + 1
+  LDR M, X
+  LDR O, Y
+  LDI X, '.'
+  STM X
+  ADI O, 1
+  STM Z
+  ADI O, 1
+  LDI X, '0'
+  STM X
+  ADI O, 1
+  LDI X, '8'
+  STM X
+  ADI O, 1
+  LDI X, 0
+  STM X
+  LDI O, 0
+  RTS
+
+; The extension will be the one of type X, also if there is another one
+set_type:
+  STORE type_wanted, X
+  CALL get_type
+  LOAD Y, type_wanted
+  EOR X, Y
+  IFEQ X, 0, type_end
+  LOAD2 type_name
+  CALL cut_type
+  LOAD2 type_name
+  LOAD X, type_wanted
+  GOTO add_type
+
+; Removes the extension
+cut_type:
+  CALL get_type
+  IFEQ X, TYPE_FOLDER, type_end
+  LOAD Y, type_length
+  SUI Y, 4
+  LOAD X, type_name
+  LOAD N, type_name + 1
+  LDR M, X
+  LDR O, Y
+  LDI X, 0
+  STM X
+  LDI O, 0
+type_end:
+  RTS
+
+type_name:   .RES 2
+type_length: .RES 1
+type_wanted: .RES 1

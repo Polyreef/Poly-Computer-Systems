@@ -1,0 +1,143 @@
+; Part 3 of Sheet: charts. They have 256x160 pixels, like the pictures of Paint.
+;
+; The last selected column contains the values, the first one their names. If the
+; first value is a text, it is the title. The chart is drawn in line_bits, 16
+; rows at a time, so it is the same for the window and for a file.
+
+CHART_BARS  = 0
+CHART_LINES = 1
+CHART_PIE   = 2
+
+CHART_LEFT  = 3   ; First byte in a row of line_bits
+CHART_WIDTH = 32
+BAND        = 16
+BASELINE    = 125
+MAX_VALUES  = 12
+MAX_SLICES  = 9
+LABEL       = 9   ; Letters, with the 0
+
+PIE_X      = 70
+PIE_Y      = 82
+PIE_RADIUS = 56
+
+; X = pattern, x_1 - x_2 and y_1 - y_2 are both included
+.MAC AREA pattern
+  LDI X, pattern
+  CALL fill_area
+.CAM
+
+chart: ; Z = CHART_...
+  STORE chart_kind, Z
+  CALL read_values
+  IFNZ X, @show
+  TEXT text_no_values
+  LDI X, 0
+  INT ASK
+  GOTO loop
+@show:
+  TEXT chart_window
+  INT WINDOW_OPEN
+@event:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_CLOSE, @close
+  IFEQ X, EVENT_CONTROL, @control
+  IFEQ X, EVENT_KEY, @key
+  GOTO @event
+@key:
+  IFEQ Y, KEY_ESCAPE, @close
+  GOTO @event
+@control:
+  IFEQ Y, 0, @save
+@close:
+  TEXT chart_window
+  INT WINDOW_CLOSE
+  GOTO loop
+@save:
+  TEXT chart_window
+  INT WINDOW_CLOSE
+  GOTO save_chart
+
+chart_draw:
+  LDI X, 0
+@next:
+  STORE band, X
+  CALL draw_band
+  LOAD Y, band
+  LDI X, BAND
+  CALL type_show
+  LOAD X, band
+  ADI X, BAND
+  IFLT X, PICTURE_ROWS, @next
+  RTS
+
+; write_data for a picture. X = FILE_...
+write_picture:
+  CALL read_values
+  PUT carry_1, CHART_WIDTH ; The size of the picture is first
+  PUT carry_2, PICTURE_ROWS
+  LDI X, 0
+@next:
+  STORE band, X
+  CALL draw_band
+  CALL @pack
+  LDI Y, 512 >> 8
+  LDI Z, 512 & $FF
+  CALL @write
+  IFNZ X, @end
+  LOAD X, band
+  ADI X, BAND
+  IFLT X, PICTURE_ROWS, @next
+  COPY line_bits, carry_1
+  COPY line_bits + 1, carry_2
+  LDI Y, 0
+  LDI Z, 2
+@write:
+  PUT IO_ADDR_H, line_bits >> 8
+  PUT IO_ADDR_L, 0
+  INT FILE_WRITE
+@end:
+  RTS
+
+@pack: ; 32 bytes of each row, after the 2 bytes that are left from the last ones
+  TEXT line_bits + CHART_LEFT
+  STORE2 pack_from
+  TEXT line_bits + 2
+  STORE2 pack_to
+  LDI Z, BAND
+@row:
+  LDI Y, CHART_WIDTH
+@byte:
+  LOAD X, pack_from
+  LOAD N, pack_from + 1
+  LDR M, X
+  LDM X
+  PSH X
+  INC2 pack_from
+  LOAD X, pack_to
+  LOAD N, pack_to + 1
+  LDR M, X
+  POP X
+  STM X
+  INC2 pack_to
+  SUI Y, 1
+  IFNZ Y, @byte
+  LOAD X, pack_from + 1
+  ADI X, LINE_BYTES - CHART_WIDTH
+  STORE pack_from + 1, X
+  IFLT X, LINE_BYTES - CHART_WIDTH, @page
+@same_page:
+  SUI Z, 1
+  IFNZ Z, @row
+  COPY line_bits, carry_1
+  COPY line_bits + 1, carry_2
+  COPY carry_1, line_bits + 512
+  COPY carry_2, line_bits + 513
+  RTS
+@page:
+  INC pack_from
+  GOTO @same_page
+
+.INC "chart_values.A08"
+.INC "chart_drawing.A08"
+.INC "chart_pie.A08"
+.INC "chart_areas.A08"

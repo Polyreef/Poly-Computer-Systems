@@ -1,0 +1,32 @@
+; Desk08 - The table of the services
+;
+; A new service needs its address here and its number in API/desk08.A08.
+
+services:
+  WORD pointer_hide
+  WORD pointer_show
+  WORD service_fill
+  WORD service_frame
+  WORD service_invert
+  WORD service_cursor
+  WORD set_style
+  WORD service_text
+  WORD service_char
+  WORD service_number
+  WORD service_picture
+  WORD service_tint
+  .RES 4 * 2
+  WORD wait_event
+  WORD window_open
+  WORD window_close
+  WORD window_redraw
+  WORD set_menus
+  WORD ask
+  WORD run
+  WORD input
+  WORD set_desktop
+  WORD service_top
+  WORD poll_event
+  WORD apply_settings
+  WORD play_sound
+services_end:

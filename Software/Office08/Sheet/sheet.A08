@@ -1,0 +1,270 @@
+; Sheet - Spreadsheet of Office08
+;
+; cells.A08 stores the cells, formula.A08 calculates them. The grid is drawn row
+; by row, only the rows that changed.
+
+.INC "../../Library/Desk08/macros08.A08"
+
+PARTS = 4
+
+DOCUMENT_TYPE   = TYPE_SHEET
+DOCUMENT_TYPE_2 = TYPE_TABLE
+DOCUMENT_SAVE   = DOCUMENT_TYPE
+
+FILE_VERSION = 1
+
+EDIT_TOP   = 2 ; In the window
+HEADER_TOP = 15
+GRID_TOP   = 26
+GRID_ROWS  = 13
+ROW_HEIGHT = 11
+GRID_LEFT  = 3 ; Columns for the number of the row
+
+MIN_WIDTH     = 2 ; Of a column, 8 pixels each
+MAX_WIDTH     = 20
+DEFAULT_WIDTH = 7
+ALL_DIGITS    = $FF
+
+heap_end   = words
+record     = words + 2
+move_from  = words + 4
+move_to    = words + 6
+move_size  = words + 8
+walk       = words + 10
+owner      = words + 12
+compact_to = words + 14
+count      = words + 16
+power      = words + 18
+
+edit = bytes      ; The text that is edited, TEXT_MAX letters
+cell = bytes + 64 ; A copy of a record
+
+  APP 0, TYPE_SHEET
+  .DEF $FF, $FF, $FF
+  .DEF $81, $01, $01
+  .DEF $81, $01, $01
+  .DEF $FF, $FF, $FF
+  .DEF $81, $01, $01
+  .DEF $BD, $79, $71
+  .DEF $81, $01, $01
+  .DEF $FF, $FF, $FF
+  .DEF $81, $01, $01
+  .DEF $B1, $71, $79
+  .DEF $81, $01, $01
+  .DEF $FF, $FF, $FF
+  .DEF $81, $01, $01
+  .DEF $B9, $61, $61
+  .DEF $81, $01, $01
+  .DEF $FF, $FF, $FF
+  .DEF $81, $01, $01
+  .DEF $BD, $79, $79
+  .DEF $81, $01, $01
+  .DEF $FF, $FF, $FF
+  APP_BEGIN
+
+  CALL parts_start
+  CALL store_start
+  IFEQ X, 0, @start
+  TEXT text_no_space
+  LDI X, 0
+  INT ASK
+  RTS
+@start:
+  LDI X, 0
+  STORE exporting, X
+  STORE editing, X
+  STORE copied, X
+  CALL start_files
+
+loop:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_KEY, key
+  IFEQ X, EVENT_MENU, menu
+  IFEQ X, EVENT_CLICK, @click
+  IFEQ X, EVENT_CLOSE, @close
+  GOTO loop
+@close:
+  CALL finish_edit
+  NEED 0
+  GOTO quit
+@click:
+  NEED 2
+  GOTO click
+
+menu: ; Y = menu, Z = item
+  PSH Y
+  PSH Z
+  CALL finish_edit
+  POP Z
+  POP Y
+  IFEQ Y, 0, @file
+  IFEQ Y, 3, @chart
+  NEED 2
+  IFEQ Y, 1, edit_menu
+  GOTO column_menu
+@chart:
+  NEED 3
+  GOTO chart
+@file:
+  IFEQ Z, 5, @print
+  NEED 0
+  IFEQ Z, 6, @csv
+  GOTO file_menu
+@csv:
+  LDI X, TYPE_TABLE
+  GOTO export
+@print:
+  NEED 1
+  GOTO print
+
+save_chart: ; Called by part 1
+  LDI X, TYPE_PICTURE
+  NEED 0
+  GOTO export
+
+early_end:
+  .RES PART_AREA - early_end ; An error here means that it is too long
+  .ORG PART_AREA + PART_SIZE
+
+.INC "sheet_keys.A08"
+.INC "sheet_editing.A08"
+.INC "sheet_view.A08"
+
+.INC "../../Library/Desk08/parts.A08"
+.INC "cells.A08"
+.INC "formula.A08"
+.INC "../../Library/General/decimal.A08"
+.INC "../../Library/Desk08/store.A08"
+.INC "../Shared/type.A08"
+.INC "../../Library/Desk08/filedata.A08"
+
+;------------------------------------ Texts -----------------------------------
+
+menus:
+  .DEF "File", 0, "New", 0, "Open...", 0, "Save", 0, "Save as...", 0, "-", 0
+  .DEF "Print", 0, "Save as CSV", 0, "-", 0, "Quit", 0, 0
+  .DEF "Edit", 0, "Cut", 0, "Copy", 0, "Paste", 0, "Clear", 0, "-", 0
+  .DEF "Insert row", 0, "Delete row", 0, 0
+  .DEF "Column", 0, "Wider", 0, "Narrower", 0, "-", 0, "All digits", 0
+  .DEF "No decimals", 0, "2 decimals", 0, 0
+  .DEF "Chart", 0, "Bars", 0, "Lines", 0, "Pie", 0, 0
+  .DEF 0
+
+window: WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_new, draw, 0
+
+error_texts:
+  WORD text_syntax
+  WORD text_big
+  WORD text_divide
+  WORD text_loop
+text_syntax: .DEF "Error", 0
+text_big:    .DEF "Too big", 0
+text_divide: .DEF "Div/0", 0
+text_loop:   .DEF "Loop", 0
+
+text_new:      .DEF "New sheet", 0
+text_full:     .DEF "The sheet is full.", 0
+text_no_space: .DEF "There is no space for the swap\nfile on drive C.", 0
+
+;------------------------------------ Data ------------------------------------
+
+; The columns, both are in the file
+col_widths: .RES COLUMNS
+col_digits: .RES COLUMNS
+
+col_starts: .RES COLUMNS ; Of the visible ones
+col_ends:   .RES COLUMNS
+marked:     .RES GRID_ROWS ; Rows that have to be drawn
+
+formula: .RES TEXT_MAX + 4
+numbers: .RES NUMBERS * NUMBER
+shown:   .RES 16
+
+editing:        .RES 1
+exporting:      .RES 1 ; Type of the file, or 0
+chart_kind:     .RES 1
+copied:         .RES 1
+pressed:        .RES 1
+cur_row:        .RES 1
+cur_col:        .RES 1
+anchor_row:     .RES 1
+anchor_col:     .RES 1
+new_row:        .RES 1
+new_col:        .RES 1
+view_row:       .RES 1
+view_col:       .RES 1
+view_end:       .RES 1
+at_row:         .RES 1
+at_col:         .RES 1
+row_1:          .RES 1
+row_2:          .RES 1
+col_1:          .RES 1
+col_2:          .RES 1
+from_row:       .RES 1
+from_col:       .RES 1
+from_row_2:     .RES 1
+from_col_2:     .RES 1
+to_row:         .RES 1
+to_col:         .RES 1
+row_step:       .RES 1
+col_step:       .RES 1
+height:         .RES 1
+width:          .RES 1
+backwards:      .RES 1
+shift_rows:     .RES 1
+shift_cols:     .RES 1
+shift_from:     .RES 1
+shift_all:      .RES 1
+adjusting:      .RES 1
+last_row:       .RES 1
+last_col:       .RES 1
+header_marked:  .RES 1
+drawn:          .RES 1
+draw_row:       .RES 1
+draw_col:       .RES 1
+printing:       .RES 1
+covered:        .RES 1
+text_limit:     .RES 1
+letter:         .RES 1
+digits:         .RES 1
+edit_at:        .RES 1
+edit_length:    .RES 1
+edit_from:      .RES 1
+loaded_type:    .RES 1
+quoted:         .RES 1
+part:           .RES 1
+part_size:      .RES 1
+digit:          .RES 1
+at:             .RES 1
+formulas:       .RES 1
+progress:       .RES 1
+new_error:      .RES 1
+stack_s:        .RES 1
+stack_t:        .RES 1
+numbers_used:   .RES 1
+operator:       .RES 1
+ref_row:        .RES 1
+ref_col:        .RES 1
+ref_fixed:      .RES 1
+range_row:      .RES 1
+range_col:      .RES 1
+function_kind:  .RES 1
+function_start: .RES 1
+
+program_end:
+  .RES STORE_LIMIT - program_end ; An error here means that it is too long
+  .ORG program_end
+
+.INC "../../Library/Desk08/store_start.A08"
+.INC "../../Library/Desk08/parts_start.A08"
+
+  .ORG PART_AREA
+.INC "sheet_files.A08"
+  PART 1
+.INC "sheet_print.A08"
+  PART 2
+.INC "sheet_edit.A08"
+  PART 3
+.INC "chart.A08"
+  .ORG APP_END + (PARTS - 1) * PART_SIZE - 1
+  .DEF 0 ; The last part is complete in the file too

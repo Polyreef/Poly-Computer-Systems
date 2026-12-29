@@ -1,0 +1,118 @@
+; Write - Files
+
+new_file:
+  LDI X, 0
+  STORE length, X
+  STORE length + 1, X
+  STORE cursor, X
+  STORE cursor + 1, X
+  STORE gap_at, X
+  STORE gap_at + 1, X
+  PUT2 gap, clip
+
+; The cursor is at the start, and everything is laid out
+text_ready:
+  LDI X, 0
+  STORE top, X
+  STORE top + 1, X
+  STORE line_from, X
+  STORE line_from + 1, X
+  STORE selecting, X
+  STORE partial, X
+  STORE editing, X
+  STORE style, X
+  PUT state, FIRST
+  LDI X, 0
+  CALL store_line
+  CALL skip_style
+  GOTO lay_screen
+
+load_data:
+  LOAD X, FILE_ENTRY + ENTRY_TYPE
+  STORE loaded_type, X
+  IFEQ X, TYPE_DOCUMENT, @known
+  IFEQ X, TYPE_TEXT, @known
+  PUT2 message, text_wrong
+  RTS
+@known:
+  CALL read_start
+  LOAD2 file_left
+  LDI X, 64
+  CALL add2
+  IFLT Y, 1, @maybe ; It was more than 65535
+  IFLT Y, clip >> 8, @fits
+@long:
+  PUT2 message, text_too_long
+  RTS
+@maybe:
+  LOAD X, file_left
+  IFNZ X, @long
+@fits:
+  LDI Y, 0
+  LDI Z, 0
+@next:
+  STOREW cursor
+  CALL read_byte
+  IFNZ Y, @end
+  LOAD Y, loaded_type
+  IFEQ Y, TYPE_DOCUMENT, @write
+  IFEQ X, '\n', @write ; Another text can have anything in it
+  IFEQ X, KEY_TAB, @space
+  IFLT X, ' ', @skip
+  IFLT X, $7F, @write
+  LDI X, '?'
+  GOTO @write
+@space:
+  LDI X, ' '
+@write:
+  LOADW cursor
+  CALL store_put
+  GOTO @next
+@skip:
+  LOADW cursor
+  GOTO @next
+@end:
+  COPY2 length, cursor
+  COPY2 gap_at, cursor
+  LDI Y, clip >> 8 ; The rest is free
+  LDI Z, clip & $FF
+  LOAD X, length
+  SUB Y, X
+  LOAD X, length + 1
+  CALL sub2
+  STOREW gap
+  LOAD X, file_error
+  IFNZ X, set_message
+  LDI Y, 0
+  LDI Z, 0
+  CALL go_to
+  CALL text_ready
+  LOAD X, loaded_type
+  IFEQ X, TYPE_DOCUMENT, @done
+  TEXT no_name ; The text stays, this is a new document
+  CALL set_name
+  PUT modified, 1
+@done:
+  RTS
+
+write_data:
+  CALL write_start
+  LDI Y, 0
+  LDI Z, 0
+@next:
+  IFLESS2 length, @more
+  GOTO write_end
+@more:
+  CALL text_next
+  PSH Y
+  LOAD Y, exporting
+  IFEQ Y, 0, @write
+  IFLT X, UNDERLINE + 1, @skip
+  IFLT X, CODE_STYLE, @write
+@skip:
+  POP Y
+  GOTO @next
+@write:
+  POP Y
+  CALL write_byte
+  GOTO @next

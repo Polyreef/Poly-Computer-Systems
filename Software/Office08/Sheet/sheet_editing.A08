@@ -1,0 +1,223 @@
+; Sheet - Editing
+
+; edit = the text of the cell under the cursor
+cell_to_edit:
+  COPY at_row, cur_row
+  COPY at_col, cur_col
+  CALL load_cell
+  IFNZ X, @copy
+  STORE cell + CELL_TEXT, X
+@copy:
+  LDI Z, 0
+@next:
+  GET X, cell + CELL_TEXT, Z
+  SET edit, Z, X
+  ADI Z, 1
+  IFNZ X, @next
+  SUI Z, 1
+  STORE edit_length, Z
+  STORE edit_at, Z
+  RTS
+
+edit_key: ; Y = key
+  LOAD Y, pressed
+  LOAD Z, edit_at
+  IFLT Y, ' ', @special
+  IFLT Y, KEY_DELETE, @letter
+@special:
+  IFEQ Y, KEY_ENTER, @enter
+  IFEQ Y, KEY_ESCAPE, @escape
+  IFEQ Y, KEY_BACKSPACE, @backspace
+  IFEQ Y, KEY_DELETE, @delete
+  IFEQ Y, KEY_F1 + 1, @mode
+  LOAD X, editing
+  IFEQ X, 1, @finish ; A new content: the arrows go to the next cell
+  IFEQ Y, KEY_LEFT, @left
+  IFEQ Y, KEY_RIGHT, @right
+  IFEQ Y, KEY_HOME, @home
+  IFEQ Y, KEY_END, @end_key
+@finish:
+  CALL direction
+  IFEQ X, 0, loop
+@move:
+  LOAD X, new_row
+  PSH X
+  LOAD X, new_col
+  PSH X
+  CALL finish_edit
+  POP X
+  STORE new_col, X
+  POP X
+  STORE new_row, X
+  GOTO move_cursor
+@enter:
+  PUT pressed, KEY_DOWN
+  GOTO @finish
+@escape:
+  PUT editing, 0
+  GOTO @draw
+@mode:
+  LDI X, 2
+  STORE editing, X
+  GOTO loop
+@left:
+  IFEQ Z, 0, loop
+  SUI Z, 1
+  GOTO @store
+@right:
+  LOAD X, edit_length
+  IFSAME X, Z, loop
+  ADI Z, 1
+  GOTO @store
+@home:
+  LDI Z, 0
+  GOTO @store
+@end_key:
+  LOAD Z, edit_length
+@store:
+  STORE edit_at, Z
+@draw:
+  CALL draw_edit
+  GOTO loop
+@letter:
+  LDR X, Y
+  CALL edit_insert
+  LOAD X, KEY_STATUS ; The next one is drawn with it
+  IFNZ X, loop
+  GOTO @draw
+@backspace:
+  IFEQ Z, 0, loop
+  SUI Z, 1
+  STORE edit_at, Z
+@delete:
+  LOAD X, edit_length
+  IFSAME X, Z, loop
+  SUI X, 1
+  STORE edit_length, X
+@next:
+  LDR Y, Z
+  ADI Y, 1
+  GET X, edit, Y
+  SET edit, Z, X
+  LDR Z, Y
+  IFNZ X, @next
+  GOTO @draw
+
+; Inserts the letter X
+edit_insert:
+  LOAD Y, edit_length
+  IFEQ Y, TEXT_MAX, @full
+  ADI Y, 1
+  STORE edit_length, Y
+  LOAD Z, edit_at
+@next:
+  GET Y, edit, Z ; Everything moves after it
+  SET edit, Z, X
+  LDR X, Y
+  ADI Z, 1
+  IFNZ X, @next
+  SET edit, Z, X
+  INC edit_at
+@full:
+  RTS
+
+; The edited text gets into the cell
+finish_edit:
+  LOAD X, editing
+  IFNZ X, @editing
+  RTS
+@editing:
+  PUT editing, 0
+  COPY at_row, cur_row
+  COPY at_col, cur_col
+  CALL put_cell
+
+; After a change: calculates the formulas, draws the rows
+changed:
+  PUT modified, 1
+  LOAD X, cur_row
+  CALL mark_row
+  CALL calculate
+  GOTO draw_marked
+
+; calculate calls this if the value of the formula in cell is different
+cell_changed:
+  LOAD X, cell + CELL_ROW
+
+; Row X has to be drawn
+mark_row:
+  LOAD Y, view_row
+  IFLESS X, Y, @end
+  SUB X, Y
+  IFLT X, GRID_ROWS, @visible
+@end:
+  RTS
+@visible:
+  LDI Y, 1
+  SET marked, X, Y
+  RTS
+
+mark_all:
+  LDI Z, 0
+  LDI X, 1
+@next:
+  SET marked, Z, X
+  ADI Z, 1
+  IFLT Z, GRID_ROWS, @next
+  PUT header_marked, 1
+  RTS
+
+; The rows of the selection
+mark_selection:
+  CALL order_selection
+  LOAD X, row_1
+@next:
+  PSH X
+  CALL mark_row
+  POP X
+  LOAD Y, row_2
+  ADI X, 1
+  IFLESS Y, X, @end
+  GOTO @next
+@end:
+  RTS
+
+; row_1, col_1 - row_2, col_2 = the selection
+order_selection:
+  LOAD X, cur_row
+  LOAD Y, anchor_row
+  IFLESS X, Y, @rows
+  LSR X, Y
+@rows:
+  STORE row_1, X
+  STORE row_2, Y
+  LOAD X, cur_col
+  LOAD Y, anchor_col
+  IFLESS X, Y, @columns
+  LSR X, Y
+@columns:
+  STORE col_1, X
+  STORE col_2, Y
+  RTS
+
+; last_row and last_col = the last ones that are used
+used_cells:
+  LDI X, 0
+  STORE last_row, X
+  STORE last_col, X
+  CALL walk_start
+@next:
+  CALL walk_next
+  IFEQ X, 0, @end
+  LOAD X, cell + CELL_ROW
+  LOAD Y, last_row
+  IFLESS X, Y, @column
+  STORE last_row, X
+@column:
+  LOAD X, cell + CELL_COL
+  LOAD Y, last_col
+  IFLESS X, Y, @next
+  STORE last_col, X
+  GOTO @next
+@end:
+  RTS

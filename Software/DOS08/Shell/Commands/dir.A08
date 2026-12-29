@@ -1,0 +1,160 @@
+; Command: DIR
+
+command_dir:
+  CALL get_word
+  CALL resolve ; The current folder if there is no word
+  IFNZ X, error
+  CALL has_star
+  IFNZ X, @list
+  LOAD X, leaf
+  IFEQ X, 0, @everything
+  CALL enter
+  IFEQ X, 0, @everything
+  IFEQ X, FILE_DENIED, @list ; It is a file
+  GOTO error
+@everything:
+  PUT leaf, '*'
+  PUT leaf + 1, 0
+@list:
+  PUT rows, 4
+  LOAD X, path_drive ; The label is in the first sector
+  STORE IO_DRIVE, X
+  PUT IO_SECTOR_H, 0
+  STORE IO_SECTOR_L, X
+  STORE IO_ADDR_L, X
+  PUT IO_ADDR_H, buffer >> 8
+  INT READ_SECTOR
+  IFNZ X, error
+  SAY text_dir_disk
+  LOAD X, path_drive
+  ADI X, 'A'
+  INT PUT_CHAR
+  SAY text_dir_label
+  TEXT buffer + $1EC
+  CALL say_line
+  SAY text_dir_folder
+  LOAD X, path_drive
+  CALL print_drive
+  TEXT path
+  CALL say_line
+  CALL new_line
+
+  CALL make_list
+  IFNZ X, @problem
+  PUT item, 0
+@next:
+  LOAD X, item
+  CALL take_item
+  STORE type, X
+  LDI X, ' '
+  INT PUT_CHAR
+  SAY leaf
+  LDI Z, leaf & $FF ; Spaces until column 24
+@length:
+  LDI M, leaf >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @pad
+  ADI Z, 1
+  GOTO @length
+@pad:
+  PSH Z
+  LDI X, ' '
+  INT PUT_CHAR
+  POP Z
+  ADI Z, 1
+  IFLT Z, (leaf & $FF) + 23, @pad
+  CALL print_type
+  LOAD X, type
+  IFEQ X, TYPE_FOLDER, @no_size
+  LOAD X, item
+  CALL item_address
+  LDR M, Y
+  LDR N, Z
+  LDI O, ENTRY_SIZE
+  LDM X
+  LDI O, ENTRY_SIZE + 1
+  LDM Y
+  LDI O, ENTRY_SIZE + 2
+  LDM Z
+  LDI O, 0
+  STORE number, X
+  STORE2 number + 1
+  CALL print_number
+@no_size:
+  CALL new_line
+  CALL count_line
+  IFEQ X, 0, @end
+  LOAD X, item
+  ADI X, 1
+  STM X
+  LOAD Y, count
+  POINT @next
+  JLR X, Y
+@space:
+  LDI X, ' '
+  INT PUT_CHAR
+  LOAD X, count
+  INT PRINT_NUMBER
+  SAY text_dir_files
+  INT FILE_SPACE
+  STORE2 number + 1
+  PUT number, 0
+  CALL print_number
+  TEXT text_dir_free
+  GOTO say_line
+@problem:
+  IFEQ X, FILE_NOT_FOUND, @space
+  GOTO error
+@end:
+  RTS
+
+; Prints the name of type, 9 characters
+print_type:
+  TEXT text_types
+@next:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @print ; None of them
+  PSH Y
+  LOAD Y, type
+  EOR X, Y
+  POP Y
+  IFEQ X, 0, @print
+  LDI X, 11
+  CALL add
+  GOTO @next
+@print:
+  LDI X, 1
+  CALL add
+  INT PRINT
+  RTS
+
+text_dir_disk:   .DEF " Disk in drive ", 0
+text_dir_label:  .DEF ": ", 0
+text_dir_folder: .DEF " Folder ", 0
+text_dir_files:  .DEF " file(s),", 0
+text_dir_free:   .DEF "K free", 0
+
+text_types: ; 11 bytes for each: type and name, the last one is for the others
+  .DEF TYPE_FOLDER, "Folder   ", 0
+  .DEF TYPE_SOURCE, "Source   ", 0
+  .DEF TYPE_BATCH, "Batch    ", 0
+  .DEF TYPE_CARDS, "Cards    ", 0
+  .DEF TYPE_DOCUMENT, "Document ", 0
+  .DEF TYPE_PROGRAM, "Program  ", 0
+  .DEF TYPE_APP, "App      ", 0
+  .DEF TYPE_HELP, "Help     ", 0
+  .DEF TYPE_PICTURE, "Picture  ", 0
+  .DEF TYPE_PROJECT, "Project  ", 0
+  .DEF TYPE_MODULE, "Module   ", 0
+  .DEF TYPE_NAMES, "Names    ", 0
+  .DEF TYPE_SLIDES, "Slides   ", 0
+  .DEF TYPE_SHEET, "Sheet    ", 0
+  .DEF TYPE_TEXT, "Text     ", 0
+  .DEF TYPE_TABLE, "Table    ", 0
+  .DEF TYPE_WORK, "Work file", 0
+  .DEF TYPE_INDEX, "Index    ", 0
+  .DEF TYPE_SETTINGS, "Settings ", 0
+  .DEF 0, "         ", 0

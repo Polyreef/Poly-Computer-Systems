@@ -1,0 +1,270 @@
+; Write - Keys
+
+key: ; Y = key
+  LOAD X, KEY_LAST
+  LDI Z, 1
+  AND Z, X
+  STORE shift, Z
+  IFLT Y, ' ', @special
+  IFLT Y, KEY_DELETE, type_key
+@special:
+  IFEQ Y, KEY_ENTER, enter
+  IFEQ Y, KEY_BACKSPACE, backspace
+  IFEQ Y, KEY_DELETE, delete
+  IFEQ Y, KEY_LEFT, @left
+  IFEQ Y, KEY_RIGHT, @right
+  IFEQ Y, KEY_UP, @up
+  IFEQ Y, KEY_DOWN, @down
+  IFEQ Y, KEY_HOME, @home
+  IFEQ Y, KEY_END, @end_key
+  IFEQ Y, KEY_PAGE_UP, @page_up
+  IFEQ Y, KEY_PAGE_DOWN, @page_down
+  LDI X, CODE_BOLD ; With Control
+  IFEQ Y, 'B' - $40, change_letters
+  LDI X, CODE_UNDERLINE
+  IFEQ Y, 'U' - $40, change_letters
+  IFEQ Y, 'X' - $40, cut
+  IFEQ Y, 'C' - $40, copy
+  IFEQ Y, 'V' - $40, paste
+  IFEQ Y, 'A' - $40, select_all
+  IFEQ Y, 'F' - $40, find
+  GOTO loop
+
+@left:
+  LOADW cursor
+  CALL before
+  GOTO moved
+@right:
+  LOADW cursor
+  CALL after
+  GOTO moved
+@home:
+  CALL cursor_line
+  CALL line_start
+  GOTO moved
+@end_key:
+  CALL cursor_line
+  CALL line_end
+  GOTO moved
+@up:
+  CALL cursor_line
+  IFEQ X, 0, @above
+  SUI X, 1
+  CALL find_wanted
+  GOTO moved
+@above: ; It is not visible yet
+  CALL line_start
+  CALL before
+  GOTO moved
+@down:
+  CALL cursor_line
+  ADI X, 1
+  LOAD Y, line_count
+  IFLESS X, Y, @below
+  GET Y, line_state, X
+  IFEQ Y, LAST, @end_key
+  CALL line_start
+  GOTO moved
+@below:
+  CALL find_wanted
+  GOTO moved
+@page_up:
+  LOADW top
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, moved
+  CALL before
+  GOTO moved
+@page_down:
+  LOAD X, line_count
+  GET Y, line_state, X
+  LDI Z, LAST
+  AND Y, Z
+  IFNZ Y, @last
+  GET Y, line_y, X ; Is the last one completely visible?
+  IFLT Y, TEXT_BOTTOM + 1, @next_page
+  IFLT X, 2, @next_page
+  SUI X, 1
+@next_page:
+  CALL line_start
+  GOTO moved
+@last:
+  LOADW length
+
+; The cursor goes to Y:Z, Shift selects the text between
+moved:
+  STOREW target
+  CALL cursor_line
+  STORE last_line, X
+  COPY between, selecting
+  LOAD X, shift
+  IFNZ X, @select
+  PUT selecting, 0
+  GOTO @go
+@select:
+  LOAD X, selecting
+  IFNZ X, @go
+  COPY2 marked, cursor
+  LDI X, 1
+  STORE selecting, X
+  STORE between, X
+@go:
+  LOADW target
+  CALL go_to
+  CALL skip_style
+  CALL find_cursor
+  IFNZ X, show_lines
+  LOAD X, shift
+  IFNZ X, @few
+  LOAD X, between ; The end of a selection
+  IFNZ X, show_lines
+@few:
+  CALL draw_between
+  CALL draw_bar
+  GOTO loop
+
+show_lines:
+  CALL draw_lines
+  CALL draw_bar
+  GOTO loop
+
+; Draws the lines from last_line to the cursor, only those two if between is 0
+draw_between:
+  INT DRAW_BEGIN
+  CALL cursor_line
+  LOAD Y, last_line
+  IFLESS Y, X, @order
+  LSR X, Y
+@order: ; From Y to X
+  STORE last_line, X
+  STORE first_line, Y
+@next:
+  LOAD X, first_line
+  CALL draw_line
+  LOAD X, first_line
+  LOAD Y, last_line
+  IFLESS X, Y, @more
+  INT DRAW_END
+  RTS
+@more:
+  LOAD Z, between
+  IFNZ Z, @one
+  STORE first_line, Y
+  GOTO @next
+@one:
+  ADI X, 1
+  STORE first_line, X
+  GOTO @next
+
+; Writes the letter Y
+type_key:
+  STORE letter, Y
+  CALL replace_selection
+  CALL leave_object
+  LOADW cursor
+  CALL start_edit
+  LOAD X, letter
+@insert:
+  CALL insert
+  LOAD X, KEY_STATUS ; The next letters are drawn at the same time
+  IFEQ X, 0, end_edit
+  INT POLL_EVENT
+  IFEQ X, 0, end_edit
+  IFEQ X, EVENT_KEY, @key
+@later:
+  STORE next_event, X
+  STORE2 next_event + 1
+  GOTO end_edit
+@key:
+  IFLT Y, ' ', @later
+  IFLT Y, KEY_DELETE, @letter
+  GOTO @later
+@letter:
+  LDR X, Y
+  GOTO @insert
+
+enter:
+  CALL replace_selection
+  CALL leave_object
+  LOADW cursor
+  CALL start_edit
+  LOADW cursor
+  CALL letters_at
+  STORE old_style, X
+  LOADW cursor
+  CALL paragraph_style
+  PSH X
+  LDI X, '\n'
+  CALL insert
+  PUT new_style, 0
+  POP X
+  LDI Y, ALIGN + LIST ; A title is only one paragraph
+  AND X, Y
+  IFEQ X, 0, @normal
+  ADI X, CODE_STYLE
+  CALL insert
+@normal:
+  CALL change_end
+  GOTO end_edit
+
+backspace:
+  LOAD X, selecting
+  IFNZ X, @selection
+  LOADW cursor
+  CALL object_here
+  IFNZ X, delete_object
+  LOADW cursor
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, loop
+  STOREW mark_to
+  CALL previous ; The style of the paragraph is the first that disappears
+  CALL text_at
+  IFLT X, CODE_STYLE, @letter
+  STOREW mark_from
+  GOTO @delete
+@letter:
+  LOADW cursor
+  CALL before_visible
+  STOREW mark_from
+@delete:
+  CALL delete_marked
+  GOTO end_edit
+@selection:
+  CALL replace_selection
+  GOTO end_edit
+
+delete:
+  LOAD X, selecting
+  IFNZ X, @selection
+  LOADW cursor
+  CALL object_here
+  IFNZ X, delete_object
+  LOADW cursor
+  STOREW mark_from
+  IFLESS2 length, @more
+  GOTO loop
+@more:
+  CALL after
+  STOREW mark_to
+  CALL delete_marked
+  GOTO end_edit
+@selection:
+  CALL replace_selection
+  GOTO end_edit
+
+delete_object: ; With the end of its paragraph
+  LOADW cursor
+  CALL paragraph_start
+  STOREW mark_from
+  LOADW cursor
+  CALL paragraph_end
+  STOREW mark_to
+  IFLESS2 length, @with_end
+  GOTO @delete
+@with_end:
+  INC2 mark_to
+@delete:
+  CALL delete_marked
+  CALL skip_style
+  GOTO end_edit

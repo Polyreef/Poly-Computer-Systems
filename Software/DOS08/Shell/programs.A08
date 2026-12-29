@@ -1,0 +1,182 @@
+; The command line - Finds and starts programs. Every check of a header is here.
+
+; Looks for the program or batch file in the current folder, in DOS, then in the
+; folder with the same name on the current drive and on the drive of DOS: Game
+; is Game\Game
+run_program:
+  CALL resolve
+  IFNZ X, unknown
+  CALL open_program
+  IFEQ X, 0, @found
+  IFEQ X, FILE_NOT_FOUND, @search
+  GOTO error
+@search:
+  LOAD X, has_folder
+  IFNZ X, unknown
+  LOAD X, dos_system
+  TEXT name_dos
+  CALL select
+  IFNZ X, @own_folder
+  CALL open_program
+  IFEQ X, 0, @found
+@own_folder:
+  LOAD X, dos_drive
+  TEXT leaf
+  CALL select
+  IFNZ X, @system_drive
+  CALL open_program
+  IFEQ X, 0, @found
+@system_drive:
+  LOAD X, dos_system
+  TEXT leaf
+  CALL select
+  IFNZ X, unknown
+  CALL open_program
+  IFNZ X, unknown
+@found:
+  LOAD X, FILE_ENTRY + ENTRY_TYPE
+  IFEQ X, TYPE_BATCH, start_batch
+  IFEQ X, TYPE_PROGRAM, @program
+  IFEQ X, TYPE_APP, @app
+  TEXT text_not_program
+  GOTO say_line
+@program:
+  LOAD X, FOLDER_NOW ; The folder where it was found
+  STORE dos_home, X
+  LOAD2 FOLDER_NOW + 1
+  STORE2 dos_home + 1
+  LDI X, 1 ; Its header
+  CALL read_buffer
+  IFNZ X, error
+  LOAD X, buffer
+  IFEQ X, TYPE_PROGRAM, @maybe
+@no_header:
+  TEXT text_no_header
+  GOTO say_line
+@maybe: ; Only for this major version, and not for a newer minor one
+  LOAD X, buffer + 1
+  IFLT X, VERSION_DOS08 & $F0, @no_header
+  IFLT X, VERSION_DOS08 + 1, @dos
+  GOTO @no_header
+@app:
+  TEXT text_app
+  GOTO say_line
+@dos:
+  LOAD X, buffer + 2
+  IFLT X, (PROGRAM_END - PROGRAM) / 1024 + 1, @main_ok
+  GOTO @no_memory
+@main_ok:
+  LOAD X, SYS_BANKS
+  SHL X ; Banks -> K
+  SHL X
+  SHL X
+  LOAD Y, buffer + 3
+  POINT @no_memory
+  JLR X, Y
+  LOAD X, FILE_SIZE
+  IFNZ X, @no_memory
+  LOAD X, FILE_SIZE + 1
+  IFLT X, (PROGRAM_END - PROGRAM) >> 8, @fits
+@no_memory:
+  SAY text_no_memory
+  SAY text_needs
+  LOAD X, buffer + 2
+  LDR Y, X
+  LOAD X, buffer + 3
+  ADD X, Y
+  INT PRINT_NUMBER
+  SAY text_needs_end
+  LOAD X, SYS_BANKS
+  SHL X
+  SHL X
+  SHL X
+  ADI X, 32
+  INT PRINT_NUMBER
+  TEXT text_k_dot
+  GOTO say_line
+
+@fits:
+  LDI Z, 0 ; The arguments are the rest of the line, without the first spaces
+  LOAD Y, position
+@space:
+  LDI M, line >> 8
+  LDR N, Y
+  LDM X
+  IFEQ X, ' ', @skip
+@copy:
+  LDI M, line >> 8
+  LDR N, Y
+  LDM X
+  IFLT Z, DOS_LINE_BYTES - 1, @argument_fits
+  LDI X, 0
+@argument_fits:
+  POINT dos_arguments
+  LDR O, Z
+  STM X
+  LDI O, 0
+  ADI Y, 1
+  ADI Z, 1
+  IFNZ X, @copy
+  CALL open_leaf
+  IFNZ X, error
+  LOAD X, dos_drive ; The program starts in the current folder
+  PSH X
+  CALL drive_path
+  POP X
+  CALL select
+  INT DOS_START
+@skip:
+  ADI Y, 1
+  GOTO @space
+
+; Opens the program leaf, X = FILE_... Without an extension, it can be a program,
+; a batch file, or an app in this order, and leaf gets the right one.
+open_program:
+  TEXT leaf
+  CALL get_type
+  IFEQ X, TYPE_FOLDER, @search
+  GOTO open_leaf
+@search:
+  LOAD X, type_length
+  IFLT X, NAME_BYTES - 4, @fits
+@none:
+  LDI X, FILE_NOT_FOUND
+  RTS
+@fits:
+  IFEQ X, 0, @none
+  LDI X, TYPE_PROGRAM
+  CALL @try
+  IFEQ X, FILE_NOT_FOUND, @batch
+  RTS
+@batch:
+  LDI X, TYPE_BATCH
+  CALL @try
+  IFEQ X, FILE_NOT_FOUND, @app
+  RTS
+@app:
+  LDI X, TYPE_APP
+@try:
+  TEXT leaf
+  CALL add_type
+  CALL open_leaf
+  IFEQ X, FILE_NOT_FOUND, @remove
+  RTS
+@remove:
+  TEXT leaf
+  CALL cut_type
+  GOTO @none
+
+unknown:
+  TEXT text_unknown
+  GOTO say_line
+
+text_unknown:     .DEF "There is no such command or program.", 0
+text_not_program: .DEF "This file is not a program.", 0
+text_no_header:   .DEF "This program is not for this version of DOS.", 0
+text_app:         .DEF "This is an app for Desk08, start it there.", 0
+text_no_memory:   .DEF "Not enough memory.\n", 0
+text_needs:       .DEF "This program needs ", 0
+text_needs_end:   .DEF "K, this computer has ", 0
+text_k_dot:       .DEF "K for programs.", 0
+
+name_dos: .DEF "DOS", 0

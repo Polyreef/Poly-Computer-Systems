@@ -1,0 +1,79 @@
+; Mouse driver - The interrupts of the mouse and the frames: they move the pointer
+; and remember clicks
+
+; Every frame: reads the mouse and moves the pointer
+frame_handler:
+  SAVE
+  LOAD X, ticks
+  ADI X, 1
+  STM X
+  IFNZ X, @same_high
+  LOAD X, ticks_high
+  ADI X, 1
+  STM X
+@same_high:
+
+  ; X_H must be the first
+  LOAD Y, MOUSE_X_H
+  LOAD Z, MOUSE_X_L
+  STORE2 mouse_x
+  CALL mouse_column
+  STORE mouse_col, Z
+  LOAD X, MOUSE_Y
+  STORE mouse_row, X
+  LOAD X, MOUSE_BUTTONS
+  STORE mouse_buttons, X
+
+  LOAD X, pointer_busy
+  IFNZ X, @done
+  LOAD X, mouse_x
+  LOAD Y, pointer_x
+  EOR X, Y
+  LOAD Y, mouse_x + 1
+  LOAD Z, pointer_x + 1
+  EOR Y, Z
+  IOR X, Y
+  LOAD Y, mouse_row
+  LOAD Z, pointer_y
+  EOR Y, Z
+  IOR X, Y
+  IFEQ X, 0, @done
+  CALL pointer_move
+@done:
+  RESTORE
+  RTI
+
+; Keeps the position of a click, even if the program notices it later
+mouse_handler:
+  SAVE
+  INTERRUPTS_OFF
+  LOAD X, MOUSE_BUTTONS
+  STORE mouse_buttons, X
+  LOAD X, MOUSE_STATUS
+  LDI Y, BUTTON_LEFT < 1
+  AND X, Y
+  IFEQ X, 0, @done
+  LOAD Y, MOUSE_X_H
+  LOAD Z, MOUSE_X_L
+  STORE2 click_x
+  CALL mouse_column
+  STORE click_col, Z
+  STORE mouse_col, Z
+  LOAD X, MOUSE_Y
+  STORE click_row, X
+  STORE mouse_row, X
+  PUT click_new, 1
+@done:
+  INTERRUPTS_ON
+  RESTORE
+  RTI
+
+; Z = column of the pixel Y:Z
+mouse_column:
+  SHR Z
+  SHR Z
+  SHR Z
+  IFEQ Y, 0, @left_half
+  ADI Z, 32
+@left_half:
+  RTS

@@ -1,0 +1,128 @@
+; Write - Clipboard
+
+copy:
+  PUT cutting, 0
+  GOTO copy_marked
+cut:
+  PUT cutting, 1
+copy_marked:
+  LOAD X, selecting
+  IFEQ X, 0, loop
+  CALL order_marks
+  LOADW mark_to
+  LOAD X, mark_from
+  SUB Y, X
+  LOAD X, mark_from + 1
+  CALL sub2
+  IFLT Y, (CLIP_MAX - 2) >> 8, @fits
+  IFEQ Y, (CLIP_MAX - 2) >> 8, @maybe
+@long:
+  TEXT text_long
+  LDI X, 0
+  INT ASK
+  GOTO loop
+@maybe:
+  IFLT Z, (CLIP_MAX - 2) & $FF, @fits
+  GOTO @long
+@fits:
+  LDI X, 0
+  STORE clip_size, X
+  STORE clip_size + 1, X
+  LOADW mark_from ; It starts with the style of the letters
+  CALL letters_at
+  PSH X
+  LDI Y, CODE_BOLD
+  AND X, Y
+  IFEQ X, 0, @thin
+  CALL clip_add
+@thin:
+  POP X
+  LDI Y, CODE_UNDERLINE
+  AND X, Y
+  IFEQ X, 0, @text
+  CALL clip_add
+@text:
+  LOADW mark_from
+@next:
+  STOREW place
+  IFLESS2 mark_to, @more
+  LOAD X, cutting
+  IFEQ X, 0, loop
+  CALL replace_selection
+  GOTO end_edit
+@more:
+  CALL text_at
+  CALL clip_add
+  LOADW place
+  CALL next_place
+  GOTO @next
+
+clip_add:
+  PSH X
+  LOADW clip_size
+  ADI Y, clip >> 8
+  POP X
+  CALL store_write
+  INC2 clip_size
+  RTS
+
+paste:
+  LOAD X, clip_size
+  LOAD Y, clip_size + 1
+  IOR X, Y
+  IFEQ X, 0, loop
+  CALL replace_selection
+  CALL leave_object
+  LOADW cursor
+  CALL start_edit
+  LOADW cursor
+  STOREW mark_from
+  STOREW mark_to
+  CALL change_start
+  CALL write_plain
+  LDI Y, 0
+  LDI Z, 0
+@next:
+  STOREW place
+  IFLESS2 clip_size, @more
+  CALL change_end
+  CALL skip_style
+  GOTO end_edit
+@more:
+  ADI Y, clip >> 8
+  CALL store_read
+  IFLT X, CODE_STYLE, @not_style
+  STORE letter, X ; Only at the start of a paragraph
+  LOADW cursor
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @style
+  CALL previous
+  CALL text_at
+  IFEQ X, '\n', @style
+  GOTO @skip
+@style:
+  LOAD X, letter
+  CALL insert
+  GOTO @skip
+@not_style:
+  IFLT X, UNDERLINE + 1, @code
+  IFEQ X, '\n', @line
+  CALL insert
+  GOTO @skip
+@line:
+  CALL insert
+  PUT new_style, 0
+  GOTO @skip
+@code:
+  LOAD Y, new_style
+  EOR X, Y
+  CALL write_style
+@skip:
+  LOADW place
+  CALL next_place
+  GOTO @next
+
+write_plain:
+  LDI X, 0
+  GOTO write_style

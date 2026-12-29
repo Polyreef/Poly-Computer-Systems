@@ -1,0 +1,62 @@
+= DOS programs
+|.INC "dos08.A08"
+|
+|  DOS_PROGRAM 32, 0
+|  SAY text_hello
+|  RTS
+|text_hello: .DEF "Hello!\n", 0
+
+The program gets the whole computer: the screen,
+the sound and the interrupts. It can leave them
+in any state. The desktop comes back after it if
+it was started from there.
+
+! PROGRAM PROGRAM_END DOS_HEADER
+= Its memory
+From $2000 (PROGRAM) until $9FFF, 32K. With the
+second number of DOS_PROGRAM, it can also ask
+for high memory: 8 - 128K, only on model 2.
+$F690 - $FDFF is free too.
+
+= Services
+Those of AUTO for texts and keys, the same file
+services as in Desk08, and:
+= DOS_EXIT - Ends the program
+RTS does the same.
+= DOS_START - Starts another program
+The one that was opened with FILE_OPEN.
+! RUN_BYTES
+= DOS_RUN - Ends it, then runs commands
+Y:Z is a text with lines, as in a batch file. At
+most 256 bytes (RUN_BYTES) with the 0.
+|  TEXT lines
+|  INT DOS_RUN
+|lines: .DEF "@CD \\GAMES\n@SNAKE\n", 0
+= DOS_VERSION - X = version of DOS
+! VERSION VERSION_AUTO VERSION_FS08 VERSION_DOS08
+! VERSION_DESK08 VERSION_OFFICE08 VERSION_STUDIO08
+= Versions
+$10 is 1.0: the major number * 16 + the minor
+one. A program contains the version that it was
+made for (VERSION_DOS08, VERSION_DESK08 for an
+app). It runs if the major one is the same, and
+the system is not older.
+VERSION writes one in a text:
+|  VERSION VERSION_DOS08
+
+! dos_arguments
+= dos_arguments - What was written after the name
+A text with 0 at its end.
+! dos_drive dos_system dos_paths dos_home
+! DOS_PATH_BYTES DOS_LINE_BYTES
+= What DOS knows
+dos_drive is the current drive, dos_system is
+the drive of DOS, dos_paths are the current
+folders of the drives, DOS_PATH_BYTES for each.
+dos_home is the folder of the program. The
+arguments have DOS_LINE_BYTES at most. Only read
+these.
+
+> AUTO
+> Files
+> Tutorial 4

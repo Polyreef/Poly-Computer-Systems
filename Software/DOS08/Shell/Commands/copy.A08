@@ -1,0 +1,212 @@
+; Command: COPY
+
+command_copy:
+  CALL need_path
+  IFNZ X, @end
+  CALL has_star
+  STORE star, X
+  CALL make_list
+  IFNZ X, error
+  LOAD X, path_drive
+  STORE from_drive, X
+  TEXT path
+  STORE2 copy_from
+  TEXT from_path
+  CALL copy_text
+
+  ; The other one is a folder or a new name. Without it, the current folder.
+  CALL get_word
+  CALL resolve
+  IFNZ X, error
+  CALL enter
+  IFEQ X, 0, @folder
+  IFEQ X, FILE_NOT_FOUND, @folder
+  IFEQ X, FILE_DENIED, @folder ; This name is used by a file
+  GOTO error
+@folder:
+  LOAD X, path_drive
+  STORE to_drive, X
+  TEXT path
+  STORE2 copy_from
+  TEXT to_path
+  CALL copy_text
+  TEXT leaf
+  STORE2 copy_from
+  TEXT to_name
+  CALL copy_text
+  LOAD X, to_name
+  IFEQ X, 0, @start
+  LOAD X, star
+  IFEQ X, 0, @start
+  TEXT text_not_folder ; More files cannot have the same name
+  GOTO say_line
+
+@start:
+  PUT item, 0
+  STORE done, X
+@next:
+  LOAD X, item
+  CALL take_item
+  IFEQ X, TYPE_FOLDER, @skip
+  STORE type, X
+  LOAD X, star
+  IFEQ X, 0, @quiet
+  TEXT leaf
+  CALL say_line
+@quiet:
+  CALL copy_file
+  IFNZ X, @end
+@skip:
+  LOAD X, item
+  ADI X, 1
+  STM X
+  LOAD Y, count
+  POINT @next
+  JLR X, Y
+  LDI X, ' '
+  INT PUT_CHAR
+  LOAD X, done
+  INT PRINT_NUMBER
+  TEXT text_copied
+  GOTO say_line
+@end:
+  RTS
+
+; Copies the file leaf from from_path to to_path. It has another name until it
+; is complete. X is not 0 if there was an error, after its message.
+copy_file:
+  LOAD X, from_drive
+  TEXT from_path
+  CALL select
+  IFNZ X, copy_error
+  CALL open_leaf
+  IFNZ X, copy_error
+  INT FILE_SWAP
+
+  LOAD X, to_name ; The new name is the same if there is no other
+  IFNZ X, @named
+  TEXT leaf
+  STORE2 new_name
+  GOTO @select
+@named:
+  TEXT to_name
+  STORE2 new_name
+@select:
+  LOAD X, to_drive
+  TEXT to_path
+  CALL select
+  IFNZ X, copy_error
+  LOAD2 new_name
+  INT FILE_OPEN ; Is there one with this name?
+  IFEQ X, FILE_NOT_FOUND, @create
+  IFNZ X, copy_error
+  CALL same_file
+  IFEQ X, 0, @itself
+  INT FILE_CLOSE
+  LOAD2 new_name
+  INT PRINT
+  TEXT text_replace
+  CALL ask
+  IFNZ X, @create
+  LDI X, 0 ; Only this one is left out
+  RTS
+@itself:
+  TEXT text_itself
+  CALL say_line
+  LDI X, 1
+  RTS
+
+@create:
+  TEXT name_temporary
+  INT FILE_DELETE
+  TEXT name_temporary
+  INT FILE_CREATE
+  IFNZ X, copy_error
+@part:
+  INT FILE_SWAP
+  LOAD X, FILE_SIZE + 5 ; What is left of it
+  LOAD Y, FILE_SIZE + 6
+  LOAD Z, FILE_SIZE + 7
+  IFNZ X, @full
+  IFLT Y, BUFFER_SECTORS * 2, @amount
+@full:
+  LDI Y, BUFFER_SECTORS * 2
+  LDI Z, 0
+@amount:
+  STORE2 amount
+  LDI X, BUFFER_SECTORS
+  CALL read_buffer
+  PSH X
+  INT FILE_SWAP
+  POP X
+  IFEQ X, FILE_END, @complete
+  IFNZ X, @failed
+  PUT IO_ADDR_H, buffer >> 8
+  PUT IO_ADDR_L, 0
+  LOAD2 amount
+  INT FILE_WRITE
+  IFNZ X, @failed
+  GOTO @part
+
+@complete:
+  INT FILE_CLOSE
+  IFNZ X, @failed
+  LOAD2 new_name
+  INT FILE_DELETE
+  IFEQ X, FILE_NOT_FOUND, @rename
+  IFNZ X, @failed
+@rename:
+  LOAD2 new_name
+  STORE2 FILE_NEW
+  TEXT name_temporary
+  INT FILE_RENAME
+  IFNZ X, @failed
+  LOAD X, done
+  ADI X, 1
+  STM X
+  LDI X, 0
+  RTS
+@failed:
+  PSH X
+  INT FILE_CLOSE
+  TEXT name_temporary
+  INT FILE_DELETE
+  POP X
+copy_error:
+  CALL error
+  LDI X, 1
+  RTS
+
+; X is 0 if the open file is the other one: the same drive and place
+same_file:
+  LOAD X, file_drive
+  LOAD Y, file_other + 1
+  EOR X, Y
+  IFNZ X, @end
+  LDI Z, 0
+@next:
+  POINT file_place
+  LDR O, Z
+  LDM X
+  POINT file_other + 13
+  LDM Y
+  LDI O, 0
+  EOR X, Y
+  IFNZ X, @end
+  ADI Z, 1
+  IFLT Z, 4, @next
+  LDI X, 0
+@end:
+  RTS
+
+text_replace: .DEF " already exists. Replace it?", 0
+text_itself:  .DEF "A file cannot be copied to itself.", 0
+text_copied:  .DEF " file(s) copied", 0
+
+name_temporary: .DEF "DOS new.W08", 0
+
+star:       .RES 1
+from_drive: .RES 1
+to_drive:   .RES 1
+new_name:   .RES 2
+amount:     .RES 2

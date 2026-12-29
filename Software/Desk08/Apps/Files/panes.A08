@@ -1,0 +1,301 @@
+; Files - Panes
+
+; Selects the pane of drive X
+select_pane:
+  LDR Y, X
+  ADI Y, panes >> 8
+  STORE pane, Y
+  SHL X ; * 12
+  SHL X
+  LDR Y, X
+  SHL X
+  ADD X, Y
+  ADI X, lists >> 8
+  STORE list, X
+  RTS
+
+; Y:Z = entry X
+entry_address:
+  LDR Y, X
+  SHR Y
+  SHR Y
+  SHR Y
+  LDR Z, X
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  LOAD X, list
+  ADD Y, X
+  RTS
+
+; Y:Z = the selected entry, X = its type
+selected_entry:
+  GET X, PANE_SELECTED
+  CALL entry_address
+  LDR M, Y
+  LDR N, Z
+  LDI O, ENTRY_TYPE
+  LDM X
+  LDI O, 0
+  RTS
+
+; The same, but only if it can be changed. X is NONE if there is no window, no
+; entry, or it is "..".
+usable_entry:
+  LOAD X, pane
+  IFEQ X, 0, @none
+  GET X, PANE_COUNT
+  IFEQ X, 0, @none
+  CALL selected_entry
+  STORE entry_type, X
+  CALL is_back
+  IFNZ X, @none
+  LOAD X, entry_type
+  RTS
+@none:
+  LDI X, NONE
+  RTS
+
+; X is not 0 if the name at Y:Z is ".."
+is_back:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, '.', @second
+  GOTO @no
+@second:
+  LDR M, Y
+  LDR N, Z
+  LDI O, 1
+  LDM X
+  LDI O, 0
+  IFEQ X, '.', @third
+  GOTO @no
+@third:
+  LDR M, Y
+  LDR N, Z
+  LDI O, 2
+  LDM X
+  LDI O, 0
+  IFEQ X, 0, @yes
+@no:
+  LDI X, 0
+  RTS
+@yes:
+  LDI X, 1
+  RTS
+
+; Selects the folder of the pane on the disk, X = FILE_...
+select_folder:
+  LOAD Y, pane
+  LDI Z, PANE_PATH
+  LDR X, Y
+  SUI X, panes >> 8
+
+; Selects the folder of drive X with the path at Y:Z
+select_path:
+  STORE2 path_from
+  INT FILE_MOUNT
+@next:
+  IFNZ X, @end
+  LOAD2 path_from
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @end
+  INT FOLDER_OPEN
+  STORE result, X
+  LOAD2 path_from
+  CALL text_end
+  STORE2 path_from
+  LOAD X, result
+  GOTO @next
+@end:
+  RTS
+
+; Y:Z = the address after the text at Y:Z
+text_end:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFNZ Z, @same_page
+  ADI Y, 1
+@same_page:
+  IFNZ X, text_end
+  RTS
+
+; Reads the names of the folder, X = FILE_...
+load_pane:
+  CALL select_folder
+  IFNZ X, @end
+  LDI X, 0
+  SET PANE_COUNT, X
+  SET PANE_TOP, X
+  SET PANE_SELECTED, X
+  INT FOLDER_FIRST
+@next:
+  IFEQ X, FILE_END, @complete
+  IFNZ X, @end
+  GET X, PANE_COUNT
+  IFEQ X, MAX_ENTRIES, @complete
+  CALL entry_address
+  STORE2 copy_to
+  TEXT FILE_ENTRY
+  LDI X, ENTRY_BYTES
+  CALL copy
+  GET X, PANE_COUNT
+  ADI X, 1
+  SET PANE_COUNT, X
+  INT FOLDER_NEXT
+  GOTO @next
+@complete:
+  CALL make_title
+  LDI X, 0
+@end:
+  RTS
+
+; Reads the folder of an open window again, the selection stays at the same
+; place
+reload_pane:
+  GET X, PANE_SELECTED
+  STORE old_selected, X
+  GET X, PANE_TOP
+  STORE old_top, X
+  CALL load_pane
+  IFNZ X, error_message
+  GET Y, PANE_COUNT
+  IFEQ Y, 0, redraw_pane
+  LOAD X, old_selected
+  POINT @possible
+  JLR X, Y
+  LDR X, Y
+  SUI X, 1
+@possible:
+  SET PANE_SELECTED, X
+  LOAD X, old_top
+  SET PANE_TOP, X
+  CALL make_visible
+  GOTO redraw_pane
+
+redraw_pane:
+  LOAD Y, pane
+  LDI Z, 0
+  INT WINDOW_REDRAW
+  RTS
+
+; Copies X bytes from Y:Z to copy_to
+copy:
+  STORE copy_count, X
+@next:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  PSH Y
+  PSH Z
+  LOAD2 copy_to
+  LDR M, Y
+  LDR N, Z
+  STM X
+  ADI Z, 1
+  IFNZ Z, @same_to
+  ADI Y, 1
+@same_to:
+  STORE2 copy_to
+  POP Z
+  POP Y
+  ADI Z, 1
+  IFNZ Z, @same_from
+  ADI Y, 1
+@same_from:
+  LOAD X, copy_count
+  SUI X, 1
+  STORE copy_count, X
+  IFNZ X, @next
+  RTS
+
+; The title is the last folder of the path, or "Main folder"
+make_title:
+  LOAD Y, pane
+  STORE copy_to, Y
+  PUT copy_to + 1, PANE_TITLE + 3
+  CALL last_folder
+  IFNZ X, @copy
+  TEXT text_main
+@copy:
+  LDI X, NAME_BYTES
+  GOTO copy
+
+; Y:Z = last name of the path, X is 0 if the path is empty
+last_folder:
+  LDI X, 0
+  STORE result, X
+  LOAD Y, pane
+  LDI Z, PANE_PATH
+@next:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @end
+  STORE result, Z
+  CALL text_end
+  GOTO @next
+@end:
+  LOAD Z, result
+  LDR X, Z
+  RTS
+
+; Goes to the folder above
+folder_up:
+  CALL last_folder
+  IFEQ X, 0, @end
+  LDI X, 0
+  LDR M, Y
+  LDR N, Z
+  STM X
+  CALL load_pane
+  IFNZ X, error_message
+  GOTO redraw_pane
+@end:
+  RTS
+
+; Selects entry X, the window scrolls if it is not visible
+select:
+  STORE new_selected, X
+  GET Y, PANE_SELECTED
+  POINT @same
+  JER X, Y
+  LDR X, Y ; The old one is not inverted any more
+  CALL invert_entry
+  LOAD X, new_selected
+  SET PANE_SELECTED, X
+  GET Y, PANE_TOP
+  STORE old_top, Y
+  CALL make_visible
+  GET X, PANE_TOP
+  LOAD Y, old_top
+  POINT @not_scrolled
+  JER X, Y
+  GOTO draw_again
+@not_scrolled:
+  LOAD X, new_selected
+  GOTO invert_entry
+@same:
+  RTS
+
+; Changes PANE_TOP if the selected entry is not visible
+make_visible:
+  GET X, PANE_SELECTED
+  GET Y, PANE_TOP
+  POINT @up
+  JLR X, Y
+  LDR Z, X
+  SUB Z, Y
+  IFLT Z, ROWS, @end
+  SUI X, ROWS - 1
+@up:
+  SET PANE_TOP, X
+@end:
+  RTS

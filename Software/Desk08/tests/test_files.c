@@ -18,6 +18,7 @@
 | DESCRIPTION | Files - test program                                           |
 +-------------+---------------------------------------------------------------*/
 
+#include "addresses.h"
 #include "p08.h"
 #include "fs08.h"
 #include "p08.h"
@@ -26,9 +27,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The names in the listings of the assembler */
+/* Addresses in the programs */
 static struct {
-  uint16_t wait_event, wait_end, pointer_busy, modal, window_count;
+  uint16_t wait_event, wait_end, pointer_busy, window_count, window_list;
   uint16_t event, pane;
 } at;
 
@@ -64,34 +65,19 @@ static size_t load(const char *name, uint8_t *data, size_t max) {
   return size;
 }
 
-/* Finds the address of a name in a listing */
-static uint16_t find(const char *listing, const char *name) {
-  char path[1024];
-  char line[1024];
-  unsigned address = 0;
-  snprintf(path, sizeof(path), "%s/%s", folder, listing);
-  FILE *file = fopen(path, "r");
-  while (file && fgets(line, sizeof(line), file)) {
-    unsigned number;
-    char found[256];
-    if (sscanf(line, "%4X : %255s", &number, found) == 2 &&
-        strcmp(found, name) == 0) {
-      address = number;
-    }
-  }
-  if (file) {
-    fclose(file);
-  }
-  if (!address) {
-    printf("%s is not in %s\n", name, path);
-    exit(1);
-  }
-  return address;
-}
-
 static uint8_t *ram(uint16_t addr) {
   return addr < 0xE000 ? &p08.main_ram[addr - 0x2000]
                        : &p08.auto_ram[addr - 0xE000];
+}
+
+/* The top window is a dialog: FLAG_MODAL, see desk08.A08 */
+static bool modal(void) {
+  int count = *ram(at.window_count);
+  if (count == 0) {
+    return false;
+  }
+  const uint8_t *top = ram(at.window_list + (count - 1) * 2);
+  return ram(top[0] << 8 | top[1])[4] & 2;
 }
 
 /* Runs until the system has been waiting for 8 frames */
@@ -167,7 +153,7 @@ static uint8_t *entry(int number) {
 }
 
 static int count(void) { return pane()[13]; }
-static bool asking(void) { return *ram(at.modal) == 1; }
+static bool asking(void) { return modal(); }
 static int windows(void) { return *ram(at.window_count); }
 
 static bool select_name(const char *name) {
@@ -203,7 +189,7 @@ static void add_file(FS08 *fs, const char *path, uint32_t size) {
   for (uint32_t i = 0; i < size; i++) {
     buffer[i] = byte_of(size, i);
   }
-  if (FS08_write(fs, path, FS08_TEXT, buffer, size) != FS08_OK) {
+  if (FS08_write(fs, path, buffer, size) != FS08_OK) {
     printf("Cannot add %s\n", path);
     exit(1);
   }
@@ -213,7 +199,7 @@ static bool good_file(int drive, const char *path, uint32_t size) {
   FS08 fs = disk(drive);
   FS08_Entry file;
   if (FS08_find(&fs, path, &file) != FS08_OK || file.size != size ||
-      file.type != FS08_TEXT) {
+      file.type != 'T') {
     return false;
   }
   FS08_read(&fs, &file, buffer);
@@ -270,7 +256,7 @@ static const uint32_t sizes[] = {0,    1,    511,  512,  513,   1023, 1024,
 
 static void turn_on(P08_Model model) {
   static uint8_t rom[P08_AUTO_ROM_SIZE];
-  size_t size = load("auto.bin", rom, sizeof(rom));
+  size_t size = load("Release/AUTO.R08", rom, sizeof(rom));
   P08_init(&p08, model);
   P08_load_rom(&p08, rom, size);
   P08_insert_disk(&p08, 0, image, sizeof(image), false);
@@ -285,11 +271,11 @@ static void turn_on(P08_Model model) {
   FS08_open(&fs, files, sizeof(files));
   for (size_t i = 0; i < SIZES; i++) {
     char name[24];
-    snprintf(name, sizeof(name), "File %u", (unsigned)sizes[i]);
+    snprintf(name, sizeof(name), "File %u.T08", (unsigned)sizes[i]);
     add_file(&fs, name, sizes[i]);
   }
   FS08_create_folder(&fs, "Folder");
-  add_file(&fs, "Folder/Inside", 100);
+  add_file(&fs, "Folder/Inside.T08", 100);
   P08_insert_disk(&p08, 1, files, sizeof(files), false);
   P08_set_mouse(&p08, 160, 190, 0);
   for (int i = 0; i < 400; i++) { /* AUTO and DOS */
@@ -369,7 +355,7 @@ static void test_open(P08_Model model) {
   CHECK(strcmp((char *)pane() + 16, "A: Apps") == 0);
 
   /* A program, and back to the same folder */
-  CHECK(select_name("Demo"));
+  CHECK(select_name("Demo.G08"));
   press(P08_KEY_ENTER);
   CHECK(windows() == 2);
   menu(0, 2);
@@ -412,7 +398,7 @@ static void test_open(P08_Model model) {
   CHECK(pane()[15] == 10 && pane()[14] == 1);
 
   /* A text is opened by the editor */
-  CHECK(select_name("File 5000"));
+  CHECK(select_name("File 5000.T08"));
   press(P08_KEY_ENTER);
   settle();
   CHECK(windows() == 1 && !asking());
@@ -451,7 +437,7 @@ static void test_copy(P08_Model model) {
   DRIVE(2);
   for (size_t i = 0; i < SIZES; i++) {
     char name[24];
-    snprintf(name, sizeof(name), "File %u", (unsigned)sizes[i]);
+    snprintf(name, sizeof(name), "File %u.T08", (unsigned)sizes[i]);
     DRIVE(1);
     CHECK(select_name(name));
     COPY();
@@ -468,20 +454,20 @@ static void test_copy(P08_Model model) {
   CHECK(asking());
   write_text("Second");
   press(P08_KEY_ENTER);
-  CHECK(!asking() && good_file(2, "Second", 70001) && same_list(""));
-  CHECK(good_file(2, "File 70001", 70001));
+  CHECK(!asking() && good_file(2, "Second.T08", 70001) && same_list(""));
+  CHECK(good_file(2, "File 70001.T08", 70001));
   PASTE();
   press(P08_KEY_ESCAPE);
   CHECK(!asking() && same_list(""));
 
   /* Into a folder, from the hard drive to a floppy */
-  CHECK(select_name("File 65536"));
+  CHECK(select_name("File 65536.T08"));
   COPY();
   DRIVE(0);
   CHECK(select_name("Apps"));
   press(P08_KEY_ENTER);
   PASTE();
-  CHECK(good_file(0, "Apps/File 65536", 65536) && same_list("Apps"));
+  CHECK(good_file(0, "Apps/File 65536.T08", 65536) && same_list("Apps"));
 
   /* Until the disk is full. The half of the last one must disappear. */
   int copies = 0;
@@ -499,8 +485,8 @@ static void test_copy(P08_Model model) {
       press(P08_KEY_ESCAPE);
       fs = disk(0);
       CHECK(space < 65536 && FS08_free_space(&fs) >= space - 512);
-      CHECK(!exists(0, "Apps/Copy 10") && same_list("Apps"));
-      snprintf(name, sizeof(name), "Apps/Copy %d", copies);
+      CHECK(!exists(0, "Apps/Copy 10.T08") && same_list("Apps"));
+      snprintf(name, sizeof(name), "Apps/Copy %d.T08", copies);
       CHECK(!exists(0, name));
       break;
     }
@@ -510,12 +496,12 @@ static void test_copy(P08_Model model) {
 
   /* The source is not there any more */
   DRIVE(2);
-  CHECK(select_name("File 1024"));
+  CHECK(select_name("File 1024.T08"));
   COPY();
   DELETE();
   CHECK(asking());
   press(P08_KEY_ENTER);
-  CHECK(!exists(2, "File 1024") && same_list(""));
+  CHECK(!exists(2, "File 1024.T08") && same_list(""));
   PASTE();
   CHECK(asking());
   press(P08_KEY_ESCAPE);
@@ -525,8 +511,8 @@ static void test_copy(P08_Model model) {
   FS08_create_folder(&fs, "Folder/Deep");
   FS08_create_folder(&fs, "Folder/Deep/Deeper");
   FS08_create_folder(&fs, "Folder/Empty");
-  add_file(&fs, "Folder/Deep/One", 3000);
-  add_file(&fs, "Folder/Deep/Deeper/Two", 1025);
+  add_file(&fs, "Folder/Deep/One.T08", 3000);
+  add_file(&fs, "Folder/Deep/Deeper/Two.T08", 1025);
   DRIVE(1);
   CHECK(select_name("Folder"));
   COPY();
@@ -547,11 +533,11 @@ static void test_copy(P08_Model model) {
   PASTE();
   settle();
   CHECK(!asking() && same_list("") && windows() == 3);
-  CHECK(good_file(2, "Folder/Inside", 100) &&
-        good_file(2, "Folder/Deep/One", 3000) &&
-        good_file(2, "Folder/Deep/Deeper/Two", 1025) &&
+  CHECK(good_file(2, "Folder/Inside.T08", 100) &&
+        good_file(2, "Folder/Deep/One.T08", 3000) &&
+        good_file(2, "Folder/Deep/Deeper/Two.T08", 1025) &&
         exists(2, "Folder/Empty"));
-  CHECK(good_file(1, "Folder/Deep/Deeper/Two", 1025));
+  CHECK(good_file(1, "Folder/Deep/Deeper/Two.T08", 1025));
   DRIVE(1); /* The other lists were read again */
   CHECK(same_list("Folder/Deep"));
   CHECK(no_damage());
@@ -561,7 +547,7 @@ static void test_copy(P08_Model model) {
   CHECK(select_name("Folder"));
   fs = disk(0);
   static uint8_t filler[P08_DISK_SIZE];
-  FS08_write(&fs, "Filler", FS08_DATA, filler, FS08_free_space(&fs) - 3000);
+  FS08_write(&fs, "Filler.W08", filler, FS08_free_space(&fs) - 3000);
   COPY();
   DRIVE(0);
   PASTE();
@@ -569,7 +555,7 @@ static void test_copy(P08_Model model) {
   press(P08_KEY_ESCAPE);
   settle();
   CHECK(!asking() && same_list("Apps") && no_damage());
-  CHECK(good_file(2, "Folder/Deep/One", 3000));
+  CHECK(good_file(2, "Folder/Deep/One.T08", 3000));
 
   /* Deleting it */
   DRIVE(2);
@@ -577,27 +563,26 @@ static void test_copy(P08_Model model) {
   DELETE();
   CHECK(asking());
   press(P08_KEY_ESCAPE);
-  CHECK(exists(2, "Folder/Deep/Deeper/Two"));
+  CHECK(exists(2, "Folder/Deep/Deeper/Two.T08"));
   DELETE();
   press(P08_KEY_ENTER);
   settle();
   CHECK(!asking() && !exists(2, "Folder") && same_list(""));
-  CHECK(good_file(2, "Second", 70001));
+  CHECK(good_file(2, "Second.T08", 70001));
   CHECK(no_damage());
 }
 
 static void test_change(P08_Model model) {
   turn_on(model);
   DRIVE(1);
-  CHECK(select_name("File 5000"));
+  CHECK(select_name("File 5000.T08"));
   RENAME();
   CHECK(asking());
-  write_text("Letter to a friend 1");
-  press('x'); /* 20 characters at most */
-  press(P08_KEY_ENTER);
-  CHECK(good_file(1, "Letter to a friend 1", 5000) && same_list(""));
-  CHECK(!exists(1, "File 5000"));
-  CHECK(strcmp((char *)entry(pane()[15]), "Letter to a friend 1") == 0);
+  write_text("Letter to friend");
+    press(P08_KEY_ENTER);
+  CHECK(good_file(1, "Letter to friend.T08", 5000) && same_list(""));
+  CHECK(!exists(1, "File 5000.T08"));
+  CHECK(strcmp((char *)entry(pane()[15]), "Letter to friend.T08") == 0);
   RENAME();
   write_text("File 512");
   press(P08_KEY_ENTER);
@@ -610,15 +595,15 @@ static void test_change(P08_Model model) {
   press(P08_KEY_ESCAPE);
   RENAME();
   press(P08_KEY_ESCAPE);
-  CHECK(good_file(1, "Letter to a friend 1", 5000));
+  CHECK(good_file(1, "Letter to friend.T08", 5000));
 
   DELETE();
   press(P08_KEY_ESCAPE);
-  CHECK(exists(1, "Letter to a friend 1"));
+  CHECK(exists(1, "Letter to friend.T08"));
   press(P08_KEY_DELETE);
   CHECK(asking());
   press(P08_KEY_ENTER);
-  CHECK(!exists(1, "Letter to a friend 1") && same_list(""));
+  CHECK(!exists(1, "Letter to friend.T08") && same_list(""));
 
   CHECK(select_name("Folder"));
   press(P08_KEY_ENTER);
@@ -630,7 +615,7 @@ static void test_change(P08_Model model) {
   RENAME();
   press(P08_KEY_ESCAPE);
   CHECK(same_list("Folder") && count() == 2);
-  CHECK(select_name("Inside"));
+  CHECK(select_name("Inside.T08"));
   DELETE();
   press(P08_KEY_ENTER);
   CHECK(count() == 1);
@@ -678,7 +663,7 @@ static void test_change(P08_Model model) {
   FS08 fs = disk(2);
   for (int i = 0; i < 140; i++) {
     char name[24];
-    snprintf(name, sizeof(name), "%d", i);
+    snprintf(name, sizeof(name), "%d.T08", i);
     add_file(&fs, name, 1);
   }
   DRIVE(2);
@@ -719,7 +704,7 @@ static void test_right_file(P08_Model model) {
       CHECK(count() == before - round);
       for (int j = 0; j < before; j++) {
         char renamed[32];
-        snprintf(renamed, sizeof(renamed), "%.20s+", names[j]);
+        snprintf(renamed, sizeof(renamed), "%.20s+.T08", names[j]);
         CHECK(exists(1, names[j]) == (j != chosen));
         CHECK(exists(1, renamed) == (round == 0 && j == chosen));
       }
@@ -740,10 +725,10 @@ static void test_random(P08_Model model, int steps) {
       P08_KEY_ESCAPE, P08_KEY_BACKSPACE, P08_KEY_F1 + 5};
   FS08 system; /* Without the programs that change files or do not wait */
   FS08_open(&system, image, sizeof(image));
-  FS08_delete(&system, "Apps/Notepad");
-  FS08_delete(&system, "Apps/Settings");
-  FS08_delete(&system, "Apps/Snake");
-  FS08_delete(&system, "Apps/Paint");
+  FS08_delete(&system, "Apps/Notepad.G08");
+  FS08_delete(&system, "Apps/Settings.G08");
+  FS08_delete(&system, "Apps/Snake.G08");
+  FS08_delete(&system, "Apps/Paint.G08");
   turn_on(model);
   for (int i = 0; i < steps && !failures; i++) {
     int action = rand() % 10;
@@ -769,7 +754,7 @@ static void test_random(P08_Model model, int steps) {
         uint32_t position = 0;
         FS08_find(&fs, "", &where);
         while (FS08_next(&fs, &where, &position, &file)) {
-          if (file.type == FS08_TEXT) {
+          if (file.type == 'T') {
             CHECK(good_file(drive, file.name, file.size));
           }
         }
@@ -791,14 +776,14 @@ int main(int argc, char *argv[]) {
   P08_Model model = atoi(argv[2]);
   int part = argc > 3 ? atoi(argv[3]) : 0;
   srand(argc > 4 ? atoi(argv[4]) : 8);
-  load("desk08_files.img", image, sizeof(image));
-  at.wait_event = find("desk08_kernel.lst", "wait_event");
-  at.wait_end = find("desk08_kernel.lst", "window_hit");
-  at.pointer_busy = find("desk08_kernel.lst", "pointer_busy");
-  at.modal = 0xF7F3; /* See desk08.asm */
-  at.window_count = find("desk08_kernel.lst", "window_count");
-  at.event = find("files.lst", "event");
-  at.pane = find("files.lst", "pane");
+  load("Tests/Files.K08", image, sizeof(image));
+  at.wait_event = ADDRESS(desk08_kernel, wait_event);
+  at.wait_end = ADDRESS(desk08_kernel, window_hit);
+  at.pointer_busy = ADDRESS(desk08_kernel, pointer_busy);
+  at.window_count = ADDRESS(desk08_kernel, window_count);
+  at.window_list = ADDRESS(desk08_kernel, window_list);
+  at.event = ADDRESS(files, event);
+  at.pane = ADDRESS(files, pane);
 
   if (part == 0 || part == 1) {
     test_screen(model);

@@ -1,0 +1,191 @@
+; The command line - Messages, questions and numbers
+
+say_line:
+  INT PRINT
+new_line:
+  LDI X, '\n'
+  INT PUT_CHAR
+  RTS
+
+bad_drive:
+  LDI X, ERROR_DRIVE
+
+; Prints the message of error X
+error:
+  TEXT error_texts
+@next:
+  IFEQ X, 1, say_line
+  PSH X
+@skip:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL next_byte
+  IFNZ X, @skip
+  POP X
+  SUI X, 1
+  GOTO @next
+
+; Asks a question, X is not 0 if the answer is yes
+ask:
+  INT PRINT
+  SAY text_yes_no
+@wait:
+  INT GET_KEY
+  CALL capital
+  IFEQ X, 'Y', @yes
+  IFEQ X, 'N', @no
+  IFEQ X, KEY_ESCAPE, @no
+  GOTO @wait
+@yes:
+  TEXT text_yes
+  CALL say_line
+  LDI X, 1
+  RTS
+@no:
+  TEXT text_no
+  CALL say_line
+  LDI X, 0
+  RTS
+
+; One more line was printed, it waits at the end of the screen. X is 0 if the
+; user pressed Escape.
+count_line:
+  LOAD X, rows
+  ADI X, 1
+  STM X
+  IFLT X, PAGE_ROWS, @end
+  PUT rows, 0
+  SAY text_more
+  INT GET_KEY
+  PSH X
+  CALL new_line
+  POP X
+  IFEQ X, KEY_ESCAPE, @stop
+@end:
+  LDI X, 1
+  RTS
+@stop:
+  LDI X, 0
+  RTS
+
+; Prints the 3 bytes in number, 8 characters wide
+print_number:
+  PUT index, 0
+  STORE printed, X
+@place:
+  PUT digit, 0
+@subtract: ; number - place
+  LOAD Z, index
+  POINT places + 2
+  LDR O, Z
+  LDM Y
+  LDI O, 0
+  LOAD X, number + 2
+  LDI Z, 0
+  POINT @no_borrow_1
+  JLR Y, X
+  JER Y, X
+  LDI Z, 1
+@no_borrow_1:
+  SUB X, Y
+  STORE difference + 2, X
+  PSH Z
+  LOAD Z, index
+  POINT places + 1
+  LDR O, Z
+  LDM Y
+  LDI O, 0
+  POP Z
+  LOAD X, number + 1
+  CALL @middle
+  STORE difference + 1, X
+  PSH Z
+  LOAD Z, index
+  POINT places
+  LDR O, Z
+  LDM Y
+  LDI O, 0
+  POP Z
+  LOAD X, number
+  CALL @middle
+  STORE difference, X
+  IFNZ Z, @digit ; The place is larger than the rest
+  STORE number, X
+  LOAD X, difference + 1
+  STORE number + 1, X
+  LOAD X, difference + 2
+  STORE number + 2, X
+  LOAD X, digit
+  ADI X, 1
+  STM X
+  STORE printed, X
+  GOTO @subtract
+@digit:
+  LOAD X, printed
+  IFNZ X, @print
+  LOAD X, index
+  IFEQ X, 21, @print ; The last one
+  LDI X, ' '
+  GOTO @put
+@print:
+  LOAD X, digit
+  ADI X, '0'
+@put:
+  INT PUT_CHAR
+  LOAD X, index
+  ADI X, 3
+  STM X
+  IFLT X, 24, @place
+  RTS
+@middle: ; X = X - Y - Z, Z = the next borrow
+  PSH Z
+  LDI Z, 0
+  POINT @no_borrow_2
+  JLR Y, X
+  JER Y, X
+  LDI Z, 1
+@no_borrow_2:
+  SUB X, Y
+  POP Y
+  IFEQ Y, 0, @middle_end
+  IFNZ X, @not_zero
+  LDI Z, 1
+@not_zero:
+  SUI X, 1
+@middle_end:
+  RTS
+
+places: ; 3 bytes each
+  .DEF $98, $96, $80 ; 10000000
+  .DEF $0F, $42, $40
+  .DEF $01, $86, $A0
+  .DEF $00, $27, $10
+  .DEF $00, $03, $E8
+  .DEF $00, $00, $64
+  .DEF $00, $00, $0A
+  .DEF $00, $00, $01
+
+error_texts: ; From FILE_ERROR
+  .DEF "The disk cannot be used. Is there a disk in the drive?", 0
+  .DEF "There is no such file or folder.", 0
+  .DEF "This name already exists.", 0
+  .DEF "The disk is full.", 0
+  .DEF "The disk is not formatted, see FORMAT.", 0
+  .DEF "This name cannot be used. A file needs its type: NOTES.T08", 0
+  .DEF "This is not possible with a folder or this file.", 0
+  .DEF "The folder is not empty.", 0
+  .DEF "The file has ended.", 0
+  .DEF "There is no such drive.", 0
+  .DEF "The path is too long.", 0
+
+text_yes_no: .DEF " (Y/N) ", 0
+text_yes:    .DEF "Yes", 0
+text_no:     .DEF "No", 0
+text_more:   .DEF "Press a key to continue, Esc to stop ", 0
+
+rows:       .RES 1
+number:     .RES 3
+difference: .RES 3
+digit:      .RES 1
+printed:    .RES 1

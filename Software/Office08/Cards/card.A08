@@ -1,0 +1,148 @@
+; Cards - Card
+
+card_key:
+  LOAD Z, edit_at
+  IFLT Y, ' ', @special
+  IFLT Y, KEY_DELETE, @letter
+@special:
+  IFEQ Y, KEY_ESCAPE, close_card
+  IFEQ Y, KEY_ENTER, @down
+  IFEQ Y, KEY_DOWN, @down
+  IFEQ Y, KEY_UP, @up
+  IFEQ Y, KEY_LEFT, @left
+  IFEQ Y, KEY_RIGHT, @right
+  IFEQ Y, KEY_HOME, @home
+  IFEQ Y, KEY_END, @end_key
+  IFEQ Y, KEY_BACKSPACE, @backspace
+  IFEQ Y, KEY_DELETE, @delete
+  LOAD X, cur
+  IFEQ Y, KEY_PAGE_UP, @previous
+  IFEQ Y, KEY_PAGE_DOWN, @next
+  GOTO loop
+@previous:
+  IFEQ X, 0, loop
+  SUI X, 1
+  GOTO @other_card
+@next:
+  LOAD Y, shown_count
+  ADI X, 1
+  IFLESS X, Y, @other_card
+  GOTO loop
+@other_card:
+  STORE cur, X
+  CALL field_to_edit
+  GOTO draw_and_loop
+@up:
+  LOAD X, cur_field
+  IFEQ X, 0, loop
+  SUI X, 1
+  GOTO go_to_field
+@down:
+  LOAD X, cur_field
+  LOAD Y, fields
+  ADI X, 1
+  IFLESS X, Y, go_to_field
+  GOTO loop
+@left:
+  IFEQ Z, 0, loop
+  SUI Z, 1
+  GOTO @store
+@right:
+  LOAD X, edit_length
+  IFSAME X, Z, loop
+  ADI Z, 1
+  GOTO @store
+@home:
+  LDI Z, 0
+  GOTO @store
+@end_key:
+  LOAD Z, edit_length
+@store:
+  STORE edit_at, Z
+  GOTO draw_value_and_loop
+@letter:
+  LOAD Z, edit_length
+  IFEQ Z, TEXT_MAX, loop
+  LDR X, Y
+  LOAD Y, edit_at
+@insert: ; Everything moves after it
+  GET Z, edit, Y
+  SET edit, Y, X
+  LDR X, Z
+  ADI Y, 1
+  IFNZ X, @insert
+  SET edit, Y, X
+  INC edit_length
+  INC edit_at
+  GOTO @changed
+@backspace:
+  IFEQ Z, 0, loop
+  SUI Z, 1
+  STORE edit_at, Z
+@delete:
+  LOAD X, edit_length
+  IFSAME X, Z, loop
+  SUI X, 1
+  STORE edit_length, X
+@remove:
+  LDR Y, Z
+  ADI Z, 1
+  GET X, edit, Z
+  SET edit, Y, X
+  IFNZ X, @remove
+@changed:
+  PUT modified, 1
+  LOAD X, cur
+  CALL page_of
+  LOAD X, cur_field
+  CALL put_value
+  LOAD X, KEY_STATUS ; The next one is drawn with it
+  IFNZ X, loop
+
+draw_value_and_loop:
+  INT DRAW_BEGIN
+  LOAD X, cur_field
+  CALL draw_card_field
+  INT DRAW_END
+  GOTO loop
+
+go_to_field: ; X = field
+  LOAD Y, cur_field
+  STORE cur_field, X
+  PSH Y
+  CALL field_to_edit
+  INT DRAW_BEGIN
+  POP X
+  CALL draw_card_field
+  LOAD X, cur_field
+  CALL draw_card_field
+  INT DRAW_END
+  GOTO loop
+
+close_card:
+  PUT open, 0
+  CALL show_cur
+  LOAD X, cur_field
+  GOTO select_field
+
+; edit = the value of the current field, the cursor is at its end
+field_to_edit:
+  LOAD X, cur
+  CALL page_of
+  LOAD X, cur_field
+  CALL get_value
+  LOAD X, edit_length
+  STORE edit_at, X
+  RTS
+
+; The same after edit was used for other values
+edit_again:
+  LOAD X, open
+  IFEQ X, 0, @end
+  LOAD X, edit_at
+  PSH X
+  CALL field_to_edit
+  POP X
+  STORE edit_at, X
+@end:
+  RTS

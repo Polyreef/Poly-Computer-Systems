@@ -1,0 +1,254 @@
+; Video driver - Inverts boxes, keeps what is under a menu, and restores it
+
+; Calls the routine at Y:Z for every part of the box: draw_page:draw_low =
+; address, draw_n = bytes (1 - 16). A part is always in one bank.
+each_part:
+  STORE part_call + 1, Y
+  STORE part_call + 3, Z
+  CALL box_bytes
+@row:
+  LOAD X, draw_first
+  STORE part_byte, X
+  LOAD X, draw_count
+  STORE part_left, X
+@part:
+  LOAD Y, draw_row
+  LOAD Z, part_byte
+  CALL draw_address
+  STORE draw_page, Y
+  STORE draw_low, Z
+  LOAD X, part_left
+  IFLT X, 17, @fits
+  LDI X, 16
+@fits:
+  IFEQ Y, WINDOW_END - 1, @last_page
+@bank_ok:
+  STORE draw_n, X
+  LOAD Y, part_byte
+  ADD Y, X
+  STORE part_byte, Y
+  LOAD Y, part_left
+  SUB Y, X
+  STORE part_left, Y
+  GOTO @call
+@last_page:
+  LDI Y, 0
+  SUB Y, Z ; Bytes until the end, 0 = 256
+  IFEQ Y, 0, @bank_ok
+  POINT @bank_ok
+  JLR X, Y
+  LDR X, Y
+  GOTO @bank_ok
+
+@call:
+  CALL part_call
+  LOAD X, part_left
+  IFNZ X, @part
+  CALL next_row
+  IFNZ X, @row
+  RTS
+
+part_call: ; The address is written here
+  LDI M, 0
+  LDI N, 0
+  JMP
+
+; Inverts the box
+draw_invert:
+  TEXT invert_part
+  GOTO each_part
+
+.MAC INVERT_BYTE
+  LDM X
+  NOT X
+  STM X
+  SUI O, 1
+.CAM
+
+invert_part:
+  LOAD X, draw_n
+  LDR Y, X
+  SHL X
+  SHL X
+  ADD X, Y ; 5 bytes for each
+  LOOP_ENTRY invert_end
+  PSH Y
+  PSH Z
+  LOAD Y, draw_n
+  SUI Y, 1
+  LOAD X, draw_page
+  LOAD N, draw_low
+  LDR M, X
+  LDR O, Y
+  RTS
+  INVERT_BYTE
+  INVERT_BYTE
+  INVERT_BYTE
+  INVERT_BYTE
+  INVERT_BYTE
+  INVERT_BYTE
+  INVERT_BYTE
+  INVERT_BYTE
+  INVERT_BYTE
+  INVERT_BYTE
+  INVERT_BYTE
+  INVERT_BYTE
+  INVERT_BYTE
+  INVERT_BYTE
+  INVERT_BYTE
+  INVERT_BYTE
+invert_end:
+  LDI O, 0
+  RTS
+
+; Keeps the picture under the box, there is place for 96 parts. Every part is
+; stored from its end with the stack pointer, then the address of the loop that
+; can restore it. So restoring is only an RTS from there.
+box_keep:
+  CALL keep_start
+  TEXT keep_part
+  CALL each_part
+  GOTO keep_stop
+
+; Draws it again, the box must be the same
+box_restore:
+  CALL keep_start
+  TEXT restore_part
+  CALL each_part
+
+keep_stop:
+  LOAD X, kept_bank
+  STORE SYS_BANK, X
+  RTS
+
+keep_start:
+  LOAD X, SYS_BANK
+  STORE kept_bank, X
+  PUT SYS_BANK, KEEP_BANK ; Model 1 does not have it
+  PUT keep_t, 0
+keep_page:
+  PUT keep_s, (APP_START >> 8) - 1 ; Patched
+  RTS
+
+; Goes to the next page if the part does not fit on this one. One byte of a page
+; always stays free, because keep_t = 0 means that it is empty.
+keep_place:
+  LOAD X, keep_t
+  SUI X, 1 ; 0 = 256
+  LOAD Y, draw_n
+  ADI Y, 2
+  POINT @next_page
+  JLR X, Y
+  RTS
+@next_page:
+  LOAD X, keep_s
+keep_last_page:
+  IFEQ X, KEEP_START >> 8, @full
+  SUI X, 1
+  STORE keep_s, X
+  PUT keep_t, 0
+  RTS
+@full: ; The box is too big: this part is not kept, and not restored later
+  PUT keep_full, 1
+  POP X
+  POP X
+  RTS
+
+.MAC KEEP_BYTE
+  LDM X
+  PSH X
+  SUI O, 1
+.CAM
+
+.MAC RESTORE_BYTE
+  POP X
+  STM X
+  ADI O, 1
+.CAM
+
+keep_part:
+  CALL keep_place
+  LOAD X, draw_n
+  SHL X
+  SHL X
+  LOOP_ENTRY restore_end
+  STORE keep_entry, Y
+  STORE keep_entry + 1, Z
+  LOAD X, draw_n
+  SHL X
+  SHL X
+  LOOP_ENTRY keep_end
+  STORE draw_stack, T
+  INTERRUPTS_OFF
+  LOAD S, keep_s
+  LOAD T, keep_t
+  PSH Y
+  PSH Z
+  LOAD Y, draw_n
+  SUI Y, 1
+  LOAD X, draw_page
+  LOAD N, draw_low
+  LDR M, X
+  LDR O, Y
+  RTS
+  KEEP_BYTE
+  KEEP_BYTE
+  KEEP_BYTE
+  KEEP_BYTE
+  KEEP_BYTE
+  KEEP_BYTE
+  KEEP_BYTE
+  KEEP_BYTE
+  KEEP_BYTE
+  KEEP_BYTE
+  KEEP_BYTE
+  KEEP_BYTE
+  KEEP_BYTE
+  KEEP_BYTE
+  KEEP_BYTE
+  KEEP_BYTE
+keep_end:
+  LDI O, 0
+  LOAD X, keep_entry
+  PSH X
+  LOAD X, keep_entry + 1
+  PSH X
+  STORE keep_t, T
+  RESTORE_STACK
+  RTS
+
+restore_part:
+  CALL keep_place
+  LOAD X, keep_t
+  LOAD Y, draw_n
+  ADI Y, 2
+  SUB X, Y
+  STORE keep_t, X
+  STORE draw_stack, T
+  INTERRUPTS_OFF
+  LOAD S, keep_s
+  LOAD T, keep_t
+  LOAD X, draw_page
+  LOAD N, draw_low
+  LDR M, X
+  RTS
+  RESTORE_BYTE
+  RESTORE_BYTE
+  RESTORE_BYTE
+  RESTORE_BYTE
+  RESTORE_BYTE
+  RESTORE_BYTE
+  RESTORE_BYTE
+  RESTORE_BYTE
+  RESTORE_BYTE
+  RESTORE_BYTE
+  RESTORE_BYTE
+  RESTORE_BYTE
+  RESTORE_BYTE
+  RESTORE_BYTE
+  RESTORE_BYTE
+  RESTORE_BYTE
+restore_end:
+  LDI O, 0
+  RESTORE_STACK
+  RTS

@@ -1,0 +1,144 @@
+; Builder, assembler - Reading
+
+; Reads the next line of the file to line, without its comment. X is 0 at the end
+; of the file.
+read_line:
+  LOAD X, source_high
+  LOAD Z, source_low
+  LDR M, X
+  LDR N, Z
+  LDM Y
+  IFNZ Y, @more
+  LDI X, 0
+  RTS
+@more:
+  STORE @next + 1, X
+  INC2 line_number
+  LDI Y, 0
+@next:
+  LDI M, 0 ; Patched
+  LDR N, Z
+  LDM X
+  IFLT X, ' ', @control
+  IFEQ X, ';', @comment
+  IFEQ X, $27, @quoted
+  IFEQ X, '"', @quoted
+@put:
+  LDI M, line >> 8
+  LDR N, Y
+  STM X
+  ADI Y, 1
+  IFEQ Y, $F0, @long
+  ADI Z, 1
+  IFNZ Z, @next
+  CALL @page
+  GOTO @next
+
+@control:
+  IFEQ X, 0, @end
+  IFEQ X, '\n', @line_end
+  LDI X, ' '
+  GOTO @put
+
+@comment: ; Until the end of the line
+  LOAD X, @next + 1
+  STORE @skip + 1, X
+@skip:
+  LDI M, 0 ; Patched
+  LDR N, Z
+  LDM X
+  IFLT X, ' ', @maybe
+@skipped:
+  ADI Z, 1
+  IFNZ Z, @skip
+  CALL @page
+  GOTO @comment
+@maybe:
+  IFEQ X, '\n', @line_end
+  IFEQ X, 0, @end
+  GOTO @skipped
+
+@line_end:
+  ADI Z, 1
+  IFNZ Z, @end
+  CALL @page
+@end:
+  STORE source_low, Z
+  LOAD X, @next + 1
+  STORE source_high, X
+  LDI M, line >> 8
+  LDR N, Y
+  LDI X, 0
+  STM X
+  LOAD X, line_number + 1
+  LDI Y, 31
+  AND X, Y
+  IFNZ X, @done
+  CALL show_progress
+  IFNZ X, assemble_stop
+@done:
+  LDI X, 1
+  RTS
+
+@page: ; The next half of the sector, or the next sector. Y does not change.
+  LOAD X, @next + 1
+  IFEQ X, source >> 8, @second
+  PSH Y
+  CALL load_source
+  POP Y
+  LDI Z, 0
+  LDI X, source >> 8
+  STORE @next + 1, X
+  RTS
+@second:
+  ADI X, 1
+  STORE @next + 1, X
+  RTS
+
+@long:
+  PUT name_length, 0
+  LOAD X, @next + 1 ; The rest is the next line
+  STORE source_high, X
+  STORE source_low, Z
+  FAIL ERROR_LONG
+
+@quoted: ; A ; in it is not a comment
+  STORE read_quote, X
+@quoted_put:
+  LDI M, line >> 8
+  LDR N, Y
+  STM X
+  ADI Y, 1
+  IFEQ Y, $F0, @long
+  ADI Z, 1
+  IFNZ Z, @quoted_next
+  CALL @page
+@quoted_next:
+  LOAD M, @next + 1
+  LDR N, Z
+  LDM X
+  IFLT X, ' ', @next
+  IFEQ X, '\\', @code
+  PSH X
+  LOAD N, read_quote
+  EOR X, N
+  IFEQ X, 0, @quote_end
+  POP X
+  GOTO @quoted_put
+@quote_end:
+  POP X
+  GOTO @put
+@code: ; The next character does not end it
+  LDI M, line >> 8
+  LDR N, Y
+  STM X
+  ADI Y, 1
+  ADI Z, 1
+  IFNZ Z, @code_next
+  CALL @page
+@code_next:
+  LOAD M, @next + 1
+  LDR N, Z
+  LDM X
+  IFLT X, ' ', @next
+  GOTO @quoted_put

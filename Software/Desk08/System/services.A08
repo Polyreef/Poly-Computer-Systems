@@ -1,0 +1,135 @@
+; Desk08 - What is around the drivers for the services: they hide the mouse pointer,
+; and positions are relative to the inside of the top window
+
+.MAC WITHOUT_POINTER routine
+  POINT routine
+  PSH M
+  PSH N
+  GOTO without_pointer
+.CAM
+
+; Black in the box becomes blue (X = $55) or grey ($AA), only for model 2
+tint_part:
+  LOAD Y, draw_n
+tint_bits:
+  LDI Z, 0 ; Patched
+@next:
+  SUI Y, 1
+  LOAD X, draw_page
+  LOAD N, draw_low
+  LDR M, X
+  LDR O, Y
+  LDM X
+  IOR X, Z
+  STM X
+  LDI O, 0
+  IFNZ Y, @next
+  RTS
+
+service_tint:
+  STORE tint_bits + 1, X
+  CALL box_origin
+  TEXT tint_part
+  POINT each_part
+  PSH M
+  PSH N ; Continues in without_pointer
+
+; Calls the routine on the stack with the same X, Y and Z
+without_pointer:
+  PSH X
+  PSH Y
+  PSH Z
+  CALL pointer_hide
+  POP Z
+  POP Y
+  POP X
+  POP N
+  POP M
+  JSR
+  GOTO pointer_show
+
+service_fill:
+  WITHOUT_POINTER @draw
+@draw:
+  PSH X
+  CALL box_origin
+  POP X
+  GOTO draw_fill
+
+service_frame:
+  CALL box_origin
+  WITHOUT_POINTER draw_frame
+
+service_invert:
+  CALL box_origin
+  WITHOUT_POINTER draw_invert
+
+; Draws the picture at Y:Z in the box: 1 = black, 0 = white
+service_picture:
+  STORE2 picture_from
+  CALL box_origin
+  WITHOUT_POINTER draw_picture
+
+service_text:
+  WITHOUT_POINTER draw_text
+
+service_char:
+  WITHOUT_POINTER draw_char
+
+service_number:
+  WITHOUT_POINTER draw_number
+
+service_cursor:
+  LOAD Z, origin_col
+  ADD X, Z
+  STORE text_col, X
+  STORE text_left, X
+  LOAD Z, origin_row
+  ADD Y, Z
+  STORE text_row, Y
+  RTS
+
+box_origin:
+  LOAD X, box_col
+  LOAD Y, origin_col
+  ADD X, Y
+  STORE box_col, X
+  LOAD X, box_row
+  LOAD Y, origin_row
+  ADD X, Y
+  STORE box_row, X
+  RTS
+
+set_menus:
+  STORE2 menu_texts
+  GOTO menu_bar
+
+; Y:Z = routine that draws on the desktop, or 0. The screen is drawn again.
+set_desktop:
+  STORE2 desktop_routine
+desktop_redraw:
+  CALL pointer_hide
+  BOX 0, MENU_HEIGHT, 40, 200 - MENU_HEIGHT
+  CALL window_box_repair
+  GOTO pointer_show
+
+; X = colour of the desktop and the titles (model 2), Y = pattern of the desktop
+; (model 1), Z = frames for a double click. The screen is drawn again.
+apply_settings:
+  STORE double_click, Z
+  STORE GPU_PAL4A, X ; Colour 0 is always black
+  SHL Y
+  POINT patterns
+  LDR O, Y
+  LDM X
+  ADI O, 1
+  LDM Y
+  LDI O, 0
+  STORE fills + FILL_DESKTOP * 2, X
+  STORE fills + FILL_DESKTOP * 2 + 1, Y
+  GOTO desktop_redraw
+
+service_top:
+  CALL window_top
+  LOAD2 window_address
+  RTS

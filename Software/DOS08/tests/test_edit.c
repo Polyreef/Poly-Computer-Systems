@@ -18,6 +18,7 @@
 | DESCRIPTION | DOS08 - test program of EDIT                                   |
 +-------------+---------------------------------------------------------------*/
 
+#include "addresses.h"
 #include "fs08.h"
 #include "p08.h"
 
@@ -25,7 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The names in the listing */
+/* Addresses in the programs */
 static struct {
   uint16_t buffer, cursor, length, gap, starts, get_key, get_key_end;
 } at;
@@ -200,7 +201,7 @@ static bool no_damage(void) {
 /* B is an empty disk */
 static void turn_on(P08_Model model, bool hard_drive) {
   static uint8_t rom[P08_AUTO_ROM_SIZE];
-  size_t size = load("auto.bin", rom, sizeof(rom));
+  size_t size = load("Release/AUTO.R08", rom, sizeof(rom));
   P08_init(&p08, model);
   P08_load_rom(&p08, rom, size);
   P08_insert_disk(&p08, 0, image, sizeof(image), false);
@@ -214,30 +215,6 @@ static void turn_on(P08_Model model, bool hard_drive) {
 }
 
 /*----------------------------------- Text -----------------------------------*/
-
-static uint16_t find(const char *listing, const char *name) {
-  char path[1024];
-  char line[1024];
-  unsigned address = 0;
-  snprintf(path, sizeof(path), "%s/%s", folder, listing);
-  FILE *file = fopen(path, "r");
-  while (file && fgets(line, sizeof(line), file)) {
-    unsigned number;
-    char found[256];
-    if (sscanf(line, "%4X : %255s", &number, found) == 2 &&
-        strcmp(found, name) == 0) {
-      address = number;
-    }
-  }
-  if (file) {
-    fclose(file);
-  }
-  if (!address) {
-    printf("%s is not in %s\n", name, path);
-    exit(1);
-  }
-  return address;
-}
 
 static uint8_t *ram(uint16_t addr) {
   return addr < 0xE000 ? &p08.main_ram[addr - 0x2000]
@@ -402,7 +379,7 @@ static bool on_disk(int drive, const char *path) {
   static uint8_t data[P08_DISK_SIZE];
   FS08 fs = disk(drive);
   FS08_Entry file;
-  if (FS08_find(&fs, path, &file) != FS08_OK || file.type != FS08_TEXT ||
+  if (FS08_find(&fs, path, &file) != FS08_OK || file.type != FS08_type(path) ||
       file.size != (uint32_t)text_length) {
     return false;
   }
@@ -423,14 +400,14 @@ static void make_text(int length) {
 }
 
 /* Changes the disk in drive B */
-static void put_file(const char *path, FS08_Type type) {
+static void put_file(const char *path) {
   FS08 fs = disk(1);
   memcpy(buffer, fs.data, P08_DISK_SIZE);
   FS08_open(&fs, buffer, P08_DISK_SIZE);
-  if (type == FS08_FOLDER) {
+  if (FS08_type(path) == FS08_FOLDER) {
     FS08_create_folder(&fs, path);
   } else {
-    FS08_write(&fs, path, type, (const uint8_t *)text, text_length);
+    FS08_write(&fs, path, (const uint8_t *)text, text_length);
   }
   P08_insert_disk(&p08, 1, buffer, P08_DISK_SIZE, false);
 }
@@ -495,12 +472,12 @@ static void test_typing(P08_Model model, int steps) {
   type("b:Typed text\n");
   frames(60);
   settle();
-  CHECK(bar(0, " Edit: b:Typed text") && bar(24, " Saved"));
-  CHECK(on_disk(1, "Typed text") && right_lines() && same_text());
+  CHECK(bar(0, " Edit: b:Typed text.T08") && bar(24, " Saved"));
+  CHECK(on_disk(1, "Typed text.T08") && right_lines() && same_text());
   insert('\n');
-  CHECK(bar(0, " Edit: b:Typed text *") && bar(24, KEYS));
+  CHECK(bar(0, " Edit: b:Typed text.T08 *") && bar(24, KEYS));
   press(SAVE);
-  CHECK(on_disk(1, "Typed text") && no_damage());
+  CHECK(on_disk(1, "Typed text.T08") && no_damage());
   LEAVES();
 }
 
@@ -560,9 +537,9 @@ static void test_files(P08_Model model) {
   static const int sizes[] = {0, 1, 511, 512, 513, 5000, 0x5FFF};
   for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
     make_text(sizes[i]);
-    put_file("Sizes", i % 2 ? FS08_TEXT : FS08_DATA);
-    edit("edit b:sizes");
-    CHECK(bar(0, " Edit: b:sizes") && same_text() && right_lines());
+    put_file(i % 2 ? "Sizes.T08" : "Sizes.B08");
+    edit(i % 2 ? "edit b:sizes" : "edit b:sizes.b08");
+    CHECK(bar(0, i % 2 ? " Edit: b:sizes.T08" : " Edit: b:sizes.b08") && same_text() && right_lines());
     insert('A');
     press(P08_KEY_END);
     text_cursor = word(at.cursor);
@@ -571,18 +548,17 @@ static void test_files(P08_Model model) {
                             : bar(24, " The text is too long."));
     CHECK(same_text() && right_lines());
     press(SAVE);
-    CHECK(bar(24, " Saved") && same_text() && on_disk(1, "sizes"));
-    CHECK(!exists(1, "Edit new file") && no_damage());
+    CHECK(bar(24, " Saved") && same_text() && on_disk(1, i % 2 ? "sizes.t08" : "sizes.b08"));
+    CHECK(!exists(1, "Edit new.W08") && no_damage());
     LEAVES();
   }
 
   /* These cannot be opened */
   make_text(TEXT_MAX);
-  put_file("Big", FS08_TEXT);
+  put_file("Big.T08");
   SHOWS("edit b:big", "This file is too big, the limit is 24K.");
-  put_file("Folder", FS08_FOLDER);
-  SHOWS("edit b:folder", "This is a folder.");
-  SHOWS("edit dos\\command", "This file is not a text.");
+  put_file("Folder");
+  SHOWS("edit dos\\command.e08", "This file is not a text.");
   SHOWS("edit nothing\\name", "There is no such folder.");
   SHOWS("edit c:name", "The disk cannot be used.");
   SHOWS("edit x:name", "There is no such drive.");
@@ -591,24 +567,24 @@ static void test_files(P08_Model model) {
   /* A new file, from another folder */
   RUN("b:");
   RUN("cd folder");
-  edit("edit \\folder\\Startup");
-  CHECK(bar(0, " Edit: \\folder\\Startup") && bar(24, " New file"));
+  edit("edit \\folder\\Startup.B08");
+  CHECK(bar(0, " Edit: \\folder\\Startup.B08") && bar(24, " New file"));
   text_length = text_cursor = 0;
   for (const char *c = "@echo It works"; *c; c++) {
     insert(*c);
   }
   press(SAVE);
-  CHECK(on_disk(1, "Folder/Startup"));
+  CHECK(on_disk(1, "Folder/Startup.B08"));
   LEAVES();
   SHOWS("startup", "It works");
 
   /* Save as: Enter without a name cancels it */
-  edit("edit startup");
+  edit("edit startup.b08");
   text_cursor = 0;
   insert('@');
   press(SAVE_AS);
   press('\n');
-  CHECK(bar(0, " Edit: startup *") && right_lines());
+  CHECK(bar(0, " Edit: startup.b08 *") && right_lines());
   press(SAVE_AS);
   type("\"wrong/\n");
   frames(60);
@@ -620,14 +596,14 @@ static void test_files(P08_Model model) {
   settle();
   CHECK(bar(24, " This file already exists. Replace it? (Y/N)"));
   press('n');
-  CHECK(bar(0, " Edit: startup *") && bar(24, KEYS));
-  CHECK(!on_disk(1, "Big") && right_lines());
+  CHECK(bar(0, " Edit: startup.b08 *") && bar(24, KEYS));
+  CHECK(!on_disk(1, "Big.T08") && right_lines());
   press(SAVE_AS);
   type("..\\big\n");
   frames(60);
   settle();
   press('y');
-  CHECK(bar(0, " Edit: ..\\big") && bar(24, " Saved") && on_disk(1, "Big"));
+  CHECK(bar(0, " Edit: ..\\big.T08") && bar(24, " Saved") && on_disk(1, "Big.T08"));
 
   LEAVES();
   CHECK(no_damage());
@@ -637,15 +613,15 @@ static void test_files(P08_Model model) {
 static void test_problems(P08_Model model) {
   turn_on(model, false);
   make_text(9000);
-  put_file("Text", FS08_TEXT);
-  put_file("Empty", FS08_FOLDER);
+  put_file("Text.T08");
+  put_file("Empty");
   edit("edit b:text");
   insert('A');
   press(SAVE_AS);
-  type("b:empty\n");
+  type("b:12345678901234567\n");
   frames(60);
   settle();
-  CHECK(bar(24, " This is a folder.") && exists(1, "Empty"));
+  CHECK(bar(24, " This name cannot be used.") && exists(1, "Empty"));
   static uint8_t kept[P08_DISK_SIZE];
   memcpy(kept, p08.drives[1].data, sizeof(kept));
   P08_eject_disk(&p08, 1);
@@ -659,12 +635,12 @@ static void test_problems(P08_Model model) {
   uint32_t space = FS08_free_space(&fs) - 9000;
   memcpy(buffer, fs.data, P08_DISK_SIZE);
   FS08_open(&fs, buffer, P08_DISK_SIZE);
-  CHECK(FS08_write(&fs, "Full", FS08_DATA, data, space) == FS08_OK);
+  CHECK(FS08_write(&fs, "Full.W08", data, space) == FS08_OK);
   P08_insert_disk(&p08, 1, buffer, P08_DISK_SIZE, false);
   press(SAVE);
-  CHECK(bar(24, " The disk is full.") && bar(0, " Edit: b:text *"));
-  CHECK(!on_disk(1, "Text") && exists(1, "Text") && same_text());
-  CHECK(!exists(1, "Edit new file") && no_damage());
+  CHECK(bar(24, " The disk is full.") && bar(0, " Edit: b:text.T08 *"));
+  CHECK(!on_disk(1, "Text.T08") && exists(1, "Text.T08") && same_text());
+  CHECK(!exists(1, "Edit new.W08") && no_damage());
 
   /* Esc asks first, and saving is still possible on another disk */
   press(P08_KEY_ESCAPE);
@@ -677,20 +653,20 @@ static void test_problems(P08_Model model) {
   P08_insert_disk(&p08, 1, kept, sizeof(kept), false);
   press(P08_KEY_ESCAPE);
   type("y");
-  CHECK(wait_prompt() && on_disk(1, "Text") && no_damage());
+  CHECK(wait_prompt() && on_disk(1, "Text.T08") && no_damage());
 
   /* The changes are not saved */
   edit("edit b:text");
   press('B');
   press(P08_KEY_ESCAPE);
   type("n");
-  CHECK(wait_prompt() && on_disk(1, "Text"));
+  CHECK(wait_prompt() && on_disk(1, "Text.T08"));
 }
 
 static void test_speed(P08_Model model) {
   turn_on(model, false);
   make_text(0x5FF0);
-  put_file("Long", FS08_TEXT);
+  put_file("Long.T08");
   edit("edit b:long");
   int worst = 0;
   for (int i = 0; i < 30; i++) {
@@ -709,11 +685,11 @@ static void test_speed(P08_Model model) {
 static void load_prompt_disk(void) {
   static const char text[] = "@FORMAT C: Hard drive\n@SYS C:\n@ECHO Ready\n";
   FS08 fs;
-  load("dos08.img", image, sizeof(image));
+  load("Release/Disks/DOS08.K08", image, sizeof(image));
   FS08_open(&fs, image, sizeof(image));
-  FS08_delete(&fs, "Startup");
-  FS08_delete(&fs, "Setup");
-  FS08_write(&fs, "Install", FS08_TEXT, (const uint8_t *)text,
+  FS08_delete(&fs, "Startup.B08");
+  FS08_delete(&fs, "Setup.E08");
+  FS08_write(&fs, "Install.B08", (const uint8_t *)text,
              sizeof(text) - 1);
 }
 
@@ -727,12 +703,12 @@ int main(int argc, char *argv[]) {
   srand(argc > 4 ? atoi(argv[4]) : 8);
   load_prompt_disk();
   at.buffer = 0x4000;
-  at.cursor = find("dos08_edit.lst", "cursor");
-  at.length = find("dos08_edit.lst", "length");
-  at.gap = find("dos08_edit.lst", "gap");
-  at.starts = find("dos08_edit.lst", "starts");
-  at.get_key = find("auto.lst", "text_get_key");
-  at.get_key_end = find("auto.lst", "text_read_line");
+  at.cursor = ADDRESS(dos08_edit, cursor);
+  at.length = ADDRESS(dos08_edit, length);
+  at.gap = ADDRESS(dos08_edit, gap);
+  at.starts = ADDRESS(dos08_edit, starts);
+  at.get_key = ADDRESS(auto, text_get_key);
+  at.get_key_end = ADDRESS(auto, text_read_line);
   if (atoi(argv[3]) == 1) {
     test_typing(model, 2500);
     test_speed(model);

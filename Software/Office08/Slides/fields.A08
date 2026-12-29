@@ -1,0 +1,162 @@
+; Slides - Fields
+
+; Y = number of lines on the current slide with its title
+field_count:
+  LOAD Y, cur_slide
+  LDI Z, SLIDE_LAYOUT
+  CALL store_read
+  GET Y, layout_fields, X
+  RTS
+
+layout_fields: .DEF 3, FIELDS, FIELDS, 1
+
+; Y:Z = place of field X in the memory
+field_at:
+  LDI Z, SLIDE_TITLE
+@next:
+  IFEQ X, 0, @end
+  ADI Z, FIELD
+  SUI X, 1
+  GOTO @next
+@end:
+  LOAD Y, cur_slide
+  RTS
+
+; text = field X
+load_field:
+  STORE field, X
+  CALL field_at
+  LDI X, 0
+@next:
+  STORE part, X
+  CALL store_next
+  PSH Y
+  LOAD Y, part
+  SET line_text, Y, X
+  POP Y
+  LOAD X, part
+  ADI X, 1
+  IFLT X, FIELD, @next
+  RTS
+
+; The field with the cursor = text
+store_text:
+  LOAD X, cur_field
+  CALL field_at
+  LDI X, 0
+@next:
+  STORE part, X
+  GET X, line_text, X
+  CALL store_put
+  LOAD X, part
+  ADI X, 1
+  IFLT X, FIELD, @next
+  RTS
+
+; Z = length of the field with the cursor, it is also in text
+length:
+  LOAD X, cur_field
+  CALL load_field
+  LDI Z, 0
+@next:
+  GET X, line_text, Z
+  IFEQ X, 0, @end
+  ADI Z, 1
+  GOTO @next
+@end:
+  RTS
+
+; Y = first row of field X
+field_row:
+  STORE field, X
+  LOAD Y, cur_slide
+  LDI Z, SLIDE_LAYOUT
+  CALL store_read
+  STORE layout, X
+  LOAD Y, field
+  IFEQ X, LAYOUT_TITLE, @title
+  LDI X, 5
+  IFEQ Y, 0, @end
+  LDI X, 11
+@next: ; 21 rows for each
+  ADI X, 21
+  SUI Y, 1
+  IFNZ Y, @next
+@end:
+  LDR Y, X
+  RTS
+@title:
+  GET X, title_rows, Y
+  GOTO @end
+
+title_rows: .DEF 48, 84, 106
+
+; type_col and type_bit = the end of text if it starts at the left side
+measure:
+  CALL text_style
+  CALL @left
+  LDI Z, 0
+@next:
+  GET X, line_text, Z
+  IFEQ X, 0, @end
+  PSH Z
+  CALL type_width
+  CALL type_move
+  POP Z
+  ADI Z, 1
+  GOTO @next
+@left:
+  LDI X, 0
+  STORE type_bit, X
+  STORE type_col, X
+  LOAD X, layout ; A list is after its points
+  IFEQ X, LAYOUT_LIST, @list
+@end:
+  RTS
+@list:
+  LOAD X, field
+  IFEQ X, 0, @end
+  PUT type_col, 3
+  RTS
+
+text_style:
+  LDI X, LARGE
+  LOAD Y, field
+  IFNZ Y, @store
+  LDI X, LARGE + BOLD
+@store:
+  STORE type_style, X
+  RTS
+
+; type_col and type_bit = where text starts, field and layout are known
+place_text:
+  CALL measure
+  LOAD X, layout
+  IFEQ X, LAYOUT_TITLE, @centre
+  IFEQ X, LAYOUT_PICTURE, @centre
+  LDI X, 0
+  STORE type_bit, X
+  STORE type_col, X
+  LOAD X, layout
+  IFEQ X, LAYOUT_LIST, @list
+  RTS
+@list:
+  LOAD X, field
+  IFEQ X, 0, @end
+  PUT type_col, 3
+@end:
+  RTS
+@centre: ; 152 - half of the width
+  LOAD X, type_col
+  SHL X
+  SHL X
+  LOAD Y, type_bit
+  SHR Y
+  ADD X, Y
+  LDI Y, LINE_BYTES * 4
+  SUB Y, X
+  LDI X, 0
+  STORE type_col, X
+  STORE type_bit, X
+  LDR X, Y
+  GOTO type_move

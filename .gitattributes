@@ -1,0 +1,4 @@
+# GitHub does not know these: assembly and texts of the P08
+*.A08 linguist-language=Assembly linguist-detectable
+*.[BHJLTV]08 text
+*.[CDEGIKMNOPRSUWXZ]08 binary

@@ -1,0 +1,128 @@
+; Commands: DEL, REN, TYPE
+
+command_del:
+  CALL need_path
+  IFNZ X, @end
+  CALL has_star
+  IFEQ X, 0, @sure
+  TEXT text_del_all
+  CALL ask
+  IFEQ X, 0, @end
+@sure:
+  CALL make_list
+  IFNZ X, error
+  PUT item, 0
+  STORE done, X
+@next:
+  LOAD X, item
+  CALL take_item
+  IFEQ X, TYPE_FOLDER, @skip
+  TEXT leaf
+  INT FILE_DELETE
+  IFNZ X, error
+  LOAD X, done
+  ADI X, 1
+  STM X
+@skip:
+  LOAD X, item
+  ADI X, 1
+  STM X
+  LOAD Y, count
+  POINT @next
+  JLR X, Y
+  LOAD X, done
+  IFNZ X, @end
+  TEXT text_use_rd
+  GOTO say_line
+@end:
+  RTS
+
+command_ren:
+  CALL need_path
+  IFNZ X, @end
+  CALL get_word
+  IFNZ X, @rename
+  TEXT text_missing
+  GOTO say_line
+@rename:
+  CALL is_current
+  IFNZ X, @current
+  TEXT argument
+  STORE2 FILE_NEW
+  TEXT leaf
+  INT FILE_RENAME
+  IFNZ X, error
+@end:
+  RTS
+@current:
+  TEXT text_current
+  GOTO say_line
+
+command_type:
+  CALL need_path
+  IFNZ X, @end
+  CALL open_leaf
+  IFNZ X, error
+  PUT rows, 0
+@part:
+  LOAD X, FILE_SIZE + 5 ; What is left, see file_left in file08.A08
+  STORE left, X
+  LOAD2 FILE_SIZE + 6
+  STORE2 left + 1
+  LDI X, BUFFER_SECTORS
+  CALL read_buffer
+  IFEQ X, FILE_END, new_line
+  IFNZ X, error
+  TEXT buffer
+  STORE2 entry
+@next:
+  LOAD X, left
+  LOAD Y, left + 1
+  IOR X, Y
+  LOAD Y, left + 2
+  IOR X, Y
+  IFEQ X, 0, new_line
+  LOAD2 entry
+  IFEQ Y, PROGRAM_END >> 8, @part
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  PSH X
+  CALL next_byte
+  STORE2 entry
+  LOAD X, left + 2 ; left -= 1
+  SUI X, 1
+  STM X
+  IFEQ X, $FF, @borrow
+@counted:
+  POP X
+  IFEQ X, '\n', @line
+  IFLT X, ' ', @dot
+  IFLT X, $7F, @print
+@dot:
+  LDI X, '.'
+@print:
+  INT PUT_CHAR
+  GOTO @next
+@line:
+  CALL new_line
+  CALL count_line
+  IFNZ X, @next
+@end:
+  RTS
+@borrow:
+  LOAD X, left + 1
+  SUI X, 1
+  STM X
+  IFEQ X, $FF, @borrow_high
+  GOTO @counted
+@borrow_high:
+  LOAD X, left
+  SUI X, 1
+  STM X
+  GOTO @counted
+
+text_use_rd:  .DEF "Use RD to delete a folder.", 0
+text_del_all: .DEF "Delete all of them?", 0
+
+left: .RES 3

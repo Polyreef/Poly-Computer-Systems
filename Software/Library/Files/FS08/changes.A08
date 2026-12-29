@@ -1,0 +1,175 @@
+; FS08 - Deleting and renaming, and the free space
+;
+; A part of file08.A08.
+
+; Deletes the file or the empty folder with the name at Y:Z
+file_delete:
+  FS_START
+  CALL fs_begin
+  CALL fs_no_dots
+  CALL fs_find_existing
+  LOAD X, file_entry + ENTRY_TYPE
+  IFEQ X, TYPE_FOLDER, @folder
+  GOTO @delete
+
+@folder:
+  CALL fs_save_place
+  LOAD2 file_entry + ENTRY_FIRST
+  CALL fs_open_place
+@entry: ; The first one is always ".."
+  CALL fs_next_entry
+  IFNZ X, @empty
+  CALL fs_point_entry
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @entry
+  FAIL FILE_NOT_EMPTY
+@empty:
+  CALL fs_return_to_place
+
+@delete:
+  CALL fs_point_entry
+  LDR M, Y
+  LDR N, Z
+  STM O
+  CALL fs_write_place
+
+  LOAD2 file_entry + ENTRY_FIRST
+@block:
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, fs_done ; An empty file
+  IFEQ Y, $FF, fs_done
+  STORE2 fs_temp
+  CALL fs_get
+  PSH Y
+  PSH Z
+  LDI Y, 0
+  LDI Z, 0
+  CALL fs_set
+  POP Z
+  POP Y
+  GOTO @block
+
+; Renames the file or folder with the name at Y:Z, file_new = address of the
+; new name
+file_rename:
+  FS_START
+  STORE2 fs_old
+  LOAD2 file_new
+  STORE2 fs_new
+  CALL fs_begin
+  CALL fs_no_dots
+  CALL fs_find
+  STORE fs_count, X ; 0 if the new name is used
+  CALL fs_save_place
+
+  LOAD2 fs_old
+  CALL fs_load_name
+  CALL fs_no_dots
+  PUT fs_has_free, 1 ; Keeps fs_saved
+  CALL fs_find_next
+  CALL fs_take_found
+  LOAD X, fs_count
+  IFNZ X, @unused
+
+  ; Only its own name can be used, to change the size of the letters
+  LDI Z, 0
+@same:
+  POINT fs_place
+  LDR O, Z
+  LDM X
+  POINT fs_saved
+  LDM Y
+  LDI O, 0
+  EOR X, Y
+  IFNZ X, fs_exists
+  ADI Z, 1
+  IFLT Z, 4, @same
+
+@unused:
+  LOAD2 fs_new
+  CALL fs_load_name
+  LOAD X, fs_type ; A folder stays a folder, and a file stays a file
+  LOAD Y, file_entry + ENTRY_TYPE
+  STORE file_entry + ENTRY_TYPE, X
+  IFEQ X, TYPE_FOLDER, @folder
+  IFEQ Y, TYPE_FOLDER, fs_bad_name
+  GOTO @type_ok
+@folder:
+  IFEQ Y, TYPE_FOLDER, @type_ok
+  GOTO fs_bad_name
+@type_ok:
+  KEEP file_entry, fs_name, NAME_BYTES
+  CALL fs_put_entry
+  GOTO fs_done
+
+fs_exists:
+  FAIL FILE_EXISTS
+
+; Y:Z = free space on the disk in K
+file_space:
+  FS_START
+  LOAD X, fs_drive
+  CALL fs_load_volume
+  LDI Y, 0
+  LDI Z, 0
+  STORE2 fs_count
+  STORE2 fs_temp
+@page:
+  LOAD X, fs_temp
+  CALL fs_load_page
+@block:
+  LOAD Z, fs_temp + 1
+  CALL fs_point_block
+  LDM X
+  ADI N, 1
+  LDM Y
+  IOR X, Y
+  IFNZ X, @used
+  LOAD2 fs_count
+  ADI Z, 1
+  STORE fs_count + 1, Z
+  IFNZ Z, @used
+  ADI Y, 1
+  STORE fs_count, Y
+@used:
+  LOAD2 fs_temp
+  LOAD X, fs_blocks + 1
+  POINT @not_last
+  JLR X, Z
+  JLR Z, X
+  LOAD X, fs_blocks
+  POINT @end
+  JER X, Y
+@not_last:
+  ADI Z, 1
+  STORE fs_temp + 1, Z
+  IFNZ Z, @block
+  ADI Y, 1
+  STORE fs_temp, Y
+  GOTO @page
+
+@end: ; Blocks -> sectors -> K
+  LOAD2 fs_count
+  LOAD X, fs_block_size
+@double:
+  IFLT X, 2, @half
+  CALL fs_shift
+  SHR X
+  GOTO @double
+@half:
+  LDR X, Y
+  SHR Y
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  SHR Z
+  IOR Z, X
+  LDI X, FILE_OK
+  RTS

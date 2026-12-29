@@ -1,0 +1,454 @@
+; Paint - Tools
+
+; Pencil, brush and eraser: lines between the positions of the mouse
+freehand:
+  IFEQ X, PENCIL, @start
+  PUT wide, 1
+@start:
+  LOAD X, start_x
+  STORE now_x, X
+  LOAD X, start_y
+  STORE now_y, X
+  PUT held, 1
+@draw:
+  LOAD X, shown_x
+  STORE line_x, X
+  LOAD X, shown_y
+  STORE line_y, X
+  LOAD X, now_x
+  STORE to_x, X
+  LOAD X, now_y
+  STORE to_y, X
+  CALL line
+  CALL take_mouse
+  CALL flush
+@wait:
+  LOAD X, held
+  IFEQ X, 0, @end
+  CALL read_mouse
+  CALL mouse_moved
+  IFNZ X, @draw
+  GOTO @wait
+@end:
+  PUT wide, 0
+  GOTO loop
+
+; Line, box and circle: a dotted one follows the mouse until the button is
+; released. It inverts the pixels, so drawing it again removes it.
+shape:
+  LDI X, 1
+  STORE xor_mode, X
+  STORE dotted, X
+  CALL draw_shape
+@next:
+  CALL flush
+@wait:
+  CALL read_mouse
+  CALL mouse_moved
+  IFNZ X, @moved
+  LOAD X, held
+  IFNZ X, @wait
+  CALL draw_shape
+  LDI X, 0
+  STORE xor_mode, X
+  STORE dotted, X
+  CALL draw_shape
+  CALL flush
+  GOTO loop
+@moved:
+  CALL draw_shape
+  CALL take_mouse
+  CALL draw_shape
+  GOTO @next
+
+; From start_x, start_y to shown_x, shown_y
+draw_shape:
+  LOAD X, tool
+  IFEQ X, CIRCLE, circle
+  IFEQ X, LINE, @line
+  IFEQ X, FRAME, @frame
+  LOAD X, dotted
+  IFEQ X, 0, filled_box
+@frame:
+  CALL @top
+  LOAD X, shown_x
+  STORE line_x, X
+  LOAD X, start_y
+  STORE line_y, X
+  CALL @to_shown
+  LOAD X, start_x
+  STORE line_x, X
+  LOAD X, shown_y
+  STORE line_y, X
+  CALL @to_shown
+  CALL @from_start
+  LOAD X, start_x
+  STORE to_x, X
+  LOAD X, shown_y
+  STORE to_y, X
+  GOTO line
+@top:
+  CALL @from_start
+  LOAD X, shown_x
+  STORE to_x, X
+  LOAD X, start_y
+  STORE to_y, X
+  GOTO line
+@line:
+  CALL @from_start
+@to_shown:
+  LOAD X, shown_x
+  STORE to_x, X
+  LOAD X, shown_y
+  STORE to_y, X
+  GOTO line
+@from_start:
+  LOAD X, start_x
+  STORE line_x, X
+  LOAD X, start_y
+  STORE line_y, X
+  RTS
+
+; X = distance of X and Y
+distance:
+  POINT @less
+  JLR X, Y
+  SUB X, Y
+  RTS
+@less:
+  SUB Y, X
+  LDR X, Y
+  RTS
+
+; A line from line_x, line_y to to_x, to_y. One step is one pixel in the longer
+; direction.
+line:
+  LOAD X, line_x
+  LOAD Y, to_x
+  PUT_STEP step_x
+  CALL distance
+  STORE minor, X
+  LOAD X, line_y
+  LOAD Y, to_y
+  PUT_STEP step_y
+  CALL distance
+  LOAD Y, minor
+  STORE steep, O
+  POINT @flat
+  JLR X, Y
+  STORE major, X
+  PUT steep, 1
+  GOTO @start
+@flat:
+  STORE minor, X
+  STORE major, Y
+@start:
+  LOAD X, major
+  STORE steps, X
+  SHR X
+  STORE line_error, X
+@next:
+  CALL spot
+  LOAD X, steps
+  IFNZ X, @step
+  RTS
+@step:
+  SUI X, 1
+  STORE steps, X
+  LOAD X, line_error
+  LOAD Y, minor
+  ADD X, Y
+  POINT @both
+  JLR X, Y ; More than 255
+  LOAD Y, major
+  POINT @one
+  JLR X, Y
+@both:
+  LOAD Y, major
+  SUB X, Y
+  STORE line_error, X
+  CALL @move_x
+  CALL @move_y
+  GOTO @next
+@one:
+  STORE line_error, X
+  LOAD X, steep
+  IFNZ X, @one_y
+  CALL @move_x
+  GOTO @next
+@one_y:
+  CALL @move_y
+  GOTO @next
+@move_x:
+  LOAD X, step_x
+  LOAD Y, line_x
+  ADD Y, X
+  STM Y
+  RTS
+@move_y:
+  LOAD X, step_y
+  LOAD Y, line_y
+  ADD Y, X
+  STM Y
+  RTS
+
+; Draws at line_x, line_y: every 4th pixel, the pixel, or the brush
+spot:
+  LOAD X, dotted
+  IFEQ X, 0, @all
+  LOAD X, steps
+  LDI Y, 3
+  AND X, Y
+  IFEQ X, 0, @pixel
+  RTS
+@all:
+  LOAD X, wide
+  IFNZ X, brush
+@pixel:
+  LOAD Z, line_x
+  LOAD Y, line_y
+
+; Pixel Z in row Y
+plot:
+  LDI X, 7
+  AND X, Z
+  POINT pixel_bits
+  LDR O, X
+  LDM X
+  LDI O, 0
+  SHR Z
+  SHR Z
+  SHR Z
+  GOTO put
+
+; 4x4 pixels, the position is the second one in both directions
+brush:
+  LOAD X, line_x
+  IFEQ X, 0, @left
+  SUI X, 1
+@left:
+  LDI Y, 7
+  AND Y, X
+  SHR X
+  SHR X
+  SHR X
+  STORE brush_col, X
+  POINT brush_bits_1
+  LDR O, Y
+  LDM X
+  LDI O, 0
+  STORE brush_1, X
+  POINT brush_bits_2
+  LDR O, Y
+  LDM X
+  LDI O, 0
+  STORE brush_2, X
+  LOAD Y, line_y
+  SUI Y, 1
+  LDI X, 4
+@row:
+  STORE brush_left, X
+  STORE brush_row, Y
+  IFLT Y, ROWS, @inside
+  GOTO @next ; Above or below the picture
+@inside:
+  LOAD X, brush_1
+  LOAD Z, brush_col
+  CALL put
+  LOAD X, brush_2
+  IFEQ X, 0, @next
+  LOAD Z, brush_col
+  ADI Z, 1
+  LOAD Y, brush_row
+  IFLT Z, COLUMNS, @second
+  GOTO @next
+@second:
+  CALL put
+@next:
+  LOAD Y, brush_row
+  ADI Y, 1
+  LOAD X, brush_left
+  SUI X, 1
+  IFNZ X, @row
+  RTS
+
+filled_box:
+  LOAD X, start_x
+  LOAD Y, shown_x
+  POINT @x
+  JLR X, Y
+  LSR X, Y
+@x:
+  STORE box_left, X
+  STORE box_right, Y
+  LOAD X, start_y
+  LOAD Y, shown_y
+  POINT @y
+  JLR X, Y
+  LSR X, Y
+@y:
+  STORE box_y, X
+  STORE box_last, Y
+
+  ; The bits in the first and the last column
+  LOAD X, box_left
+  LDI Y, 7
+  AND Y, X
+  SHR X
+  SHR X
+  SHR X
+  STORE box_left, X
+  POINT left_bits
+  LDR O, Y
+  LDM X
+  LDI O, 0
+  STORE box_first_bits, X
+  LOAD X, box_right
+  LDI Y, 7
+  AND Y, X
+  SHR X
+  SHR X
+  SHR X
+  STORE box_right, X
+  POINT right_bits
+  LDR O, Y
+  LDM X
+  LDI O, 0
+  STORE box_last_bits, X
+@row:
+  LOAD Z, box_left
+  LOAD X, box_first_bits
+@column:
+  STORE box_x, Z
+  LOAD Y, box_right
+  POINT @not_last
+  JLR Z, Y
+  LOAD Y, box_last_bits
+  AND X, Y
+@not_last:
+  LOAD Y, box_y
+  CALL put
+  LOAD Z, box_x
+  LOAD Y, box_right
+  POINT @row_end
+  JER Z, Y
+  ADI Z, 1
+  LDI X, $FF
+  GOTO @column
+@row_end:
+  LOAD X, box_y
+  LOAD Y, box_last
+  POINT @end
+  JER X, Y
+  ADI X, 1
+  STORE box_y, X
+  GOTO @row
+@end:
+  RTS
+
+; The centre is start_x, start_y. The radius is the larger distance.
+circle:
+  LOAD X, start_x
+  LOAD Y, shown_x
+  CALL distance
+  STORE circle_x, X
+  LOAD X, start_y
+  LOAD Y, shown_y
+  CALL distance
+  LOAD Y, circle_x
+  POINT @radius
+  JLR X, Y
+  STORE circle_x, X
+@radius:
+  LOAD X, circle_x
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  STORE line_error, X
+  PUT circle_y, 0
+@next: ; An eighth of the circle, until the two are the same
+  LOAD X, dotted
+  IFEQ X, 0, @draw
+  LOAD X, circle_y
+  LDI Y, 3
+  AND X, Y
+  IFNZ X, @step
+@draw:
+  LOAD X, circle_x
+  LOAD Y, circle_y
+  CALL circle_points
+  LOAD X, circle_y
+  LOAD Y, circle_x
+  POINT @step ; The same points
+  JER X, Y
+  CALL circle_points
+@step:
+  LOAD Y, circle_y
+  ADI Y, 1
+  STM Y
+  LOAD X, line_error
+  ADD X, Y
+  LOAD Z, circle_x
+  POINT @closer
+  JLR X, Y ; More than 255
+  POINT @same
+  JLR X, Z
+@closer:
+  IFEQ Z, 0, @end ; The radius is 0
+  SUB X, Z
+  STORE line_error, X
+  SUI Z, 1
+  STORE circle_x, Z
+  GOTO @check
+@same:
+  STORE line_error, X
+@check:
+  LOAD X, circle_x
+  LOAD Y, circle_y
+  POINT @end
+  JLR X, Y
+  GOTO @next
+@end:
+  RTS
+
+; 4 points: X from the centre horizontally, Y vertically, both directions. The
+; same point is not drawn twice, because it could be inverted.
+circle_points:
+  STORE point_x, X
+  STORE point_y, Y
+  LOAD Z, start_y
+  ADD Z, Y
+  POINT @above
+  JLR Z, Y
+  CALL @row
+@above:
+  LOAD Y, point_y
+  IFEQ Y, 0, @end
+  LOAD Z, start_y
+  POINT @end
+  JLR Z, Y
+  SUB Z, Y
+@row:
+  IFLT Z, ROWS, @visible
+  RTS
+@visible:
+  STORE point_row, Z
+  LOAD Y, point_x
+  LOAD Z, start_x
+  ADD Z, Y
+  POINT @left
+  JLR Z, Y
+  LOAD Y, point_row
+  CALL plot
+@left:
+  LOAD Y, point_x
+  IFEQ Y, 0, @end
+  LOAD Z, start_x
+  POINT @end
+  JLR Z, Y
+  SUB Z, Y
+  LOAD Y, point_row
+  GOTO plot
+@end:
+  RTS

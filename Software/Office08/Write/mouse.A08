@@ -1,0 +1,112 @@
+; Write - Mouse
+
+click: ; Column Y, row Z
+  IFLT Z, TEXT_TOP - 2, bar_click
+  LOAD X, KEY_MODS
+  LDI Y, 1
+  AND X, Y
+  STORE shift, X
+  CALL mouse_place
+  LOAD X, shift
+  IFNZ X, moved
+  CALL moved_by_mouse
+  COPY2 marked, cursor
+
+@drag: ; Selects until the button is released
+  LOAD X, mouse_buttons
+  LDI Y, BUTTON_LEFT
+  AND X, Y
+  IFEQ X, 0, @released
+  LDI X, $80
+  SIR X
+  LOAD2 mouse_x
+  STORE2 click_x
+  LOAD Z, mouse_row
+  LDI X, 0
+  SIR X
+  SUI Z, 24 ; The inside of the window
+  IFLT Z, TEXT_TOP, @drag
+  IFLT Z, TEXT_BOTTOM, @inside
+  GOTO @drag
+@inside:
+  CALL mouse_place
+  STOREW target
+  LOAD X, cursor
+  EOR X, Y
+  IFNZ X, @moved
+  LOAD X, cursor + 1
+  EOR X, Z
+  IFEQ X, 0, @drag
+@moved:
+  PUT selecting, 1
+  STORE between, X
+  CALL cursor_line
+  STORE last_line, X
+  LOADW target
+  CALL go_to
+  CALL skip_style
+  CALL draw_between
+  GOTO @drag
+@released:
+  CALL draw_bar
+  GOTO loop
+
+; Like moved, but for the drag
+moved_by_mouse:
+  STOREW target
+  CALL cursor_line
+  STORE last_line, X
+  COPY between, selecting
+  PUT selecting, 0
+  LOADW target
+  CALL go_to
+  CALL skip_style
+  LOAD X, between
+  IFNZ X, draw_lines
+  GOTO draw_between
+
+; Y:Z = place in the text at click_x and row Z
+mouse_place:
+  LDI X, 0
+@find:
+  ADI X, 1
+  LOAD Y, line_count
+  IFLESS X, Y, @compare
+  GOTO @found
+@compare:
+  GET Y, line_y, X
+  IFLESS Z, Y, @found
+  GOTO @find
+@found:
+  SUI X, 1
+  PSH X
+  LOAD2 click_x ; Pixels -> byte and bit
+  LDI X, 7
+  AND X, Z
+  STORE wanted_bit, X
+  SHR Z
+  SHR Z
+  SHR Z
+  IFEQ Y, 0, @left
+  ADI Z, 32
+@left:
+  IFEQ Z, 0, @edge
+  SUI Z, 1
+@edge:
+  STORE wanted_col, Z
+  POP X
+  GOTO find_x
+
+bar_click:
+  LDI X, 0
+@next:
+  GET Z, bar_ends, X
+  IFLESS Y, Z, @found
+  ADI X, 1
+  IFLT X, BUTTONS, @next
+  GOTO loop
+@found:
+  LDR Y, X
+  GET X, bar_codes, Y
+  IFLT Y, 2, change_letters
+  GOTO change_paragraphs
