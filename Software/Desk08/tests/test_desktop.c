@@ -729,7 +729,7 @@ int main(int argc, char *argv[]) {
   P08_Model model = atoi(argv[2]);
   int part = argc > 3 ? atoi(argv[3]) : 0;
   srand(argc > 4 ? atoi(argv[4]) : 8);
-  load("desk08.img", image, sizeof(image));
+  load("desk08_desktop.img", image, sizeof(image));
   at.wait_event = find("desk08_kernel.lst", "wait_event");
   at.wait_end = find("desk08_kernel.lst", "window_hit");
   at.pointer_busy = find("desk08_kernel.lst", "pointer_busy");

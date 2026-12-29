@@ -45,7 +45,14 @@ kernel_start:
   PUT GPU_CTRL, 1
   STORE MOUSE_CTRL, X
   INTERRUPTS_ON
-  GOTO desktop
+
+  ; The installation disk has another first program. System is still selected.
+  TEXT name_setup
+  INT FILE_OPEN
+  IFNZ X, desktop
+  GOTO program_load
+
+name_setup: .DEF "Setup", 0
 
 ;----------------------------------- Drawing ----------------------------------
 

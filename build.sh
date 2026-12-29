@@ -27,11 +27,11 @@ for file in Software/Examples/*.asm; do
   truncate -s 368640 "$name.img"
 done
 
-# The disk of Desk08
+# The disk of Desk08, it starts with the installation
 for name in boot kernel; do
   build/polyasm Software/Desk08/$name.asm -o build/P08/desk08_$name.bin -l build/P08/desk08_$name.lst
 done
-for name in desktop demo; do
+for name in desktop setup demo; do
   build/polyasm Software/Apps/$name.asm -o build/P08/$name.bin -l build/P08/$name.lst
 done
 disk=build/P08/desk08.img
@@ -41,6 +41,7 @@ build/polydisk boot $disk build/P08/desk08_boot.bin
 build/polydisk folder $disk System
 build/polydisk put $disk build/P08/desk08_kernel.bin System/Kernel
 build/polydisk put $disk build/P08/desktop.bin System/Desktop
+build/polydisk put $disk build/P08/setup.bin System/Setup
 build/polydisk folder $disk Programs
 build/polydisk put $disk build/P08/demo.bin Programs/Demo
 

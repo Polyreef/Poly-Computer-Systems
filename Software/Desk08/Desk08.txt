@@ -4,13 +4,34 @@ Desk08 - The graphical system of the Poly P08
     a time. It works on both models: in black and white on model 1, and with
     4 colours on model 2. Programs are the same for both.
 
-    It is not finished yet: there is no installer, and the only program for it
-    is a demo, Programs/Demo on the disk.
+    It is not finished yet: the only program for it is a demo, Programs/Demo
+    on the disk.
 
 Trying it:
 
     ./build.sh
     build/P08/polyp08 --model 2 build/P08/desk08.img
+
+Installing it on the hard drive:
+
+    The disk starts with Setup. "Try it first" opens the desktop without
+    changing anything, and System/Setup starts Setup from there again.
+
+    If the hard drive already has files, Setup can keep them: it only replaces
+    the files that are also on the disk. To get a newer version, install it
+    the same way. Otherwise the hard drive is formatted, and everything on it
+    is deleted.
+
+    At the end, Setup can make the hard drive the first drive, then the
+    computer starts from it even if there is a disk in drive A. This can be
+    changed in the setup screen of AUTO (F1).
+
+    Every file is copied with another name first, and the boot sectors are
+    written last. If the power goes out, the other files on the hard drive are
+    safe, and Setup can be started again. A few K of the space can be lost.
+
+    Setup copies the files in the main folder of its disk, and the files in
+    the folders there, but not the folders in those.
 
 Using it:
 
@@ -79,10 +100,12 @@ Files:
     | font.asm    | Characters                                               |
     | start.asm   | Runs only once, menus use its memory after that          |
     | desktop.asm | In Software/Apps: the desktop, a program like the others |
+    | setup.asm   | In Software/Apps: the installation                       |
     +-------------+----------------------------------------------------------+
 
     On the disk, the system is System/Kernel, and the program that starts
-    first is System/Desktop. It is started again when a program ends.
+    first is System/Desktop. It is started again when a program ends. If there
+    is a System/Setup, that is started first, but only once.
 
 Memory:
 

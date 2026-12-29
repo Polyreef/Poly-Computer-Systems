@@ -52,15 +52,15 @@ So far, it runs a BIOS with a setup screen, tests its own memory, starts program
 
 | Working | Planned |
 | ------- | ------- |
-| C080 processor | Desk08: installer, apps, games |
+| C080 processor | Desk08: apps and games |
 | G020 (monochrome) and G160 (colour) graphics | Sound chip |
 | FS08 file system | |
 | P08 emulator: two models, floppy drives, hard drive, mouse, setup memory | |
 | PolyASM assembler, PolyDisk for disk images | |
 | AUTO (the BIOS) and the Common08 library | |
-| Desk08: windows, menus, desktop with a file manager | |
+| Desk08: windows, menus, desktop with a file manager, installation | |
 
-Desk08, the graphical operating system, is in progress: it has windows, menus and a desktop that can start programs and copy, rename or delete files. It will be installed on the hard drive, and it will have apps and games.
+Desk08, the graphical operating system, is in progress: it has windows, menus and a desktop that can start programs and copy, rename or delete files. It can be installed on the hard drive, and it will have apps and games.
 
 ![Desk08 on both models](Images/desk08.png)
 

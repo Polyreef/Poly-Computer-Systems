@@ -45,8 +45,10 @@ run() {
 MACHINE="$P08/src/p08.c $C080/src/c080.c $G020/src/g020.c $G160/src/g160.c -I $P08/src -I $C080/src -I $G020/src -I $G160/src"
 build/polyasm Software/Common08/tests/test_file.asm -o build/tests/test_file.bin > /dev/null
 
-# This disk starts the demo instead of the desktop
-cp build/P08/desk08.img build/P08/desk08_demo.img
+# Disks without the installation: one starts the desktop, the other the demo
+cp build/P08/desk08.img build/P08/desk08_desktop.img
+build/polydisk delete build/P08/desk08_desktop.img System/Setup
+cp build/P08/desk08_desktop.img build/P08/desk08_demo.img
 build/polydisk delete build/P08/desk08_demo.img System/Desktop
 build/polydisk put build/P08/desk08_demo.img build/P08/demo.bin System/Desktop
 
@@ -56,6 +58,9 @@ for model in 1 2; do
   run test_desk08_$model "Software/Desk08/tests/test_desk08.c $MACHINE" "build/P08 $model"
   for part in 1 2 3; do
     run test_desktop_${model}_$part "Software/Desk08/tests/test_desktop.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build/P08 $model $part"
+  done
+  for part in 1 2 3; do
+    run test_setup_${model}_$part "Software/Desk08/tests/test_setup.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build/P08 $model $part"
   done
 done
 run test_auto "$P08/tests/test_auto.c $MACHINE" build/P08
