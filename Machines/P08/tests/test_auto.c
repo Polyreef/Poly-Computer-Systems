@@ -510,7 +510,7 @@ static void test_fault(void) {
 
 static bool expected[200][320];
 
-/* The same line as in paint.asm: diagonal first, then straight */
+/* The same line as in mouse.asm: diagonal first, then straight */
 static void draw_line(int x, int y, int to_x, int to_y, bool lit) {
   expected[y][x] = lit;
   while (x != to_x || y != to_y) {
@@ -542,7 +542,7 @@ static int wrong_pixels(int mouse_x, int mouse_y) {
 
 static void test_paint(P08_Model model) {
   turn_on(model);
-  insert_hard("paint.img");
+  insert_hard("mouse.img");
   wait_for("Starting from drive C");
   frames(90);
   memset(expected, 0, sizeof(expected));

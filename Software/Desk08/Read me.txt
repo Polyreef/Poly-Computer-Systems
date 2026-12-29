@@ -7,6 +7,7 @@ On the desktop, click on a drive to open it. Double click on a folder or a file 
 These are in the folder Programs:
 
 Editor    Writes texts
+Paint     Draws pictures. Click on a tool and a pattern on the left side. U is undo.
 Settings  Changes the colours
 Snake     A game: eat the apples, but do not hit the wall or yourself. Use the arrows, space is a pause.
 Demo      Shows what a window can have

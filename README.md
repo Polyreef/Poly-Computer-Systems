@@ -63,13 +63,15 @@ So far, it runs a BIOS with a setup screen and a graphical operating system with
 | PolyASM assembler, PolyDisk for disk images | |
 | AUTO (the BIOS) and the Common08 library | |
 | Desk08: windows, menus, desktop with a file manager, installation | |
-| Text editor, settings and a Snake game for Desk08 | |
+| Text editor, paint program, settings and a Snake game for Desk08 | |
 
 Desk08 is the graphical operating system. It has windows, menus and a desktop that can start programs and copy, rename or delete files, and it can be installed on the hard drive. There is a [guide](Software/Desk08/Guide.txt) to writing programs for it.
 
 ![Desk08 on both models](Images/desk08.png)
 
 ![The text editor and the Snake game](Images/apps.png)
+
+![The paint program on both models](Images/paint.png)
 
 This was a personal project, and now AI is finishing it, so successors such as a C160 processor or a Poly P16 are unlikely.
 

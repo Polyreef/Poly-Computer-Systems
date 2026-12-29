@@ -4,8 +4,9 @@ Desk08 - The graphical system of the Poly P08
     a time. It works on both models: in black and white on model 1, and with
     4 colours on model 2. Programs are the same for both.
 
-    These programs are on the disk, in Programs: Editor, Settings, Snake, and
-    Demo, which shows what a window can have. Guide.txt is about writing more.
+    These programs are on the disk, in Programs: Editor, Paint, Settings,
+    Snake, and Demo, which shows what a window can have. Guide.txt is about
+    writing more.
 
 Trying it:
 
@@ -60,7 +61,7 @@ Using it:
 The desktop:
 
     A click on a drive opens its window. In the window, a click selects a file
-    and a double click opens it: a folder, a program, or a text in the Editor.
+    and a double click opens it: a folder, a program, a text or a picture.
     The arrows on the right side scroll 10 files. ".." is the folder above.
 
     +-------------------+----------------------------------------------------+
@@ -97,6 +98,19 @@ Editor:
 
     Save writes the text with another name first ("Editor new file"), so the
     old one is not lost if the disk is full.
+
+Paint:
+
+    Draws black and white pictures of 256x160 pixels, they are the same on
+    both models. A tool or a pattern is selected with a click, or a tool with
+    the keys 1 - 8. Every tool draws with the pattern, except the eraser.
+
+    A line, a box or a circle starts where the button is pressed, a dotted one
+    follows the mouse until it is released. Fill changes the area that has the
+    same colour, an empty picture takes 3 seconds.
+
+    Undo (U or Backspace) takes back the last change, the second one brings it
+    back. The files work the same way as in the Editor.
 
 Settings:
 
@@ -138,6 +152,7 @@ Files:
     | start.asm   | Runs only once, menus use its memory after that          |
     | desktop.asm | In Software/Apps: the desktop, a program like the others |
     | setup.asm   | In Software/Apps: the installation                       |
+    | files.asm   | In Software/Apps: the File menu of the Editor and Paint  |
     | document.asm| In Software/Apps: selects the folder that is open on the |
     |             | desktop, for the programs that use files                 |
     +-------------+----------------------------------------------------------+
@@ -149,7 +164,7 @@ Files:
 Memory:
 
     +-------------+----------------------------------------------------------+
-    | 2000 - 4AFF | The system                                               |
+    | 2000 - 4AFF | The system, 123 bytes before the font (4780) are free    |
     | 4B00 - 51FF | Model 1: what is under an open menu                      |
     | 5200 - 9FFF | Program, 19.5K                                          |
     | A000 - BFFF | Model 2: bank 0 is the coloured font, bank 1 is for the  |
@@ -204,6 +219,19 @@ Positions:
     Horizontally everything is in columns of 8 pixels (0 - 39), vertically in
     pixels (0 - 199). The menu bar is 12 pixels high. In a window, 0, 0 is
     the first position under the title.
+
+    For drawing with the mouse, mouse_x and click_x are pixels on the screen
+    (0 - 319, 2 bytes): the mouse now, and the place of the last EVENT_CLICK.
+    mouse_row is the pixel row, mouse_buttons has BUTTON_LEFT. An interrupt
+    can change them, so turn it off while reading more than 1 byte:
+
+      LDI X, $80
+      SIR X
+      LOAD2 mouse_x
+      LOAD X, mouse_row
+      PSH X
+      LDI X, 0
+      SIR X
 
 Services:
 

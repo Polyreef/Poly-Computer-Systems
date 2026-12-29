@@ -54,6 +54,7 @@ mouse_handler:
   IFEQ X, 0, @done
   LOAD Y, MOUSE_X_H
   LOAD Z, MOUSE_X_L
+  STORE2 click_x
   CALL mouse_column
   STORE click_col, Z
   STORE mouse_col, Z

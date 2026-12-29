@@ -12,6 +12,8 @@
 buffer   = $7000 ; Until APP_END
 TEXT_MAX = APP_END - buffer
 
+DOCUMENT_TYPE = TYPE_TEXT
+
 COLUMNS    = 37
 ROWS       = 18
 ROW_HEIGHT = 9
@@ -73,92 +75,14 @@ NO_LINE = $FF ; High byte of the start of a line that does not exist
 
 .ORG APP_START
 
-  CALL new_text
-  TEXT document
-  CALL set_name
-  LOAD X, name
-  IFEQ X, 0, @open
-  CALL load ; If it cannot be read, a new text with this name
-@open:
-  TEXT menus
-  INT SET_MENUS
-  TEXT window
-  INT WINDOW_OPEN
-  LOAD X, message
-  IFEQ X, 0, loop
-  CALL show_message
+  CALL start_files
 
 loop:
   INT WAIT_EVENT
   IFEQ X, EVENT_KEY, key
-  IFEQ X, EVENT_MENU, menu
+  IFEQ X, EVENT_MENU, file_menu
   IFEQ X, EVENT_CLICK, click
   IFEQ X, EVENT_CLOSE, quit
-  GOTO loop
-
-quit:
-  CALL can_discard
-  IFEQ X, 0, loop
-  RTS
-
-menu:
-  IFEQ Z, 0, @new
-  IFEQ Z, 1, @open
-  IFEQ Z, 2, @save
-  IFEQ Z, 3, @save_as
-  GOTO quit
-@new:
-  CALL can_discard
-  IFEQ X, 0, loop
-  CALL new_text
-  TEXT no_name
-  CALL set_name
-  GOTO redraw
-@open:
-  CALL can_discard
-  IFEQ X, 0, loop
-  CALL name_to_input
-  TEXT text_open
-  INT INPUT
-  IFEQ X, 0, loop
-  CALL new_text
-  TEXT input_text
-  CALL set_name
-  CALL load
-  LOAD X, message
-  IFEQ X, 0, redraw
-  PSH X
-  CALL new_text ; Nothing of it is left
-  TEXT no_name
-  CALL set_name
-  TEXT window
-  INT WINDOW_REDRAW
-  POP X
-  STORE message, X
-  CALL show_message
-  GOTO loop
-@save:
-  LOAD X, name
-  IFEQ X, 0, @save_as
-  CALL save
-  GOTO @saved
-@save_as:
-  CALL name_to_input
-  TEXT text_save_as
-  INT INPUT
-  IFEQ X, 0, loop
-  CALL name_is_free
-  IFEQ X, 0, loop
-  CALL save_as
-@saved:
-  LOAD X, message
-  IFEQ X, 0, redraw
-  CALL show_message
-  GOTO loop
-
-redraw:
-  TEXT window
-  INT WINDOW_REDRAW
   GOTO loop
 
 ;------------------------------------ Keys ------------------------------------
@@ -920,7 +844,7 @@ draw_line:
 
 ;------------------------------------ Files -----------------------------------
 
-new_text:
+new_file:
   LDI X, 0
   STORE cursor, X
   STORE cursor + 1, X
@@ -929,98 +853,12 @@ new_text:
   STORE starts, X
   STORE starts + 1, X
   STORE wanted, X
-  STORE modified, X
   STORE cursor_shown, X
-  STORE message, X
   PUT gap, TEXT_MAX >> 8
   PUT gap + 1, TEXT_MAX & $FF
   RTS
 
-; X is not 0 if the text is saved, or it can be lost
-can_discard:
-  LOAD X, modified
-  IFNZ X, @ask
-  LDI X, 1
-  RTS
-@ask:
-  TEXT text_discard
-  LDI X, 1
-  INT ASK
-  RTS
-
-; The name of the text = Y:Z, it is also the title
-set_name:
-  STORE2 from
-  LDI Z, 0
-@next:
-  LOAD X, from
-  LOAD Y, from + 1
-  LDR M, X
-  LDR N, Y
-  LDR O, Z
-  LDM X
-  POINT name
-  STM X
-  LDI O, 0
-  ADI Z, 1
-  IFLT Z, NAME_BYTES, @next
-  LOAD X, name
-  IFEQ X, 0, @no_name
-  PUT window + WINDOW_TITLE, name >> 8
-  PUT window + WINDOW_TITLE + 1, name & $FF
-  RTS
-@no_name:
-  PUT window + WINDOW_TITLE, text_new >> 8
-  PUT window + WINDOW_TITLE + 1, text_new & $FF
-  RTS
-
-name_to_input:
-  LDI Z, 0
-@next:
-  POINT name
-  LDR O, Z
-  LDM X
-  POINT input_text
-  STM X
-  LDI O, 0
-  ADI Z, 1
-  IFLT Z, NAME_BYTES, @next
-  RTS
-
-show_message:
-  LOAD Y, message
-  LOAD Z, message + 1
-  LDI X, 0
-  STORE message, X
-  INT ASK
-  RTS
-
-; The message for the error X
-set_message:
-  TEXT message_error
-  IFEQ X, FILE_NOT_FOUND, @not_found
-  IFEQ X, FILE_FULL, @full
-  IFEQ X, FILE_BAD_NAME, @bad_name
-  GOTO @set
-@not_found:
-  TEXT message_not_found
-  GOTO @set
-@full:
-  TEXT message_full
-  GOTO @set
-@bad_name:
-  TEXT message_bad_name
-@set:
-  STORE2 message
-  RTS
-
-; Loads the file with the name in name. message is not 0 if there was an error.
-load:
-  CALL document_folder
-  IFNZ X, set_message
-  TEXT name
-  INT FILE_OPEN
-  IFNZ X, set_message
+load_data:
   LOAD X, FILE_ENTRY + ENTRY_TYPE
   IFEQ X, TYPE_TEXT, @text
   IFEQ X, TYPE_DATA, @text
@@ -1065,65 +903,7 @@ load:
 @end:
   RTS
 
-; X is 0 if the user does not want to replace the file with the name in
-; input_text
-name_is_free:
-  LDI Z, 0 ; The same as now
-@same:
-  POINT name
-  LDR O, Z
-  LDM X
-  POINT input_text
-  LDM Y
-  LDI O, 0
-  EOR Y, X
-  IFNZ Y, @different
-  IFEQ X, 0, @free
-  ADI Z, 1
-  GOTO @same
-@different:
-  CALL document_folder
-  IFNZ X, @free ; Saving will show the message
-  TEXT input_text
-  INT FILE_OPEN
-  IFNZ X, @free
-  INT FILE_CLOSE
-  TEXT text_replace
-  LDI X, 1
-  INT ASK
-  RTS
-@free:
-  LDI X, 1
-  RTS
-
-save_as: ; The name only changes if it worked
-  TEXT input_text
-  STORE2 new_name
-  CALL write_file
-  LOAD X, message
-  IFNZ X, @end
-  TEXT input_text
-  CALL set_name
-@end:
-  RTS
-
-save:
-  TEXT name
-  STORE2 new_name
-
-; Writes the text to the file new_name. It has another name until it is
-; complete, so the old one is not lost if there is a problem.
-write_file:
-  PUT message, 0
-  CALL document_folder
-  IFNZ X, set_message
-  TEXT name_temporary
-  INT FILE_DELETE
-  LDI X, TYPE_TEXT
-  TEXT name_temporary
-  INT FILE_CREATE
-  IFNZ X, set_message
-
+write_data:
   LOAD2 cursor ; The text must be in one piece
   STORE2 old_cursor
   LOAD2 length
@@ -1132,35 +912,13 @@ write_file:
   PUT IO_ADDR_L, 0
   LOAD2 length
   INT FILE_WRITE
-  STORE result, X
-  INT FILE_CLOSE
-  LOAD Y, result
-  IOR X, Y
-  STORE result, X
+  STORE written, X
   LOAD2 old_cursor
   CALL set_cursor
-  LOAD X, result
-  IFNZ X, @failed
-
-  LOAD2 new_name
-  INT FILE_DELETE
-  IFEQ X, FILE_NOT_FOUND, @rename
-  IFNZ X, @failed
-@rename:
-  LOAD2 new_name
-  STORE2 FILE_NEW
-  TEXT name_temporary
-  INT FILE_RENAME
-  IFNZ X, @failed
-  STORE modified, X
-  RTS
-@failed:
-  CALL set_message
-  TEXT name_temporary
-  INT FILE_DELETE
+  LOAD X, written
   RTS
 
-.INC "document.asm"
+.INC "files.asm"
 
 ;------------------------------------ Texts -----------------------------------
 
@@ -1176,24 +934,14 @@ text_new:     .DEF "New text", 0
 text_open:    .DEF "Name of the text to open:", 0
 text_save_as: .DEF "Save it with this name:", 0
 text_discard: .DEF "The text is not saved.\nContinue without saving it?", 0
-text_replace: .DEF "This name is already used.\nReplace the old file?", 0
 text_full:    .DEF "The text is too long.", 0
 
-message_error:     .DEF "The disk cannot be used.", 0
-message_not_found: .DEF "There is no such file in\nthe folder.", 0
-message_full:      .DEF "The disk is full.", 0
-message_bad_name:  .DEF "This name cannot be used.", 0
 message_not_text:  .DEF "This file is not a text.", 0
 message_too_big:   .DEF "This file is too big,\nthe limit is 12K.", 0
 
 name_temporary: .DEF "Editor new file", 0
-no_name:        .DEF 0
-  .RES NAME_BYTES - 1
 
 ;------------------------------------ Data ------------------------------------
-
-name:    .RES NAME_BYTES
-message: .RES 2 ; Address, or 0
 
 length: .RES 2
 cursor: .RES 2
@@ -1216,7 +964,6 @@ moved:      .RES 1
 line_row:   .RES 1
 delta:      .RES 1
 edited_row: .RES 1
-modified:   .RES 1
 
 row:    .RES 1 ; Of the cursor
 column: .RES 1
@@ -1233,8 +980,7 @@ shown_line: .RES 2
 
 loaded:     .RES 2
 old_cursor: .RES 2
-new_name:   .RES 2
-result:     .RES 1
+written:    .RES 1
 
 shown: .RES 768 ; Characters on the screen
 program_end: ; Must be before buffer

@@ -1,6 +1,32 @@
 ; Desk08 - Prepares the system, runs only once
 
+; Copies the bytes at Y:Z to addr, not more than 255
+.MAC COPY_TO addr, count
+  PUT copy_to + 1, (addr) >> 8
+  PUT copy_to + 3, (addr) & $FF
+  LDI X, count
+  CALL copy
+.CAM
+
+copy: ; From the last one to the first
+  SUI X, 1
+  LDR M, Y
+  LDR N, Z
+  LDR O, X
+  PSH X
+  LDM X
+copy_to:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  STM X
+  LDI O, 0
+  POP X
+  IFNZ X, copy
+  RTS
+
 kernel_start:
+  TEXT moved_from
+  COPY_TO moved, MOVED_BYTES
   CALL draw_start
   CALL pointer_start
 
@@ -99,7 +125,13 @@ load_settings:
 
 draw_start:
   LOAD X, SYS_MODEL
-  IFEQ X, 1, @patched
+  IFEQ X, 2, @model_2
+  TEXT char_fast_mono
+  COPY_TO char_fast, char_fast_mono_end - char_fast_mono
+  GOTO @patched
+@model_2:
+  TEXT colour_tables
+  COPY_TO model_tables, model_tables_end - model_tables
   TEXT patches ; Address and new value, 0 at the end
 @patch:
   LDR M, Y
@@ -224,10 +256,6 @@ expand_font:
 patches:
   PATCH row_bytes + 1, 80
   PATCH column_bytes, OP_SHL_Z
-  PATCH fills_address + 1, fills_colour >> 8
-  PATCH fills_address + 3, fills_colour & $FF
-  PATCH styles_address + 1, styles_colour >> 8
-  PATCH styles_address + 3, styles_colour & $FF
   PATCH left_masks + 1, $C0
   PATCH right_masks + 1, $03
   PATCH side_limit + 1, 4
@@ -243,8 +271,6 @@ patches:
   PATCH char_shift_1, OP_NOP
   PATCH char_font + 1, FONT_COLOUR >> 8
   PATCH char_shift_2, OP_SHL_X
-  PATCH char_limit + 1, char_fast_colour >> 8
-  PATCH char_limit + 3, char_fast_colour & $FF
   PATCH char_limit + 5, $DD
   PATCH char_slow_and + 1, 1
   PATCH char_slow_shift, OP_SHR_Y
@@ -445,3 +471,99 @@ pointer_white:
   .DEF %00001100
   .DEF %00001100
   .DEF %00000000
+
+
+;----------------------------------- Copied -----------------------------------
+
+; The text routine for model 1, it is copied to char_fast
+char_fast_mono:
+  CHAR_START
+  CHAR_BYTE 0
+  CHAR_BYTE 40
+  CHAR_BYTE 80
+  CHAR_BYTE 120
+  CHAR_BYTE 160
+  CHAR_BYTE 200
+  CHAR_BYTE 240
+  ADI M, 1
+  CHAR_BYTE 280 - 256
+  LDI O, 0
+  GOTO char_done
+char_fast_mono_end:
+
+; The tables for model 2, in the order of model_tables
+colour_tables:
+  .DEF $00, $00
+  .DEF $55, $55
+  .DEF $AA, $AA
+  .DEF $FF, $FF
+  .DEF $55, $55
+  .DEF $AA, $AA
+
+  .DEF $FF, $FF
+  .DEF $FF, $00
+  .DEF $AA, $55
+  .DEF $AA, $AA
+
+  .DEF $55, $55, $55, $55, $55, $55, $55, $55
+
+; These are copied to the unused memory after the variables, so they are not in
+; the way of the code
+moved_from:
+name_system_from:  .DEF "System", 0
+name_desktop_from: .DEF "Desktop", 0
+text_no_program_from:
+  .DEF "Cannot load the program.\n"
+  .DEF "Insert the system disk.", 0
+ask_sound_from: SOUND 660, WAVE_TRIANGLE, 12, 2, 0, 0
+ask_window_from:
+  WINDOW 0, 0, 0, 0, 0, ask_title, ask_draw, ask_ok
+ask_ok_from:
+  CONTROL CONTROL_BUTTON, 0, 0, 8, ask_text_ok
+ask_cancel_from:
+  CONTROL CONTROL_BUTTON, 0, 0, 8, ask_text_cancel
+  .DEF CONTROL_END
+ask_title_from:       .DEF "Desk08", 0
+ask_text_ok_from:     .DEF "OK", 0
+ask_text_cancel_from: .DEF "Cancel", 0
+.ORG moved_from + MOVED_BYTES ; An error here means that MOVED_BYTES is too small
+
+; Their final addresses
+name_system = moved + name_system_from - moved_from
+name_desktop = moved + name_desktop_from - moved_from
+text_no_program = moved + text_no_program_from - moved_from
+ask_sound = moved + ask_sound_from - moved_from
+ask_window = moved + ask_window_from - moved_from
+ask_ok = moved + ask_ok_from - moved_from
+ask_cancel = moved + ask_cancel_from - moved_from
+ask_title = moved + ask_title_from - moved_from
+ask_text_ok = moved + ask_text_ok_from - moved_from
+ask_text_cancel = moved + ask_text_cancel_from - moved_from
+
+services:
+  WORD pointer_hide
+  WORD pointer_show
+  WORD service_fill
+  WORD service_frame
+  WORD service_invert
+  WORD service_cursor
+  WORD set_style
+  WORD service_text
+  WORD service_char
+  WORD service_number
+  WORD service_picture
+  .RES 5 * 2
+  WORD wait_event
+  WORD window_open
+  WORD window_close
+  WORD window_redraw
+  WORD set_menus
+  WORD ask
+  WORD run
+  WORD input
+  WORD set_desktop
+  WORD service_top
+  WORD poll_event
+  WORD apply_settings
+  WORD play_sound
+services_end:

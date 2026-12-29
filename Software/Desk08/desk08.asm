@@ -188,6 +188,9 @@ ticks         = system_data + 7 ; Counts the frames, ticks_high is the high byte
 system_drive = system_data + 8 ; Desk08 was started from here
 ticks_high   = system_data + 9
 
+mouse_x = system_data + 10 ; Pixel, 2 bytes: turn off the interrupts to read it
+click_x = system_data + 12 ; The same, where the last EVENT_CLICK was
+
 INPUT_LENGTH = 20
 input_text   = $FD42 ; The text of INPUT, then 0
 

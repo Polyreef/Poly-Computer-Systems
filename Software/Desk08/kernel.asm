@@ -7,6 +7,8 @@
 FONT_COLOUR = HIGH_RAM ; Bank 0, model 2 only
 KEEP_BANK   = 1        ; What is under a menu, model 2 only
 KEEP_START  = $4B00    ; The same on model 1, until APP_START
+FONT_START  = $4780    ; Has to be in the middle of a page
+MOVED_BYTES = 114
 
 .MAC INTERRUPTS_OFF
   LDI X, $80
@@ -92,40 +94,6 @@ program_clear:
   LDI Z, 0
   GOTO set_desktop
 
-name_system:  .DEF "System", 0
-name_desktop: .DEF "Desktop", 0
-text_no_program:
-  .DEF "Cannot load the program.\n"
-  .DEF "Insert the system disk.", 0
-
-services:
-  WORD pointer_hide
-  WORD pointer_show
-  WORD service_fill
-  WORD service_frame
-  WORD service_invert
-  WORD service_cursor
-  WORD set_style
-  WORD service_text
-  WORD service_char
-  WORD service_number
-  WORD service_picture
-  .RES 5 * 2
-  WORD wait_event
-  WORD window_open
-  WORD window_close
-  WORD window_redraw
-  WORD set_menus
-  WORD ask
-  WORD run
-  WORD input
-  WORD set_desktop
-  WORD service_top
-  WORD poll_event
-  WORD apply_settings
-  WORD play_sound
-services_end:
-
 .INC "draw.asm"
 .INC "pointer.asm"
 .INC "window.asm"
@@ -133,8 +101,9 @@ services_end:
 .INC "event.asm"
 .INC "service.asm"
 
-font_place: ; The font starts at the next half page
-.ORG (font_place + $7F & $FF00) + $80
+; New services can use the memory from here to the font
+code_end:
+.ORG FONT_START
 .INC "font.asm"
 font_end:
 kernel_end:
@@ -147,12 +116,11 @@ kernel_end:
 ;------------------------------------- Data -----------------------------------
 
 ; The first ones are in desk08.asm, programs can use them
-.ORG system_data + 10
+.ORG system_data + 14
 
 window_list:  .RES MAX_WINDOWS * 2
 window_count: .RES 1
 
-mouse_x:   .RES 2
 click_new: .RES 1
 click_col: .RES 1
 click_row: .RES 1
@@ -301,6 +269,9 @@ ask_text:   .RES 2
 ask_type:   .RES 1
 ask_width:  .RES 1
 ask_height: .RES 1
+
+; Texts and the window of ASK, start.asm copies them here
+moved: .RES MOVED_BYTES
 data_end:
 
 ; For each row of the screen

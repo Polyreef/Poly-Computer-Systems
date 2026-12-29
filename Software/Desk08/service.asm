@@ -2,6 +2,14 @@
 ; relative to the inside of the top window
 
 .MAC WITHOUT_POINTER routine
+  POINT routine
+  PSH M
+  PSH N
+  GOTO without_pointer
+.CAM
+
+; Calls the routine on the stack with the same X, Y and Z
+without_pointer:
   PSH X
   PSH Y
   PSH Z
@@ -9,9 +17,10 @@
   POP Z
   POP Y
   POP X
-  CALL routine
+  POP N
+  POP M
+  JSR
   GOTO pointer_show
-.CAM
 
 service_fill:
   WITHOUT_POINTER @draw
@@ -88,12 +97,6 @@ apply_settings:
   STORE fills + FILL_DESKTOP * 2 + 1, Y
   GOTO desktop_redraw
 
-patterns: ; Even and odd rows
-  .DEF $AA, $55
-  .DEF $EE, $BB
-  .DEF $11, $44
-  .DEF $00, $00
-
 ; Starts the sound at Y:Z on voice X. The last one of its 8 bytes is for SND_PLAY.
 play_sound:
   SHL X
@@ -130,18 +133,112 @@ service_picture:
   CALL box_origin
   WITHOUT_POINTER draw_picture
 
+; The addresses are written into the loops, so they only have to be found once
+; for a row
 draw_picture:
+  LOAD Z, box_col
+  CALL column_bytes
+  LOAD Y, box_row
+  CALL draw_address
+  IFEQ Y, WINDOW_END - 1, picture_slow ; The row can continue in the next bank
+  LOAD X, SYS_MODEL
+  IFEQ X, 2, picture_colour
+
+  STORE picture_to + 1, Y
+  STORE picture_to + 3, Z
+  LOAD2 picture_from
+  STORE picture_next + 1, Y
+  STORE picture_next + 3, Z
+  LOAD X, box_w
+  STORE picture_end + 1, X
+  LDI Z, 0
+picture_next:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Z
+  LDM X
+  NOT X
+picture_to:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  POINT picture_next
+picture_end:
+  JLI Z, 0 ; Patched
+
+picture_row: ; The next row
+  LOAD2 picture_from
+  LOAD X, box_w
+  CALL add
+  STORE2 picture_from
+  LOAD X, box_row
+  ADI X, 1
+  STM X
+  LOAD X, box_h
+  SUI X, 1
+  STM X
+  IFNZ X, draw_picture
+  RTS
+
+picture_colour: ; 2 bytes for each
+  STORE picture_to_1 + 1, Y
+  STORE picture_to_1 + 3, Z
+  STORE picture_to_2 + 1, Y
+  STORE picture_to_2 + 3, Z
+  LOAD2 picture_from
+  STORE picture_next_2 + 1, Y
+  STORE picture_next_2 + 3, Z
+  LOAD X, box_w
+  STORE picture_end_2 + 1, X
+  LDI Z, 0
+picture_next_2:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Z
+  LDM X
+  NOT X
+  LDI Y, $0F
+  AND Y, X
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  POINT pixel_pairs
+  LDR O, X
+  LDM X
+  LDR O, Y
+  LDM Y
+  LDR O, Z
+  ADD O, Z
+picture_to_1:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  STM X
+  ADI O, 1
+picture_to_2:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  STM Y
+  LDI O, 0
+  ADI Z, 1
+  POINT picture_next_2
+picture_end_2:
+  JLI Z, 0 ; Patched
+  GOTO picture_row
+
+picture_slow: ; An address for every byte
   PUT picture_col, 0
 @byte:
   LOAD2 picture_from
+  LOAD X, picture_col
+  CALL add
   LDR M, Y
   LDR N, Z
   LDM X
   NOT X
   STORE picture_byte, X
-  LDI X, 1
-  CALL add
-  STORE2 picture_from
   LOAD X, SYS_MODEL
   IFEQ X, 1, @model_1
   LOAD X, picture_byte
@@ -168,14 +265,7 @@ draw_picture:
   LOAD Y, box_w
   POINT @byte
   JLR X, Y
-  LOAD X, box_row
-  ADI X, 1
-  STORE box_row, X
-  LOAD X, box_h
-  SUI X, 1
-  STORE box_h, X
-  IFNZ X, draw_picture
-  RTS
+  GOTO picture_row
 
 @pixels: ; 4 pixels with 2 bits
   POINT pixel_pairs
@@ -394,17 +484,3 @@ input_key:
   STM X
   LDI O, 0
   GOTO input_draw
-
-ask_sound: SOUND 660, WAVE_TRIANGLE, 12, 2, 0, 0
-
-ask_window:
-  WINDOW 0, 0, 0, 0, 0, ask_title, ask_draw, ask_ok
-ask_ok:
-  CONTROL CONTROL_BUTTON, 0, 0, 8, ask_text_ok
-ask_cancel:
-  CONTROL CONTROL_BUTTON, 0, 0, 8, ask_text_cancel
-  .DEF CONTROL_END
-
-ask_title:       .DEF "Desk08", 0
-ask_text_ok:     .DEF "OK", 0
-ask_text_cancel: .DEF "Cancel", 0

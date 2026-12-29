@@ -65,6 +65,9 @@ for model in 1 2; do
     run test_setup_${model}_$part "Software/Desk08/tests/test_setup.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build/P08 $model $part"
     run test_apps_${model}_$part "Software/Desk08/tests/test_apps.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build/P08 $model $part"
   done
+  for part in 1 2; do
+    run test_paint_${model}_$part "Software/Desk08/tests/test_paint.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build/P08 $model $part"
+  done
 done
 if pkg-config --exists sdl3; then
   # It needs the files next to the emulator, and an empty folder

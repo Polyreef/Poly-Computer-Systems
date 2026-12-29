@@ -120,8 +120,7 @@ next_row:
 ; Fills the box with X
 draw_fill:
   SHL X
-fills_address:
-  POINT fills ; Patched
+  POINT fills
   LDR O, X
   LDM Y
   ADI O, 1
@@ -610,8 +609,7 @@ restore_end:
 ; X = style of the text
 set_style:
   SHL X
-styles_address:
-  POINT styles ; Patched
+  POINT styles
   LDR O, X
   LDM Y
   ADI O, 1
@@ -761,23 +759,7 @@ char_slow_end:
   STM X
 .CAM
 
-char_fast:
-  CHAR_START
-  CHAR_BYTE 0
-  CHAR_BYTE 40
-  CHAR_BYTE 80
-  CHAR_BYTE 120
-  CHAR_BYTE 160
-  CHAR_BYTE 200
-  CHAR_BYTE 240
-  ADI M, 1
-  CHAR_BYTE 280 - 256
-char_done:
-  LDI O, 0
-  RESTORE_STACK
-  RTS
-
-char_fast_colour:
+char_fast: ; For model 2, start.asm replaces it on model 1
   CHAR_START
   CHAR_BYTE 0
   CHAR_BYTE 1
@@ -797,8 +779,10 @@ char_fast_colour:
   ADI M, 1
   CHAR_BYTE 560 - 512
   CHAR_BYTE 561 - 512
+char_done:
   LDI O, 0
-  GOTO char_done
+  RESTORE_STACK
+  RTS
 
 ; Draws the number Y:Z
 draw_number:
@@ -871,6 +855,9 @@ number_places:
 
 ;------------------------------------- Data -----------------------------------
 
+; These are for model 1, start.asm replaces them on model 2
+model_tables:
+
 ; For even and odd rows
 fills:
   .DEF $00, $00 ; Black
@@ -879,13 +866,6 @@ fills:
   .DEF $FF, $FF ; White
   .DEF $AA, $55 ; Desktop
   .DEF $FF, $FF ; Bar
-fills_colour:
-  .DEF $00, $00
-  .DEF $55, $55
-  .DEF $AA, $AA
-  .DEF $FF, $FF
-  .DEF $55, $55
-  .DEF $AA, $AA
 
 ; Paper ^ ink, paper
 styles:
@@ -893,8 +873,11 @@ styles:
   .DEF $FF, $00 ; Inverse
   .DEF $FF, $00 ; Title
   .DEF $FF, $FF ; Bar
-styles_colour:
-  .DEF $FF, $FF
-  .DEF $FF, $00
+
+; Of the desktop, for even and odd rows
+patterns:
   .DEF $AA, $55
-  .DEF $AA, $AA
+  .DEF $EE, $BB
+  .DEF $11, $44
+  .DEF $00, $00
+model_tables_end:

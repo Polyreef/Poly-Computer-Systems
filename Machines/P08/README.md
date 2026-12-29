@@ -40,7 +40,7 @@ The command line is optional, for example:
 ```sh
 build/P08/polyp08 --model 1                # The other model
 build/P08/polyp08 a.img b.img              # Disks in both drives
-build/P08/polyp08 build/P08/paint.img      # Draw with the mouse
+build/P08/polyp08 build/P08/mouse.img      # Draw with the mouse
 build/P08/polyp08 --help                   # Every option
 ```
 

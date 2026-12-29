@@ -1,4 +1,4 @@
-; Paint - Draws with the mouse
+; Mouse - Draws with the mouse, without Desk08
 ;
 ; Left button: draw, right button: erase, Space: clear the screen,
 ; Escape: restart the computer

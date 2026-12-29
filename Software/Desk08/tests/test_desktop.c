@@ -690,6 +690,7 @@ static void test_random(P08_Model model, int steps) {
   FS08_delete(&system, "Programs/Editor");
   FS08_delete(&system, "Programs/Settings");
   FS08_delete(&system, "Programs/Snake");
+  FS08_delete(&system, "Programs/Paint");
   turn_on(model);
   for (int i = 0; i < steps && !failures; i++) {
     int action = rand() % 10;

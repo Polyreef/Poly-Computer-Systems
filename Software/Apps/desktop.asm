@@ -969,6 +969,7 @@ open_entry:
   IFEQ X, TYPE_FOLDER, @folder
   IFEQ X, TYPE_PROGRAM, @program
   IFEQ X, TYPE_TEXT, @text
+  IFEQ X, TYPE_PICTURE, @picture
   TEXT text_no_program
   GOTO message
 
@@ -1000,7 +1001,13 @@ open_entry:
   LOAD2 entry
   GOTO start_program
 
-@text: ; The editor is on the disk of the system
+@text: ; These programs are on the disk of the system
+  TEXT name_editor
+  GOTO @document
+@picture:
+  TEXT name_paint
+@document:
+  STORE2 opener
   TEXT document
   STORE2 copy_to
   LOAD2 entry
@@ -1009,13 +1016,13 @@ open_entry:
   LOAD X, system_drive
   TEXT path_programs
   CALL select_path
-  IFNZ X, @no_editor
+  IFNZ X, @no_opener
   CALL save_state
-  TEXT name_editor
+  LOAD2 opener
   INT RUN
   PUT desktop_state, 0
-@no_editor:
-  TEXT text_no_editor
+@no_opener:
+  TEXT text_no_opener
   GOTO message
 
 ; Starts the program with the name at Y:Z
@@ -1384,9 +1391,10 @@ text_about: .DEF "Desk08\nThe system of the Poly P08", 0
 text_empty: .DEF "Empty", 0
 text_select: .DEF "Open a drive and\nselect a file first.", 0
 text_no_program: .DEF "There is no program\nfor this file yet.", 0
-text_no_editor: .DEF "The editor is not on the\nsystem disk: Programs/Editor", 0
+text_no_opener: .DEF "The program for this file is\nnot on the system disk:\nPrograms/Editor or Paint", 0
 path_programs: .DEF "Programs", 0, 0
 name_editor: .DEF "Editor", 0
+name_paint: .DEF "Paint", 0
 text_too_deep: .DEF "There are too many folders\ninside each other.", 0
 text_no_folders: .DEF "Folders cannot be copied,\nonly the files in them.", 0
 text_no_copy: .DEF "Copy a file first, then\nopen the folder for it.", 0
@@ -1471,6 +1479,7 @@ event:        .RES 3
 index:        .RES 1
 line:         .RES 1
 result:       .RES 1
+opener: .RES 2 ; Name of the program for a document
 entry:        .RES 2
 entry_type:   .RES 1
 size:         .RES 2

@@ -504,7 +504,18 @@ static void test_files(P08_Model model) {
   CHECK(asking());
   press(P08_KEY_ESCAPE);
   CHECK(word(at.length) == 0);
+  type('x');
+  menu(0, 2); /* Save asks for a name, it must not replace the big text */
+  CHECK(asking());
+  press(P08_KEY_ESCAPE);
+  fs = disk();
+  FS08_Entry big_file;
+  CHECK(FS08_find(&fs, "Read me", &big_file) == FS08_OK &&
+        big_file.size == sizeof(big));
+  press(P08_KEY_BACKSPACE);
+  text_length = text_cursor = 0;
   menu(0, 1);
+  press(P08_KEY_ENTER); /* The text is not saved, that is not a problem */
   write_text("System");
   press(P08_KEY_ENTER);
   CHECK(asking());
@@ -691,7 +702,18 @@ static void test_snake(P08_Model model) {
   int eat_sounds = 0;
   int faster_sounds = 0;
   uint8_t old_head = *ram(at.head);
-  for (int i = 0; i < 30000 && *ram(at.playing); i++) {
+  int games = 1;
+  for (int i = 0; i < 60000; i++) {
+    if (!*ram(at.playing)) { /* The food is random, a game can be short */
+      if (best >= 15 || games == 4) {
+        break;
+      }
+      games++;
+      best = eat_sounds = faster_sounds = 0;
+      P08_press_key(&p08, P08_KEY_ENTER);
+      frames(30);
+      old_head = *ram(at.head);
+    }
     P08_run_frame(&p08);
     uint8_t head = *ram(at.head);
     if (head == old_head) {
