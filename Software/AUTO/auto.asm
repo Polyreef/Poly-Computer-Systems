@@ -494,7 +494,7 @@ text_no_system:
 .ORG WORK_RAM + $10 ; After the IO addresses
 
 text_data:  .RES TEXT_DATA_SIZE
-disk_count: .RES 2
+disk_count: .RES DISK_COUNT_SIZE
 
 count:      .RES 1
 other:      .RES 1 ; Drive that is tried after the first one

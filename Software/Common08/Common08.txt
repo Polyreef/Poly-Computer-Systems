@@ -10,6 +10,11 @@ Files:
 
     disk08.asm      Reading and writing sectors. The same applies to it.
 
+    file08.asm      Files and folders, see File08.txt. FS08.txt describes the
+                    format of the disks.
+
+    format08.asm    Making a new FS08 disk.
+
 Rules:
 
     - O is always 0, except inside a short piece of code. Every jump goes to

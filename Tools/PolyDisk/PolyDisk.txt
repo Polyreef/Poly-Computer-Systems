@@ -1,0 +1,46 @@
+PolyDisk - Files on Poly P08 disk images
+
+    Copies files between the PC and the disks of the P08. The disks have the
+    FS08 file system, see Software/Common08/FS08.txt.
+
+    Do not change a disk image while the emulator is using it.
+
+Usage:
+
+    polydisk new disk.img [--hard] [--label NAME]
+        Creates an empty floppy disk, or a hard drive with --hard. It never
+        replaces a file.
+
+    polydisk list disk.img [FOLDER]
+        Shows the files of the main folder or another one.
+
+    polydisk put disk.img FILE [PATH] [--type TYPE]
+        Copies a file to the disk. PATH is a folder or a new name. If the file
+        already exists there, it is replaced.
+        The types are data, program, text and picture. Without --type, .txt is
+        text, .bin is a program and everything else is data.
+
+    polydisk get disk.img PATH [FILE]
+        Copies a file from the disk.
+
+    polydisk folder disk.img PATH
+        Creates a folder.
+
+    polydisk delete disk.img PATH
+        Deletes a file or an empty folder.
+
+    polydisk rename disk.img PATH NAME
+        Renames a file or a folder.
+
+    polydisk boot disk.img PROGRAM
+        Copies a system disk program (see Software/AUTO/AUTO.txt) to the
+        reserved sectors, the files are kept. The program must leave the place
+        of the FS08 header empty: 0x1E0 - 0x1F8.
+
+    polydisk check disk.img
+        Looks for damage.
+
+Paths:
+
+    They start from the main folder, for example: Games/Snake
+    Use quotes if there is a space in them: "My folder/My file"

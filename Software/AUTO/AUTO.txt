@@ -124,4 +124,8 @@ Services:
     If they work, IO_SECTOR moves to the next sector and IO_ADDR to the
     address after the data, so the next call continues there.
 
+    It is about 10 times faster to copy the data if the low byte of IO_ADDR is
+    0. Interrupts 1 - 7 then wait for 3 ms, because the stack pointer is used
+    for copying.
+
     The other interrupts do nothing until the system sets their handler.

@@ -14,6 +14,7 @@ mkdir -p build/P08
 
 # Tools
 $CC $FLAGS Tools/PolyASM/src/polyasm.c -o build/polyasm
+$CC $FLAGS Tools/PolyDisk/src/polydisk.c Tools/PolyDisk/src/fs08.c -o build/polydisk
 
 # Software
 build/polyasm Software/AUTO/auto.asm -o build/P08/auto.bin -l build/P08/auto.lst
