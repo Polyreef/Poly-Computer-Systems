@@ -338,9 +338,6 @@ static void test_disks(void) {
   CHECK(choose_item(GUI_BUTTON_DRIVE_B, "Eject"));
   CHECK(choose_item(GUI_BUTTON_DRIVE_A, "Games.img"));
   CHECK(app->p08.drives[0].inserted && last_error[0] == '\0');
-  CHECK(choose_item(GUI_BUTTON_DRIVE_B, "Desk08 apps disk"));
-  CHECK(SDL_strcmp(app->disk_paths[1], app->system_disks[2]) == 0);
-  CHECK(!has_system(&app->p08.drives[1])); /* Only DOS starts the computer */
   CHECK(choose_item(GUI_BUTTON_DRIVE_B, "DOS08 disk"));
   CHECK(has_system(&app->p08.drives[1]));
 

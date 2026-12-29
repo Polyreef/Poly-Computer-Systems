@@ -1,5 +1,0 @@
-@ECHO This puts DOS08 on the hard drive (C).
-@ECHO Answer N if there are files on it that you need.
-@FORMAT C: Hard drive
-@SYS C:
-@ECHO Now take the disk out, and write RESTART.

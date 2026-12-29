@@ -1,21 +1,25 @@
-; DOS08 - Copies a folder with everything in it, for SYS and INSTALL
+; DOS08 - Copies a folder with everything in it, for SYS, INSTALL and Setup
 ;
 ; The program contains these:
 ;
 ;   open_source    Selects the folder on the first disk that contains it, X =
 ;                  FILE_...
-;   target         Number of the other drive
+;   COPY_START     At the start of a page: 8K for this and the buffer after it
+;   BUFFER_SECTORS How much is copied in one step
+;   show_file      Called before each file, item = address of its name
+;   show_progress  Called after each step
+;
+; The number of the other drive has to be in target.
 ;
 ; A file has another name until it is complete, so an old one is only replaced
 ; by a good one.
 
-files       = $4000 ; Names and types, 32 bytes for each
+files       = COPY_START ; Names and types, 32 bytes for each
 MAX_FILES   = 128
-paths       = $5000 ; Folders to be copied: "Folder\Folder", 64 bytes for each
+paths       = COPY_START + $1000 ; Folders to be copied, 64 bytes for each
 MAX_PATHS   = 32
 PATH_SIZE   = 64
-copy_buffer = $6000 ; Until PROGRAM_END
-BUFFER_SECTORS = (PROGRAM_END - copy_buffer) / 512
+copy_buffer = COPY_START + $2000
 
 ; Copies the folder with the name at Y:Z, X = FILE_...
 copy_folder:
@@ -251,9 +255,7 @@ add_path:
 ; Copies the file at item, X = FILE_... The folder on the other disk has to be
 ; selected, and it will be again.
 copy_one:
-  SAY text_file
-  LOAD2 item
-  CALL say_line
+  CALL show_file
 
   CALL open_source
   IFNZ X, @end
@@ -304,6 +306,7 @@ copy_one:
   LOAD2 amount
   INT FILE_WRITE
   IFNZ X, @failed
+  CALL show_progress
   GOTO @part
 @complete:
   INT FILE_CLOSE
@@ -365,7 +368,6 @@ next_byte:
   RTS
 
 name_temporary: .DEF "DOS new file", 0
-text_file:      .DEF "  ", 0
 
 target:      .RES 1
 path_count:  .RES 1

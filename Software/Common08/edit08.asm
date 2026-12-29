@@ -1,4 +1,4 @@
-; Editor - Text editor of Desk08
+; Common08 - Editing a text, EDIT of DOS08 uses it
 ;
 ; The text has a gap at the cursor: the part before the cursor is at the start
 ; of the buffer, the part after it at the end. So typing only writes one byte,
@@ -6,19 +6,22 @@
 ;
 ; Places in the text are numbers from 0, without the gap. The words are not
 ; divided between lines if it is possible.
-
-.INC "../Desk08/desk08.asm"
-
-buffer   = $7000 ; Until APP_END
-TEXT_MAX = APP_END - buffer
-
-DOCUMENT_TYPE = TYPE_TEXT
-
-COLUMNS    = 37
-ROWS       = 18
-ROW_HEIGHT = 9
-FIRST_ROW  = 3
-STRIDE     = 40 ; Bytes for a row in shown
+;
+; The program contains these:
+;
+;   buffer, TEXT_MAX   At the start of a page, a multiple of 512 bytes
+;   COLUMNS, ROWS      Size of the text on the screen. The cursor can be in the
+;                      column after the last one.
+;   draw_line          Draws the row line_row: line_length characters at
+;                      text_line, the rest of it is empty
+;   message            2 bytes: this puts the address of a text there if there
+;                      is a problem. text_full, message_not_text and
+;                      message_too_big are these texts.
+;   set_message        The same for the error X (FILE_...)
+;   modified           1 after a change
+;
+; It calls edit_key for each key, new_text, load_data and write_data. row and
+; column are the place of the cursor.
 
 NO_LINE = $FF ; High byte of the start of a line that does not exist
 
@@ -73,44 +76,18 @@ NO_LINE = $FF ; High byte of the start of a line that does not exist
 @not_less:
 .CAM
 
-.ORG APP_START
-
-  CALL start_files
-
-loop:
-  INT WAIT_EVENT
-  IFEQ X, EVENT_KEY, key
-  IFEQ X, EVENT_MENU, file_menu
-  IFEQ X, EVENT_CLICK, click
-  IFEQ X, EVENT_CLOSE, quit
-  GOTO loop
-
 ;------------------------------------ Keys ------------------------------------
 
-key: ; Y = key
+; Changes the text or moves the cursor, Y = key
+edit_key:
   STORE pressed, Y
-  INT DRAW_BEGIN
-  CALL hide_cursor
-  LOAD Y, pressed
-  IFEQ Y, KEY_UP, @up
-  IFEQ Y, KEY_DOWN, @down
+  IFEQ Y, KEY_UP, line_up
+  IFEQ Y, KEY_DOWN, line_down
   CALL @others
   CALL find_cursor ; Up and down go back to this column if a line is shorter
   LOAD X, column
   STORE wanted, X
-@end:
-  CALL show_cursor
-  INT DRAW_END
-  LOAD X, message
-  IFEQ X, 0, loop
-  CALL show_message
-  GOTO loop
-@up:
-  CALL line_up
-  GOTO @end
-@down:
-  CALL line_down
-  GOTO @end
+  RTS
 
 @others:
   IFEQ Y, KEY_BACKSPACE, backspace
@@ -126,38 +103,6 @@ key: ; Y = key
   IFEQ Y, KEY_PAGE_DOWN, page_down
 @none:
   RTS
-
-click: ; Column Y, row Z
-  STORE column, Y
-  STORE pressed, Z
-  INT DRAW_BEGIN
-  CALL hide_cursor
-  LOAD Z, pressed
-  LDI X, 0
-  IFLT Z, FIRST_ROW, @found
-  SUI Z, FIRST_ROW
-@row:
-  IFLT Z, ROW_HEIGHT, @found
-  SUI Z, ROW_HEIGHT
-  ADI X, 1
-  IFLT X, ROWS - 1, @row
-@found:
-  STORE row, X
-  CALL row_start ; The last line if there is no line there
-  IFEQ Y, NO_LINE, @above
-  LOAD X, column
-  IFEQ X, 0, @first
-  SUI X, 1
-@first:
-  STORE wanted, X
-  CALL go_to_row
-  CALL show_cursor
-  INT DRAW_END
-  GOTO loop
-@above:
-  LOAD X, row
-  SUI X, 1
-  GOTO @found
 
 insert: ; Y = character
   LOAD2 gap
@@ -423,8 +368,8 @@ text_address:
   ADI Y, 1
   GOTO @page
 
-; Reads the line that starts at Y:Z to line: line_length, line_last = the last
-; column where the cursor can be, next_start = start of the next line
+; Reads the line that starts at Y:Z to text_line: line_length, line_last = the
+; last column where the cursor can be, next_start = start of the next line
 read_line:
   STORE2 line_start
   LDI X, 0
@@ -476,7 +421,7 @@ read_line:
   IFEQ X, '\n', @new_line
   LOAD Y, line_length
   IFEQ Y, COLUMNS, @full
-  POINT line
+  POINT text_line
   LDR O, Y
   STM X
   LDI O, 0
@@ -717,134 +662,10 @@ follow_cursor:
 @end:
   RTS
 
-;----------------------------------- Drawing ----------------------------------
-
-; The system draws the window: everything has to be drawn on the white
-draw:
-  LDI Z, 0
-@clear:
-  LDI X, ' '
-  POINT shown
-  LDR O, Z
-  STM X
-  ADI M, 1
-  STM X
-  ADI M, 1
-  STM X
-  LDI O, 0
-  ADI Z, 1
-  IFNZ Z, @clear
-  LDI X, 0
-  CALL layout_all
-
-show_cursor:
-  CALL follow_cursor
-  LOAD X, column
-  ADI X, 1
-  STORE cursor_col, X
-  LOAD X, row
-  CALL row_place
-  STORE cursor_row, Y
-  PUT cursor_shown, 1
-
-invert_cursor:
-  LOAD X, cursor_col
-  STORE box_col, X
-  LOAD X, cursor_row
-  STORE box_row, X
-  PUT box_w, 1
-  PUT box_h, ROW_HEIGHT - 1
-  INT DRAW_INVERT
-  RTS
-
-hide_cursor:
-  LOAD X, cursor_shown
-  IFNZ X, @hide
-  RTS
-@hide:
-  PUT cursor_shown, 0
-  GOTO invert_cursor
-
-; Y = pixel row of the text row X
-row_place:
-  LDR Y, X
-  SHL Y
-  SHL Y
-  SHL Y
-  ADD Y, X
-  ADI Y, FIRST_ROW
-  RTS
-
-; Draws the line in line_row, but only the characters that have changed
-draw_line:
-  ; shown + line_row * STRIDE
-  LOAD X, line_row
-  TEXT shown
-@multiply:
-  IFEQ X, 0, @address
-  SUI X, 1
-  ADI Z, STRIDE
-  IFLT Z, STRIDE, @carry
-  GOTO @multiply
-@carry:
-  ADI Y, 1
-  GOTO @multiply
-@address:
-  STORE2 shown_line
-  LDI X, 0
-  STORE drawing, X
-@next:
-  STORE draw_col, X
-  LOAD Y, line_length
-  POINT @inside
-  JLR X, Y
-  LDI Y, ' '
-  GOTO @character
-@inside:
-  POINT line
-  LDR O, X
-  LDM Y
-  LDI O, 0
-  IFLT Y, ' ', @unknown
-  IFLT Y, $7F, @character
-@unknown:
-  LDI Y, '?'
-@character:
-  PSH Y
-  LOAD2 shown_line
-  LDR M, Y
-  LDR N, Z
-  LDR O, X
-  POP Y
-  LDM X
-  STM Y
-  LDI O, 0
-  POINT @same
-  JER X, Y
-  PSH Y
-  LOAD X, drawing
-  IFNZ X, @draw
-  PUT drawing, 1
-  LOAD X, line_row
-  CALL row_place
-  LOAD X, draw_col
-  ADI X, 1
-  INT SET_CURSOR
-@draw:
-  POP X
-  INT DRAW_CHAR
-  GOTO @drawn
-@same:
-  PUT drawing, 0
-@drawn:
-  LOAD X, draw_col
-  ADI X, 1
-  IFLT X, COLUMNS, @next
-  RTS
-
 ;------------------------------------ Files -----------------------------------
 
-new_file:
+; Empty text
+new_text:
   LDI X, 0
   STORE cursor, X
   STORE cursor + 1, X
@@ -853,7 +674,6 @@ new_file:
   STORE starts, X
   STORE starts + 1, X
   STORE wanted, X
-  STORE cursor_shown, X
   PUT gap, TEXT_MAX >> 8
   PUT gap + 1, TEXT_MAX & $FF
   RTS
@@ -918,29 +738,6 @@ write_data:
   LOAD X, written
   RTS
 
-.INC "files.asm"
-
-;------------------------------------ Texts -----------------------------------
-
-menus:
-  .DEF "File", 0, "New", 0, "Open...", 0, "Save", 0, "Save as...", 0, "-", 0
-  .DEF "Quit", 0, 0
-  .DEF 0
-
-window:
-  WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_new, draw, 0
-
-text_new:     .DEF "New text", 0
-text_open:    .DEF "Name of the text to open:", 0
-text_save_as: .DEF "Save it with this name:", 0
-text_discard: .DEF "The text is not saved.\nContinue without saving it?", 0
-text_full:    .DEF "The text is too long.", 0
-
-message_not_text:  .DEF "This file is not a text.", 0
-message_too_big:   .DEF "This file is too big,\nthe limit is 12K.", 0
-
-name_temporary: .DEF "Editor new file", 0
-
 ;------------------------------------ Data ------------------------------------
 
 length: .RES 2
@@ -948,7 +745,7 @@ cursor: .RES 2
 gap:    .RES 2 ; Free bytes at the cursor
 
 starts:     .RES (ROWS + 1) * 2 ; Of the visible lines, and the one after them
-line:       .RES COLUMNS        ; Loaded by read_line
+text_line:  .RES COLUMNS        ; Loaded by read_line
 line_start: .RES 2
 next_start: .RES 2
 line_length: .RES 1
@@ -970,17 +767,6 @@ column: .RES 1
 wanted: .RES 1
 pressed: .RES 1
 
-cursor_shown: .RES 1
-cursor_col:   .RES 1
-cursor_row:   .RES 1
-
-draw_col:   .RES 1
-drawing:    .RES 1
-shown_line: .RES 2
-
 loaded:     .RES 2
 old_cursor: .RES 2
 written:    .RES 1
-
-shown: .RES 768 ; Characters on the screen
-program_end: ; Must be before buffer

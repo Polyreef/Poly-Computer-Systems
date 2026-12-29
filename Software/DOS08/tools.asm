@@ -1,4 +1,4 @@
-; DOS08 - Shared by the programs of DOS
+; DOS08 - Questions and messages for FORMAT, SYS and INSTALL
 
 ; X = number of the drive in the arguments, or $FF after a message
 get_drive:

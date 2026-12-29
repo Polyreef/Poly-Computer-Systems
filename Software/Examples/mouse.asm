@@ -1,4 +1,4 @@
-; Mouse - Draws with the mouse, without Desk08
+; Mouse - Draws with the mouse
 ;
 ; Left button: draw, right button: erase, Space: clear the screen,
 ; Escape: restart the computer

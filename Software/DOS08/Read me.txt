@@ -2,12 +2,13 @@ DOS08 for the Poly P08
 
 Write a command after A:\> and press Enter. HELP shows them.
 
-To put DOS on the hard drive, write INSTALL. Then take the
-disk out, and write RESTART.
+SETUP puts DOS on the hard drive.
 
 To install something else, insert its disk, and write:
 
 A:
 INSTALL
 
-Then its name starts it, for example DESK08.
+Then its name starts it, for example GAME.
+
+EDIT NAME writes a text, for example a batch file.

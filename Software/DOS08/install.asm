@@ -5,7 +5,7 @@
 ;
 ; A folder contains a program with the same name, so DOS finds it: Games\Games.
 ; If there is no such program, the files belong to one that is already
-; installed, for example the programs of Desk08.
+; installed, for example more levels of a game.
 
 .INC "dos08.asm"
 
@@ -214,21 +214,34 @@ open_source:
   INT DOS_HOME
   RTS
 
+COPY_START     = $4000 ; For copying.asm
+BUFFER_SECTORS = 32
+
+show_file:
+  SAY text_file
+  LOAD2 item
+  GOTO say_line
+
+show_progress:
+  RTS
+
+text_file: .DEF "  ", 0
+
 .INC "tools.asm"
 .INC "copying.asm"
 
 text_usage:   .DEF "INSTALL [drive:], for example: INSTALL C:", 0
 text_same:    .DEF "Install it on another drive, for example: INSTALL C:", 0
 text_install: .DEF "Install ", 0
-text_programs: .DEF "programs for ", 0
+text_programs: .DEF "more files for ", 0
 text_on_drive: .DEF " on drive "
 text_letter:  .DEF "C?", 0
 text_needs:   .DEF " needs ", 0
 text_has:     .DEF "K memory, this computer has ", 0
 text_will_not: .DEF "K. It will not start here.", 0
-text_first:   .DEF "These programs can only be installed after ", 0
+text_first:   .DEF "This can only be installed after ", 0
 text_installed: .DEF " is installed. To start it, write ", 0
-text_added:   .DEF ": the programs are installed.", 0
+text_added:   .DEF ": the files are installed.", 0
 text_incomplete: .DEF "The installation is not complete.", 0
 
 name:       .RES 2
@@ -236,3 +249,6 @@ current:    .RES 1
 name_count: .RES 1
 wanted:     .RES 1
 is_program: .RES 1
+
+program_end:
+  .RES names - program_end ; An error here means that the program is too long

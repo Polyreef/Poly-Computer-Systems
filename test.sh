@@ -56,40 +56,14 @@ MACHINE="$P08/src/p08.c $C080/src/c080.c $G020/src/g020.c $G160/src/g160.c $A040
 build/polyasm Software/Common08/tests/test_file.asm -o build/tests/test_file.bin > /dev/null
 build/polyasm Software/DOS08/tests/big.asm -o build/tests/big.bin > /dev/null
 
-# Disks that start Desk08 from DOS: one the desktop, the other the demo. Desk08
-# is in the main folder here, test_dos08 has the installed one.
-disk=build/P08/desk08_desktop.img
-rm -f $disk
-build/polydisk new $disk --label Desk08
-build/polydisk boot $disk build/P08/dos08_boot.bin
-build/polydisk folder $disk System
-build/polydisk put $disk build/P08/desktop.bin System/Desktop
-build/polydisk folder $disk Programs
-for name in Editor Settings Snake Demo Paint; do
-  build/polydisk put $disk build/P08/${name,,}.bin Programs/$name
-done
-build/polydisk put $disk "Software/Desk08/Read me.txt" "Read me" --type text
-build/polydisk put $disk build/P08/desk08_kernel.bin Desk08
-build/polydisk folder $disk DOS
-build/polydisk put $disk build/P08/dos08_command.bin DOS/Command
-echo "@Desk08" > build/tests/startup.txt
-build/polydisk put $disk build/tests/startup.txt Startup --type text
-cp $disk build/P08/desk08_demo.img
-build/polydisk put build/P08/desk08_demo.img build/P08/demo.bin System/Desktop
-
 # The slowest ones are the first
 run test_file "Software/Common08/tests/test_file.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" build
 for model in 1 2; do
-  run test_desk08_$model "Software/Desk08/tests/test_desk08.c $MACHINE" "build/P08 $model"
-  for part in 1 2 3; do
-    run test_desktop_${model}_$part "Software/Desk08/tests/test_desktop.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build/P08 $model $part"
-  done
-  for part in 1 2 3; do
+  for part in 1 2 3 4; do
     run test_dos08_${model}_$part "Software/DOS08/tests/test_dos08.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build/P08 $model $part"
-    run test_apps_${model}_$part "Software/Desk08/tests/test_apps.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build/P08 $model $part"
   done
   for part in 1 2; do
-    run test_paint_${model}_$part "Software/Desk08/tests/test_paint.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build/P08 $model $part"
+    run test_edit_${model}_$part "Software/DOS08/tests/test_edit.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build/P08 $model $part"
   done
 done
 if pkg-config --exists sdl3; then

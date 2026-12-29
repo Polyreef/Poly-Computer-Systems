@@ -4,7 +4,7 @@ A fantasy computer that never existed, with everything it needs: a processor, gr
 
 It is called the **Poly P08**, an 8-bit personal computer. It has also become a place to experiment, to see what Polyreef's original C080 processor is capable of.
 
-![The emulator with Desk08](Images/emulator.png)
+![The emulator with DOS08](Images/emulator.png)
 
 ![The start screen of the P08](Images/auto.png)
 
@@ -36,7 +36,7 @@ So at the end of December 2026, they stopped writing the code and handed it over
 
 This has become an experiment: how far can the C080 go? Polyreef designed it by hand, as a small processor with only 32 instructions, before there was a computer around it. Its instruction set is still the original one. When something is difficult to do with it, the software has to find a way, the processor does not get new instructions.
 
-So far, it runs a BIOS with a setup screen, a DOS, and on top of that a graphical system with a mouse, a text editor and a game with sound, all at 1 MHz.
+So far, it runs a BIOS with a setup screen, a DOS and a text editor, all at 1 MHz.
 
 - Polyreef decides what gets made and how it should work.
 - Claude writes the code, the tests and the documentation, including this README.
@@ -49,7 +49,7 @@ So far, it runs a BIOS with a setup screen, a DOS, and on top of that a graphica
 | P08 | The original specification is Polyreef's. Claude extended it and wrote the emulator. |
 | PolyASM | Claude, with the syntax of Polyreef's older assembler plans. |
 | FS08, PolyDisk | Claude |
-| AUTO, Common08, DOS08, Desk08, examples | The idea and the names are Polyreef's, the code is Claude's. |
+| AUTO, Common08, DOS08, examples | The idea and the names are Polyreef's, the code is Claude's. |
 
 ## State
 
@@ -62,21 +62,13 @@ So far, it runs a BIOS with a setup screen, a DOS, and on top of that a graphica
 | P08 emulator: two models, floppy drives, hard drive, mouse, setup memory, a toolbar for everything | |
 | PolyASM assembler, PolyDisk for disk images | |
 | AUTO (the BIOS) and the Common08 library | |
-| DOS08: command line, batch files, and installation of programs from floppy disks | |
-| Desk08: windows, menus, desktop with a file manager | |
-| Text editor, paint program, settings and a Snake game for Desk08 | |
+| DOS08: command line, batch files, a text editor, a setup program, and installation of programs from floppy disks | |
 
 DOS08 is the operating system. It has the usual commands, and everything else is installed from it, from its own floppy disk. A program gets the whole main memory, and if it needs more than the computer has, then too bad: "Not enough memory".
 
 ![DOS08 on both models](Images/dos.png)
 
-Desk08 is the graphical system on top of DOS08. It has windows, menus and a desktop that can start programs and copy, rename or delete files. There is a [guide](Software/Desk08/Guide.txt) to writing programs for it.
-
-![Desk08 on both models](Images/desk08.png)
-
-![The text editor and the Snake game](Images/apps.png)
-
-![The paint program on both models](Images/paint.png)
+![Setup puts DOS08 on the hard drive](Images/dos_setup.png)
 
 This was a personal project, and now AI is finishing it, so successors such as a C160 processor or a Poly P16 are unlikely.
 
@@ -86,7 +78,7 @@ This was a personal project, and now AI is finishing it, so successors such as a
 | ------ | ------- |
 | [Components](Components) | Chips: [C080](Components/CPU/C080/C080.txt), [G020](Components/GPU/G020/G020.txt), [G160](Components/GPU/G160/G160.txt), [A040](Components/APU/A040/A040.txt) |
 | [Machines](Machines) | Computers built from the chips: [P08](Machines/P08/README.md) |
-| [Software](Software) | Programs for the P08: [AUTO](Software/AUTO/AUTO.txt), [Common08](Software/Common08/Common08.txt), [FS08](Software/Common08/FS08.txt), [DOS08](Software/DOS08/DOS08.txt), [Desk08](Software/Desk08/Desk08.txt), [examples](Software/Examples) |
+| [Software](Software) | Programs for the P08: [AUTO](Software/AUTO/AUTO.txt), [Common08](Software/Common08/Common08.txt), [FS08](Software/Common08/FS08.txt), [DOS08](Software/DOS08/DOS08.txt), [examples](Software/Examples) |
 | [Tools](Tools) | Programs for development: [PolyASM](Tools/PolyASM/PolyASM.txt), [PolyDisk](Tools/PolyDisk/PolyDisk.txt) |
 
 ## Building
@@ -98,11 +90,7 @@ Needs a C compiler, `pkg-config` and SDL3 (on Fedora: `sudo dnf install gcc pkgc
 build/P08/polyp08
 ```
 
-The first time, this starts the computer with the disk of DOS08 in drive A. To install everything on the hard drive:
-
-1. Write `INSTALL`, and answer the question with `Y`.
-2. Select the Desk08 disk in the menu of drive A. Write `INSTALL` again, and do the same with the Desk08 apps disk.
-3. Eject the disk, write `RESTART`, then `DESK08`.
+The first time, this starts the computer with the disk of DOS08 in drive A. Setup starts by itself, and puts DOS08 on the hard drive. At the end, eject the disk in the menu of drive A.
 
 Disks, models and the rest are in the toolbar of the window. See the [P08](Machines/P08/README.md) for more.
 

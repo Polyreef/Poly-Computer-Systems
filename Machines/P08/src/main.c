@@ -28,13 +28,11 @@
 
 #define ROM_FILE "auto.bin"
 
-/* The first one starts the computer, the others contain programs for it */
+/* The first one is in drive A the first time */
 static const struct {
   const char *file, *name;
 } system_disks[GUI_SYSTEM_DISK_COUNT] = {
     {"dos08.img", "DOS08 disk"},
-    {"desk08.img", "Desk08 disk"},
-    {"desk08_apps.img", "Desk08 apps disk"},
 };
 #define MAX_LATE_FRAMES 5
 #define LIGHT_TIME 6  // Frames, a disk command is often shorter than one

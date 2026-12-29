@@ -94,4 +94,4 @@ Types:
 
     The content of a picture is the number of columns (8 pixels each) and rows,
     1 byte each, then the rows from the top: 1 = black, 0 = white, the highest
-    bit is on the left. Paint in Desk08 uses 32 columns and 160 rows.
+    bit is on the left.
