@@ -1,0 +1,24 @@
+Poly GM monochrome graphics processing unit
+Author: Polyreef
+
+4K Font memory: 2K Font ROM: 256 6×9 characters (128 normal, 128 inverted)
+                2K Font RAM: 256 6×9 characters (custom)
+4K VRAM at 0x2000
+
+1 mode:
+
+  Mode 
+  
+| Resolution     | Character grid |
+| -------------- | -------------- |
+| **54 × 36**    | 9 × 4          |
+| **108 × 72**   | 18 × 8         |
+| **162 × 108**  | 27 × 12        |
+| **216 × 144**  | 36 × 16        |
+| **324 × 216**  | 54 × 24        |
+| **432 × 288**  | 72 × 32        |
+| **540 × 360**  | 90 × 40        |
+| **648 × 432**  | 108 × 48       |
+| **864 × 576**  | 144 × 64       |
+| **1080 × 720** | 180 × 80       |
+

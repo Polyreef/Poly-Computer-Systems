@@ -1,0 +1,73 @@
+PolyASM - Assembler for the Poly C080
+
+Usage:
+
+    polyasm input.asm [-o output.bin] [-l listing.lst]
+
+    Without -o, the output of program.asm is program.bin. It contains
+    everything from the first to the last used byte, gaps are filled with 0.
+    The listing shows the address and the bytes of each line.
+
+Lines:
+
+    label: INSTRUCTION operands ; Comment
+
+    Every part is optional. Instructions, registers, macros and directives
+    can be written in lowercase too, the other names are case-sensitive.
+    M, N, O, S, T, X, Y and Z are registers, they cannot be used as names.
+
+Instructions:
+
+    See the specification of the C080. The operands are in the order of the
+    instruction's bytes, for example: LDI X, 5    LDR X, Y    STM X    INT 8
+
+Values:
+
+    $FF         Hexadecimal
+    %1010       Binary
+    42          Decimal
+    'A'         Character
+    name        Label or constant
+
+    Escapes in characters and strings: \n \t \0 \\ \' \"
+
+Operators (from the tightest to the loosest):
+
+    - ~         Negative, NOT
+    * / %       Multiplication, division, remainder
+    + -         Addition, subtraction
+    < >         Left shift, right shift (<< and >> are the same)
+    &           AND
+    ^           XOR
+    |           OR
+
+    ( ) can be used for grouping. High byte: name >> 8, low: name & $FF
+
+Names:
+
+    label:          Address of the next byte
+    NAME = value    Constant
+
+    @label:         Local label: it belongs to the label above it, so the
+                    same name can be used again after another label.
+                    In a macro, it belongs to that use of the macro.
+
+    Names can be used before they are defined, except in .ORG and .RES.
+
+Directives:
+
+    .ORG address        Continue at the address
+    .DEF value, ...     Bytes, a value can also be a "string"
+    .RES count          Reserve bytes, they do not make the output longer
+                        if nothing follows them
+    .INC "file"         Include a file, relative to the current one
+
+Macros:
+
+    .MAC NAME param1, param2
+        ; Instructions
+    .CAM
+
+    A macro must be defined before it is used. The parameters are replaced
+    in its lines (but not in strings), a parameter can be anything:
+    a register, a value, a label or an instruction.

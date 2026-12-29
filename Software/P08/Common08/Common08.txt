@@ -1,0 +1,36 @@
+Common08 - Shared library for the Poly P08
+
+Files:
+
+    common08.asm    Addresses, keys, AUTO services and macros. Include it at
+                    the start of every program, it does not make it longer.
+
+    text08.asm      Text output and keyboard input. AUTO contains it, and
+                    programs can use it through the services of AUTO.
+
+Rules:
+
+    - O is always 0, except inside a short piece of code. Every jump goes to
+      M:N + O, so a forgotten O sends the CPU to the wrong place.
+    - M and N are changed by almost every macro.
+    - X, Y and Z are for the values, the routines can change them.
+
+Macros:
+
+    GOTO addr               Jump
+    CALL addr               Call a routine, it returns with RTS
+    IFEQ reg, value, addr   Jump if reg == value
+    IFLT reg, value, addr   Jump if reg < value
+    IFNZ reg, addr          Jump if reg != 0
+
+    LOAD reg, addr          reg = byte at addr
+    STORE addr, reg         Byte at addr = reg
+    PUT addr, value         Byte at addr = value (uses X)
+
+    POINT addr              M:N = addr
+    TEXT addr               Y:Z = addr
+    SAY addr                Print the text at addr
+
+    HANDLER number, addr    Set the handler of an interrupt (uses X)
+    SAVE, RESTORE           Start and end of a handler: they keep the
+                            registers. RTI (hardware) or RTS (INT) follows.

@@ -1,0 +1,130 @@
++--------------------------------------+
+|    ____     ___     ____      ___    |
+|   / ___|   / _ \   |___ \    / _ \   |
+|  | |  _   | | | |    __) |  | | | |  |
+|  | |_| |  | |_| |   / __/   | |_| |  |
+|   \____|   \___/   |_____|   \___/   |
+|                                      |
+|       MONOCHROME GRAPHICS CHIP       |
++--------------------------------------+
+
+Description:
+
+    Monochrome text and graphics, the cheaper sibling of the G160
+
+    Video RAM:     8K
+    Font ROM:      1K, 128 8x8 characters
+    Character RAM: 1K, 128 8x8 characters (custom)
+
+    Output:        640x400, 60 frames per second
+                   Smaller modes are scaled up to fill it
+
+    Colours:       0: #000000
+                   1: #FFFFFF
+
+Interface:
+
+    - 16 registers
+    - 4K memory window, the BANK register selects what it shows
+    - 1 interrupt output (end of frame)
+
+    On the P08: registers at 0xC100, window at 0xD000, IRQ 1
+
+Registers:
+
+    +------+--------+-----+------------------------------------------+
+    | REG. | NAME   | R/W | DESCRIPTION                              |
+    +------+--------+-----+------------------------------------------+
+    | 0x0  | ID     | R   | Chip ID: 0x02                            |
+    +------+--------+-----+------------------------------------------+
+    | 0x1  | MODE   | R/W | Screen mode: 40, 80, 120                 |
+    +------+--------+-----+------------------------------------------+
+    | 0x2  | BANK   | R/W | Memory window bank                       |
+    +------+--------+-----+------------------------------------------+
+    | 0x3  | FONT   | R/W | Bit 0: Font ROM (0) / Character RAM (1)  |
+    +------+--------+-----+------------------------------------------+
+    | 0x4  | SCROLL | R/W | Text row shown at the top (0 - 24)       |
+    +------+--------+-----+------------------------------------------+
+    | 0x5  | CTRL   | R/W | Bit 0: Frame interrupt enable            |
+    +------+--------+-----+------------------------------------------+
+    | 0x6  | STATUS | R   | Bit 0: Frame finished, reading clears it |
+    +------+--------+-----+------------------------------------------+
+
+    The other registers read as 0, writes to them are ignored.
+
+Memory window:
+
+    +------+---------------+-----------------------+
+    | BANK | SHOWS         | USED PART             |
+    +------+---------------+-----------------------+
+    | 0x00 | Video RAM     | 0x000 - 0xFFF (1st 4K)|
+    +------+---------------+-----------------------+
+    | 0x01 | Video RAM     | 0x000 - 0xFFF (2nd 4K)|
+    +------+---------------+-----------------------+
+    | 0x10 | Font ROM      | 0x000 - 0x3FF         |
+    +------+---------------+-----------------------+
+    | 0x11 | Character RAM | 0x000 - 0x3FF         |
+    +------+---------------+-----------------------+
+
+    Everything else reads as 0, writes to it and to the font ROM
+    are ignored.
+
+Modes:
+
+    Mode 40 - 40x25 text:
+
+        0x0000 - 0x03E7: Character grid (1 character = 1 byte)
+
+    Mode 80 - 80x25 text:
+
+        0x0000 - 0x07CF: Character grid (1 character = 1 byte)
+
+    Mode 120 - 320x200 graphics:
+
+        0x0000 - 0x1F3F: Pixel grid (1 pixel = 1 bit, MSB is leftmost)
+
+    The addresses are video RAM addresses, 0x1000 is the start of bank
+    0x01. Rows are stored from top to bottom, without gaps.
+    Any other mode shows a black screen.
+
+    Scrolling (text modes only):
+
+        Screen row R shows grid row (R + SCROLL) mod 25.
+
+Characters:
+
+    Bit  7:       Inverted
+    Bits 6 - 0:   Character number
+
+    A character is 8 bytes (rows from top to bottom, MSB is leftmost),
+    it starts at character number * 8.
+
+    Font ROM (0x20 - 0x7E is ASCII, 0x00 is empty, 0xA0 is a full block):
+
+    X | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | A | B | C | D | E | F
+    --+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+--
+    0 |   | ° | ▄ | ▀ | ▌ | ▐ | ▖ | ▜ | ▘ | ▟ | ▗ | ▛ | ▝ | ▙ | ▞ | ▚
+    --+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+--
+    1 | ─ | │ | ┐ | ┘ | ┌ | └ | ┬ | ┴ | ┤ | ├ | ┼ | ╷ | ╵ | ╴ | ╶ | «
+    --+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+--
+    2 |   | ! | " | # | $ | % | & | ' | ( | ) | * | + | , | - | . | /
+    --+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+--
+    3 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | : | ; | < | = | > | ?
+    --+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+--
+    4 | @ | A | B | C | D | E | F | G | H | I | J | K | L | M | N | O
+    --+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+--
+    5 | P | Q | R | S | T | U | V | W | X | Y | Z | [ | \ | ] | ^ | _
+    --+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+--
+    6 | ` | a | b | c | d | e | f | g | h | i | j | k | l | m | n | o
+    --+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+--
+    7 | p | q | r | s | t | u | v | w | x | y | z | { | | | } | ~ | »
+
+Frame:
+
+    At the end of each frame, bit 0 of STATUS is set. If bit 0 of CTRL
+    is 1, an interrupt is also requested.
+
+Reset:
+
+    - MODE is set to 80, every other writable register to 0
+    - STATUS, video RAM and character RAM are cleared

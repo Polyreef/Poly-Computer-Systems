@@ -1,0 +1,207 @@
+/*-----------------------------------------------------------------------------+
+|                                                                              |
+|                   +--------------------------------------+                   |
+|                   |           ____   ___   ___           |                   |
+|                   |          |  _ \ / _ \ ( _ )          |                   |
+|                   |          | |_) | | | |/ _ \          |                   |
+|                   |          |  __/| |_| | (_) |         |                   |
+|                   |          |_|    \___/ \___/          |                   |
+|                   |                                      |                   |
+|                   |               EMULATOR               |                   |
+|                   +--------------------------------------+                   |
+|                                                                              |
++------------------------------------------------------------------------------+
+|                                C99-COMPATIBLE                                |
++-------------+----------------------------------------------------------------+
+| FILE        | test_p08.c                                                     |
++-------------+----------------------------------------------------------------+
+| DESCRIPTION | Poly P08 emulator - test program                               |
++-------------+---------------------------------------------------------------*/
+
+#include "p08.h"
+
+#include <stdio.h>
+
+static P08 p08;
+static uint32_t pixels[P08_WIDTH * P08_HEIGHT];
+static int checks = 0;
+static int failures = 0;
+
+#define CHECK(actual, expected)                                                \
+  check(__func__, __LINE__, #actual, (unsigned)(actual), (unsigned)(expected))
+
+static void check(const char *func, int line, const char *expr, unsigned actual,
+                  unsigned expected) {
+  checks++;
+  if (actual != expected) {
+    failures++;
+    printf("FAIL %s:%d: %s is 0x%X, expected 0x%X\n", func, line, expr, actual,
+           expected);
+  }
+}
+
+static uint8_t rd(uint16_t addr) { return P08_read(&p08, addr); }
+static void wr(uint16_t addr, uint8_t val) { P08_write(&p08, addr, val); }
+
+static void test_memory(P08_Model model) {
+  P08_init(&p08, model);
+  static const uint8_t rom[] = {0x11, 0x22};
+  CHECK(P08_load_rom(&p08, rom, sizeof(rom)), true);
+
+  /* Every kind of RAM, first and last byte */
+  static const uint16_t ram[] = {0x2000, 0x9FFF, 0xE000, 0xFFFF};
+  for (int i = 0; i < 4; i++) {
+    wr(ram[i], 0xA0 + i);
+  }
+  for (int i = 0; i < 4; i++) {
+    CHECK(rd(ram[i]), 0xA0 + i);
+  }
+
+  wr(0x0000, 0xFF); /* ROM */
+  CHECK(rd(0x0000), 0x11);
+  CHECK(rd(0x0001), 0x22);
+  CHECK(rd(0x1FFF), 0x00);
+  wr(0xC500, 0xFF); /* Free device */
+  CHECK(rd(0xC500), 0x00);
+
+  /* High RAM */
+  bool has_banks = model == P08_MODEL_2;
+  CHECK(rd(0xC000), model);
+  CHECK(rd(0xC001), has_banks ? 16 : 0);
+  for (int bank = 0; bank < 17; bank++) {
+    wr(0xC002, bank);
+    wr(0xA000, bank + 1);
+    wr(0xBFFF, bank + 101);
+  }
+  for (int bank = 0; bank < 17; bank++) {
+    wr(0xC002, bank);
+    CHECK(rd(0xC002), bank);
+    CHECK(rd(0xA000), has_banks && bank < 16 ? bank + 1 : 0);
+    CHECK(rd(0xBFFF), has_banks && bank < 16 ? bank + 101 : 0);
+  }
+
+  /* Reset keeps the RAM */
+  P08_reset(&p08);
+  CHECK(rd(0x2000), 0xA0);
+  CHECK(rd(0xC002), 0);
+
+  static uint8_t big[P08_MAIN_RAM_SIZE + 1];
+  CHECK(P08_load_rom(&p08, big, P08_AUTO_ROM_SIZE + 1), false);
+  CHECK(P08_load_program(&p08, big, sizeof(big)), false);
+  CHECK(P08_load_program(&p08, rom, sizeof(rom)), true);
+  CHECK(rd(0x2001), 0x22);
+}
+
+static void test_video(P08_Model model) {
+  P08_init(&p08, model);
+  CHECK(rd(0xC100), model == P08_MODEL_2 ? 0x16 : 0x02);
+  CHECK(rd(0xC101), 80);
+  wr(0xC101, 120);
+  wr(0xD000, 0x80);
+  CHECK(rd(0xD000), 0x80);
+  P08_render(&p08, pixels);
+  CHECK(pixels[0], 0xFFFFFFFF);
+  CHECK(pixels[2], 0xFF000000);
+}
+
+static void test_keyboard(void) {
+  P08_init(&p08, P08_MODEL_1);
+  CHECK(rd(0xC200), 0);
+  for (int i = 0; i < 20; i++) {
+    P08_press_key(&p08, 'A' + i);
+  }
+  CHECK(rd(0xC201), 16);
+  for (int i = 0; i < 16; i++) {
+    CHECK(rd(0xC200), 'A' + i);
+  }
+  CHECK(rd(0xC201), 0);
+  CHECK(rd(0xC200), 0);
+  CHECK(p08.cpu.irq_pending, 0);
+
+  P08_set_mods(&p08, P08_MOD_SHIFT | P08_MOD_ALT);
+  CHECK(rd(0xC203), 5);
+  wr(0xC202, 1);
+  P08_press_key(&p08, 'A');
+  CHECK(p08.cpu.irq_pending, 1 << 2);
+}
+
+/* The CPU runs NOPs from the empty ROM, all interrupts are masked */
+static void test_timing(void) {
+  P08_init(&p08, P08_MODEL_2);
+  for (int i = 0; i < 60; i++) {
+    P08_run_frame(&p08);
+  }
+  CHECK(p08.cycles, 1000000);
+  CHECK(p08.cpu.irq_pending, 0);
+  CHECK(rd(0xC106), 1);
+  CHECK(rd(0xC106), 0);
+
+  wr(0xC105, 1);
+  P08_run_frame(&p08);
+  CHECK(p08.cpu.irq_pending, 1 << 1);
+
+  /* 10 ms timer: once in the first 16.7 ms, polled */
+  P08_init(&p08, P08_MODEL_1);
+  wr(0xC003, 10);
+  CHECK(rd(0xC005), 0);
+  P08_run_frame(&p08);
+  CHECK(rd(0xC005), 1);
+  CHECK(rd(0xC005), 0);
+  CHECK(p08.cpu.irq_pending, 0);
+  CHECK(p08.timer_end, 20001);
+  wr(0xC004, 1);
+  P08_run_frame(&p08);
+  CHECK(p08.cpu.irq_pending, 1 << 3);
+  wr(0xC003, 0);
+  rd(0xC005);
+  P08_run_frame(&p08);
+  CHECK(rd(0xC005), 0);
+}
+
+/* A program counts timer interrupts: 1 second with a 100 ms timer */
+static void test_interrupts(void) {
+  static const uint8_t rom[] = {
+      0xAB, 0xFF,       /* 00: LDI S, 0xFF */
+      0xAD, 0xFE,       /* 02: LDI X, 0xFE */
+      0x55,             /* 04: STR X */
+      0xA8, 0xFE,       /* 05: LDI M, 0xFE */
+      0xA9, 0x07,       /* 07: LDI N, 0x07 */
+      0xAD, 0x40,       /* 09: LDI X, 0x40 */
+      0x65,             /* 0B: STM X (vector 3 = 0x0040) */
+      0xA8, 0xC0,       /* 0C: LDI M, 0xC0 */
+      0xA9, 0x04,       /* 0E: LDI N, 0x04 */
+      0xAD, 0x01,       /* 10: LDI X, 1 */
+      0x65,             /* 12: STM X (timer interrupt) */
+      0xA9, 0x03,       /* 13: LDI N, 0x03 */
+      0xAD, 0x64,       /* 15: LDI X, 100 */
+      0x65,             /* 17: STM X (timer period) */
+      0xAD, 0x00,       /* 18: LDI X, 0 */
+      0x45,             /* 1A: SIR X */
+      0xA8, 0x00,       /* 1B: LDI M, 0x00 */
+      0xA9, 0x1F,       /* 1D: LDI N, 0x1F */
+      0x08,             /* 1F: JMP */
+      [0x40] = 0x8F, 1, /* 40: ADI Z, 1 */
+      0x20,             /* 42: RTI */
+  };
+  P08_init(&p08, P08_MODEL_1);
+  P08_load_rom(&p08, rom, sizeof(rom));
+  for (int i = 0; i < 63; i++) {
+    P08_run_frame(&p08);
+  }
+  CHECK(p08.cpu.regs[C080_Z], 10);
+  CHECK(p08.cpu.regs[C080_T], 0);
+  CHECK(p08.cpu.irq_active, 0);
+}
+
+int main(void) {
+  test_memory(P08_MODEL_1);
+  test_memory(P08_MODEL_2);
+  test_video(P08_MODEL_1);
+  test_video(P08_MODEL_2);
+  test_keyboard();
+  test_timing();
+  test_interrupts();
+
+  printf("%d checks, %d failed\n", checks, failures);
+  return failures != 0;
+}

@@ -1,0 +1,169 @@
++--------------------------------------+
+|      ____    _     __       ___      |
+|     / ___|  / |   / /_     / _ \     |
+|    | |  _   | |  | '_ \   | | | |    |
+|    | |_| |  | |  | (_) |  | |_| |    |
+|     \____|  |_|   \___/    \___/     |
+|                                      |
+|       16-COLOUR GRAPHICS CHIP        |
++--------------------------------------+
+
+Description:
+
+    16-colour text and graphics, runs the programs of the G020
+
+    Video RAM:     16K
+    Font ROM:      2K, 128 8x16 characters
+    Character RAM: 2K, 128 8x16 characters (custom)
+
+    Output:        640x400, 60 frames per second
+                   Smaller modes are scaled up to fill it
+
+Differences from the G020:
+
+    - Colours, and 2 more graphics modes
+    - Taller characters: 16 rows instead of 8, so programs with custom
+      characters must check the ID register
+
+Interface:
+
+    - 16 registers
+    - 4K memory window, the BANK register selects what it shows
+    - 1 interrupt output (end of frame)
+
+    On the P08: registers at 0xC100, window at 0xD000, IRQ 1
+
+Registers:
+
+    +------+--------+-----+------------------------------------------+
+    | REG. | NAME   | R/W | DESCRIPTION                              |
+    +------+--------+-----+------------------------------------------+
+    | 0x0  | ID     | R   | Chip ID: 0x16                            |
+    +------+--------+-----+------------------------------------------+
+    | 0x1  | MODE   | R/W | Screen mode: 40, 80, 120, 124, 240       |
+    +------+--------+-----+------------------------------------------+
+    | 0x2  | BANK   | R/W | Memory window bank                       |
+    +------+--------+-----+------------------------------------------+
+    | 0x3  | FONT   | R/W | Bit 0: Use character RAM everywhere      |
+    +------+--------+-----+------------------------------------------+
+    | 0x4  | SCROLL | R/W | Text row shown at the top (0 - 24)       |
+    +------+--------+-----+------------------------------------------+
+    | 0x5  | CTRL   | R/W | Bit 0: Frame interrupt enable            |
+    +------+--------+-----+------------------------------------------+
+    | 0x6  | STATUS | R   | Bit 0: Frame finished, reading clears it |
+    +------+--------+-----+------------------------------------------+
+    | 0x7  | PAL2   | R/W | Modes 120, 240: Bits 7 - 4: Colour 0     |
+    |      |        |     |                 Bits 3 - 0: Colour 1     |
+    +------+--------+-----+------------------------------------------+
+    | 0x8  | PAL4A  | R/W | Mode 124:       Bits 7 - 4: Colour 0     |
+    |      |        |     |                 Bits 3 - 0: Colour 1     |
+    +------+--------+-----+------------------------------------------+
+    | 0x9  | PAL4B  | R/W | Mode 124:       Bits 7 - 4: Colour 2     |
+    |      |        |     |                 Bits 3 - 0: Colour 3     |
+    +------+--------+-----+------------------------------------------+
+
+    The other registers read as 0, writes to them are ignored.
+
+Memory window:
+
+    +-------------+---------------+---------------+
+    | BANK        | SHOWS         | USED PART     |
+    +-------------+---------------+---------------+
+    | 0x00 - 0x03 | Video RAM     | 0x000 - 0xFFF |
+    +-------------+---------------+---------------+
+    | 0x10        | Font ROM      | 0x000 - 0x7FF |
+    +-------------+---------------+---------------+
+    | 0x11        | Character RAM | 0x000 - 0x7FF |
+    +-------------+---------------+---------------+
+
+    Everything else reads as 0, writes to it and to the font ROM
+    are ignored.
+
+Modes:
+
+    Mode 40 - 40x25 text:
+
+        0x0000 - 0x03E7: Character grid (1 character = 1 byte)
+        0x2000 - 0x23E7: Attribute grid (1 attribute = 1 byte)
+
+    Mode 80 - 80x25 text:
+
+        0x0000 - 0x07CF: Character grid (1 character = 1 byte)
+        0x2000 - 0x27CF: Attribute grid (1 attribute = 1 byte)
+
+    Mode 120 - 320x200 2-colour graphics:
+
+        0x0000 - 0x1F3F: Pixel grid (1 pixel = 1 bit, MSB is leftmost)
+
+    Mode 124 - 320x200 4-colour graphics:
+
+        0x0000 - 0x3E7F: Pixel grid (1 pixel = 2 bits, MSBs are leftmost)
+
+    Mode 240 - 640x200 2-colour graphics:
+
+        0x0000 - 0x3E7F: Pixel grid (1 pixel = 1 bit, MSB is leftmost)
+
+    The addresses are video RAM addresses, each 0x1000 is a new bank.
+    Rows are stored from top to bottom, without gaps.
+    Any other mode shows a black screen.
+
+    Modes 124 and 240 overwrite the attributes. G020 programs never
+    touch them, because the G020 only has banks 0x00 and 0x01.
+
+    Attribute:
+
+        Bit  7:     Font ROM (0) / Character RAM (1)
+        Bits 6 - 4: Background (colours 0 - 7)
+        Bits 3 - 0: Foreground (colours 0 - 15)
+
+    Scrolling (text modes only):
+
+        Screen row R shows grid row (R + SCROLL) mod 25, together with
+        its attributes.
+
+Characters:
+
+    Bit  7:       Inverted (swaps the foreground and the background)
+    Bits 6 - 0:   Character number
+
+    A character is 16 bytes (rows from top to bottom, MSB is leftmost),
+    it starts at character number * 16.
+
+    Font ROM (0x20 - 0x7E is ASCII, 0x00 is empty, 0xA0 is a full block):
+
+    X | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | A | B | C | D | E | F
+    --+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+--
+    0 |   | ° | ▄ | ▀ | ▌ | ▐ | ▖ | ▜ | ▘ | ▟ | ▗ | ▛ | ▝ | ▙ | ▞ | ▚
+    --+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+--
+    1 | ─ | │ | ┐ | ┘ | ┌ | └ | ┬ | ┴ | ┤ | ├ | ┼ | ╷ | ╵ | ╴ | ╶ | «
+    --+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+--
+    2 |   | ! | " | # | $ | % | & | ' | ( | ) | * | + | , | - | . | /
+    --+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+--
+    3 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | : | ; | < | = | > | ?
+    --+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+--
+    4 | @ | A | B | C | D | E | F | G | H | I | J | K | L | M | N | O
+    --+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+--
+    5 | P | Q | R | S | T | U | V | W | X | Y | Z | [ | \ | ] | ^ | _
+    --+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+--
+    6 | ` | a | b | c | d | e | f | g | h | i | j | k | l | m | n | o
+    --+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+--
+    7 | p | q | r | s | t | u | v | w | x | y | z | { | | | } | ~ | »
+
+Colours (IRGB):
+
+     0: #000000     4: #AA0000     8: #555555    12: #FF5555
+     1: #0000AA     5: #AA00AA     9: #5555FF    13: #FF55FF
+     2: #00AA00     6: #AAAA00    10: #55FF55    14: #FFFF55
+     3: #00AAAA     7: #AAAAAA    11: #55FFFF    15: #FFFFFF
+
+Frame:
+
+    At the end of each frame, bit 0 of STATUS is set. If bit 0 of CTRL
+    is 1, an interrupt is also requested.
+
+Reset:
+
+    - MODE is set to 80, PAL2 to 0x0F, PAL4A to 0x0B, PAL4B to 0xDF,
+      every other writable register to 0
+    - STATUS, video RAM and character RAM are cleared, except the
+      attribute grid, which is filled with 0x0F (white on black)

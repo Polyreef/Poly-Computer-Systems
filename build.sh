@@ -1,0 +1,42 @@
+#!/bin/bash
+# Builds everything into build/
+set -e
+cd "$(dirname "$0")"
+
+CC=${CC:-cc}
+FLAGS="-std=c99 -O2 -Wall -Wpedantic -Wextra"
+C080=Components/CPU/C080
+G020=Components/GPU/G020
+G160=Components/GPU/G160
+P08=Machines/P08
+
+mkdir -p build/P08
+
+# Tools
+$CC $FLAGS Tools/PolyASM/src/polyasm.c -o build/polyasm
+
+# Software of the P08
+build/polyasm Software/P08/AUTO/auto.asm -o build/P08/auto.bin -l build/P08/auto.lst
+for file in Software/P08/Examples/*.asm; do
+  build/polyasm "$file" -o "build/P08/$(basename "$file" .asm).bin"
+done
+
+# The --tools option stops here, it does not need SDL3
+if [[ $1 == --tools ]]; then
+  exit
+fi
+
+# Emulator of the P08
+P08_SOURCES="$P08/src/main.c $P08/src/p08.c $C080/src/c080.c $G020/src/g020.c $G160/src/g160.c"
+P08_INCLUDES="-I $C080/src -I $G020/src -I $G160/src"
+SDL=$(pkg-config --cflags --libs sdl3)
+$CC $FLAGS $P08_SOURCES $P08_INCLUDES -o build/P08/polyp08 $SDL
+
+# Test screens of the graphics chips
+$CC $FLAGS $G020/demo/demo_g020.c $G020/src/g020.c -I $G020/src -o build/demo_g020 $SDL
+$CC $FLAGS $G160/demo/demo_g160.c $G160/src/g160.c -I $G160/src -o build/demo_g160 $SDL
+
+# The Windows version is only built if SDL is available for it
+if [[ -d $HOME/SDL-win32 ]]; then
+  clang --target=i686-w64-windows-gnu $FLAGS $P08_SOURCES $P08_INCLUDES -o build/P08/polyp08.exe -I "$HOME/SDL-win32/include" -L "$HOME/SDL-win32/lib" -lSDL3 -mwindows
+fi
