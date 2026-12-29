@@ -6,10 +6,10 @@
 ;                  FILE_...
 ;   COPY_START     At the start of a page: 8K for this and the buffer after it
 ;   BUFFER_SECTORS How much is copied in one step
+;   open_target    The same for the folder on the other disk
+;   wanted_file    X is 0 if the file with the name at item must not be copied
 ;   show_file      Called before each file, item = address of its name
 ;   show_progress  Called after each step
-;
-; The number of the other drive has to be in target.
 ;
 ; A file has another name until it is complete, so an old one is only replaced
 ; by a good one.
@@ -68,6 +68,8 @@ copy_folder:
   LDI O, 0
   STORE file_type, X
   IFEQ X, TYPE_FOLDER, @add
+  CALL wanted_file
+  IFEQ X, 0, @next
   CALL copy_one
   IFNZ X, @end
 @next:
@@ -79,11 +81,6 @@ copy_folder:
   CALL add_path
   IFEQ X, 0, @next
 @end:
-  RTS
-
-open_target:
-  LOAD X, target
-  INT FILE_MOUNT
   RTS
 
 ; item = Y:Z = address of file X
@@ -369,7 +366,6 @@ next_byte:
 
 name_temporary: .DEF "DOS new file", 0
 
-target:      .RES 1
 path_count:  .RES 1
 path_number: .RES 1
 file_count:  .RES 1

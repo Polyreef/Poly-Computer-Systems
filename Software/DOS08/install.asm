@@ -217,6 +217,15 @@ open_source:
 COPY_START     = $4000 ; For copying.asm
 BUFFER_SECTORS = 32
 
+open_target:
+  LOAD X, target
+  INT FILE_MOUNT
+  RTS
+
+wanted_file: ; Everything
+  LDI X, 1
+  RTS
+
 show_file:
   SAY text_file
   LOAD2 item
@@ -249,6 +258,8 @@ current:    .RES 1
 name_count: .RES 1
 wanted:     .RES 1
 is_program: .RES 1
+
+target: .RES 1 ; Number of the other drive
 
 program_end:
   .RES names - program_end ; An error here means that the program is too long

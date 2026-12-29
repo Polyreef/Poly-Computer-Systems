@@ -1,0 +1,8 @@
+Desk08 for the Poly P08
+
+DOS08 has to be on the hard drive. Insert the disk of Desk08, and write:
+
+A:
+INSTALL
+
+To start Desk08 after that, write DESK08.

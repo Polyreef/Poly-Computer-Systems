@@ -110,7 +110,7 @@ Starting programs:
     the main folder, DOS starts it first.
 
     If a program needs more memory than the computer has, it does not start:
-    "Not enough memory".
+    "Not enough memory". Apps of Desk08 only run in Desk08, see Desk08.txt.
 
 Installing programs:
 
@@ -188,8 +188,11 @@ Files:
     | format.asm   | FORMAT                                                  |
     | sys.asm      | SYS                                                     |
     | install.asm  | The program Install for other disks                     |
-    | copying.asm  | Copies a folder with everything in it, for SYS,         |
-    |              | INSTALL and Setup                                       |
+    | copying.asm  | Copies a folder with everything in it, for SYS, INSTALL |
+    |              | and Setup. The program has the routines that select the |
+    |              | folders and the files.                                  |
+    | screen.asm   | Screens, questions and the bar of Setup, also for the   |
+    |              | Setup of Desk08                                         |
     | bootcopy.asm | Copies the first sectors of the disk, for SYS and Setup  |
     | tools.asm    | Questions and messages for FORMAT, SYS and INSTALL      |
     | setup.asm    | Setup, only on the disk of DOS                          |

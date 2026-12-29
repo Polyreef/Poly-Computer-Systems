@@ -40,6 +40,15 @@ open_source:
 COPY_START     = $4000 ; For copying.asm
 BUFFER_SECTORS = 32
 
+open_target:
+  LOAD X, target
+  INT FILE_MOUNT
+  RTS
+
+wanted_file: ; Everything
+  LDI X, 1
+  RTS
+
 show_file:
   SAY text_file
   LOAD2 item
@@ -58,6 +67,8 @@ name_dos:   .DEF "DOS", 0
 text_usage: .DEF "SYS drive:, for example: SYS C:", 0
 text_same:  .DEF "DOS was started from this disk, it is already there.", 0
 text_ready: .DEF "DOS is on the disk, the computer can start from it.", 0
+
+target: .RES 1 ; Number of the other drive
 
 program_end:
   .RES COPY_START - program_end ; An error here means that the program is too long

@@ -7,15 +7,7 @@
 
 TARGET_DRIVE = DRIVE_C
 
-STATUS     = VIDEO + 24 * 80
-FULL       = ' ' + $80 ; Characters of the progress bar
-EMPTY      = $0F
-BAR_LEFT   = 14
-BAR_WIDTH  = 50 ; A column is 2 %
-BAR_ROW    = 12
-FILE_ROW   = 9
 OPTION_ROW = 14
-OPTION_COL = 6
 
 ; What is on the hard drive
 STATE_NEW   = 0 ; Not formatted
@@ -98,7 +90,7 @@ choose:
   TEXT option_erase
 @ask:
   STORE2 options + 2
-  CALL select_option
+  CALL ask_options
   IFEQ X, KEY_ESCAPE, welcome
   LOAD Y, state
   IFEQ Y, STATE_NEW, @new
@@ -109,7 +101,7 @@ choose:
   STORE2 options
   TEXT option_yes
   STORE2 options + 2
-  CALL select_option
+  CALL ask_options
   IFEQ X, 1, @format
   GOTO look
 @new:
@@ -124,15 +116,11 @@ install:
 ; X is 1 if the hard drive has to be formatted
 install_with:
   STORE formatting, X
-  LDI X, 0
-  STORE bar, X
-  STORE bar_rest, X
-  STORE total, X
   TEXT text_copying
   CALL screen
   TEXT keys_copying
   CALL status
-  CALL draw_bar
+  CALL start_bar
 
   ; The disk is read first, so nothing happens to the hard drive if it is bad
   CALL count_steps
@@ -214,127 +202,15 @@ problem_keys:
   IFEQ X, KEY_ESCAPE, leave
   GOTO @key
 
-;----------------------------------- Screen -----------------------------------
+;---------------------------------- Progress ----------------------------------
 
-; Clears the screen, then prints the title and the text at Y:Z
-screen:
-  PSH Y
-  PSH Z
-  INT CLEAR
-  SAY text_title
-  PUT column, 0
-@line:
-  LDI X, $10 ; ─
-  INT PUT_CHAR
-  LOAD X, column
-  ADI X, 1
-  STORE column, X
-  IFLT X, 80, @line
-  POP Z
-  POP Y
-  INT PRINT
-  RTS
-
-; Shows the text at Y:Z in the last row, inverted. PUT_CHAR would scroll at its
-; end.
-status:
-  LDI X, 0
-@next:
-  STORE column, X
-  LDR M, Y
-  LDR N, Z
-  LDM X
-  IFEQ X, 0, @fill
-  CALL @put
-  ADI Z, 1
-  IFNZ Z, @same_page
-  ADI Y, 1
-@same_page:
-  LOAD X, column
-  ADI X, 1
-  GOTO @next
-@fill:
-  LDI X, ' '
-  CALL @put
-  LOAD X, column
-  ADI X, 1
-  STORE column, X
-  IFLT X, 80, @fill
-  RTS
-@put:
-  ADI X, $80
-  PSH Y
-  LOAD Y, column
-  POINT STATUS
-  LDR O, Y
-  STM X
-  LDI O, 0
-  POP Y
-  RTS
-
-; X = the next key, without a cursor
-get_key:
-  LOAD X, KEY_STATUS
-  IFEQ X, 0, get_key
-  LOAD X, KEY_DATA
-  RTS
-
-; The user selects one of the 2 texts at options. X = 0, 1 or KEY_ESCAPE
-select_option:
-  PUT selected, 0
+; The user selects one of the 2 options, X = 0, 1 or KEY_ESCAPE
+ask_options:
   TEXT keys_options
   CALL status
-@draw:
-  LDI X, 0
-  CALL @option
-  LDI X, 1
-  CALL @option
-@key:
-  CALL get_key
-  IFEQ X, KEY_UP, @other
-  IFEQ X, KEY_DOWN, @other
-  IFEQ X, KEY_ESCAPE, @end
-  IFEQ X, KEY_ENTER, @enter
-  GOTO @key
-@other: ; There are only 2
-  LOAD X, selected
-  LDI Y, 1
-  EOR X, Y
-  STORE selected, X
-  GOTO @draw
-@enter:
-  LOAD X, selected
-@end:
-  RTS
-
-@option: ; Draws option X
-  STORE option, X
-  LDR Y, X
-  SHL Y
-  ADI Y, OPTION_ROW
-  LDI X, OPTION_COL
-  INT MOVE_CURSOR
-  LOAD X, option
-  LOAD Y, selected
-  EOR X, Y
-  IFNZ X, @print
-  LDI X, $80
-  INT SET_INVERT
-@print:
-  LOAD X, option
-  SHL X
-  POINT options
-  LDR O, X
-  LDM Y
-  ADI O, 1
-  LDM Z
-  LDI O, 0
-  INT PRINT
-  LDI X, 0
-  INT SET_INVERT
-  RTS
-
-;---------------------------------- Progress ----------------------------------
+  PUT option_count, 2
+  PUT option_checks, 0
+  GOTO select_option
 
 ; total = steps of the installation, X = FILE_... A folder in the folder DOS is
 ; not counted, there is none.
@@ -368,74 +244,13 @@ count_steps:
 @end:
   RTS
 
-; For copying.asm: 1K was copied, the bar gets BAR_WIDTH / total longer
-show_progress:
-  LOAD X, bar_rest
-  ADI X, BAR_WIDTH
-@column:
-  LOAD Y, total
-  POINT @store
-  JLR X, Y
-  SUB X, Y
-  PSH X
-  LOAD X, bar
-  ADI X, 1
-  STORE bar, X
-  POP X
-  GOTO @column
-@store:
-  STORE bar_rest, X
-
-draw_bar:
-  LDI X, BAR_LEFT
-  LDI Y, BAR_ROW
-  INT MOVE_CURSOR
-  LDI X, 0
-@next:
-  STORE column, X
-  LOAD Y, bar
-  POINT @full
-  JLR X, Y
-  LDI X, EMPTY
-  GOTO @put
-@full:
-  LDI X, FULL
-@put:
-  INT PUT_CHAR
-  LOAD X, column
-  ADI X, 1
-  IFLT X, BAR_WIDTH, @next
-  LDI X, ' '
-  INT PUT_CHAR
-  LOAD X, bar
-  SHL X
-  INT PRINT_NUMBER
-  LDI X, '%'
-  INT PUT_CHAR
+open_target:
+  LOAD X, target
+  INT FILE_MOUNT
   RTS
 
-; For copying.asm: shows the name of the file
-show_file:
-  TEXT text_file
-  CALL show_text
-  LOAD2 item
-  INT PRINT
-  RTS
-
-; Shows the text at Y:Z above the bar
-show_text:
-  PSH Y
-  PSH Z
-  LDI X, BAR_LEFT
-  LDI Y, FILE_ROW
-  INT MOVE_CURSOR
-  SAY text_spaces
-  LDI X, BAR_LEFT
-  LDI Y, FILE_ROW
-  INT MOVE_CURSOR
-  POP Z
-  POP Y
-  INT PRINT
+wanted_file: ; Everything
+  LDI X, 1
   RTS
 
 open_source:
@@ -443,6 +258,7 @@ open_source:
   INT FILE_MOUNT
   RTS
 
+.INC "screen.asm"
 .INC "copying.asm"
 .INC "bootcopy.asm"
 .INC "../Common08/file08.asm"
@@ -521,9 +337,7 @@ keys_problem: .DEF " Enter Try again   Esc Exit to DOS", 0
 text_still_there: .DEF " The disk is still in the drive. Take it out, then press Enter.", 0
 
 text_formatting: .DEF "Formatting the hard drive", 0
-text_file:       .DEF "Copying ", 0
 text_system:     .DEF "Preparing the hard drive to start", 0
-text_spaces:     .DEF "                                        ", 0
 
 name_dos: .DEF "DOS", 0
 label:    .DEF "Hard drive", 0
@@ -532,13 +346,8 @@ label:    .DEF "Hard drive", 0
 
 state:      .RES 1
 formatting: .RES 1
-options:    .RES 4
-selected:   .RES 1
-option:     .RES 1
-column:     .RES 1
-total:      .RES 1 ; 205 at most, because of bar_rest
-bar:        .RES 1
-bar_rest:   .RES 1
 result:     .RES 1
+target: .RES 1 ; Number of the other drive
+
 program_end:
   .RES COPY_START - program_end ; An error here means that the program is too long

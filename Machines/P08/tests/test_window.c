@@ -340,6 +340,10 @@ static void test_disks(void) {
   CHECK(app->p08.drives[0].inserted && last_error[0] == '\0');
   CHECK(choose_item(GUI_BUTTON_DRIVE_B, "DOS08 disk"));
   CHECK(has_system(&app->p08.drives[1]));
+  CHECK(choose_item(GUI_BUTTON_DRIVE_B, "Desk08 disk"));
+  CHECK(app->p08.drives[1].inserted && !has_system(&app->p08.drives[1]));
+  CHECK(choose_item(GUI_BUTTON_DRIVE_B, "Desk08 apps disk"));
+  CHECK(app->p08.drives[1].inserted && last_error[0] == '\0');
 
   /* With the keyboard */
   click_button(GUI_BUTTON_DRIVE_A);

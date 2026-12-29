@@ -33,6 +33,12 @@ for name in boot command format sys edit setup install; do
   build/polyasm Software/DOS08/$name.asm -o build/P08/dos08_$name.bin -l build/P08/dos08_$name.lst
 done
 
+build/polyasm Software/Desk08/kernel.asm -o build/P08/desk08_kernel.bin -l build/P08/desk08_kernel.lst
+build/polyasm Software/Desk08/setup.asm -o build/P08/desk08_setup.bin -l build/P08/desk08_setup.lst
+for name in desktop files notepad paint calculator settings snake demo; do
+  build/polyasm Software/Apps/$name.asm -o build/P08/$name.bin -l build/P08/$name.lst
+done
+
 # The disk of DOS08
 disk=build/P08/dos08.img
 rm -f $disk
@@ -46,6 +52,35 @@ build/polydisk put $disk build/P08/dos08_edit.bin DOS/Edit
 build/polydisk put $disk build/P08/dos08_setup.bin Setup
 build/polydisk put $disk Software/DOS08/startup.txt Startup --type text
 build/polydisk put $disk "Software/DOS08/Read me.txt" "Read me" --type text
+
+# The disk of Desk08, its setup program is INSTALL
+disk=build/P08/desk08.img
+rm -f $disk
+build/polydisk new $disk --label Desk08
+build/polydisk put $disk build/P08/desk08_setup.bin Install
+build/polydisk put $disk "Software/Desk08/Read me.txt" "Read me" --type text
+build/polydisk folder $disk Desk08
+build/polydisk folder $disk Desk08/System
+build/polydisk folder $disk Desk08/Apps
+build/polydisk folder $disk Desk08/Documents
+build/polydisk put $disk build/P08/desktop.bin Desk08/System/Desktop
+for name in Files Notepad Paint Calculator Settings; do
+  build/polydisk put $disk build/P08/${name,,}.bin Desk08/Apps/$name
+done
+build/polydisk put $disk Software/Desk08/Welcome.txt Desk08/Documents/Welcome --type text
+build/polydisk put $disk Software/Desk08/Picture.p08 Desk08/Documents/Picture --type picture
+build/polydisk put $disk "Software/Desk08/Read me.txt" "Desk08/Read me" --type text
+build/polydisk put $disk build/P08/desk08_kernel.bin Desk08/Desk08
+
+# More apps for Desk08, INSTALL is the one of DOS08 here
+disk=build/P08/desk08_apps.img
+rm -f $disk
+build/polydisk new $disk --label "Desk08 apps"
+build/polydisk put $disk build/P08/dos08_install.bin Install
+build/polydisk folder $disk Desk08
+build/polydisk folder $disk Desk08/Apps
+build/polydisk put $disk build/P08/snake.bin Desk08/Apps/Snake
+build/polydisk put $disk build/P08/demo.bin Desk08/Apps/Demo
 
 # The --tools option stops here, it does not need SDL3
 if [[ $1 == --tools ]]; then

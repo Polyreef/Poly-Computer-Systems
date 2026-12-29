@@ -292,7 +292,17 @@ run_program:
   LOAD X, buffer + 1
   IFEQ X, '8', @dos
 @no_header:
+  LOAD X, buffer
+  IFEQ X, 'D', @maybe_app
+@unknown_header:
   TEXT text_no_header
+  GOTO say_line
+@maybe_app:
+  LOAD X, buffer + 1
+  IFEQ X, '8', @app
+  GOTO @unknown_header
+@app:
+  TEXT text_app
   GOTO say_line
 @dos:
   LOAD X, buffer + 2
@@ -1510,6 +1520,7 @@ text_help:
 text_unknown:      .DEF "There is no such command or program.", 0
 text_not_program:  .DEF "This file is not a program.", 0
 text_no_header:    .DEF "This program cannot run in DOS.", 0
+text_app:          .DEF "This is an app for Desk08, start it there.", 0
 text_no_memory:    .DEF "Not enough memory.\n", 0
 text_needs:        .DEF "This program needs ", 0
 text_needs_end:    .DEF "K, this computer has ", 0

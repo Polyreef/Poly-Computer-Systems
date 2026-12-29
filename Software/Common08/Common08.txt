@@ -15,7 +15,10 @@ Files:
 
     format08.asm    Making a new FS08 disk.
 
-    edit08.asm      Editing a text, EDIT of DOS08 uses it.
+    deltree.asm     Deleting a folder with everything in it, Files and the
+                    Setup of Desk08 use it.
+
+    edit08.asm      Editing a text, EDIT of DOS08 and Notepad use it.
 
 Rules:
 

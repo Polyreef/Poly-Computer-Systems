@@ -392,6 +392,7 @@ static void open_menu(Gui *gui, GuiButton button) {
       "Ctrl+F12     Eject the floppy disks",
       "",
       "F1           Setup, while the computer starts",
+      "F10          Menus of Desk08",
       "",
       "A disk can also be dropped on the window.",
       "On the button of drive B, it goes there.",

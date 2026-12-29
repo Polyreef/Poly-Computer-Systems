@@ -1,0 +1,13 @@
+Welcome to Desk08!
+
+You are reading this in Notepad. It is a text like any other, so you can write here.
+
+On the desktop, a click selects an app, and a double click opens it. The drives are on the right side, Files opens them.
+
+To copy a file or a folder, use Copy in the File menu of Files. Open another folder, then use Paste.
+
+Without a mouse: F10 opens the menus. Use the arrows, Enter and Esc. F6 goes to the next window, Tab to the next button.
+
+"Desk08 apps" is a disk with more apps. Insert it in drive A, open the drive, then open Install.
+
+Quit to DOS is in the first menu of the desktop.

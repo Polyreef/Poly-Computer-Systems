@@ -45,7 +45,8 @@ start() { # name, command
 }
 
 compile_and_run() { # name, sources and flags, arguments
-  $CC $FLAGS $2 -o "build/tests/$1" && "build/tests/$1" $3
+  # A test that hangs is a failure, the longest ones need about 10 seconds
+  $CC $FLAGS $2 -o "build/tests/$1" && timeout "${LIMIT:-90}" "build/tests/$1" $3
 }
 
 run() {
@@ -56,10 +57,44 @@ MACHINE="$P08/src/p08.c $C080/src/c080.c $G020/src/g020.c $G160/src/g160.c $A040
 build/polyasm Software/Common08/tests/test_file.asm -o build/tests/test_file.bin > /dev/null
 build/polyasm Software/DOS08/tests/big.asm -o build/tests/big.bin > /dev/null
 
+# Disks that start Desk08 from DOS, one with the desktop, the others with Files or
+# Demo instead of it. Desk08 is in the main folder here, test_system has the
+# installed one.
+disk=build/P08/desk08_desktop.img
+rm -f $disk
+build/polydisk new $disk --label Desk08
+build/polydisk boot $disk build/P08/dos08_boot.bin
+build/polydisk folder $disk System
+build/polydisk put $disk build/P08/desktop.bin System/Desktop
+build/polydisk folder $disk Apps
+for name in Notepad Settings Snake Demo Paint Files Calculator; do
+  build/polydisk put $disk build/P08/${name,,}.bin Apps/$name
+done
+build/polydisk put $disk "Software/Desk08/Read me.txt" "Read me" --type text
+build/polydisk put $disk build/P08/desk08_kernel.bin Desk08
+build/polydisk folder $disk DOS
+build/polydisk put $disk build/P08/dos08_command.bin DOS/Command
+echo "@Desk08" > build/tests/startup.txt
+build/polydisk put $disk build/tests/startup.txt Startup --type text
+for name in Files Demo; do
+  cp $disk build/P08/desk08_${name,,}.img
+  build/polydisk put build/P08/desk08_${name,,}.img build/P08/${name,,}.bin System/Desktop
+done
+
 # The slowest ones are the first
 run test_file "Software/Common08/tests/test_file.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" build
+DISK="Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src"
 for model in 1 2; do
+  run test_desk08_$model "Software/Desk08/tests/test_desk08.c $MACHINE" "build/P08 $model"
+  for part in 1 2 3; do
+    run test_files_${model}_$part "Software/Desk08/tests/test_files.c $DISK $MACHINE" "build/P08 $model $part"
+    run test_apps_${model}_$part "Software/Desk08/tests/test_apps.c $DISK $MACHINE" "build/P08 $model $part"
+  done
+  for part in 1 2; do
+    run test_paint_${model}_$part "Software/Desk08/tests/test_paint.c $DISK $MACHINE" "build/P08 $model $part"
+  done
   for part in 1 2 3 4; do
+    run test_system_${model}_$part "Software/Desk08/tests/test_system.c $DISK $MACHINE" "build/P08 $model $part"
     run test_dos08_${model}_$part "Software/DOS08/tests/test_dos08.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build/P08 $model $part"
   done
   for part in 1 2; do
