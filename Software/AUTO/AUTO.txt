@@ -1,4 +1,4 @@
-AUTO v3 - Startup program (BIOS) of the Poly P08
+AUTO v4 - Startup program (BIOS) of the Poly P08
 
     AUTO is in the ROM at 0x0000, where the C080 starts. It prepares the
     computer, then starts the system from a disk. It has no commands and it
@@ -12,7 +12,8 @@ Startup:
     3. Tests the memory, and shows the parts of the computer.
     4. Reads the first sector of the disks to find out what they are.
     5. Waits 1 second for F1, which opens the setup screen.
-    6. Starts the first system disk. The screen gets the system colours.
+    6. Starts the first system disk: the selected drive, then the others in
+       the order A, B, C. The screen gets the system colours.
     7. If there is none, it asks for one. F1 also works here.
 
 Setup screen:
@@ -38,7 +39,7 @@ Setup screen:
         +--------+-----------------------------------------------+
         | 0xC500 | Signature: 0x08                               |
         +--------+-----------------------------------------------+
-        | 0xC501 | First drive: 0 (A), 1 (B)                     |
+        | 0xC501 | First drive: 0 (A), 1 (B), 2 (C)              |
         +--------+-----------------------------------------------+
         | 0xC502 | Memory test: 0 (Quick), 1 (Full)              |
         +--------+-----------------------------------------------+
@@ -116,7 +117,7 @@ Services:
 
     READ_SECTOR and WRITE_SECTOR use these addresses:
 
-        0xF000          IO_DRIVE    Drive: 0 (A), 1 (B)
+        0xF000          IO_DRIVE    Drive: 0 (A), 1 (B), 2 (C, hard drive)
         0xF001, 0xF002  IO_SECTOR   Sector: high byte, low byte
         0xF003, 0xF004  IO_ADDR     Address of the 512 bytes in the memory
 

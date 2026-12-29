@@ -50,11 +50,21 @@
 
 #define P08_KEY_BUFFER 16
 
-#define P08_DRIVE_COUNT 2
+// Drives 0 and 1 are for floppy disks, drive 2 is the hard drive
+#define P08_FLOPPY_COUNT 2
+#define P08_HARD_DRIVE 2
+#define P08_DRIVE_COUNT 3
 #define P08_SECTOR_SIZE 512
 #define P08_SECTOR_COUNT 720
 #define P08_DISK_SIZE (P08_SECTOR_COUNT * P08_SECTOR_SIZE)
 #define P08_SECTOR_CYCLES 20000 // 20 ms
+
+#define P08_HARD_SECTOR_COUNT 20480
+#define P08_HARD_SIZE (P08_HARD_SECTOR_COUNT * P08_SECTOR_SIZE) // 10 MB
+#define P08_HARD_SECTOR_CYCLES 5000                             // 5 ms
+
+#define P08_MOUSE_WIDTH 320
+#define P08_MOUSE_HEIGHT 200
 
 #define P08_SETUP_SIZE 256
 
@@ -68,6 +78,7 @@ typedef enum P08_Irq {
   P08_IRQ_KEYBOARD = 2,
   P08_IRQ_TIMER = 3,
   P08_IRQ_DISK = 5,
+  P08_IRQ_MOUSE = 6,
 } P08_Irq;
 
 typedef enum P08_Key {
@@ -93,11 +104,19 @@ typedef enum P08_Mod {
   P08_MOD_ALT = 0x04,
 } P08_Mod;
 
+typedef enum P08_Button {
+  P08_BUTTON_LEFT = 0x01,
+  P08_BUTTON_RIGHT = 0x02,
+} P08_Button;
+
 typedef struct P08_Drive {
-  uint8_t data[P08_DISK_SIZE];
+  uint8_t *data; // Points into the P08
+  size_t size;
+  uint32_t sector_cycles; // Time of a command
   bool inserted;
   bool protected; // The disk cannot be written
   bool changed;   // Set when a sector is written
+  bool changed_sectors[P08_HARD_SECTOR_COUNT];
 } P08_Drive;
 
 typedef struct P08 {
@@ -127,7 +146,17 @@ typedef struct P08 {
   uint8_t key_ctrl;
   uint8_t key_mods;
 
+  uint16_t mouse_x;
+  uint8_t mouse_y;
+  uint8_t mouse_low; // Position when X_H was read
+  uint8_t mouse_row;
+  uint8_t mouse_buttons;
+  uint8_t mouse_ctrl;
+  uint8_t mouse_status;
+
   P08_Drive drives[P08_DRIVE_COUNT];
+  uint8_t floppy_data[P08_FLOPPY_COUNT][P08_DISK_SIZE];
+  uint8_t hard_data[P08_HARD_SIZE];
   uint8_t disk_drive;
   uint16_t disk_sector;
   uint8_t disk_command; // 0 if the controller is not busy
@@ -141,7 +170,8 @@ typedef struct P08 {
   bool setup_changed;            // Set when it is written
 } P08;
 
-// Turns the computer on, the AUTO ROM is empty
+// Turns the computer on, the AUTO ROM is empty. The P08 must stay at the same
+// address.
 void P08_init(P08 *p08, P08_Model model);
 void P08_reset(P08 *p08);
 
@@ -151,14 +181,22 @@ void P08_power_cycle(P08 *p08);
 // Returns false if the data is too big
 bool P08_load_rom(P08 *p08, const uint8_t *data, size_t size);
 
-// Returns false if the size is not P08_DISK_SIZE
+// Returns false if the size is not P08_DISK_SIZE, or P08_HARD_SIZE for the hard
+// drive
 bool P08_insert_disk(P08 *p08, int drive, const uint8_t *data, size_t size,
                      bool protected);
 void P08_eject_disk(P08 *p08, int drive);
 
+// Forgets which sectors were written, after they have been saved
+void P08_clear_changes(P08 *p08, int drive);
+
 // The key is an ASCII character or a P08_Key
 void P08_press_key(P08 *p08, uint8_t key);
 void P08_set_mods(P08 *p08, uint8_t mods);
+
+// A position outside of the screen is moved to its edge, the buttons are
+// P08_Buttons
+void P08_set_mouse(P08 *p08, int x, int y, uint8_t buttons);
 
 // Runs the computer until the end of the frame
 void P08_run_frame(P08 *p08);

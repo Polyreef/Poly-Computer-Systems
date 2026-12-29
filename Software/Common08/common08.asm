@@ -45,13 +45,30 @@ DISK_COMMAND  = $C403
 DISK_STATUS   = $C404
 DISK_DATA     = $C405
 DISK_CTRL     = $C406
+DISK_SIZE_H   = $C407 ; Number of sectors, 0 if there is no disk
+DISK_SIZE_L   = $C408
 
 SETUP      = $C500 ; Battery-backed, the first 16 bytes belong to AUTO
+
+MOUSE_X_H     = $C600 ; Read this first, it also stores the other two
+MOUSE_X_L     = $C601
+MOUSE_Y       = $C602
+MOUSE_BUTTONS = $C603
+MOUSE_CTRL    = $C604
+MOUSE_STATUS  = $C605
 
 IRQ_FRAME    = 1
 IRQ_KEYBOARD = 2
 IRQ_TIMER    = 3
 IRQ_DISK     = 5
+IRQ_MOUSE    = 6
+
+DRIVE_A = 0
+DRIVE_B = 1
+DRIVE_C = 2 ; The hard drive
+
+BUTTON_LEFT  = $01
+BUTTON_RIGHT = $02
 
 KEY_BACKSPACE = $08
 KEY_TAB       = $09
@@ -86,7 +103,7 @@ SET_INVERT   = $14 ; X = $80: PUT_CHAR and PRINT invert the text, 0: normal
 
 ; The sector for READ_SECTOR and WRITE_SECTOR. If they work, they move to the
 ; next sector and to the address after the data.
-IO_DRIVE    = $F000 ; 0: A, 1: B
+IO_DRIVE    = $F000 ; 0: A, 1: B, 2: C (hard drive)
 IO_SECTOR_H = $F001
 IO_SECTOR_L = $F002
 IO_ADDR_H   = $F003

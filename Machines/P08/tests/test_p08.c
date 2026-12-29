@@ -61,8 +61,8 @@ static void test_memory(P08_Model model) {
   CHECK(rd(0x0000), 0x11);
   CHECK(rd(0x0001), 0x22);
   CHECK(rd(0x1FFF), 0x00);
-  wr(0xC600, 0xFF); /* Free device */
-  CHECK(rd(0xC600), 0x00);
+  wr(0xC700, 0xFF); /* Free device */
+  CHECK(rd(0xC700), 0x00);
 
   /* High RAM */
   bool has_banks = model == P08_MODEL_2;
@@ -211,8 +211,9 @@ static void test_disk(void) {
                 {0, 0xFFFF, 2, 0x41},
                 {1, 0, 2, 0x43},
                 {1, 0, 1, 0x03},
-                {2, 0, 1, 0x40}};
-  for (int i = 0; i < 5; i++) {
+                {2, 0, 1, 0x40},
+                {3, 0, 1, 0x40}};
+  for (int i = 0; i < 6; i++) {
     disk_command(errors[i].drive, errors[i].sector, errors[i].command);
     P08_run_frame(&p08);
     P08_run_frame(&p08);
@@ -228,6 +229,133 @@ static void test_disk(void) {
   disk_command(0, 0, 1);
   P08_reset(&p08);
   CHECK(rd(0xC404), 0x01);
+}
+
+static void test_hard_drive(void) {
+  static uint8_t image[P08_HARD_SIZE];
+  for (int i = 0; i < P08_HARD_SIZE; i++) {
+    image[i] = i / 512 * 7 + i;
+  }
+
+  P08_init(&p08, P08_MODEL_1);
+  CHECK(P08_insert_disk(&p08, 2, image, P08_DISK_SIZE, false), false);
+  wr(0xC400, 2);
+  CHECK(rd(0xC404), 0x00);
+  CHECK(rd(0xC407) << 8 | rd(0xC408), 0);
+  CHECK(P08_insert_disk(&p08, 2, image, P08_HARD_SIZE, false), true);
+  CHECK(rd(0xC404), 0x01);
+  CHECK(rd(0xC407) << 8 | rd(0xC408), 20480);
+  CHECK(P08_insert_disk(&p08, 0, image, P08_DISK_SIZE, false), true);
+  wr(0xC400, 0);
+  CHECK(rd(0xC407) << 8 | rd(0xC408), 720);
+  wr(0xC400, 3);
+  CHECK(rd(0xC407) << 8 | rd(0xC408), 0);
+
+  /* The last sector, it takes 5 ms */
+  disk_command(2, 20479, 1);
+  CHECK(p08.disk_end - p08.cycles, 5000);
+  P08_run_frame(&p08);
+  CHECK(rd(0xC404), 0x01);
+  int wrong = 0;
+  for (int i = 0; i < 512; i++) {
+    wrong += rd(0xC405) != image[20479 * 512 + i];
+  }
+  CHECK(wrong, 0);
+  disk_command(2, 20480, 1);
+  P08_run_frame(&p08);
+  CHECK(rd(0xC404), 0x41);
+
+  /* Only the written sector is marked as changed */
+  for (int i = 0; i < 512; i++) {
+    wr(0xC405, 0xE5);
+  }
+  disk_command(2, 12345, 2);
+  P08_run_frame(&p08);
+  CHECK(rd(0xC404), 0x01);
+  CHECK(p08.drives[2].changed, true);
+  CHECK(p08.drives[0].changed, false);
+  int changed = 0;
+  wrong = 0;
+  for (int i = 0; i < P08_HARD_SIZE; i++) {
+    uint8_t expected = i / 512 == 12345 ? 0xE5 : image[i];
+    wrong += p08.drives[2].data[i] != expected;
+  }
+  for (int i = 0; i < 20480; i++) {
+    changed += p08.drives[2].changed_sectors[i];
+  }
+  CHECK(wrong, 0);
+  CHECK(changed, 1);
+  CHECK(p08.drives[2].changed_sectors[12345], true);
+  P08_clear_changes(&p08, 2);
+  CHECK(p08.drives[2].changed, false);
+  CHECK(p08.drives[2].changed_sectors[12345], false);
+
+  P08_power_cycle(&p08);
+  CHECK(p08.drives[2].inserted, true);
+  CHECK(p08.drives[2].data[12345 * 512], 0xE5);
+}
+
+static unsigned mouse_x(void) {
+  unsigned high = rd(0xC600);
+  return high << 8 | rd(0xC601);
+}
+
+static void test_mouse(void) {
+  P08_init(&p08, P08_MODEL_1);
+  CHECK(mouse_x(), 160);
+  CHECK(rd(0xC602), 100);
+  CHECK(rd(0xC605), 0);
+
+  P08_set_mouse(&p08, 300, 150, 0);
+  CHECK(mouse_x(), 300);
+  CHECK(rd(0xC602), 150);
+  CHECK(rd(0xC605), 0x01);
+  CHECK(rd(0xC605), 0x00);
+  P08_set_mouse(&p08, 300, 150, 0); /* Nothing changes */
+  CHECK(rd(0xC605), 0x00);
+
+  /* It stops at the edges */
+  P08_set_mouse(&p08, 1000, 200, 0);
+  CHECK(mouse_x(), 319);
+  CHECK(rd(0xC602), 199);
+  P08_set_mouse(&p08, -1, -500, 0);
+  CHECK(mouse_x(), 0);
+  CHECK(rd(0xC602), 0);
+
+  /* A move between the reads does not mix two positions */
+  P08_set_mouse(&p08, 255, 10, 0);
+  CHECK(rd(0xC600), 0);
+  P08_set_mouse(&p08, 256, 20, 0);
+  CHECK(rd(0xC601), 255);
+  CHECK(rd(0xC602), 10);
+  CHECK(mouse_x(), 256);
+  CHECK(rd(0xC602), 20);
+
+  /* A quick click is not lost */
+  rd(0xC605);
+  P08_set_mouse(&p08, 256, 20, P08_BUTTON_RIGHT);
+  CHECK(rd(0xC603), 0x02);
+  P08_set_mouse(&p08, 256, 20, 0);
+  CHECK(rd(0xC603), 0x00);
+  CHECK(rd(0xC605), 0x05);
+  P08_set_mouse(&p08, 256, 20, P08_BUTTON_LEFT);
+  CHECK(rd(0xC605), 0x03);
+  P08_set_mouse(&p08, 257, 20, P08_BUTTON_LEFT); /* Held, not pressed again */
+  CHECK(rd(0xC605), 0x01);
+  CHECK(p08.cpu.irq_pending, 0);
+
+  wr(0xC600, 0xFF); /* Read-only */
+  CHECK(mouse_x(), 257);
+  wr(0xC604, 1);
+  CHECK(rd(0xC604), 1);
+  P08_set_mouse(&p08, 257, 20, 0);
+  CHECK(p08.cpu.irq_pending, 1 << 6);
+
+  /* Reset turns off the interrupt, the mouse stays where it is */
+  P08_reset(&p08);
+  CHECK(rd(0xC604), 0);
+  CHECK(rd(0xC605), 0);
+  CHECK(mouse_x(), 257);
 }
 
 /* The CPU runs NOPs from the empty ROM, all interrupts are masked */
@@ -305,6 +433,8 @@ int main(void) {
   test_video(P08_MODEL_2);
   test_keyboard();
   test_disk();
+  test_hard_drive();
+  test_mouse();
   test_timing();
   test_interrupts();
 

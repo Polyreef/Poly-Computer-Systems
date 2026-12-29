@@ -15,7 +15,7 @@
 +-------------+----------------------------------------------------------------+
 | FILE        | main.c                                                         |
 +-------------+----------------------------------------------------------------+
-| DESCRIPTION | Poly P08 emulator - window and keyboard (SDL3)                 |
+| DESCRIPTION | Poly P08 emulator - window and input (SDL3)                    |
 +-------------+---------------------------------------------------------------*/
 
 #define SDL_MAIN_USE_CALLBACKS 1
@@ -54,11 +54,12 @@ static void print_usage(void) {
           "  --model 1    G020 graphics, 40K RAM\n"
           "  --model 2    G160 graphics, 168K RAM (default)\n"
           "  --rom FILE   Use another AUTO ROM\n"
+          "  --hard FILE  Use another hard drive, a new file is empty\n"
           "  --setup FILE Keep the setup memory in another file\n"
           "The images are the disks in drive A and B. A disk can also be\n"
           "inserted by dropping it on the window, with Shift into drive B.\n"
           "F11: Full screen   F12: Reset   Shift+F12: Turn off and on\n"
-          "Ctrl+F12: Eject the disks");
+          "Ctrl+F12: Eject the floppy disks");
 }
 
 /* Returns NULL or an error message */
@@ -92,13 +93,34 @@ static void save_file(App *app, const char *path, const void *data,
   }
 }
 
+/* Writes only the changed sectors, returns false if the file is missing */
+static bool save_sectors(const P08_Drive *drive, const char *path) {
+  SDL_IOStream *file = SDL_IOFromFile(path, "r+b");
+  if (!file) {
+    return false;
+  }
+
+  bool ok = SDL_GetIOSize(file) == (Sint64)drive->size;
+  for (size_t i = 0; i < drive->size / P08_SECTOR_SIZE && ok; i++) {
+    if (drive->changed_sectors[i]) {
+      size_t start = i * P08_SECTOR_SIZE;
+      ok = SDL_SeekIO(file, start, SDL_IO_SEEK_SET) == (Sint64)start &&
+           SDL_WriteIO(file, drive->data + start, P08_SECTOR_SIZE) ==
+               P08_SECTOR_SIZE;
+    }
+  }
+  return SDL_CloseIO(file) && ok;
+}
+
 /* Writes the changed disks and the setup memory back to their files */
 static void save_changes(App *app) {
   for (int i = 0; i < P08_DRIVE_COUNT; i++) {
     P08_Drive *drive = &app->p08.drives[i];
     if (drive->changed) {
-      drive->changed = false;
-      save_file(app, app->disk_paths[i], drive->data, sizeof(drive->data));
+      if (!save_sectors(drive, app->disk_paths[i])) {
+        save_file(app, app->disk_paths[i], drive->data, drive->size);
+      }
+      P08_clear_changes(&app->p08, i);
     }
   }
   if (app->p08.setup_changed) {
@@ -121,9 +143,11 @@ static void eject_disk(App *app, int drive) {
 static const char *insert_disk(App *app, int drive, const char *path) {
   static char message[512];
 
-  const char *other = app->disk_paths[1 - drive];
-  if (other && SDL_strcmp(other, path) == 0) {
-    return "This disk is already in the other drive";
+  for (int i = 0; i < P08_DRIVE_COUNT; i++) {
+    const char *other = app->disk_paths[i];
+    if (i != drive && other && SDL_strcmp(other, path) == 0) {
+      return "This disk is already in another drive";
+    }
   }
   save_changes(app); // It can be the disk that is already in the drive
 
@@ -146,8 +170,9 @@ static const char *insert_disk(App *app, int drive, const char *path) {
   SDL_free(data);
   if (!ok) {
     SDL_snprintf(message, sizeof(message),
-                 "%s is not a P08 disk image, its size must be %d bytes", path,
-                 P08_DISK_SIZE);
+                 "%s is not a P08 %s image, its size must be %d bytes", path,
+                 drive == P08_HARD_DRIVE ? "hard drive" : "disk",
+                 (int)app->p08.drives[drive].size);
     return message;
   }
   SDL_free(app->disk_paths[drive]);
@@ -155,17 +180,48 @@ static const char *insert_disk(App *app, int drive, const char *path) {
   return NULL;
 }
 
-/* Each model has its own setup memory */
-static void load_setup(App *app, const char *path) {
-  if (path) {
-    app->setup_path = SDL_strdup(path);
-  } else {
-    char *folder = SDL_GetPrefPath("Poly Computer Systems", "P08");
-    if (folder) {
-      SDL_asprintf(&app->setup_path, "%ssetup%d.bin", folder, app->p08.model);
-      SDL_free(folder);
+/* The path of a file in the folder of the user, each model has its own. Returns
+   NULL if there is no such folder. */
+static char *user_file(const App *app, const char *name,
+                       const char *extension) {
+  char *path = NULL;
+  char *folder = SDL_GetPrefPath("Poly Computer Systems", "P08");
+  if (folder) {
+    if (SDL_asprintf(&path, "%s%s%d.%s", folder, name, app->p08.model,
+                     extension) < 0) {
+      path = NULL;
     }
+    SDL_free(folder);
   }
+  return path;
+}
+
+/* Creates the hard drive if it does not exist. Returns NULL or an error
+   message. */
+static const char *load_hard_drive(App *app, const char *path) {
+  static char message[512];
+
+  char *file = path ? SDL_strdup(path) : user_file(app, "hard", "img");
+  if (!file) {
+    return "Cannot find the folder of the hard drive, use --hard";
+  }
+
+  const char *error = NULL;
+  if (!SDL_GetPathInfo(file, NULL) &&
+      !SDL_SaveFile(file, app->p08.hard_data, P08_HARD_SIZE)) {
+    SDL_snprintf(message, sizeof(message), "Cannot create %s: %s", file,
+                 SDL_GetError());
+    error = message;
+  }
+  if (!error) {
+    error = insert_disk(app, P08_HARD_DRIVE, file);
+  }
+  SDL_free(file);
+  return error;
+}
+
+static void load_setup(App *app, const char *path) {
+  app->setup_path = path ? SDL_strdup(path) : user_file(app, "setup", "bin");
   if (!app->setup_path) {
     return;
   }
@@ -181,8 +237,9 @@ static void load_setup(App *app, const char *path) {
 SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
   P08_Model model = P08_MODEL_2;
   const char *rom = NULL;
+  const char *hard = NULL;
   const char *setup = NULL;
-  const char *disks[P08_DRIVE_COUNT] = {NULL};
+  const char *disks[P08_FLOPPY_COUNT] = {NULL};
   int disk_count = 0;
 
   for (int i = 1; i < argc; i++) {
@@ -195,9 +252,11 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
       model = number;
     } else if (SDL_strcmp(argv[i], "--rom") == 0 && i + 1 < argc) {
       rom = argv[++i];
+    } else if (SDL_strcmp(argv[i], "--hard") == 0 && i + 1 < argc) {
+      hard = argv[++i];
     } else if (SDL_strcmp(argv[i], "--setup") == 0 && i + 1 < argc) {
       setup = argv[++i];
-    } else if (argv[i][0] != '-' && disk_count < P08_DRIVE_COUNT) {
+    } else if (argv[i][0] != '-' && disk_count < P08_FLOPPY_COUNT) {
       disks[disk_count++] = argv[i];
     } else {
       print_usage();
@@ -230,6 +289,9 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
   for (int i = 0; i < disk_count && !error; i++) {
     error = insert_disk(app, i, disks[i]);
   }
+  if (!error) {
+    error = load_hard_drive(app, hard);
+  }
   if (error) {
     return fail(NULL, error);
   }
@@ -252,6 +314,7 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
   SDL_SetRenderLogicalPresentation(app->renderer, P08_WIDTH, P08_HEIGHT,
                                    SDL_LOGICAL_PRESENTATION_LETTERBOX);
   SDL_StartTextInput(app->window);
+  SDL_HideCursor(); // The programs draw their own
 
   app->next_frame = SDL_GetTicksNS();
   return SDL_APP_CONTINUE;
@@ -295,6 +358,23 @@ static uint8_t special_key(SDL_Keycode key) {
   }
 }
 
+static uint8_t mouse_button(uint8_t button) {
+  switch (button) {
+  case SDL_BUTTON_LEFT:
+    return P08_BUTTON_LEFT;
+  case SDL_BUTTON_RIGHT:
+    return P08_BUTTON_RIGHT;
+  default:
+    return 0;
+  }
+}
+
+/* The window is twice as detailed as the mouse of the P08 */
+static void move_mouse(App *app, float x, float y, uint8_t buttons) {
+  P08_set_mouse(&app->p08, (int)SDL_floorf(x / 2), (int)SDL_floorf(y / 2),
+                buttons);
+}
+
 SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
   App *app = appstate;
 
@@ -316,6 +396,21 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
     if (error) {
       fail(app->window, error);
     }
+    break;
+  }
+
+  case SDL_EVENT_MOUSE_MOTION:
+    SDL_ConvertEventToRenderCoordinates(app->renderer, event);
+    move_mouse(app, event->motion.x, event->motion.y, app->p08.mouse_buttons);
+    break;
+
+  case SDL_EVENT_MOUSE_BUTTON_DOWN:
+  case SDL_EVENT_MOUSE_BUTTON_UP: {
+    SDL_ConvertEventToRenderCoordinates(app->renderer, event);
+    uint8_t button = mouse_button(event->button.button);
+    uint8_t buttons = app->p08.mouse_buttons;
+    buttons = event->button.down ? buttons | button : buttons & ~button;
+    move_mouse(app, event->button.x, event->button.y, buttons);
     break;
   }
 
@@ -386,11 +481,12 @@ SDL_AppResult SDL_AppIterate(void *appstate) {
     app->next_frame += frame_ns;
   }
 
-  if (app->p08.setup_changed || app->p08.drives[0].changed ||
-      app->p08.drives[1].changed) {
-    if (++app->save_timer >= SAVE_DELAY) {
-      save_changes(app);
-    }
+  bool changed = app->p08.setup_changed;
+  for (int i = 0; i < P08_DRIVE_COUNT; i++) {
+    changed |= app->p08.drives[i].changed;
+  }
+  if (changed && ++app->save_timer >= SAVE_DELAY) {
+    save_changes(app);
   }
 
   P08_render(&app->p08, app->pixels);
@@ -408,8 +504,9 @@ void SDL_AppQuit(void *appstate, SDL_AppResult result) {
   App *app = appstate;
   if (app) {
     save_changes(app);
-    SDL_free(app->disk_paths[0]);
-    SDL_free(app->disk_paths[1]);
+    for (int i = 0; i < P08_DRIVE_COUNT; i++) {
+      SDL_free(app->disk_paths[i]);
+    }
     SDL_free(app->setup_path);
     SDL_DestroyTexture(app->texture);
     SDL_DestroyRenderer(app->renderer);

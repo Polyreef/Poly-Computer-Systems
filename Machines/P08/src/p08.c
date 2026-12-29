@@ -28,6 +28,7 @@ typedef enum Device {
   DEVICE_KEYBOARD = 0xC2,
   DEVICE_DISK = 0xC4,
   DEVICE_SETUP = 0xC5,
+  DEVICE_MOUSE = 0xC6,
 } Device;
 
 typedef enum SystemRegister {
@@ -54,6 +55,8 @@ typedef enum DiskRegister {
   DISK_STATUS = 0x04,
   DISK_DATA = 0x05,
   DISK_CTRL = 0x06,
+  DISK_SIZE_H = 0x07,
+  DISK_SIZE_L = 0x08,
 } DiskRegister;
 
 typedef enum DiskCommand {
@@ -67,6 +70,18 @@ typedef enum DiskStatus {
   DISK_ERROR = 0x40,
   DISK_BUSY = 0x80,
 } DiskStatus;
+
+typedef enum MouseRegister {
+  MOUSE_X_H = 0x00,
+  MOUSE_X_L = 0x01,
+  MOUSE_Y = 0x02,
+  MOUSE_BUTTONS = 0x03,
+  MOUSE_CTRL = 0x04,
+  MOUSE_STATUS = 0x05,
+} MouseRegister;
+
+/* The pressed buttons are bits 1 and 2 */
+#define MOUSE_CHANGED 0x01
 
 static uint8_t bank_count(const P08 *p08) {
   return p08->model == P08_MODEL_2 ? P08_BANK_COUNT : 0;
@@ -143,6 +158,12 @@ static P08_Drive *current_drive(P08 *p08) {
                                            : NULL;
 }
 
+/* In sectors, 0 if there is no disk */
+static uint16_t disk_size(P08 *p08) {
+  const P08_Drive *drive = current_drive(p08);
+  return drive && drive->inserted ? drive->size / P08_SECTOR_SIZE : 0;
+}
+
 static uint8_t read_disk(P08 *p08, uint8_t reg) {
   switch (reg) {
   case DISK_DRIVE:
@@ -172,6 +193,10 @@ static uint8_t read_disk(P08 *p08, uint8_t reg) {
   }
   case DISK_CTRL:
     return p08->disk_ctrl;
+  case DISK_SIZE_H:
+    return disk_size(p08) >> 8;
+  case DISK_SIZE_L:
+    return disk_size(p08) & 0xFF;
   default:
     return 0;
   }
@@ -204,7 +229,10 @@ static void write_disk(P08 *p08, uint8_t reg, uint8_t val) {
       p08->disk_command = val;
       p08->disk_error = false;
       p08->disk_position = 0;
-      p08->disk_end = p08->cycles + P08_SECTOR_CYCLES;
+
+      const P08_Drive *drive = current_drive(p08);
+      p08->disk_end =
+          p08->cycles + (drive ? drive->sector_cycles : P08_SECTOR_CYCLES);
     }
     break;
   case DISK_DATA:
@@ -213,6 +241,31 @@ static void write_disk(P08 *p08, uint8_t reg, uint8_t val) {
     break;
   default:
     break;
+  }
+}
+
+static uint8_t read_mouse(P08 *p08, uint8_t reg) {
+  switch (reg) {
+  case MOUSE_X_H:
+    /* The rest of the position belongs to this, even if the mouse moves */
+    p08->mouse_low = p08->mouse_x & 0xFF;
+    p08->mouse_row = p08->mouse_y;
+    return p08->mouse_x >> 8;
+  case MOUSE_X_L:
+    return p08->mouse_low;
+  case MOUSE_Y:
+    return p08->mouse_row;
+  case MOUSE_BUTTONS:
+    return p08->mouse_buttons;
+  case MOUSE_CTRL:
+    return p08->mouse_ctrl;
+  case MOUSE_STATUS: {
+    uint8_t status = p08->mouse_status;
+    p08->mouse_status = 0;
+    return status;
+  }
+  default:
+    return 0;
   }
 }
 
@@ -231,6 +284,8 @@ static uint8_t read_device(P08 *p08, uint16_t addr) {
     return read_disk(p08, reg);
   case DEVICE_SETUP:
     return p08->setup[reg];
+  case DEVICE_MOUSE:
+    return read_mouse(p08, reg);
   default:
     return 0;
   }
@@ -261,6 +316,11 @@ static void write_device(P08 *p08, uint16_t addr, uint8_t val) {
   case DEVICE_SETUP:
     p08->setup[reg] = val;
     p08->setup_changed = true;
+    break;
+  case DEVICE_MOUSE:
+    if (reg == MOUSE_CTRL) {
+      p08->mouse_ctrl = val;
+    }
     break;
   default:
     break;
@@ -323,6 +383,16 @@ void P08_write(void *ctx, uint16_t addr, uint8_t val) {
 void P08_init(P08 *p08, P08_Model model) {
   memset(p08, 0, sizeof(*p08));
   p08->model = model;
+  for (int i = 0; i < P08_FLOPPY_COUNT; i++) {
+    p08->drives[i].data = p08->floppy_data[i];
+    p08->drives[i].size = P08_DISK_SIZE;
+    p08->drives[i].sector_cycles = P08_SECTOR_CYCLES;
+  }
+  p08->drives[P08_HARD_DRIVE].data = p08->hard_data;
+  p08->drives[P08_HARD_DRIVE].size = P08_HARD_SIZE;
+  p08->drives[P08_HARD_DRIVE].sector_cycles = P08_HARD_SECTOR_CYCLES;
+  p08->mouse_x = P08_MOUSE_WIDTH / 2;
+  p08->mouse_y = P08_MOUSE_HEIGHT / 2;
   C080_init(&p08->cpu, p08, P08_read, P08_write);
   P08_reset(p08);
 }
@@ -340,6 +410,11 @@ void P08_reset(P08 *p08) {
 
   p08->key_count = 0;
   p08->key_ctrl = 0;
+
+  p08->mouse_low = 0;
+  p08->mouse_row = 0;
+  p08->mouse_ctrl = 0;
+  p08->mouse_status = 0;
 
   p08->disk_drive = 0;
   p08->disk_sector = 0;
@@ -367,19 +442,25 @@ bool P08_load_rom(P08 *p08, const uint8_t *data, size_t size) {
 
 bool P08_insert_disk(P08 *p08, int drive, const uint8_t *data, size_t size,
                      bool protected) {
-  if (size != P08_DISK_SIZE) {
+  if (size != p08->drives[drive].size) {
     return false;
   }
   memcpy(p08->drives[drive].data, data, size);
   p08->drives[drive].inserted = true;
   p08->drives[drive].protected = protected;
-  p08->drives[drive].changed = false;
+  P08_clear_changes(p08, drive);
   return true;
 }
 
 void P08_eject_disk(P08 *p08, int drive) {
   p08->drives[drive].inserted = false;
+  P08_clear_changes(p08, drive);
+}
+
+void P08_clear_changes(P08 *p08, int drive) {
   p08->drives[drive].changed = false;
+  memset(p08->drives[drive].changed_sectors, 0,
+         sizeof(p08->drives[drive].changed_sectors));
 }
 
 void P08_press_key(P08 *p08, uint8_t key) {
@@ -394,6 +475,31 @@ void P08_press_key(P08 *p08, uint8_t key) {
 }
 
 void P08_set_mods(P08 *p08, uint8_t mods) { p08->key_mods = mods; }
+
+static int limit(int value, int count) {
+  if (value < 0) {
+    return 0;
+  }
+  return value < count ? value : count - 1;
+}
+
+void P08_set_mouse(P08 *p08, int x, int y, uint8_t buttons) {
+  x = limit(x, P08_MOUSE_WIDTH);
+  y = limit(y, P08_MOUSE_HEIGHT);
+  if (x == p08->mouse_x && y == p08->mouse_y && buttons == p08->mouse_buttons) {
+    return;
+  }
+
+  uint8_t pressed = buttons & ~p08->mouse_buttons;
+  p08->mouse_x = x;
+  p08->mouse_y = y;
+  p08->mouse_buttons = buttons;
+  p08->mouse_status |= MOUSE_CHANGED | pressed << 1;
+
+  if (p08->mouse_ctrl & 0x01) {
+    C080_trigger_irq(&p08->cpu, P08_IRQ_MOUSE);
+  }
+}
 
 static void update_timer(P08 *p08) {
   if (p08->timer == 0 || p08->cycles < p08->timer_end) {
@@ -414,7 +520,7 @@ static void update_disk(P08 *p08) {
 
   P08_Drive *drive = current_drive(p08);
   bool write = p08->disk_command == DISK_WRITE;
-  if (!drive || !drive->inserted || p08->disk_sector >= P08_SECTOR_COUNT ||
+  if (!drive || !drive->inserted || p08->disk_sector >= disk_size(p08) ||
       (write && drive->protected)) {
     p08->disk_error = true;
   } else {
@@ -422,6 +528,7 @@ static void update_disk(P08 *p08) {
     if (write) {
       memcpy(sector, p08->disk_buffer, P08_SECTOR_SIZE);
       drive->changed = true;
+      drive->changed_sectors[p08->disk_sector] = true;
     } else {
       memcpy(p08->disk_buffer, sector, P08_SECTOR_SIZE);
     }

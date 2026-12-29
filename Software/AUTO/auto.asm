@@ -1,4 +1,4 @@
-; AUTO v3 - Startup program (BIOS) of the Poly P08
+; AUTO v4 - Startup program (BIOS) of the Poly P08
 
 .INC "../Common08/common08.asm"
 
@@ -24,8 +24,8 @@ COLOUR_ALERT = $0C ; Bright red on black
 LEFT       = 1 ; Column of the text
 ROW_PARTS  = 7
 ROW_DRIVES = 12
-ROW_NOTICE = 15
-ROW_BOOT   = 17
+ROW_NOTICE = 16
+ROW_BOOT   = 18
 ROW_KEYS   = 23
 
 START_DELAY = 60 ; Frames to press F1
@@ -58,6 +58,7 @@ start:
   STORE GPU_BANK, X
   STORE KEY_CTRL, X
   STORE DISK_CTRL, X
+  STORE MOUSE_CTRL, X
   PUT GPU_MODE, 80
 
   ; Unused interrupts return immediately. The hardware interrupts (0 - 7)
@@ -166,10 +167,19 @@ boot:
   INT MOVE_CURSOR
   LOAD X, set_order
   CALL boot_drive
-  LOAD X, set_order
-  LDI Y, 1
-  EOR X, Y
+
+  ; Then the others
+  PUT other, DRIVE_A
+@other:
+  LOAD Y, set_order
+  POINT @skip
+  JER X, Y
   CALL boot_drive
+@skip:
+  LOAD X, other
+  ADI X, 1
+  STORE other, X
+  IFLT X, DRIVE_C + 1, @other
 
   INK COLOUR_TITLE
   BLOCK LEFT, ROW_BOOT + 3, text_no_system
@@ -287,6 +297,12 @@ print_drives:
   CALL @drive
   BLOCK LEFT, ROW_DRIVES + 1, text_drive_b
   LDI X, 1
+  CALL @drive
+  BLOCK LEFT, ROW_DRIVES + 2, text_drive_c
+  LDI X, DRIVE_C
+  CALL check_drive
+  TEXT hard_names
+  GOTO print_name
 @drive:
   CALL check_drive
   TEXT drive_names
@@ -419,7 +435,7 @@ text_logo:
   .DEF "|_|    \\___/ \\___/", 0
 
 text_title:
-  .DEF "AUTO v3, Basic Input/Output System", 0
+  .DEF "AUTO v4, Basic Input/Output System", 0
 text_model_1:
   .DEF "Poly P08 Model 1", 0
 text_model_2:
@@ -441,11 +457,18 @@ text_none:     .DEF "None", 0
 
 text_drive_a:  .DEF "Drive A     : ", 0
 text_drive_b:  .DEF "Drive B     : ", 0
+text_drive_c:  .DEF "Drive C     : ", 0
 
 drive_names:
   .DEF "Empty          ", 0
   .DEF "Data disk      ", 0
   .DEF "System disk    ", 0
+  .DEF "Disk error     ", 0
+
+hard_names:
+  .DEF "None           ", 0
+  .DEF "10M, no system ", 0
+  .DEF "10M, system    ", 0
   .DEF "Disk error     ", 0
 
 text_no_settings:
@@ -455,9 +478,9 @@ text_fault:
 text_keys:
   .DEF "Press F1 to enter SETUP", 0
 text_id_1:
-  .DEF "AUTO3-P08-1-C080-G020", 0
+  .DEF "AUTO4-P08-1-C080-G020", 0
 text_id_2:
-  .DEF "AUTO3-P08-2-C080-G160", 0
+  .DEF "AUTO4-P08-2-C080-G160", 0
 text_starting:
   .DEF "Starting from drive ", 0
 text_disk_error:
@@ -474,6 +497,7 @@ text_data:  .RES TEXT_DATA_SIZE
 disk_count: .RES 2
 
 count:      .RES 1
+other:      .RES 1 ; Drive that is tried after the first one
 fault:      .RES 1 ; Not 0 if the memory test found an error
 tested:     .RES 1 ; Tested memory in K
 page:       .RES 1

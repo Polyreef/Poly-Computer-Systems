@@ -44,7 +44,7 @@ load_settings:
   RTS
 @sign_ok:
   LOAD X, SETUP_ORDER
-  IFLT X, 2, @order_ok
+  IFLT X, DRIVE_C + 1, @order_ok
   RTS
 @order_ok:
   LOAD X, SETUP_TEST
@@ -435,7 +435,7 @@ normal_colour:
   INK COLOUR_SETUP
   RTS
 
-item_limits: .DEF 2, 2, 16, 8
+item_limits: .DEF 3, 2, 16, 8
 item_rows:   .DEF 5, 7, 11, 12
 
 item_help:
@@ -453,6 +453,7 @@ item_names:
 order_names:
   .DEF "Drive A        ", 0
   .DEF "Drive B        ", 0
+  .DEF "Hard drive C   ", 0
 
 test_names:
   .DEF "Quick          ", 0
@@ -487,11 +488,11 @@ text_head_computer: .DEF "COMPUTER", 0
 text_head_help:     .DEF "HELP", 0
 
 text_info_1:
-  .DEF "Model 1, AUTO v3\n"
+  .DEF "Model 1, AUTO v4\n"
   .DEF "C080 at 1 MHz, G020 graphics\n"
   .DEF "32K Main RAM, no High RAM", 0
 text_info_2:
-  .DEF "Model 2, AUTO v3\n"
+  .DEF "Model 2, AUTO v4\n"
   .DEF "C080 at 1 MHz, G160 graphics\n"
   .DEF "32K Main RAM, 128K High RAM", 0
 
@@ -507,8 +508,8 @@ text_no_help:
 help_order:
   .DEF "The drive that is checked\n"
   .DEF "first for a system disk.\n"
-  .DEF "The other one is checked\n"
-  .DEF "if there is none.", 0
+  .DEF "The others are checked if\n"
+  .DEF "there is none.", 0
 help_test:
   .DEF "Quick: Checks a part of\n"
   .DEF "       every 256 bytes.\n\n"

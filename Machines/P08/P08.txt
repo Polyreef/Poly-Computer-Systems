@@ -25,7 +25,10 @@ Description:
 
                256B battery-backed setup memory
 
-    - Disks:   2 drives (A, B) for 360K disks
+    - Disks:   2 floppy drives (A, B) for 360K disks
+               1 hard drive (C), 10M
+
+    - Input:   Keyboard, mouse with 2 buttons
 
 Models:
 
@@ -96,10 +99,12 @@ Devices:
     +--------+----------------+-----+
     | 0xC500 | Setup memory   |     |
     +--------+----------------+-----+
-    | 0xC600 | Free           |     |
+    | 0xC600 | Mouse          |   6 |
+    +--------+----------------+-----+
+    | 0xC700 | Free           |     |
     +--------+----------------+-----+
 
-    IRQs 6, 7 and the NMI are not used.
+    IRQ 7 and the NMI are not used.
 
     System:
 
@@ -157,9 +162,9 @@ Devices:
         +------+----------+-----+-------------------------------------+
         | REG. | NAME     | R/W | DESCRIPTION                         |
         +------+----------+-----+-------------------------------------+
-        | 0x00 | DRIVE    | R/W | Drive: 0 (A), 1 (B)                 |
+        | 0x00 | DRIVE    | R/W | Drive: 0 (A), 1 (B), 2 (C)          |
         +------+----------+-----+-------------------------------------+
-        | 0x01 | SECTOR_H | R/W | Sector (0 - 719), high byte         |
+        | 0x01 | SECTOR_H | R/W | Sector, high byte                   |
         +------+----------+-----+-------------------------------------+
         | 0x02 | SECTOR_L | R/W | Sector, low byte                    |
         +------+----------+-----+-------------------------------------+
@@ -175,19 +180,61 @@ Devices:
         +------+----------+-----+-------------------------------------+
         | 0x06 | CTRL     | R/W | Bit 0: Interrupt when it is ready   |
         +------+----------+-----+-------------------------------------+
+        | 0x07 | SIZE_H   | R   | Number of sectors, high byte        |
+        +------+----------+-----+-------------------------------------+
+        | 0x08 | SIZE_L   | R   | Number of sectors, low byte         |
+        +------+----------+-----+-------------------------------------+
 
-        A disk has 720 sectors of 512 bytes. The buffer holds 1 sector.
+        +-------+-------------+---------+-------+--------------+
+        | Drive | Type        | Sectors | Size  | Command time |
+        +-------+-------------+---------+-------+--------------+
+        | A, B  | Floppy disk |     720 |  360K |        20 ms |
+        +-------+-------------+---------+-------+--------------+
+        | C     | Hard drive  |   20480 |   10M |         5 ms |
+        +-------+-------------+---------+-------+--------------+
+
+        A sector is 512 bytes, the buffer holds 1. The first one is 0. SIZE
+        is 0 if there is no disk in the drive.
         Writing DRIVE, SECTOR_H, SECTOR_L or COMMAND moves DATA to its first
         byte, and it also returns there after the last one.
 
-        A command takes 20 ms. Until then, DATA is 0, and writing any
-        register except CTRL does nothing.
+        Until a command ends, DATA is 0, and writing any register except
+        CTRL does nothing.
 
     Setup memory:
 
         256 bytes, 0xC500 - 0xC5FF. A battery keeps them while the computer
         is turned off. The first 16 bytes belong to AUTO, the others are
         free.
+
+    Mouse:
+
+        +------+---------+-----+--------------------------------------+
+        | REG. | NAME    | R/W | DESCRIPTION                          |
+        +------+---------+-----+--------------------------------------+
+        | 0x00 | X_H     | R   | Column (0 - 319), high byte          |
+        +------+---------+-----+--------------------------------------+
+        | 0x01 | X_L     | R   | Column, low byte                     |
+        +------+---------+-----+--------------------------------------+
+        | 0x02 | Y       | R   | Row (0 - 199)                        |
+        +------+---------+-----+--------------------------------------+
+        | 0x03 | BUTTONS | R   | Buttons held down: Bit 0: Left       |
+        |      |         |     |                    Bit 1: Right      |
+        +------+---------+-----+--------------------------------------+
+        | 0x04 | CTRL    | R/W | Bit 0: Interrupt when it changes     |
+        +------+---------+-----+--------------------------------------+
+        | 0x05 | STATUS  | R   | Bit 0: Moved, or a button changed    |
+        |      |         |     | Bit 1: Left button was pressed       |
+        |      |         |     | Bit 2: Right button was pressed      |
+        |      |         |     | Reading clears it                    |
+        +------+---------+-----+--------------------------------------+
+
+        The position stops at the edges of the screen, and a reset does not
+        change it. It is always in 320x200 pixels, the pointer is drawn by
+        the program.
+
+        Read X_H first: it also stores X_L and Y, so they belong together
+        even if the mouse moves between the reads.
 
 Starting:
 

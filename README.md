@@ -51,13 +51,13 @@ So far, it runs a BIOS with a setup screen, tests its own memory, starts program
 
 | Working | Planned |
 | ------- | ------- |
-| C080 processor | Sound chip |
-| G020 (monochrome) and G160 (colour) graphics | |
-| P08 emulator: two models, disk drives, setup memory | |
+| C080 processor | Operating system with a graphical desktop |
+| G020 (monochrome) and G160 (colour) graphics | Sound chip |
+| P08 emulator: two models, floppy drives, hard drive, mouse, setup memory | |
 | PolyASM assembler | |
 | AUTO (the BIOS) and the Common08 library | |
 
-The P08 has no operating system yet. AUTO only starts the computer from a disk, the example disks contain one program each.
+The operating system comes next: it will be installed on the hard drive, and it will have apps and games. Until then, AUTO only starts the computer from a disk, the example disks contain one program each.
 
 This was a personal project, and now AI is finishing it, so successors such as a C160 processor or a Poly P16 are unlikely.
 
