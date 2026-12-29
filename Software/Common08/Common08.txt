@@ -8,6 +8,8 @@ Files:
     text08.asm      Text output and keyboard input. AUTO contains it, and
                     programs can use it through the services of AUTO.
 
+    disk08.asm      Reading and writing sectors. The same applies to it.
+
 Rules:
 
     - O is always 0, except inside a short piece of code. Every jump goes to
@@ -30,6 +32,11 @@ Macros:
     POINT addr              M:N = addr
     TEXT addr               Y:Z = addr
     SAY addr                Print the text at addr
+
+    SYSTEM_DISK sectors     Makes the program a system disk, use it at the
+                            end. AUTO loads this many sectors (1 - 8). A
+                            longer program than 509 bytes must leave out
+                            0xE1FD - 0xE1FF.
 
     HANDLER number, addr    Set the handler of an interrupt (uses X)
     SAVE, RESTORE           Start and end of a handler: they keep the

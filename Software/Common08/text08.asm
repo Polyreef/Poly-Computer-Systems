@@ -24,8 +24,10 @@ colour  = text_data + 6
 blink   = text_data + 7
 cursor  = text_data + 8  ; 1: the cursor is visible
 length  = text_data + 9
+fill    = text_data + 10 ; Printed instead of the leading zeros
+invert  = text_data + 11 ; $80: new characters are inverted
 
-TEXT_DATA_SIZE = 10
+TEXT_DATA_SIZE = 12
 
 .MAC FILL_10
   STM X
@@ -104,6 +106,8 @@ text_put_char:
   IFEQ X, '\n', text_new_line
   IFEQ X, KEY_BACKSPACE, text_backspace
 
+  LOAD Y, invert
+  IOR X, Y
   PSH X
   LOAD Y, cur_h
   LOAD Z, cur_l
@@ -239,8 +243,82 @@ text_print_hex:
   ADI X, 'A' - '9' - 1
   GOTO text_put_char
 
+; Prints X as a decimal number
+text_print_number:
+  LDI Y, 0
+  GOTO number_start
+
+; The same, but always 3 characters wide
+text_print_padded:
+  LDI Y, ' '
+
+number_start:
+  STORE fill, Y
+  LDI Y, 100
+  CALL @digit
+  LDI Y, 10
+  CALL @digit
+  ADI X, '0'
+  GOTO text_put_char
+
+; Prints X / Y, X = remainder
+@digit:
+  LDI Z, '0'
+@subtract:
+  POINT @divided
+  JLR X, Y
+  SUB X, Y
+  ADI Z, 1
+  GOTO @subtract
+@divided:
+  PSH X
+  IFEQ Z, '0', @zero
+  PUT fill, '0'
+  LDR X, Z
+  GOTO @print
+@zero:
+  LOAD X, fill
+  IFEQ X, 0, @skip
+@print:
+  CALL text_put_char
+@skip:
+  POP X
+  RTS
+
+; Moves the cursor to column X, row Y
+text_move_cursor:
+  STORE cur_col, X
+  STORE scr_row, Y
+  LOAD Z, top_row
+  ADD Y, Z
+  IFLT Y, ROWS, @row_ok
+  SUI Y, ROWS
+@row_ok:
+  STORE cur_row, Y
+
+  ; X:Z = VIDEO + row * COLUMNS + column
+  LDR Z, X
+  LDI X, VIDEO >> 8
+@next:
+  IFEQ Y, 0, @done
+  SUI Y, 1
+  ADI Z, COLUMNS
+  IFLT Z, COLUMNS, @carry
+  GOTO @next
+@carry:
+  ADI X, 1
+  GOTO @next
+@done:
+  STORE cur_h, X
+  STORE cur_l, Z
+  RTS
+
 text_set_colour:
   STORE colour, X
+  RTS
+
+text_set_invert:
+  STORE invert, X
   RTS
 
 ; Waits for a key with a blinking cursor, returns it in X

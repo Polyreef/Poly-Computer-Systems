@@ -23,6 +23,10 @@ Description:
                2 RAM slots: Main RAM (32K)
                             High RAM (8K banks)
 
+               256B battery-backed setup memory
+
+    - Disks:   2 drives (A, B) for 360K disks
+
 Models:
 
     +-------+------+----------+----------------+-----------+
@@ -88,9 +92,11 @@ Devices:
     +--------+----------------+-----+
     | 0xC300 | APU (later)    |   4 |
     +--------+----------------+-----+
-    | 0xC400 | Disk (later)   |   5 |
+    | 0xC400 | Disk           |   5 |
     +--------+----------------+-----+
-    | 0xC500 | Free           |     |
+    | 0xC500 | Setup memory   |     |
+    +--------+----------------+-----+
+    | 0xC600 | Free           |     |
     +--------+----------------+-----+
 
     IRQs 6, 7 and the NMI are not used.
@@ -145,6 +151,48 @@ Devices:
               0x0A: Enter        0x82: Left     0x86: Page up
               0x1B: Escape       0x83: Right    0x87: Page down
               0x7F: Delete       0x91 - 0x9A: F1 - F10
+
+    Disk:
+
+        +------+----------+-----+-------------------------------------+
+        | REG. | NAME     | R/W | DESCRIPTION                         |
+        +------+----------+-----+-------------------------------------+
+        | 0x00 | DRIVE    | R/W | Drive: 0 (A), 1 (B)                 |
+        +------+----------+-----+-------------------------------------+
+        | 0x01 | SECTOR_H | R/W | Sector (0 - 719), high byte         |
+        +------+----------+-----+-------------------------------------+
+        | 0x02 | SECTOR_L | R/W | Sector, low byte                    |
+        +------+----------+-----+-------------------------------------+
+        | 0x03 | COMMAND  | W   | 1: Read the sector to the buffer    |
+        |      |          |     | 2: Write the buffer to the sector   |
+        +------+----------+-----+-------------------------------------+
+        | 0x04 | STATUS   | R   | Bit 0: Disk is inserted             |
+        |      |          |     | Bit 1: Disk is write protected      |
+        |      |          |     | Bit 6: The last command failed      |
+        |      |          |     | Bit 7: Busy                         |
+        +------+----------+-----+-------------------------------------+
+        | 0x05 | DATA     | R/W | Next byte of the buffer             |
+        +------+----------+-----+-------------------------------------+
+        | 0x06 | CTRL     | R/W | Bit 0: Interrupt when it is ready   |
+        +------+----------+-----+-------------------------------------+
+
+        A disk has 720 sectors of 512 bytes. The buffer holds 1 sector.
+        Writing DRIVE, SECTOR_H, SECTOR_L or COMMAND moves DATA to its first
+        byte, and it also returns there after the last one.
+
+        A command takes 20 ms. Until then, DATA is 0, and writing any
+        register except CTRL does nothing.
+
+    Setup memory:
+
+        256 bytes, 0xC500 - 0xC5FF. A battery keeps them while the computer
+        is turned off. The first 16 bytes belong to AUTO, the others are
+        free.
+
+Starting:
+
+    AUTO loads the start of a system disk to 0xE000, and jumps there.
+    See AUTO.txt for the details.
 
 Reset:
 

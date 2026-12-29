@@ -2,9 +2,11 @@
 
 A fantasy computer that never existed, with everything it needs: a processor, graphics chips, an emulator, an assembler and software.
 
-It is called the **Poly P08**, an 8-bit personal computer.
+It is called the **Poly P08**, an 8-bit personal computer. It has also become a place to experiment, to see what Polyreef's original C080 processor is capable of.
 
 ![The start screen of the P08](Images/auto.png)
+
+![The setup screen](Images/setup.png)
 
 ![The triangle example in graphics mode](Images/triangle.png)
 
@@ -30,13 +32,17 @@ So at the end of December 2026, they stopped writing the code and handed it over
 
 ### Now
 
+This has become an experiment: how far can the C080 go? Polyreef designed it by hand, as a small processor with only 32 instructions, before there was a computer around it. Its instruction set is still the original one. When something is difficult to do with it, the software has to find a way, the processor does not get new instructions.
+
+So far, it runs a BIOS with a setup screen, tests its own memory, starts programs from disk and draws graphics, all at 1 MHz.
+
 - Polyreef decides what gets made and how it should work.
 - Claude writes the code, the tests and the documentation, including this README.
 
 | Part | Made by |
 | ---- | ------- |
 | C080 | Polyreef. Claude reworked the interrupts, corrected the documentation and added the tests. |
-| G020, G160 | Claude, based on Polyreef's older graphics chips. The fonts are Polyreef's, with a few added symbols. |
+| G020, G160 | Claude, based on Polyreef's older graphics chips. |
 | P08 | The original specification is Polyreef's. Claude extended it and wrote the emulator. |
 | PolyASM | Claude, with the syntax of Polyreef's older assembler plans. |
 | AUTO, Common08, examples | The idea and the names are Polyreef's, the code is Claude's. |
@@ -45,11 +51,13 @@ So at the end of December 2026, they stopped writing the code and handed it over
 
 | Working | Planned |
 | ------- | ------- |
-| C080 processor | Disk drive, and starting programs from it |
-| G020 (monochrome) and G160 (colour) graphics | Sound chip |
-| P08 emulator, two models | A real 8x16 font for the G160 |
+| C080 processor | Sound chip |
+| G020 (monochrome) and G160 (colour) graphics | |
+| P08 emulator: two models, disk drives, setup memory | |
 | PolyASM assembler | |
-| AUTO startup program and the Common08 library | |
+| AUTO (the BIOS) and the Common08 library | |
+
+The P08 has no operating system yet. AUTO only starts the computer from a disk, the example disks contain one program each.
 
 This was a personal project, and now AI is finishing it, so successors such as a C160 processor or a Poly P16 are unlikely.
 
@@ -59,7 +67,7 @@ This was a personal project, and now AI is finishing it, so successors such as a
 | ------ | ------- |
 | [Components](Components) | Chips: [C080](Components/CPU/C080/C080.txt), [G020](Components/GPU/G020/G020.txt), [G160](Components/GPU/G160/G160.txt) |
 | [Machines](Machines) | Computers built from the chips: [P08](Machines/P08/README.md) |
-| [Software](Software) | Programs for each machine: [AUTO](Software/P08/AUTO/AUTO.txt), [Common08](Software/P08/Common08/Common08.txt), [examples](Software/P08/Examples) |
+| [Software](Software) | Programs for the P08: [AUTO](Software/AUTO/AUTO.txt), [Common08](Software/Common08/Common08.txt), [examples](Software/Examples) |
 | [Tools](Tools) | Programs for development: [PolyASM](Tools/PolyASM/PolyASM.txt) |
 
 ## Building
@@ -68,10 +76,10 @@ Needs a C compiler, `pkg-config` and SDL3 (on Fedora: `sudo dnf install gcc pkgc
 
 ```sh
 ./build.sh
-build/P08/polyp08 build/P08/triangle.bin
+build/P08/polyp08 build/P08/triangle.img
 ```
 
-Type `HELP` for the list of commands, or `RUN` to start the loaded program. See the [P08](Machines/P08/README.md) for more.
+This starts the computer with a disk in drive A. See the [P08](Machines/P08/README.md) for more.
 
 `./test.sh` runs every test, it does not need SDL3.
 
@@ -81,4 +89,3 @@ There is no licence for the whole repository. These parts are under the [Zlib li
 
 - the C080 ([licence](Components/CPU/C080/LICENCE.txt)), except its test program
 - the original P08 specification ([licence](Machines/P08/LICENCE.txt))
-- the fonts of the G020 and the G160 (the licence is in the files)

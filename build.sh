@@ -15,10 +15,15 @@ mkdir -p build/P08
 # Tools
 $CC $FLAGS Tools/PolyASM/src/polyasm.c -o build/polyasm
 
-# Software of the P08
-build/polyasm Software/P08/AUTO/auto.asm -o build/P08/auto.bin -l build/P08/auto.lst
-for file in Software/P08/Examples/*.asm; do
-  build/polyasm "$file" -o "build/P08/$(basename "$file" .asm).bin"
+# Software
+build/polyasm Software/AUTO/auto.asm -o build/P08/auto.bin -l build/P08/auto.lst
+for file in Software/Examples/*.asm; do
+  name=build/P08/$(basename "$file" .asm)
+  build/polyasm "$file" -o "$name.bin"
+
+  # The program is the start of a 360K disk
+  cp "$name.bin" "$name.img"
+  truncate -s 368640 "$name.img"
 done
 
 # The --tools option stops here, it does not need SDL3

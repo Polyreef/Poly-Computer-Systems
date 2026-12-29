@@ -26,6 +26,8 @@ typedef enum Device {
   DEVICE_SYSTEM = 0xC0,
   DEVICE_GPU = 0xC1,
   DEVICE_KEYBOARD = 0xC2,
+  DEVICE_DISK = 0xC4,
+  DEVICE_SETUP = 0xC5,
 } Device;
 
 typedef enum SystemRegister {
@@ -43,6 +45,28 @@ typedef enum KeyboardRegister {
   KEYBOARD_CTRL = 0x02,
   KEYBOARD_MODS = 0x03,
 } KeyboardRegister;
+
+typedef enum DiskRegister {
+  DISK_DRIVE = 0x00,
+  DISK_SECTOR_H = 0x01,
+  DISK_SECTOR_L = 0x02,
+  DISK_COMMAND = 0x03,
+  DISK_STATUS = 0x04,
+  DISK_DATA = 0x05,
+  DISK_CTRL = 0x06,
+} DiskRegister;
+
+typedef enum DiskCommand {
+  DISK_READ = 1,
+  DISK_WRITE = 2,
+} DiskCommand;
+
+typedef enum DiskStatus {
+  DISK_INSERTED = 0x01,
+  DISK_PROTECTED = 0x02,
+  DISK_ERROR = 0x40,
+  DISK_BUSY = 0x80,
+} DiskStatus;
 
 static uint8_t bank_count(const P08 *p08) {
   return p08->model == P08_MODEL_2 ? P08_BANK_COUNT : 0;
@@ -113,6 +137,85 @@ static uint8_t read_keyboard(P08 *p08, uint8_t reg) {
   }
 }
 
+/* Returns NULL if there is no such drive */
+static P08_Drive *current_drive(P08 *p08) {
+  return p08->disk_drive < P08_DRIVE_COUNT ? &p08->drives[p08->disk_drive]
+                                           : NULL;
+}
+
+static uint8_t read_disk(P08 *p08, uint8_t reg) {
+  switch (reg) {
+  case DISK_DRIVE:
+    return p08->disk_drive;
+  case DISK_SECTOR_H:
+    return p08->disk_sector >> 8;
+  case DISK_SECTOR_L:
+    return p08->disk_sector & 0xFF;
+  case DISK_STATUS: {
+    const P08_Drive *drive = current_drive(p08);
+    uint8_t status = 0;
+    if (drive && drive->inserted) {
+      status |= DISK_INSERTED;
+      status |= drive->protected ? DISK_PROTECTED : 0;
+    }
+    status |= p08->disk_error ? DISK_ERROR : 0;
+    status |= p08->disk_command ? DISK_BUSY : 0;
+    return status;
+  }
+  case DISK_DATA: {
+    if (p08->disk_command) {
+      return 0;
+    }
+    uint8_t data = p08->disk_buffer[p08->disk_position];
+    p08->disk_position = (p08->disk_position + 1) % P08_SECTOR_SIZE;
+    return data;
+  }
+  case DISK_CTRL:
+    return p08->disk_ctrl;
+  default:
+    return 0;
+  }
+}
+
+static void write_disk(P08 *p08, uint8_t reg, uint8_t val) {
+  if (reg == DISK_CTRL) {
+    p08->disk_ctrl = val;
+    return;
+  }
+  if (p08->disk_command) {
+    return;
+  }
+
+  switch (reg) {
+  case DISK_DRIVE:
+    p08->disk_drive = val;
+    p08->disk_position = 0;
+    break;
+  case DISK_SECTOR_H:
+    p08->disk_sector = (p08->disk_sector & 0x00FF) | (val << 8);
+    p08->disk_position = 0;
+    break;
+  case DISK_SECTOR_L:
+    p08->disk_sector = (p08->disk_sector & 0xFF00) | val;
+    p08->disk_position = 0;
+    break;
+  case DISK_COMMAND:
+    if (val == DISK_READ || val == DISK_WRITE) {
+      p08->disk_command = val;
+      p08->disk_error = false;
+      p08->disk_position = 0;
+      p08->disk_end = p08->cycles + P08_SECTOR_CYCLES;
+    }
+    break;
+  case DISK_DATA:
+    p08->disk_buffer[p08->disk_position] = val;
+    p08->disk_position = (p08->disk_position + 1) % P08_SECTOR_SIZE;
+    break;
+  default:
+    break;
+  }
+}
+
 static uint8_t read_device(P08 *p08, uint16_t addr) {
   uint8_t reg = addr & 0xFF;
 
@@ -124,6 +227,10 @@ static uint8_t read_device(P08 *p08, uint16_t addr) {
                                      : G020_read_reg(&p08->g020, reg);
   case DEVICE_KEYBOARD:
     return read_keyboard(p08, reg);
+  case DEVICE_DISK:
+    return read_disk(p08, reg);
+  case DEVICE_SETUP:
+    return p08->setup[reg];
   default:
     return 0;
   }
@@ -147,6 +254,13 @@ static void write_device(P08 *p08, uint16_t addr, uint8_t val) {
     if (reg == KEYBOARD_CTRL) {
       p08->key_ctrl = val;
     }
+    break;
+  case DEVICE_DISK:
+    write_disk(p08, reg, val);
+    break;
+  case DEVICE_SETUP:
+    p08->setup[reg] = val;
+    p08->setup_changed = true;
     break;
   default:
     break;
@@ -226,6 +340,20 @@ void P08_reset(P08 *p08) {
 
   p08->key_count = 0;
   p08->key_ctrl = 0;
+
+  p08->disk_drive = 0;
+  p08->disk_sector = 0;
+  p08->disk_command = 0;
+  p08->disk_error = false;
+  p08->disk_ctrl = 0;
+  p08->disk_position = 0;
+}
+
+void P08_power_cycle(P08 *p08) {
+  memset(p08->main_ram, 0, sizeof(p08->main_ram));
+  memset(p08->high_ram, 0, sizeof(p08->high_ram));
+  memset(p08->auto_ram, 0, sizeof(p08->auto_ram));
+  P08_reset(p08);
 }
 
 bool P08_load_rom(P08 *p08, const uint8_t *data, size_t size) {
@@ -237,12 +365,21 @@ bool P08_load_rom(P08 *p08, const uint8_t *data, size_t size) {
   return true;
 }
 
-bool P08_load_program(P08 *p08, const uint8_t *data, size_t size) {
-  if (size > sizeof(p08->main_ram)) {
+bool P08_insert_disk(P08 *p08, int drive, const uint8_t *data, size_t size,
+                     bool protected) {
+  if (size != P08_DISK_SIZE) {
     return false;
   }
-  memcpy(p08->main_ram, data, size);
+  memcpy(p08->drives[drive].data, data, size);
+  p08->drives[drive].inserted = true;
+  p08->drives[drive].protected = protected;
+  p08->drives[drive].changed = false;
   return true;
+}
+
+void P08_eject_disk(P08 *p08, int drive) {
+  p08->drives[drive].inserted = false;
+  p08->drives[drive].changed = false;
 }
 
 void P08_press_key(P08 *p08, uint8_t key) {
@@ -270,6 +407,32 @@ static void update_timer(P08 *p08) {
   }
 }
 
+static void update_disk(P08 *p08) {
+  if (!p08->disk_command || p08->cycles < p08->disk_end) {
+    return;
+  }
+
+  P08_Drive *drive = current_drive(p08);
+  bool write = p08->disk_command == DISK_WRITE;
+  if (!drive || !drive->inserted || p08->disk_sector >= P08_SECTOR_COUNT ||
+      (write && drive->protected)) {
+    p08->disk_error = true;
+  } else {
+    uint8_t *sector = drive->data + p08->disk_sector * P08_SECTOR_SIZE;
+    if (write) {
+      memcpy(sector, p08->disk_buffer, P08_SECTOR_SIZE);
+      drive->changed = true;
+    } else {
+      memcpy(p08->disk_buffer, sector, P08_SECTOR_SIZE);
+    }
+  }
+  p08->disk_command = 0;
+
+  if (p08->disk_ctrl & 0x01) {
+    C080_trigger_irq(&p08->cpu, P08_IRQ_DISK);
+  }
+}
+
 void P08_run_frame(P08 *p08) {
   p08->frames++;
   uint64_t end = p08->frames * P08_CLOCK_HZ / P08_FRAME_HZ;
@@ -277,6 +440,7 @@ void P08_run_frame(P08 *p08) {
   while (p08->cycles < end) {
     C080_step(&p08->cpu);
     update_timer(p08);
+    update_disk(p08);
   }
 
   bool irq = p08->model == P08_MODEL_2 ? G160_end_frame(&p08->g160)

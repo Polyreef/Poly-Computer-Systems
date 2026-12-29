@@ -50,6 +50,14 @@
 
 #define P08_KEY_BUFFER 16
 
+#define P08_DRIVE_COUNT 2
+#define P08_SECTOR_SIZE 512
+#define P08_SECTOR_COUNT 720
+#define P08_DISK_SIZE (P08_SECTOR_COUNT * P08_SECTOR_SIZE)
+#define P08_SECTOR_CYCLES 20000 // 20 ms
+
+#define P08_SETUP_SIZE 256
+
 typedef enum P08_Model {
   P08_MODEL_1 = 1, // G020, no High RAM
   P08_MODEL_2 = 2, // G160, 128K High RAM
@@ -59,6 +67,7 @@ typedef enum P08_Irq {
   P08_IRQ_FRAME = 1,
   P08_IRQ_KEYBOARD = 2,
   P08_IRQ_TIMER = 3,
+  P08_IRQ_DISK = 5,
 } P08_Irq;
 
 typedef enum P08_Key {
@@ -83,6 +92,13 @@ typedef enum P08_Mod {
   P08_MOD_CONTROL = 0x02,
   P08_MOD_ALT = 0x04,
 } P08_Mod;
+
+typedef struct P08_Drive {
+  uint8_t data[P08_DISK_SIZE];
+  bool inserted;
+  bool protected; // The disk cannot be written
+  bool changed;   // Set when a sector is written
+} P08_Drive;
 
 typedef struct P08 {
   P08_Model model;
@@ -110,15 +126,35 @@ typedef struct P08 {
   uint8_t key_count;
   uint8_t key_ctrl;
   uint8_t key_mods;
+
+  P08_Drive drives[P08_DRIVE_COUNT];
+  uint8_t disk_drive;
+  uint16_t disk_sector;
+  uint8_t disk_command; // 0 if the controller is not busy
+  bool disk_error;
+  uint8_t disk_ctrl;
+  uint8_t disk_buffer[P08_SECTOR_SIZE];
+  uint16_t disk_position;
+  uint64_t disk_end; // In cycles
+
+  uint8_t setup[P08_SETUP_SIZE]; // Battery-backed
+  bool setup_changed;            // Set when it is written
 } P08;
 
 // Turns the computer on, the AUTO ROM is empty
 void P08_init(P08 *p08, P08_Model model);
 void P08_reset(P08 *p08);
 
-// Both return false if the data is too big
+// Turns it off and on: clears the RAM, keeps the disks and the setup memory
+void P08_power_cycle(P08 *p08);
+
+// Returns false if the data is too big
 bool P08_load_rom(P08 *p08, const uint8_t *data, size_t size);
-bool P08_load_program(P08 *p08, const uint8_t *data, size_t size);
+
+// Returns false if the size is not P08_DISK_SIZE
+bool P08_insert_disk(P08 *p08, int drive, const uint8_t *data, size_t size,
+                     bool protected);
+void P08_eject_disk(P08 *p08, int drive);
 
 // The key is an ASCII character or a P08_Key
 void P08_press_key(P08 *p08, uint8_t key);

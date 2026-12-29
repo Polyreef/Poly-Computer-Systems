@@ -1,0 +1,126 @@
+AUTO v3 - Startup program (BIOS) of the Poly P08
+
+    AUTO is in the ROM at 0x0000, where the C080 starts. It prepares the
+    computer, then starts the system from a disk. It has no commands and it
+    cannot run programs, that is the job of the system.
+
+Startup:
+
+    1. Sets up the stack, the interrupts and the devices.
+    2. Loads the settings from the setup memory. If they are not valid, it
+       uses the default ones.
+    3. Tests the memory, and shows the parts of the computer.
+    4. Reads the first sector of the disks to find out what they are.
+    5. Waits 1 second for F1, which opens the setup screen.
+    6. Starts the first system disk. The screen gets the system colours.
+    7. If there is none, it asks for one. F1 also works here.
+
+Setup screen:
+
+    First drive     The drive that is checked first
+    Memory test     Quick: 16 bytes of every 256
+                    Full:  Every byte, takes a few seconds on model 2
+    System colours  Text and background, only on model 2. They cannot be
+                    the same. AUTO has its own colours.
+
+    Up, Down                    Select a setting
+    Left, Right, -, +, Enter    Change it
+    F9                          Load the default settings
+    F10                         Save and restart
+    Escape                      Restart without saving
+
+    F9, F10 and Escape ask first: Y or Enter is yes, N or Escape is no.
+
+    Setup memory:
+
+        +--------+-----------------------------------------------+
+        | ADDR.  | DESCRIPTION                                   |
+        +--------+-----------------------------------------------+
+        | 0xC500 | Signature: 0x08                               |
+        +--------+-----------------------------------------------+
+        | 0xC501 | First drive: 0 (A), 1 (B)                     |
+        +--------+-----------------------------------------------+
+        | 0xC502 | Memory test: 0 (Quick), 1 (Full)              |
+        +--------+-----------------------------------------------+
+        | 0xC503 | Colour: background * 16 + text                |
+        +--------+-----------------------------------------------+
+        | 0xC504 | Checksum: 0x55 + the 4 bytes above            |
+        +--------+-----------------------------------------------+
+        | 0xC505 | Reserved, until 0xC50F                        |
+        +--------+-----------------------------------------------+
+
+System disks:
+
+    The end of the first sector (sector 0) shows that it is a system disk:
+
+        +-------+------------------------------------------------+
+        | BYTE  | DESCRIPTION                                    |
+        +-------+------------------------------------------------+
+        | 0x1FD | Number of sectors to load: 1 - 8               |
+        +-------+------------------------------------------------+
+        | 0x1FE | 0x50                                           |
+        +-------+------------------------------------------------+
+        | 0x1FF | 0x08                                           |
+        +-------+------------------------------------------------+
+
+    AUTO loads the sectors to 0xE000, clears the screen, and calls 0xE000:
+
+        X = number of the drive, O = 0
+        Interrupts 1 - 7 are masked
+        IO_SECTOR and IO_ADDR are after the last loaded sector
+
+    If the system returns with RTS, the computer starts again.
+
+    0xF000 - 0xF1FF is used by AUTO. Systems that use its services must not
+    change it, except the IO addresses below.
+
+Services:
+
+    Used with INT, for example: LDI X, 'A'    INT 0x08
+    O must be 0. They can change M, N, X, Y and Z.
+    The names are in common08.asm.
+
+    +------+--------------+---------------------------------------------+
+    | INT  | NAME         | DESCRIPTION                                 |
+    +------+--------------+---------------------------------------------+
+    | 0x08 | PUT_CHAR     | Prints X, 0x0A starts a new line,           |
+    |      |              | 0x08 removes the last character             |
+    +------+--------------+---------------------------------------------+
+    | 0x09 | PRINT        | Prints the text at Y:Z, a 0 byte ends it    |
+    +------+--------------+---------------------------------------------+
+    | 0x0A | GET_KEY      | Waits for a key, returns it in X            |
+    +------+--------------+---------------------------------------------+
+    | 0x0B | CLEAR        | Clears the screen                           |
+    +------+--------------+---------------------------------------------+
+    | 0x0C | PRINT_HEX    | Prints X as 2 hexadecimal digits            |
+    +------+--------------+---------------------------------------------+
+    | 0x0D | SET_COLOUR   | Sets the colour to X:                       |
+    |      |              | background (0 - 7) * 16 + text (0 - 15)     |
+    +------+--------------+---------------------------------------------+
+    | 0x0E | READ_LINE    | Reads a line (60 characters at most),       |
+    |      |              | returns its address in Y:Z, length in X     |
+    +------+--------------+---------------------------------------------+
+    | 0x0F | WAIT_FRAME   | Waits for the end of the frame              |
+    +------+--------------+---------------------------------------------+
+    | 0x10 | PRINT_NUMBER | Prints X as a decimal number                |
+    +------+--------------+---------------------------------------------+
+    | 0x11 | MOVE_CURSOR  | Moves the cursor to column X (0 - 79),      |
+    |      |              | row Y (0 - 24)                              |
+    +------+--------------+---------------------------------------------+
+    | 0x12 | READ_SECTOR  | Reads a sector, X is 0 if it worked         |
+    +------+--------------+---------------------------------------------+
+    | 0x13 | WRITE_SECTOR | Writes a sector, X is 0 if it worked        |
+    +------+--------------+---------------------------------------------+
+    | 0x14 | SET_INVERT   | X = 0x80: New text is inverted, 0: normal   |
+    +------+--------------+---------------------------------------------+
+
+    READ_SECTOR and WRITE_SECTOR use these addresses:
+
+        0xF000          IO_DRIVE    Drive: 0 (A), 1 (B)
+        0xF001, 0xF002  IO_SECTOR   Sector: high byte, low byte
+        0xF003, 0xF004  IO_ADDR     Address of the 512 bytes in the memory
+
+    If they work, IO_SECTOR moves to the next sector and IO_ADDR to the
+    address after the data, so the next call continues there.
+
+    The other interrupts do nothing until the system sets their handler.

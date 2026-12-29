@@ -11,18 +11,34 @@ From the main folder:
 ```sh
 build/P08/polyp08                          # Model 2: G160 graphics, 168K RAM
 build/P08/polyp08 --model 1                # Model 1: G020 graphics, 40K RAM
-build/P08/polyp08 build/P08/triangle.bin   # Loads a program, start it with RUN
+build/P08/polyp08 build/P08/triangle.img   # Starts from a disk in drive A
+build/P08/polyp08 a.img b.img              # Disks in both drives
 ```
 
-`F11`: Full screen, `F12`: Reset
+| Key | Function |
+| --- | -------- |
+| `F1` | Setup, while the computer starts |
+| `F11` | Full screen |
+| `F12` | Reset |
+| `Shift` + `F12` | Turn it off and on |
+| `Ctrl` + `F12` | Eject the disks |
 
-The computer starts [AUTO](../../Software/P08/AUTO/AUTO.txt), type `HELP` for its commands.
+Drop a disk image on the window to insert it into drive A, or hold `Shift` for drive B.
 
-## Writing a program
+**The computer writes to the disk images.** Make an image read-only to protect it. `build.sh` makes the example disks again each time.
 
-Start from [hello.asm](../../Software/P08/Examples/hello.asm). It uses [Common08](../../Software/P08/Common08/Common08.txt), and it is assembled with [PolyASM](../../Tools/PolyASM/PolyASM.txt):
+The settings of the setup screen are saved in your user folder, separately for each model. `--setup FILE` uses another file.
+
+The startup program is [AUTO](../../Software/AUTO/AUTO.txt).
+
+## Making a system disk
+
+Start from [hello.asm](../../Software/Examples/hello.asm). It uses [Common08](../../Software/Common08/Common08.txt), and it is assembled with [PolyASM](../../Tools/PolyASM/PolyASM.txt):
 
 ```sh
-build/polyasm Software/P08/Examples/hello.asm -o hello.bin
-build/P08/polyp08 hello.bin
+build/polyasm Software/Examples/hello.asm -o hello.img
+truncate -s 368640 hello.img
+build/P08/polyp08 hello.img
 ```
+
+`truncate` makes it as big as a 360K disk.

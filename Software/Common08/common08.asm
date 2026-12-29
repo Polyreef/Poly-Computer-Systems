@@ -5,10 +5,10 @@
 
 ;---------------------------------- Memory ------------------------------------
 
-MAIN_RAM  = $2000 ; Programs start here
+MAIN_RAM  = $2000
 HIGH_RAM  = $A000
 VIDEO     = $D000
-BOOT_AREA = $E000
+BOOT_AREA = $E000 ; AUTO loads the start of the disk here
 WORK_RAM  = $F000 ; $F000 - $F1FF is used by AUTO
 IVT       = $FE00
 STACK     = $FF00
@@ -38,9 +38,20 @@ KEY_STATUS = $C201
 KEY_CTRL   = $C202
 KEY_MODS   = $C203
 
+DISK_DRIVE    = $C400
+DISK_SECTOR_H = $C401
+DISK_SECTOR_L = $C402
+DISK_COMMAND  = $C403
+DISK_STATUS   = $C404
+DISK_DATA     = $C405
+DISK_CTRL     = $C406
+
+SETUP      = $C500 ; Battery-backed, the first 16 bytes belong to AUTO
+
 IRQ_FRAME    = 1
 IRQ_KEYBOARD = 2
 IRQ_TIMER    = 3
+IRQ_DISK     = 5
 
 KEY_BACKSPACE = $08
 KEY_TAB       = $09
@@ -51,19 +62,35 @@ KEY_UP        = $80
 KEY_DOWN      = $81
 KEY_LEFT      = $82
 KEY_RIGHT     = $83
+KEY_F1        = $91
+KEY_F9        = $99
+KEY_F10       = $9A
 
 ;------------------------------- AUTO services --------------------------------
 
 ; Use them with INT. They need O to be 0, and can change M, N, X, Y and Z.
 
-PUT_CHAR   = $08 ; Prints the character in X ('\n' starts a new line)
-PRINT      = $09 ; Prints the text at Y:Z, it must end with 0
-GET_KEY    = $0A ; Waits for a key, returns it in X
-CLEAR      = $0B ; Clears the screen
-PRINT_HEX  = $0C ; Prints X as 2 hexadecimal digits
-SET_COLOUR = $0D ; Sets the text colour to X (background * 16 + text)
-READ_LINE  = $0E ; Reads a line, returns its address in Y:Z, length in X
-WAIT_FRAME = $0F ; Waits for the end of the frame (60 times a second)
+PUT_CHAR     = $08 ; Prints the character in X ('\n' starts a new line)
+PRINT        = $09 ; Prints the text at Y:Z, it must end with 0
+GET_KEY      = $0A ; Waits for a key, returns it in X
+CLEAR        = $0B ; Clears the screen
+PRINT_HEX    = $0C ; Prints X as 2 hexadecimal digits
+SET_COLOUR   = $0D ; Sets the text colour to X (background * 16 + text)
+READ_LINE    = $0E ; Reads a line, returns its address in Y:Z, length in X
+WAIT_FRAME   = $0F ; Waits for the end of the frame (60 times a second)
+PRINT_NUMBER = $10 ; Prints X as a decimal number
+MOVE_CURSOR  = $11 ; Moves the cursor to column X, row Y
+READ_SECTOR  = $12 ; Reads a sector, X is 0 if it worked
+WRITE_SECTOR = $13 ; Writes a sector, X is 0 if it worked
+SET_INVERT   = $14 ; X = $80: PUT_CHAR and PRINT invert the text, 0: normal
+
+; The sector for READ_SECTOR and WRITE_SECTOR. If they work, they move to the
+; next sector and to the address after the data.
+IO_DRIVE    = $F000 ; 0: A, 1: B
+IO_SECTOR_H = $F001
+IO_SECTOR_L = $F002
+IO_ADDR_H   = $F003
+IO_ADDR_L   = $F004
 
 ;----------------------------------- Macros -----------------------------------
 
@@ -129,6 +156,13 @@ WAIT_FRAME = $0F ; Waits for the end of the frame (60 times a second)
 .MAC SAY addr
   TEXT addr
   INT PRINT
+.CAM
+
+; The end of the first sector of a system disk. AUTO loads this many sectors
+; (1 - 8) to BOOT_AREA, and starts them.
+.MAC SYSTEM_DISK sectors
+  .ORG BOOT_AREA + $1FD
+  .DEF sectors, $50, $08
 .CAM
 
 ; The handler of an interrupt, uses X

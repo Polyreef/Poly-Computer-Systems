@@ -5,7 +5,7 @@
 
 .INC "../Common08/common08.asm"
 
-.ORG MAIN_RAM
+.ORG BOOT_AREA
 
   PUT GPU_PAL2, $0E ; Yellow on black, the G020 ignores it
   PUT GPU_BANK, 0
@@ -98,3 +98,5 @@ patterns: .DEF $FF, $AA, $CC, $88, $F0, $A0, $C0, $80
 addr_h:  .RES 1
 addr_l:  .RES 1
 pattern: .RES 1
+
+SYSTEM_DISK 1

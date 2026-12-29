@@ -61,8 +61,8 @@ static void test_memory(P08_Model model) {
   CHECK(rd(0x0000), 0x11);
   CHECK(rd(0x0001), 0x22);
   CHECK(rd(0x1FFF), 0x00);
-  wr(0xC500, 0xFF); /* Free device */
-  CHECK(rd(0xC500), 0x00);
+  wr(0xC600, 0xFF); /* Free device */
+  CHECK(rd(0xC600), 0x00);
 
   /* High RAM */
   bool has_banks = model == P08_MODEL_2;
@@ -85,11 +85,22 @@ static void test_memory(P08_Model model) {
   CHECK(rd(0x2000), 0xA0);
   CHECK(rd(0xC002), 0);
 
-  static uint8_t big[P08_MAIN_RAM_SIZE + 1];
+  static uint8_t big[P08_AUTO_ROM_SIZE + 1];
   CHECK(P08_load_rom(&p08, big, P08_AUTO_ROM_SIZE + 1), false);
-  CHECK(P08_load_program(&p08, big, sizeof(big)), false);
-  CHECK(P08_load_program(&p08, rom, sizeof(rom)), true);
-  CHECK(rd(0x2001), 0x22);
+
+  /* Turning it off clears the RAM, but not the ROM and the setup memory */
+  wr(0xC500, 0x12);
+  wr(0xC5FF, 0x34);
+  CHECK(p08.setup_changed, true);
+  P08_reset(&p08);
+  CHECK(rd(0xC500), 0x12);
+  P08_power_cycle(&p08);
+  CHECK(rd(0x2000), 0);
+  CHECK(rd(0xFFFF), 0);
+  CHECK(rd(0xA000), 0);
+  CHECK(rd(0x0001), 0x22);
+  CHECK(rd(0xC500), 0x12);
+  CHECK(rd(0xC5FF), 0x34);
 }
 
 static void test_video(P08_Model model) {
@@ -123,6 +134,100 @@ static void test_keyboard(void) {
   wr(0xC202, 1);
   P08_press_key(&p08, 'A');
   CHECK(p08.cpu.irq_pending, 1 << 2);
+}
+
+static void disk_command(uint8_t drive, uint16_t sector, uint8_t command) {
+  wr(0xC400, drive);
+  wr(0xC401, sector >> 8);
+  wr(0xC402, sector & 0xFF);
+  wr(0xC403, command);
+}
+
+static void test_disk(void) {
+  static uint8_t image[P08_DISK_SIZE + 1];
+  for (int i = 0; i < P08_DISK_SIZE; i++) {
+    image[i] = i / 512 + i;
+  }
+
+  P08_init(&p08, P08_MODEL_1);
+  CHECK(P08_insert_disk(&p08, 0, image, P08_DISK_SIZE - 1, false), false);
+  CHECK(P08_insert_disk(&p08, 0, image, P08_DISK_SIZE + 1, false), false);
+  CHECK(rd(0xC404), 0x00);
+  CHECK(P08_insert_disk(&p08, 0, image, P08_DISK_SIZE, false), true);
+  CHECK(P08_insert_disk(&p08, 1, image, P08_DISK_SIZE, true), true);
+  CHECK(rd(0xC404), 0x01);
+
+  /* The last sector, it takes 20 ms */
+  disk_command(0, 719, 1);
+  CHECK(rd(0xC401), 719 >> 8);
+  CHECK(rd(0xC402), 719 & 0xFF);
+  CHECK(rd(0xC404), 0x81);
+  CHECK(rd(0xC405), 0);
+  wr(0xC402, 0); /* Ignored while it is busy */
+  wr(0xC403, 2);
+  P08_run_frame(&p08);
+  CHECK(rd(0xC404), 0x81);
+  P08_run_frame(&p08);
+  CHECK(rd(0xC404), 0x01);
+  CHECK(rd(0xC402), 719 & 0xFF);
+  int wrong = 0;
+  for (int i = 0; i < 512; i++) {
+    wrong += rd(0xC405) != image[719 * 512 + i];
+  }
+  CHECK(wrong, 0);
+  CHECK(rd(0xC405), image[719 * 512]); /* Starts again */
+  CHECK(p08.cpu.irq_pending, 0);
+  CHECK(p08.drives[0].changed, false);
+
+  /* Write */
+  wr(0xC406, 1);
+  wr(0xC400, 0);
+  wr(0xC401, 0);
+  wr(0xC402, 5);
+  for (int i = 0; i < 512; i++) {
+    wr(0xC405, i ^ 0x5A);
+  }
+  wr(0xC403, 2);
+  P08_run_frame(&p08);
+  P08_run_frame(&p08);
+  CHECK(rd(0xC404), 0x01);
+  CHECK(p08.cpu.irq_pending, 1 << 5);
+  CHECK(p08.drives[0].changed, true);
+  wrong = 0;
+  for (int i = 0; i < P08_DISK_SIZE; i++) {
+    bool written = i / 512 == 5;
+    uint8_t expected = written ? (i % 512) ^ 0x5A : image[i];
+    wrong += p08.drives[0].data[i] != expected;
+  }
+  CHECK(wrong, 0);
+
+  /* Errors: sector, protected disk, missing drive, no disk */
+  static const struct {
+    uint8_t drive;
+    uint16_t sector;
+    uint8_t command;
+    uint8_t status;
+  } errors[] = {{0, 720, 1, 0x41},
+                {0, 0xFFFF, 2, 0x41},
+                {1, 0, 2, 0x43},
+                {1, 0, 1, 0x03},
+                {2, 0, 1, 0x40}};
+  for (int i = 0; i < 5; i++) {
+    disk_command(errors[i].drive, errors[i].sector, errors[i].command);
+    P08_run_frame(&p08);
+    P08_run_frame(&p08);
+    CHECK(rd(0xC404), errors[i].status);
+  }
+  CHECK(p08.drives[1].changed, false);
+  disk_command(1, 0, 1);
+  P08_eject_disk(&p08, 1);
+  P08_run_frame(&p08);
+  P08_run_frame(&p08);
+  CHECK(rd(0xC404), 0x40);
+
+  disk_command(0, 0, 1);
+  P08_reset(&p08);
+  CHECK(rd(0xC404), 0x01);
 }
 
 /* The CPU runs NOPs from the empty ROM, all interrupts are masked */
@@ -199,6 +304,7 @@ int main(void) {
   test_video(P08_MODEL_1);
   test_video(P08_MODEL_2);
   test_keyboard();
+  test_disk();
   test_timing();
   test_interrupts();
 
