@@ -42,6 +42,10 @@ for name in write sheet slides cards; do
   build/polyasm Software/Office08/$name.asm -o build/P08/$name.bin -l build/P08/$name.lst
 done
 build/polyasm Software/Office08/setup.asm -o build/P08/office08_setup.bin -l build/P08/office08_setup.lst
+for name in studio builder debugger designer icons sounds maker help app_setup; do
+  build/polyasm Software/Studio08/$name.asm -o build/P08/$name.bin -l build/P08/$name.lst
+done
+build/polyasm Software/Studio08/setup.asm -o build/P08/studio08_setup.bin -l build/P08/studio08_setup.lst
 
 # The disk of DOS08
 disk=build/P08/dos08.img
@@ -107,6 +111,55 @@ build/polydisk put $disk $examples/Budget.p08 "Desk08/Documents/Office budget" -
 build/polydisk put $disk $examples/Talk.p08 "Desk08/Documents/Office talk" --type slides
 build/polydisk put $disk $examples/People.p08 "Desk08/Documents/Office people" --type cards
 build/polydisk put $disk $examples/Chart.p08 "Desk08/Documents/Office chart" --type picture
+build/polydisk put $disk build/P08/desk08_kernel.bin Desk08/Desk08
+
+# The disk of Studio08, also with the newest system
+disk=build/P08/studio08.img
+rm -f $disk
+build/polydisk new $disk --label Studio08
+build/polydisk put $disk build/P08/studio08_setup.bin Install
+build/polydisk put $disk "Software/Studio08/Read me.txt" "Read me" --type text
+for folder in Desk08 Desk08/System Desk08/Apps Desk08/Studio Desk08/Studio/Library \
+  Desk08/Studio/Templates Desk08/Studio/Topics Desk08/Projects; do
+  build/polydisk folder $disk $folder
+done
+build/polydisk put $disk build/P08/desktop.bin Desk08/System/Desktop
+build/polydisk put $disk build/P08/studio.bin Desk08/Apps/Studio
+for name in Builder Debugger Designer Help; do
+  build/polydisk put $disk build/P08/${name,,}.bin Desk08/Studio/$name
+done
+build/polydisk put $disk build/P08/icons.bin "Desk08/Studio/Icon editor"
+build/polydisk put $disk build/P08/sounds.bin "Desk08/Studio/Sound editor"
+build/polydisk put $disk build/P08/maker.bin "Desk08/Studio/Disk maker"
+build/polydisk put $disk build/P08/app_setup.bin "Desk08/Studio/App setup"
+for file in Common08/common08 Desk08/desk08 DOS08/dos08 Apps/document Apps/filemenu \
+  Apps/filedata Apps/pick Common08/edit08; do
+  build/polydisk put $disk Software/$file.asm Desk08/Studio/Library/$(basename $file).asm --type text
+done
+for file in Software/Studio08/Templates/*.txt; do
+  build/polydisk put $disk $file Desk08/Studio/Templates/$(basename $file .txt) --type text
+done
+Software/Studio08/Manual/make.sh "$PWD/build/P08/help"
+for file in build/P08/help/*; do
+  build/polydisk put $disk "$file" "Desk08/Studio/Topics/$(basename "$file")" --type text
+done
+
+# Its examples: two apps of Desk08, and two tutorials
+example() { # Name of the project, its source file
+  build/polydisk folder $disk Desk08/Projects/$1
+  build/polydisk put $disk "$2" Desk08/Projects/$1/$1.asm --type text
+  echo "$1.asm" > build/P08/project.txt
+  build/polydisk put $disk build/P08/project.txt Desk08/Projects/$1/Project --type text
+}
+example Snake Software/Apps/snake.asm
+example Calculator Software/Apps/calculator.asm
+for name in decimal decimal_names; do
+  build/polydisk put $disk Software/Apps/$name.asm Desk08/Projects/Calculator/$name.asm --type text
+done
+sed -n 's/^|//p' "Software/Studio08/Manual/Tutorial 2.txt" > build/P08/ball.txt
+example Ball build/P08/ball.txt
+sed -n 's/^|//p' "Software/Studio08/Manual/Tutorial 4.txt" > build/P08/guess.txt
+example Guess build/P08/guess.txt
 build/polydisk put $disk build/P08/desk08_kernel.bin Desk08/Desk08
 
 # The --tools option stops here, it does not need SDL3

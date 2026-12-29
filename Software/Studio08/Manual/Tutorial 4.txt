@@ -1,0 +1,65 @@
+= Tutorial 4: For DOS
+A program for DOS gets the whole computer. There
+are no windows, but there is 32K of memory. This
+one guesses your number.
+
+|.INC "dos08.asm"
+|
+|  DOS_PROGRAM 32, 0
+|
+|  SAY text_start
+|  PUT low, 1
+|  PUT high, 100
+
+The guess is in the middle: (low + high) / 2.
+
+|guess:
+|  LOAD X, low
+|  LOAD Y, high
+|  IFLT Y, 1, wrong
+|  POINT wrong
+|  JLR Y, X ; high < low
+|  ADD X, Y
+|  SHR X
+|  STORE number, X
+|  SAY text_is_it
+|  LOAD X, number
+|  INT PRINT_NUMBER
+|  SAY text_keys
+
+|key:
+|  INT GET_KEY
+|  IFEQ X, 's', smaller
+|  IFEQ X, 'b', bigger
+|  IFEQ X, 'y', yes
+|  GOTO key
+|
+|smaller:
+|  LOAD X, number
+|  SUI X, 1
+|  STORE high, X
+|  GOTO guess
+|bigger:
+|  LOAD X, number
+|  ADI X, 1
+|  STORE low, X
+|  GOTO guess
+|yes:
+|  SAY text_yes
+|  RTS
+|wrong:
+|  SAY text_wrong
+|  RTS
+
+|text_start: .DEF "Think of a number (1-100)\n",0
+|text_is_it: .DEF "Is it ", 0
+|text_keys:  .DEF "? y, s: smaller b: bigger\n",0
+|text_yes:   .DEF "I knew it!\n", 0
+|text_wrong: .DEF "That is not possible.\n", 0
+|low:    .RES 1
+|high:   .RES 1
+|number: .RES 1
+
+> DOS programs
+> AUTO
+> Making disks

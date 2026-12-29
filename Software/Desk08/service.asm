@@ -8,6 +8,32 @@
   GOTO without_pointer
 .CAM
 
+; Black in the box becomes blue (X = $55) or grey ($AA), only for model 2
+tint_part:
+  LOAD Y, draw_n
+tint_bits:
+  LDI Z, 0 ; Patched
+@next:
+  SUI Y, 1
+  LOAD X, draw_page
+  LOAD N, draw_low
+  LDR M, X
+  LDR O, Y
+  LDM X
+  IOR X, Z
+  STM X
+  LDI O, 0
+  IFNZ Y, @next
+  RTS
+
+service_tint:
+  STORE tint_bits + 1, X
+  CALL box_origin
+  TEXT tint_part
+  POINT each_part
+  PSH M
+  PSH N ; Continues in without_pointer
+
 ; Calls the routine on the stack with the same X, Y and Z
 without_pointer:
   PSH X

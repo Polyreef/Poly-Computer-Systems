@@ -361,12 +361,7 @@ name_talk:   .DEF "Office talk", 0
 name_people: .DEF "Office people", 0
 name_chart:  .DEF "Office chart", 0
 
-FOLDERS = 4
-folder_names:
-  .RES 2 ; Desk08 itself
-  WORD name_apps
-  WORD name_system
-  WORD name_documents
+main_folder = name_apps
 
 ; The files that belong to a part, others are always copied
 PART_FILES = 9

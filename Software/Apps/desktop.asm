@@ -32,7 +32,13 @@ NONE        = $FF
   TEXT name_files
   CALL run_app
   PUT shell_files, 0
-@desktop:
+@desktop: ; The same for a program of Studio
+  LOAD X, shell_return
+  IFEQ X, 0, @no_studio
+  PUT shell_return, 0
+  TEXT name_studio
+  CALL run_app
+@no_studio:
   CALL load_apps
   LDI X, NONE
   STORE clicked, X
@@ -751,6 +757,7 @@ text_40k:  .DEF "40K", 0
 text_168k: .DEF "168K", 0
 text_failed: .DEF "The app cannot be started.\nIt can be too big, or its\ndisk is not in the drive.", 0
 
+name_studio: .DEF "Studio", 0
 name_files: .DEF "Files", 0
 name_apps:  .DEF "Apps", 0
 documents:  .DEF "Desk08", 0, "Documents", 0, 0

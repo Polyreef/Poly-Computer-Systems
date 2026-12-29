@@ -1,0 +1,31 @@
+= Start here
+The P08 has an 8-bit processor, the C080. Its
+programs are written in assembly: every line is
+one small step. It is more work than in other
+languages, but nothing is hidden, and it is as
+fast as the computer can be.
+
+= Your first app
+1. In Studio, use File / New project.
+2. Select App with a window, write a name.
+3. Press F9: Builder makes and starts the app.
+4. Close its window: Studio is back.
+
+Now find this line in it:
+
+|text_hello: .DEF "Hello!", 0
+
+Write something else between the quotes, and
+press F9 again.
+
+= Where are my files?
+A project is a folder in Desk08\Projects. It
+contains the source file (Name.asm), the ready
+app (Name), and Project with the name of the
+main file. Other files of the app can be there
+too.
+
+= Then
+> Tutorial 1
+> Studio
+> Making disks

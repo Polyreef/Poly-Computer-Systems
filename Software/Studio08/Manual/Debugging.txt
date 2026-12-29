@@ -1,0 +1,41 @@
+= Debugger
+F5 in Studio builds the app and stops at its
+first instruction. The debugger shows the
+source, the registers and the memory. It is for
+apps of Desk08, not for DOS programs.
+
+= Keys
+F9   Go, until a breakpoint
+F7   Step: one instruction
+F8   Step over: a CALL or a macro is one step
+F4   Go until the line of the cursor
+F2   Breakpoint in this line, on or off
+F3   Screen of the app, any key comes back
+F5   Restart
+Esc  Back to Studio
+
+The arrows move the cursor in the source, they
+do not change what is next.
+
+= Stopping
+Ctrl + Alt stops an app that is running, for
+example in an endless loop.
+
+= Looking at values
+View / Name shows the bytes at a name from the
+source, for example count. View / Address needs
+a number such as F690. View / Current line goes
+back to the next instruction.
+
+= Good to know
+A breakpoint needs 2 bytes of the program, or 3
+if the instruction there has only 1. Do not put
+one on the last RTS of a routine if the next
+bytes are data or a jump target that runs before
+it.
+
+Services run at full speed, a step goes over
+them. Timing is different: the clock of a game
+goes on while you look at it.
+
+> Mistakes

@@ -1,0 +1,23 @@
+; ` - A program for DOS
+;
+; It gets the whole computer: there are no windows here. Desk08 comes back when
+; it ends.
+
+.INC "dos08.asm"
+
+  DOS_PROGRAM 32, 0 ; It needs 32K main memory, and no high memory
+
+  SAY text_hello
+  SAY text_key
+  INT GET_KEY ; X = the key
+  PSH X
+  SAY text_code
+  POP X
+  INT PRINT_NUMBER
+  SAY text_end
+  RTS
+
+text_hello: .DEF "Hello from `!\n", 0
+text_key:   .DEF "Press a key: ", 0
+text_code:  .DEF "\nIts code is ", 0
+text_end:   .DEF ".\n", 0

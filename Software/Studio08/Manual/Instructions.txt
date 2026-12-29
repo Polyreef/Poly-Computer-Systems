@@ -1,0 +1,80 @@
+= Instructions
+The C080 has these registers, all with 8 bits:
+
+! REGISTERS
+X, Y, Z   For everything
+M, N      Address, high and low byte
+O         Offset, it is added to M:N
+S, T      Stack, do not change them
+
+O must be 0 for every macro, jump and service.
+
+= Copying
+= LDI - Register = value
+|  LDI X, 5
+= LDR - Register = register
+|  LDR X, Y
+= LSR - Swaps two registers
+|  LSR X, Y
+= LDM - Register = memory at M:N + O
+= STM - Memory at M:N + O = register
+An element of a table, Z is its number:
+|  POINT table
+|  LDR O, Z
+|  LDM X
+|  LDI O, 0
+= PSH - Puts a register on the stack
+= POP - Takes it back
+The last one comes back first.
+|  PSH X
+|  CALL routine
+|  POP X
+
+= Calculating
+There is no carry: 255 + 1 is 0.
+= ADD - Adds a register
+= SUB - Subtracts a register
+= ADI - Adds a value
+= SUI - Subtracts a value
+= AND - 1 where both are 1
+= IOR - 1 where one of them is 1
+= EOR - 1 where they are different
+|  LDI Y, %00001111
+|  AND X, Y ; Keeps the lower 4 bits
+= NOT - Changes every bit
+= SHL - Shift left: * 2
+= SHR - Shift right: / 2
+
+= Jumping
+They go to M:N + O. The macros are easier.
+= JMP - Always
+= JEI - If the register is the value
+= JLI - If the register is less than the value
+= JER - If two registers are equal
+= JLR - If the first is less than the second
+|  POINT smaller
+|  JLR X, Y
+= JSR - Calls a routine at M:N
+= RTS - The end of a routine
+In the main part it ends the app.
+
+= The system
+= INT - Calls a service
+|  INT WAIT_EVENT
+= NOP - Nothing
+= RTI - The end of a hardware interrupt
+! SIR GIR
+= SIR, GIR - Sets and reads the IRQ mask
+$80 turns the interrupts off, 0 on.
+! STR GTR
+= STR, GTR - Page of the interrupt table
+= UNI - Not used
+
+= Time
+There are 1 million cycles in a second, 16600 in
+a frame. An instruction takes 1 cycle for each
+byte that it reads or writes, also its own
+bytes.
+
+> Macros
+> Tricks

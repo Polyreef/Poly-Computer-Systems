@@ -1,0 +1,55 @@
+= Playing sounds
+= PLAY_SOUND - Starts the SOUND at Y:Z
+X is the voice: 0, 1 or 2. It plays alone. A new
+sound replaces the old one of the same voice.
+|  LDI X, 0
+|  TEXT coin
+|  INT PLAY_SOUND
+|coin: SOUND 990, WAVE_PULSE_4, 10, 3, 30, 12
+
+= The values of SOUND
+Pitch   Hz
+Wave    One of the waves
+Volume  0 - 15
+Fade    Steps until it is 1 less loud, 0: never
+Length  Steps, 0: until the fade ends it
+Slide   Hz added in every step, -128 - 127
+
+A step is 10 ms.
+
+! WAVE_SQUARE WAVE_PULSE_4 WAVE_PULSE_8
+! WAVE_TRIANGLE WAVE_SAW WAVE_NOISE
+= Waves
+WAVE_SQUARE    Full
+WAVE_PULSE_4   Sharper
+WAVE_PULSE_8   Thin
+WAVE_TRIANGLE  Soft
+WAVE_SAW       Rich, for basses
+WAVE_NOISE     Rumble or hiss
+
+= Examples
+|bell:  SOUND 1200, WAVE_TRIANGLE, 12, 5, 0, 0
+|laser:     SOUND 2000, WAVE_SAW, 7, 0, 20, -80
+|explosion: SOUND 150, WAVE_NOISE, 15, 6, 0, 0
+
+= Notes in Hz
+C 262   C# 277  D 294   D# 311
+E 330   F 349   F# 370  G 392
+G# 415  A 440   A# 466  B 494
+Twice as much is the next octave.
+
+! SND_ID SND_MAIN SND_CTRL SND_STATUS SND_PLAYING
+! SND_VOICE SND_PITCH_H SND_PITCH_L SND_WAVE
+! SND_VOLUME SND_FADE SND_LENGTH SND_SLIDE SND_PLAY
+= The chip
+SND_PITCH_H, SND_PITCH_L, SND_WAVE, SND_VOLUME,
+SND_FADE, SND_LENGTH, SND_SLIDE and SND_PLAY are
+the registers of voice 0, add SND_VOICE for the
+next one. PUT SND_PLAY, 0 stops it. SND_PLAYING
+has a bit for each voice that is playing.
+
+SND_MAIN is the volume in Settings, do not
+change it.
+
+> Sounds
+> SOUND

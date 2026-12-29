@@ -1,0 +1,34 @@
+= Keys
+The code of a key is in Y after EVENT_KEY, or in
+X after GET_KEY. A letter is its character:
+|  IFEQ Y, 'a', left
+|  IFEQ Y, ' ', fire
+
+! KEY_BACKSPACE KEY_TAB KEY_ENTER KEY_ESCAPE
+! KEY_DELETE KEY_UP KEY_DOWN KEY_LEFT KEY_RIGHT
+! KEY_HOME KEY_END KEY_PAGE_UP KEY_PAGE_DOWN
+! KEY_F1 KEY_F9 KEY_F10
+= Names
+KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT
+KEY_HOME, KEY_END, KEY_PAGE_UP, KEY_PAGE_DOWN
+KEY_ENTER, KEY_ESCAPE, KEY_TAB
+KEY_BACKSPACE, KEY_DELETE
+KEY_F1, KEY_F9, KEY_F10
+The others are KEY_F1 + 1 for F2, and so on.
+
+With Control, a letter is 1 - 26:
+|  IFEQ Y, 'S' - $40, save
+
+! KEY_MODS
+= KEY_MODS - What is held down now
+1: Shift, 2: Control, 4: Alt. They can be added.
+|  LOAD X, KEY_MODS
+
+! KEY_DATA KEY_STATUS KEY_CTRL KEY_LAST
+= The chip
+KEY_STATUS is not 0 if there is a key in
+KEY_DATA. KEY_CTRL turns its interrupt on,
+KEY_LAST is the time of the last key. In Desk08
+the system reads them.
+
+> Events

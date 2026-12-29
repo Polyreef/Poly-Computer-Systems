@@ -1,0 +1,31 @@
+= Disk maker
+Tools / Disk maker puts the app on a floppy disk
+with its own setup program, so others can
+install it, upgrade it and remove it.
+
+1. Build the app first, with F8.
+2. Insert a disk. Everything on it is deleted.
+3. Change the title if you want.
+4. Select the other files that it needs.
+5. Make disk.
+
+To install it, in DOS:
+
+A:
+INSTALL
+
+= What the user sees
+If the project has a text with the name Read me,
+its first 14 lines are on the first screen of
+the setup. Write what the app does.
+
+= Where the files go
+An app for Desk08 gets an icon on the desktop,
+its other files go to Documents.
+
+A program for DOS gets its own folder in C, with
+the other files next to it. Its name starts it.
+
+The files can be 200K together.
+
+> DOS programs

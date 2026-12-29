@@ -1,0 +1,58 @@
+= Builder
+It makes the program from the source: F8, or F9
+to start it too. The files are saved first.
+Studio comes back when the program ends.
+
+If there are problems, it shows a list. Up and
+Down select one, Go to error opens the line in
+Studio. One mistake can cause more messages, so
+start with the first one.
+
+A file in .INC is first looked for in the folder
+of the project, then in the library of Studio08.
+
+= Messages
+= Unknown name
+It is not defined anywhere. Capital and small
+letters are different. A name with @ can only be
+used until the next label.
+
+= Used twice
+Two labels or constants have the same name.
+
+= Unknown instruction
+It is not an instruction, a directive or a
+macro. A macro must be defined before it is
+used, so .INC has to be at the beginning.
+
+= This is a register
+M, N, O, S, T, X, Y and Z cannot be names.
+
+= Does not fit in a byte
+LDI, ADI, .DEF and the others need 0 - 255, or a
+negative number until -128. For an address, use
+name >> 8 and name & $FF.
+
+= The value must be known
+.ORG and .RES cannot use a name that is defined
+after them.
+
+= The address is used twice
+Something is already there, because of .ORG.
+
+= Not enough operands, Too many operands
+For a macro too, see the number of its
+parameters.
+
+= .CAM is missing or extra
+Every .MAC needs one .CAM.
+
+= Too deep
+A macro uses itself, or a file includes itself.
+
+= The program is too big
+An app for Desk08 has 19.5K from $5200, a DOS
+program has 32K from $2000.
+
+> Assembler
+> Mistakes

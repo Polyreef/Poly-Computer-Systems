@@ -1,4 +1,5 @@
-; Installer - The common part of the setup programs of Desk08 and Office08
+; Installer - The common part of the setup programs of Desk08, Office08 and
+; Studio08
 ;
 ; The program includes this and screen.asm, copying.asm, deltree.asm. It has to
 ; contain these:
@@ -7,12 +8,11 @@
 ;   TARGET_DRIVE     And target, the same
 ;   PARTS            Number of the parts that the user can select, they are apps
 ;                    except PART_EXAMPLES, the last one
-;   FOLDERS, folder_names
-;                    The folders of the disk that are copied: "Desk08" itself is
-;                    the first one, the others are in that
 ;   PART_FILES, part_files
-;                    Name and part of the files that are not always copied
-;   main_files       The app of each part
+;                    Name and part of the files and folders that are not always
+;                    copied
+;   main_folder      The folder in Desk08 with the main files
+;   main_files       One file of each part, it shows that the part is installed
 ;   text_failed, error_disk, error_name
 
 ; Every part is selected
@@ -67,7 +67,7 @@ find_parts:
 @part:
   STORE index, X
   CALL open_base
-  TEXT name_apps
+  TEXT main_folder
   INT FOLDER_OPEN
   IFNZ X, @store
   LOAD X, index
@@ -128,6 +128,8 @@ missing_ok:
 open_base:
   CALL open_target
   IFNZ X, @end
+  LOAD X, name_desk08
+  IFEQ X, 0, @end ; The main folder, only the setup of Studio08 for apps needs it
   TEXT name_desk08
   INT FOLDER_OPEN
 @end:
@@ -237,60 +239,12 @@ print_free:
   RTS
 powers: .DEF 1000 >> 8, 1000 & $FF, 0, 100, 0, 10, 0, 1
 
-; total = K of the selected files, X = FILE_...
+; total = steps for the selected files, X = FILE_...
 count_steps:
-  PUT total, 0
-  LDI X, 0
-@folder:
-  STORE index, X
-  CALL open_source
-  IFNZ X, @end
   TEXT name_desk08
-  INT FOLDER_OPEN
-  IFNZ X, @end
-  LOAD X, index
-  IFEQ X, 0, @opened ; The folder itself, then those in it
-  SHL X
-  POINT folder_names
-  LDR O, X
-  LDM Y
-  ADI O, 1
-  LDM Z
-  LDI O, 0
-  INT FOLDER_OPEN
-  IFNZ X, @end
-@opened:
-  INT FOLDER_FIRST
-@next:
-  IFEQ X, FILE_END, @done
-  IFNZ X, @end
-  LOAD X, FILE_ENTRY + ENTRY_TYPE
-  IFEQ X, TYPE_FOLDER, @skip
-  TEXT FILE_ENTRY
-  STORE2 item
-  CALL wanted_file
-  IFEQ X, 0, @skip
-  LOAD2 FILE_ENTRY + ENTRY_SIZE + 1 ; Bytes -> K, rounded up
-  LDI X, 3
-  AND X, Y
-  SHR Y
-  SHR Y
-  IOR X, Z
-  IFEQ X, 0, @whole
-  ADI Y, 1
-@whole:
-  LOAD X, total
-  ADD X, Y
-  STORE total, X
-@skip:
-  INT FOLDER_NEXT
-  GOTO @next
-@done:
-  LOAD X, index
-  ADI X, 1
-  IFLT X, FOLDERS, @folder
-  LDI X, FILE_OK
-@end:
+  CALL count_folder
+  LOAD Y, copy_steps
+  STORE total, Y
   RTS
 
 ; X is 0 if the file at item belongs to a part that is not selected
@@ -392,6 +346,7 @@ keys_problem: .DEF " Enter Try again   Esc Exit to DOS", 0
 keys_end: .DEF " Enter Exit to DOS", 0
 name_dos: .DEF "DOS", 0
 name_desk08: .DEF "Desk08", 0
+  .RES NAME_BYTES - 7 ; For another name, see Studio08/app_setup.asm
 name_apps: .DEF "Apps", 0
 name_documents: .DEF "Documents", 0
 

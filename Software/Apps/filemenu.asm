@@ -289,7 +289,6 @@ document_type: ; Exporting changes this
   INT FILE_DELETE
   RTS
 
-.INC "document.asm"
 .INC "pick.asm"
 
 text_replace: .DEF "This name is already used.\nReplace the old file?", 0

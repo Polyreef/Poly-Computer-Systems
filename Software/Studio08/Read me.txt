@@ -1,0 +1,17 @@
+Studio08
+
+Everything for making apps for Desk08 and programs
+for DOS08 on the Poly P08.
+
+To install it, Desk08 has to be on drive C first.
+Insert this disk in drive A, and write in DOS:
+
+  A:
+  INSTALL
+
+Then open Studio on the desktop. F1 is the help, it
+starts with the first steps and four tutorials. The
+examples are in Desk08\Projects.
+
+INSTALL can also upgrade Studio08, change its parts,
+or remove it. Your projects always stay.

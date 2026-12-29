@@ -1,0 +1,61 @@
+= Drawing
+Draw in the routine of the window, or when it is
+the top window. The place is relative to it.
+
+= WRITE - Draws a text, a macro
+|  WRITE 2, 10, text_hello
+= SET_CURSOR - Where the next text starts
+X is the column, Y the pixel row.
+= DRAW_TEXT - Draws the text at Y:Z
+Until 0, \n is a new line.
+= DRAW_NUMBER - Draws the number Y:Z
+|  LDI Y, 0
+|  LOAD Z, count
+|  INT DRAW_NUMBER
+= DRAW_CHAR - Draws the character X
+! STYLE_NORMAL STYLE_INVERSE STYLE_TITLE STYLE_BAR
+= SET_STYLE - Look of the text
+X is STYLE_NORMAL, STYLE_INVERSE (white on
+black), STYLE_TITLE (white on blue) or STYLE_BAR
+(black on grey).
+
+! box_col box_row box_w box_h
+= The box
+The next ones need an area: BOX, or box_col,
+box_row, box_w and box_h. It is changed by them,
+so set it every time.
+|  BOX 2, 30, 10, 20
+|  LDI X, FILL_BLUE
+|  INT DRAW_FILL
+= DRAW_FILL - Fills the box with X
+! FILL_BLACK FILL_BLUE FILL_GREY FILL_WHITE
+! FILL_DESKTOP FILL_BAR
+FILL_BLACK, FILL_BLUE, FILL_GREY, FILL_WHITE,
+FILL_DESKTOP, FILL_BAR. On model 1, blue is
+black and grey is dots.
+= DRAW_FRAME - A black frame in the box
+= DRAW_INVERT - Inverts the box
+Twice is the original.
+= DRAW_PICTURE - A picture at Y:Z in the box
+Row by row, 8 pixels in a byte, 1 is black.
+= DRAW_TINT - Colours the black pixels
+X is $55 for blue or $AA for grey. It does
+nothing on model 1.
+
+= DRAW_BEGIN - Hides the pointer
+= DRAW_END - Shows it again
+For many drawings together, it is much faster.
+Do not use ASK or INPUT between them.
+
+! CHAR_CLOSE CHAR_UNCHECKED CHAR_CHECKED
+! CHAR_UP CHAR_DOWN CHAR_LEFT CHAR_RIGHT
+! CHAR_FILE CHAR_BACK CHAR_OFFICE
+= Special characters
+CHAR_UP, CHAR_DOWN, CHAR_LEFT and CHAR_RIGHT are
+arrows, CHAR_UNCHECKED and CHAR_CHECKED are
+boxes, CHAR_CLOSE is the close box. CHAR_FILE,
+CHAR_BACK and CHAR_OFFICE are the pictures in
+Files.
+
+> Icons
+> Windows and menus

@@ -1,0 +1,45 @@
+= Windows
+Tools / Windows draws the window of the app. It
+changes only its own part of the source file,
+that is between two comments:
+
+|; Made with Windows, change it there:
+|; End of Windows
+
+If the file has no such part, it adds one to the
+end. The other lines stay as they are.
+
+= Using it
+Drag the title to move the window, the grey
+corner to change its size. Click on a control to
+select it, drag it to move it.
+
+Arrows          Move
+Shift + arrows  Size
+Enter           Text of the control or the title
+Delete          Delete the control
+Page up, down   Other control
+Esc             Select the window
+Ctrl + S        Save
+
+Add        A button, a text or a checkbox
+Change     Name of the window, close box, and
+           whether the routine draw is called
+Menus      The menus of the app. The text "-" is
+           a line between the items.
+
+= In the program
+The names are made from the name of the window:
+
+|  TEXT menus
+|  INT SET_MENUS
+|  TEXT window
+|  INT WINDOW_OPEN
+
+If there is no routine for drawing, turn it off
+in Change. Each window can have at most 16
+controls. The number in EVENT_CONTROL is their
+order in the source, from 0. Texts count too.
+
+> Windows and menus
+> Events

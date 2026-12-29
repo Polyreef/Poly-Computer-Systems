@@ -25,7 +25,8 @@ Installing it:
     If Desk08 is already there, Setup can upgrade it, change its parts, or
     remove it. The documents always stay.
 
-    Office08 has its own disk and setup too, see Software/Office08.
+    Office08 and Studio08 have their own disks and setups too, see
+    Software/Office08 and Software/Studio08.
 
     More apps come on their own disks, such as "Desk08 apps"
     (build/P08/desk08_apps.img). Insert it, open the drive on the desktop, then
@@ -207,12 +208,15 @@ Source files:
     | font.asm       | Characters                                            |
     | start.asm      | Runs only once, menus use its memory after that       |
     | setup.asm      | Setup, a program for DOS: INSTALL on the disk         |
-    | installer.asm  | The common part of this and the setup of Office08     |
+    | installer.asm  | The common part of this and the setups of Office08,   |
+    |                | Studio08, and the apps that are made in Studio08      |
     | startup.asm    | Adds Desk08 to C:\Startup, for Setup and Settings     |
     | Software/Apps  | The desktop and the apps, and what they share:        |
     |  document.asm  | Selects the folder that is open in Files              |
     |  filemenu.asm  | The File menu of Notepad and Paint                    |
     |  pick.asm      | The window with the folders for it                    |
+    |  rundos.asm    | Leaves Desk08 for a program of DOS, for Files and     |
+    |                | Studio                                                |
     +----------------+-------------------------------------------------------+
 
     The desktop (System/Desktop) is an app like the others. The system starts
@@ -224,7 +228,7 @@ Source files:
 Memory:
 
     +-------------+----------------------------------------------------------+
-    | 2000 - 4AFF | The system, 69 bytes before the font (4780) are free     |
+    | 2000 - 4AFF | The system, only 2 bytes before the font (4780) are free |
     | 4B00 - 51FF | Model 1: what is under an open menu                      |
     | 5200 - 9FFF | App, 19.5K. Its first 64 bytes are the header.           |
     | A000 - BFFF | Model 2: bank 0 is the coloured font, bank 1 is for the  |
@@ -233,7 +237,8 @@ Memory:
     | E000 - EFFF | DOS08: file routines, and what it needs to continue      |
     | F000 - F1FF | AUTO                                                     |
     | F200 - FDFF | Data of the system. F7F0 - F7F2 are for the desktop and  |
-    |             | Files, they stay when another app starts.                |
+    |             | Files, they stay when another app starts. If F7F4 is not |
+    |             | 0, the desktop starts Studio. F7F5 - F7F8 are for it.    |
     | FE00 - FFFF | Interrupt table, stack                                   |
     +-------------+----------------------------------------------------------+
 
@@ -338,6 +343,8 @@ Services:
     | 39 | DRAW_NUMBER   | Y:Z as a decimal number                           |
     | 3A | DRAW_PICTURE  | Picture at Y:Z in the BOX, row by row. 8 pixels   |
     |    |               | in a byte, 1 = black, 0 = white.                  |
+    | 3B | DRAW_TINT     | Model 2: black in the BOX becomes blue (X = $55)  |
+    |    |               | or grey (X = $AA)                                 |
     +----+---------------+---------------------------------------------------+
     | 40 | WAIT_EVENT    | Waits, X = event, see below                       |
     | 41 | WINDOW_OPEN   | Opens the window at Y:Z on the top, at most 6,    |
@@ -365,6 +372,8 @@ Services:
     |    |               | again, but does not save them.                    |
     | 4C | PLAY_SOUND    | Starts the SOUND at Y:Z on voice X (0 - 2). The   |
     |    |               | system uses voice 3 for the questions.            |
+    | 4D | KEEP_VECTOR   | Not a service: its place in the interrupt table   |
+    |    |               | has an address for the debugger of Studio08       |
     +----+---------------+---------------------------------------------------+
 
     The macro BOX column, row, width, height sets the area for 32 - 34. The

@@ -43,6 +43,7 @@ kernel_start:
   IFLT Z, services_end - services, @service
   HANDLER IRQ_FRAME, frame_handler
   HANDLER IRQ_MOUSE, mouse_handler
+  HANDLER KEEP_VECTOR, keep_page ; Not a service, the debugger changes it
 
   PUT modal, 0
   STORE click_new, X
@@ -55,7 +56,15 @@ kernel_start:
   STORE shell_files, X
   STORE shell_page, X
   STORE shell_selected, X
-  STORE mouse_buttons, X
+  LOAD X, dos_arguments ; DESK08 STUDIO: a program of Studio is over
+  LDI Y, 1
+  IFEQ X, 'S', @studio
+  LDI Y, 0
+@studio:
+  STORE shell_return, Y
+  LDI X, 0
+  STORE shell_return + 1, X
+  PUT mouse_buttons, 0
 
   BOX 0, MENU_HEIGHT, 40, 200 - MENU_HEIGHT
   LDI X, FILL_DESKTOP
@@ -553,7 +562,8 @@ services:
   WORD service_char
   WORD service_number
   WORD service_picture
-  .RES 5 * 2
+  WORD service_tint
+  .RES 4 * 2
   WORD wait_event
   WORD window_open
   WORD window_close

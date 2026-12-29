@@ -1,0 +1,105 @@
+= Tutorial 2: Movement
+A game does not wait: POLL_EVENT returns at
+once, X is 0 if nothing has happened. The time
+comes from ticks, it is 1 more in every frame,
+60 times in a second. Here a ball flies in a
+window.
+
+|.INC "desk08.asm"
+|
+|SPEED = 3 ; Frames for a step
+|
+|  APP 0, APP_NO_FILES
+|  .RES 60 ; An empty icon
+|  APP_BEGIN
+|
+|  TEXT window
+|  INT WINDOW_OPEN
+
+The difference of two values of ticks is right
+even when it goes from 255 to 0.
+
+|loop:
+|  INT POLL_EVENT
+|  IFEQ X, EVENT_CLOSE, quit
+|  LOAD X, ticks
+|  LOAD Y, last
+|  SUB X, Y
+|  IFLT X, SPEED, loop
+|  LOAD X, ticks
+|  STORE last, X
+|  CALL move
+|  GOTO loop
+|
+|quit:
+|  RTS
+
+Remove the ball, change its place, draw it
+again. DRAW_BEGIN hides the pointer only once,
+that is faster.
+
+|move:
+|  INT DRAW_BEGIN
+|  CALL ball_box
+|  LDI X, FILL_WHITE
+|  INT DRAW_FILL
+|  LOAD X, row
+|  LOAD Y, step
+|  ADD X, Y
+|  STORE row, X
+|  IFEQ X, 0, @turn
+|  IFEQ X, 96, @turn
+|@draw:
+|  CALL draw
+|  INT DRAW_END
+|  RTS
+|@turn: ; step = -step, and a sound
+|  LDI X, 0
+|  SUB X, Y
+|  STORE step, X
+|  LDI X, 0
+|  TEXT bounce
+|  INT PLAY_SOUND
+|  GOTO @draw
+
+The box has to be set before every drawing, the
+services change it.
+
+|draw:
+|  CALL ball_box
+|  TEXT picture
+|  INT DRAW_PICTURE
+|  RTS
+|
+|ball_box:
+|  LOAD X, row
+|  STORE box_row, X
+|  PUT box_col, 10
+|  PUT box_w, 1
+|  PUT box_h, 8
+|  RTS
+|
+|window:
+|  WINDOW 9,40,22,118, FLAG_CLOSE, title, draw, 0
+|title:  .DEF "Ball", 0
+|bounce: SOUND 440, WAVE_SQUARE, 8, 1, 6, 0
+|picture:
+|  .DEF %00111100
+|  .DEF %01111110
+|  .DEF %11111111
+|  .DEF %11111111
+|  .DEF %11111111
+|  .DEF %11111111
+|  .DEF %01111110
+|  .DEF %00111100
+|row:    .DEF 48
+|step:   .DEF 4
+|last:   .RES 1
+
+= Try this
+Let it move to the sides too. Change the picture
+with Icons and the sound with Sounds.
+
+> Tutorial 3
+> Drawing
+> Playing sounds

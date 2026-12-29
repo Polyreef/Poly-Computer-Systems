@@ -1,0 +1,64 @@
+= Hardware
+Desk08 does most of this for you. A program for
+DOS can use everything.
+
+! SYS_MODEL SYS_BANKS SYS_BANK SYS_TIMER SYS_CTRL
+! SYS_STATUS
+= The computer
+SYS_MODEL   1 or 2
+SYS_BANKS   High memory, in banks of 8K
+SYS_BANK    The bank at $A000
+SYS_TIMER, SYS_CTRL, SYS_STATUS: the timer
+|  LOAD X, SYS_MODEL
+|  IFEQ X, 2, colour
+
+! GPU_ID GPU_MODE GPU_BANK GPU_FONT GPU_SCROLL
+! GPU_CTRL GPU_STATUS GPU_PAL2 GPU_PAL4A GPU_PAL4B
+= The graphics chip
+Model 1 has the G020: black and white. Model 2
+has the G160: colours.
+GPU_ID      Which one it is
+GPU_MODE    Text or graphics
+GPU_BANK    Part of its memory at $D000
+GPU_FONT, GPU_SCROLL, GPU_CTRL, GPU_STATUS
+GPU_PAL2, GPU_PAL4A, GPU_PAL4B: the colours of
+the graphics modes
+
+! DISK_DRIVE DISK_SECTOR_H DISK_SECTOR_L
+! DISK_COMMAND DISK_STATUS DISK_DATA DISK_CTRL
+! DISK_SIZE_H DISK_SIZE_L
+= The drives
+DISK_SIZE_H, DISK_SIZE_L: number of the sectors
+in DISK_DRIVE, 0 if there is no disk. The
+services use the others: DISK_SECTOR_H,
+DISK_SECTOR_L, DISK_COMMAND, DISK_STATUS,
+DISK_DATA, DISK_CTRL.
+
+! MOUSE_X_H MOUSE_X_L MOUSE_Y MOUSE_BUTTONS
+! MOUSE_CTRL MOUSE_STATUS
+= The mouse
+Read MOUSE_X_H first, then MOUSE_X_L, MOUSE_Y
+and MOUSE_BUTTONS. MOUSE_CTRL, MOUSE_STATUS: its
+interrupt.
+
+! PRINT_STATUS PRINT_DATA PRINT_COMMAND PRINT_MODE
+! PRINT_FEED PRINT_LINE_H PRINT_LINE_L
+= The printer
+It prints rows of dots: write them to PRINT_DATA
+while bit 7 of PRINT_STATUS is 0, the last byte
+prints the row. PRINT_COMMAND: 1 prints it now,
+2 ejects the page, 3 is the end. PRINT_MODE: 0 =
+768 dots in a row, 1 = 384. PRINT_FEED leaves
+out rows, PRINT_LINE_H and PRINT_LINE_L are the
+next one.
+
+! IRQ_FRAME IRQ_KEYBOARD IRQ_TIMER IRQ_SOUND
+! IRQ_DISK IRQ_MOUSE
+= Interrupts
+1 IRQ_FRAME   2 IRQ_KEYBOARD  3 IRQ_TIMER
+4 IRQ_SOUND   5 IRQ_DISK      6 IRQ_MOUSE
+Only for DOS programs, Desk08 needs them.
+
+> Memory
+> Playing sounds
+> Keys

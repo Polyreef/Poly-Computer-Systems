@@ -1,0 +1,25 @@
+= Sounds
+Tools / Sounds changes the lines with SOUND in
+the file. Add makes a new one from an example.
+
+Space          Play it
+Up, Down       Select a value
+Left, Right    Change it
+Page up, down  Other sound
+Delete         Delete the sound
+Ctrl + S       Save
+
+The picture shows the volume in time.
+
+Pitch   In Hz, 440 is the note A
+Wave    The character of the sound
+Volume  0 - 15
+Fade    Time until it is 1 less loud
+Length  Off: until the fade ends it
+Slide   How much the pitch changes in 10 ms
+
+A sound without a length and a fade does not
+stop alone.
+
+> Playing sounds
+> SOUND

@@ -52,6 +52,7 @@ DRAW_TEXT   = $37 ; Draws the text at Y:Z
 DRAW_CHAR   = $38 ; Draws character X
 DRAW_NUMBER = $39 ; Draws the number Y:Z
 DRAW_PICTURE = $3A ; Draws the picture at Y:Z in the BOX, 1 bit for a pixel
+DRAW_TINT   = $3B ; Black in the BOX becomes blue (X = $55) or grey ($AA), model 2
 
 ; Windows and events
 WAIT_EVENT    = $40 ; Waits for something to happen, X = event
@@ -67,6 +68,9 @@ WINDOW_TOP    = $49 ; Y:Z = top window, X is 0 if there is none
 POLL_EVENT    = $4A ; The same as WAIT_EVENT, but X is 0 if there is nothing
 SET_SETTINGS  = $4B ; X = colour, Y = pattern, Z = frames for a double click
 PLAY_SOUND    = $4C ; Starts the SOUND at Y:Z on voice X, 0 - 2 (3: system)
+
+;   $4D is the address of a value in the system, for the debugger of Studio08
+KEEP_VECTOR   = $4D
 
 ;----------------------------------- Events -----------------------------------
 
@@ -232,6 +236,7 @@ modal = $F7F3 ; 1: only the top window can be used, 0: every window and the menu
 shell_files    = $F7F0 ; 1: Files has to open the current folder
 shell_page     = $F7F1 ; First app on the desktop
 shell_selected = $F7F2
+shell_return   = $F7F4 ; 1: the desktop starts Studio again, the next 4 are for it
 
 ; What DOS remembers, see dos08.asm. A batch file continues after Desk08.
 DOS_PATH_BYTES = 57
@@ -240,6 +245,7 @@ dos_drive      = $E0C4
 dos_batch      = $E0C5 ; Its drive + 1
 dos_line       = $E0C6
 dos_paths      = $E0C8
+dos_arguments  = $E173 ; What was written after the name of the program
 dos_batch_path = $E1B0 ; Its folder, then its name
 dos_home       = $EFFD ; Drive and folder of Desk08
 

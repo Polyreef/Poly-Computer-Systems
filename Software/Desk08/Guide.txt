@@ -4,6 +4,9 @@ Writing apps for Desk08
     Desk08.txt, the files are in FS08.txt and File08.txt, the assembler is in
     PolyASM.txt, and the processor is in C080.txt.
 
+    Studio08 makes apps on the P08 itself, and has its own help with tutorials,
+    see Software/Studio08.
+
     Bigger examples are in Software/Apps: snake.asm is a game, settings.asm
     has buttons, notepad.asm uses the keyboard, the mouse and files.
 

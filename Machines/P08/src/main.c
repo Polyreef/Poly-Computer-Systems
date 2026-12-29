@@ -37,6 +37,7 @@ static const struct {
     {"desk08.img", "Desk08 disk"},
     {"desk08_apps.img", "Desk08 apps disk"},
     {"office08.img", "Office08 disk"},
+    {"studio08.img", "Studio08 disk"},
 };
 #define MAX_LATE_FRAMES 5
 #define LIGHT_TIME 6  // Frames, a disk command is often shorter than one

@@ -1,0 +1,46 @@
+= Assembler
+ label: INSTRUCTION operands ; Comment
+
+Every part is optional. Instructions, registers
+and macros can be written with small letters
+too, other names must always look the same.
+
+= Values
+|  LDI X, 42      ; Decimal
+|  LDI X, $2A     ; Hexadecimal
+|  LDI X, %101010 ; Binary
+|  LDI X, '*'     ; Character
+|  LDI X, SPEED   ; Name
+
+In texts and characters: \n new line, \t, \0,
+\\, \' and \".
+
+= Operators
+From the tightest to the loosest:
+
+- ~       Negative, NOT
+* / %     Multiply, divide, remainder
++ -       Add, subtract
+<< >>     Shift
+& ^ |     AND, EOR, OR, in this order
+( )       Group
+
+They are calculated by Builder, not by the
+program.
+
+= Names
+|SPEED = 5  ; A constant
+|loop:      ; A label: address of the next byte
+|@next:     ; Belongs to the label above it
+
+The same @name can be used again after another
+label. A name can be used before it is defined,
+except in .ORG and .RES.
+
+= An address
+It has 2 bytes. High byte: name >> 8, low byte:
+name & $FF. POINT and TEXT do this for you.
+
+> Directives
+> Macros
+> Instructions

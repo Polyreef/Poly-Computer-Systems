@@ -1,0 +1,33 @@
+= AUTO
+AUTO is the system in the computer itself. Its
+text services are for programs of DOS, not for
+apps.
+
+= PRINT - Prints the text at Y:Z
+SAY is the same with an address.
+= PUT_CHAR - Prints the character X
+= PRINT_NUMBER - Prints X as a number
+= PRINT_HEX - Prints X, 2 hexadecimal digits
+= GET_KEY - Waits for a key, X
+= READ_LINE - Reads a line
+Y:Z is its address, X its length.
+= CLEAR - Clears the screen
+= MOVE_CURSOR - Column X, row Y
+There are 80 columns and 25 rows.
+= SET_COLOUR - X = background * 16 + text
+Only model 2 has colours.
+= SET_INVERT - X = $80: inverted text, 0: normal
+= WAIT_FRAME - Waits for the next frame
+60 times a second, for movement.
+
+= READ_SECTOR - Reads a sector
+= WRITE_SECTOR - Writes a sector
+! IO_DRIVE IO_SECTOR_H IO_SECTOR_L IO_ADDR_H
+! IO_ADDR_L
+Without files: IO_DRIVE, IO_SECTOR_H,
+IO_SECTOR_L is the place, IO_ADDR_H and
+IO_ADDR_L the address. WRITE_SECTOR can destroy
+the files on the disk.
+
+> DOS programs
+> Keys

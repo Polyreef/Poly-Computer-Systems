@@ -1,0 +1,27 @@
+= Icons
+Tools / Icons draws the pictures in the file:
+the icon of the app and the pictures for
+DRAW_PICTURE. They are the .DEF lines with
+binary numbers, 1 is black.
+
+It opens the first picture. Picture / Next in
+file goes to the next one, so the file can have
+many. A new file starts with an empty picture.
+
+= Using it
+The mouse draws: it changes the pixel where it
+starts, and paints with that colour. The arrows
+move the whole picture. Edit can invert it, flip
+it, or clear it, Ctrl + Z is undo.
+
+= Sizes
+An icon is always 24 x 20. A picture can be 8,
+16,
+24 or 32 pixels wide and at most 32 high.
+
+|  BOX 4, 10, 2, 16 ; Column, row, 16 x 16 pixels
+|  TEXT picture
+|  INT DRAW_PICTURE
+
+> Drawing
+> APP

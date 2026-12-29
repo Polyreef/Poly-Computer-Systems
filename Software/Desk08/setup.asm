@@ -361,12 +361,7 @@ name_settings:   .DEF "Settings", 0
 name_letter:     .DEF "Welcome", 0
 name_picture:    .DEF "Picture", 0
 
-FOLDERS = 4
-folder_names:
-  .RES 2 ; Desk08 itself
-  WORD name_apps
-  WORD name_system
-  WORD name_documents
+main_folder = name_apps
 
 ; The files that belong to a part, others are always copied
 PART_FILES = 5

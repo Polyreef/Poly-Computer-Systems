@@ -159,6 +159,9 @@ Source files:
     | cards.asm      | Cards                                                   |
     | store.asm      | Document memory, reading and writing files              |
     | store_start.asm| Prepares it, only used once                             |
+    | chain.asm      | The sectors of a file one after another, stream.asm     |
+    |                | reads and writes them. Studio08 uses them too.          |
+    | words.asm      | Arithmetic with 2 bytes                                 |
     | parts.asm      | Loads the parts of an app, parts_start.asm finds them   |
     | type.asm       | Letters with different widths, small_font.asm           |
     | picture.asm    | Shows and prints pictures                               |

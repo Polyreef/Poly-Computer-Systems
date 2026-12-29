@@ -1,0 +1,156 @@
+Studio08 - Development on the P08
+
+    Everything for making apps for Desk08 and programs for DOS08, on the P08
+    itself. The language is assembly, the same as in PolyASM.
+
+    This file is about how it works. How to use it is in its own help: press F1
+    in Studio. The source of the help is in the folder Manual.
+
+Installing:
+
+    Desk08 has to be on the hard drive first. Then start the setup of Studio08
+    from DOS, with its disk (build/P08/studio08.img) in drive A:
+
+        A:
+        INSTALL
+
+    Studio and Builder are always installed. The other parts can be selected:
+    Debugger, Editors, Disk maker, Help and the examples. If Studio08 is already
+    there, Setup can upgrade it, change its parts, or remove it. It never
+    removes the projects.
+
+    The disk also contains the system files of Desk08, because Studio08 needs
+    the version that came out together with it.
+
+    +-------------------+----------------------------------------------------+
+    | IN C:\Desk08      | CONTENT                                            |
+    +-------------------+----------------------------------------------------+
+    | Apps\Studio       | The only app that is on the desktop                |
+    | Studio            | The other apps, and the files they need            |
+    | Studio\Library    | desk08.asm, common08.asm, dos08.asm and more       |
+    | Studio\Templates  | New projects start as these, ` is the name         |
+    | Studio\Topics     | The help                                           |
+    | Projects          | The projects, each has its own folder              |
+    +-------------------+----------------------------------------------------+
+
+Apps:
+
+    +---------------+--------------------------------------------------------+
+    | Studio        | Projects and the source editor. Colours on model 2.    |
+    | Builder       | The assembler, shows the errors                        |
+    | Debugger      | Steps, breakpoints, registers, memory                  |
+    | Designer      | "Windows": windows, buttons, texts and menus           |
+    | Icon editor   | Icons of apps and other pictures                       |
+    | Sound editor  | Sounds for PLAY_SOUND                                  |
+    | Disk maker    | A floppy disk with the program and its setup           |
+    | Help          | Tutorials, and a page for every name and instruction   |
+    +---------------+--------------------------------------------------------+
+
+    Only one app can be in the memory. Studio saves everything before it starts
+    another one, and the desktop starts Studio again after that.
+
+Projects:
+
+    A project is a folder with source files. The text file "Project" contains
+    the name of the main one. Builder makes the program next to it, with the
+    same name without ".asm".
+
+    .INC looks for a file in the folder of the project, then in the library.
+    Folders in the name do not count: "../Desk08/desk08.asm" is desk08.asm. So
+    the source files of this repository can be built without a change.
+
+Builder:
+
+    It makes exactly the same bytes as PolyASM, the tests compare them. The only
+    difference in the language is that .OPT does nothing.
+
+    The names and the macros are in the high memory on model 2. Model 1 keeps
+    them on the hard drive, so it is slower. In emulated time:
+
+    +-----------------------------+-----------+----------+----------+
+    | PROGRAM                     | SIZE      | MODEL 1  | MODEL 2  |
+    +-----------------------------+-----------+----------+----------+
+    | Hello (DOS)                 | 512 bytes | 6 s      | 5 s      |
+    | Snake                       | 1.7K      | 25 s     | 12 s     |
+    | Calculator                  | 2.7K      | 34 s     | 16 s     |
+    | Files                       | 8.3K      | 138 s    | 35 s     |
+    | Notepad                     | 8.6K      | 168 s    | 44 s     |
+    +-----------------------------+-----------+----------+----------+
+
+Debugger:
+
+    It only works with apps of Desk08. The app and the debugger are never in the
+    memory at the same time: a small part (stub.asm, $4E00 - $51FF) stays there,
+    and exchanges them through the hard drive.
+
+    A breakpoint replaces 2 bytes of the program, or 3 if the instruction there
+    has only 1. Do not put one where these bytes also belong to something else,
+    for example on the last RTS before data.
+
+    Control and Alt together stop the app while it is running.
+
+    Builder writes the file Studio\Debug for it:
+
+    +---------------------+--------------------------------------------------+
+    | Name of the program | 32 bytes                                         |
+    | Its first address   | 2 bytes                                          |
+    | Pages of lines      | 1 byte, then 0 until 512 bytes                   |
+    | Source files        | 16 names with 32 bytes                           |
+    | Lines               | 256 bytes in a page, 51 lines: address (2),      |
+    |                     | line (2), file (1). An empty one is 0.           |
+    | Names               | Value (2), 1 for a label (1), length (1),        |
+    |                     | letters. Only the ones without @.                |
+    +---------------------+--------------------------------------------------+
+
+Disk maker:
+
+    The disk has the program, the files that are selected, "Read me" if the
+    project has one, and the file Install: app_setup.asm. It works from DOS and
+    installs, upgrades or removes the program. "Setup data" says what it has to
+    install, see setup_data.asm.
+
+    An app of Desk08 goes to Desk08\Apps and its files to Desk08\Documents. A
+    program of DOS gets its own folder.
+
+Designer:
+
+    It only changes the lines between these comments:
+
+        ; Made with Windows, change it there:
+        ; End of Windows
+
+Help:
+
+    Manual/make.sh makes the files of the help from the texts in Manual: the
+    pages, the list of the words, and an index for finding them quickly. It
+    checks the links and the width of the lines too. In a text:
+
+    +-----+------------------------------------------------------------------+
+    | =   | Heading. It is in the index, or only the names before " - ".     |
+    | >   | Link to a page                                                   |
+    | |   | Line of an example, it can be copied to Studio                   |
+    | !   | More words for the index, not shown                              |
+    +-----+------------------------------------------------------------------+
+
+Source files:
+
+    +--------------------+---------------------------------------------------+
+    | studio.asm         | Studio, with studio_tools.asm                     |
+    | builder.asm        | Builder, with builder_end.asm                     |
+    | assemble.asm       | The assembler, with assemble_data.asm,            |
+    |                    | assemble_macros.asm and assemble_start.asm        |
+    | debugger.asm       | Debugger, with debugger_start.asm                 |
+    | stub.asm           | Its part that stays in the memory, stub_code.asm  |
+    | designer.asm       | Designer                                          |
+    | icons.asm          | Icon editor                                       |
+    | sounds.asm         | Sound editor                                      |
+    | maker.asm          | Disk maker                                        |
+    | app_setup.asm      | The setup on the disks of Disk maker              |
+    | help.asm           | Help                                              |
+    | studio08.asm       | Names that they share                             |
+    | code.asm           | Shows source lines, code_start.asm prepares it    |
+    | splice.asm         | Changes a part of a source file                   |
+    | setup.asm          | Setup, a program for DOS: INSTALL on the disk     |
+    | Templates, Manual  | New projects, the help                            |
+    | tests              | Tests, test.sh runs them                          |
+    +--------------------+---------------------------------------------------+

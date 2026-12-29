@@ -7,7 +7,8 @@
 ;   COPY_START     At the start of a page: 8K for this and the buffer after it
 ;   BUFFER_SECTORS How much is copied in one step
 ;   open_target    The same for the folder on the other disk
-;   wanted_file    X is 0 if the file with the name at item must not be copied
+;   wanted_file    X is 0 if the file or folder with the name at item must not be
+;                  copied
 ;   show_file      Called before each file, item = address of its name
 ;   show_progress  Called after each step
 ;
@@ -21,8 +22,18 @@ MAX_PATHS   = 32
 PATH_SIZE   = 64
 copy_buffer = COPY_START + $2000
 
+; copy_steps = how many times show_progress will be called for the folder with the
+; name at Y:Z, 255 at most. X = FILE_...
+count_folder:
+  PUT copy_steps, 0
+  LDI X, 1
+  GOTO copy_or_count
+
 ; Copies the folder with the name at Y:Z, X = FILE_...
 copy_folder:
+  LDI X, 0
+copy_or_count:
+  STORE counting, X
   STORE2 text_from
   TEXT paths
   CALL copy_text
@@ -43,12 +54,15 @@ copy_folder:
   IFNZ X, @end
   CALL list_files
   IFNZ X, @end
+  LOAD X, counting
+  IFNZ X, @files
   CALL open_target
   IFNZ X, @end
   PUT creating, 1
   CALL open_path
   IFNZ X, @end
 
+@files:
   PUT file_number, 0
 @file:
   LOAD X, file_number
@@ -67,9 +81,12 @@ copy_folder:
   LDM X
   LDI O, 0
   STORE file_type, X
-  IFEQ X, TYPE_FOLDER, @add
   CALL wanted_file
   IFEQ X, 0, @next
+  LOAD X, file_type
+  IFEQ X, TYPE_FOLDER, @add
+  LOAD X, counting
+  IFNZ X, @count
   CALL copy_one
   IFNZ X, @end
 @next:
@@ -80,6 +97,33 @@ copy_folder:
 @add:
   CALL add_path
   IFEQ X, 0, @next
+@end:
+  RTS
+@count:
+  CALL count_one
+  GOTO @next
+
+; Adds the steps of the file at item, it has to be shorter than 64K
+count_one:
+  LOAD X, item
+  LOAD N, item + 1
+  LDR M, X
+  LDI O, ENTRY_SIZE + 1
+  LDM Y
+  LDI O, ENTRY_SIZE + 2
+  LDM Z
+  LDI O, 0
+@step:
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @end
+  LOAD X, copy_steps
+  IFEQ X, 255, @end
+  ADI X, 1
+  STORE copy_steps, X
+  IFLT Y, BUFFER_SECTORS * 2, @end
+  SUI Y, BUFFER_SECTORS * 2
+  GOTO @step
 @end:
   RTS
 
@@ -366,6 +410,8 @@ next_byte:
 
 name_temporary: .DEF "DOS new file", 0
 
+counting:    .RES 1 ; 1: count_folder
+copy_steps:  .RES 1
 path_count:  .RES 1
 path_number: .RES 1
 file_count:  .RES 1

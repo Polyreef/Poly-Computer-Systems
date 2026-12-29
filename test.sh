@@ -100,6 +100,9 @@ for model in 1 2; do
   for part in 1 2 3 4 5 6; do
     run test_office_${model}_$part "Software/Office08/tests/test_office.c $DISK $MACHINE" "build/P08 $model $part"
   done
+  for part in 1 2 3 4 5 6 7; do
+    run test_studio_${model}_$part "Software/Studio08/tests/test_studio.c $DISK $MACHINE" "build/P08 $model $part"
+  done
   for part in 1 2; do
     run test_edit_${model}_$part "Software/DOS08/tests/test_edit.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build/P08 $model $part"
   done
@@ -116,6 +119,7 @@ run test_c080 "$C080/tests/test_c080.c $C080/src/c080.c -I $C080/src"
 run test_g020 "$G020/tests/test_g020.c $G020/src/g020.c -I $G020/src"
 run test_g160 "$G160/tests/test_g160.c $G160/src/g160.c -I $G160/src"
 run test_a040 "$A040/tests/test_a040.c $A040/src/a040.c -I $A040/src"
+start test_manual Software/Studio08/tests/test_manual.sh
 start test_polyasm Tools/PolyASM/tests/test_polyasm.sh build/polyasm
 start test_polydisk Tools/PolyDisk/tests/test_polydisk.sh build/polydisk
 wait

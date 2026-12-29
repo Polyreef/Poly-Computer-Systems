@@ -1,0 +1,69 @@
+= Tricks
+= Multiply by 10
+|  SHL X    ; * 2
+|  LDR Y, X
+|  SHL X    ; * 4
+|  SHL X    ; * 8
+|  ADD X, Y ; * 10
+
+= Add to a number with 2 bytes
+Y:Z + X. If the low byte got less, there was a
+carry.
+|  ADD Z, X
+|  POINT @carry
+|  JLR Z, X
+|  GOTO @end
+|@carry:
+|  ADI Y, 1
+|@end:
+
+= Do something 10 times
+|  LDI Z, 0
+|@next:
+|  PSH Z
+|  CALL something
+|  POP Z
+|  ADI Z, 1
+|  IFLT Z, 10, @next
+
+= An element of a table
+|  POINT table
+|  LDR O, Z
+|  LDM X
+|  LDI O, 0
+
+= One of many addresses
+|  SHL X ; 2 bytes for each
+|  POINT names
+|  LDR O, X
+|  LDM Y
+|  ADI O, 1
+|  LDM Z
+|  LDI O, 0
+|  INT DRAW_TEXT
+|names:
+|  WORD name_1
+|  WORD name_2
+
+= Is a key held down?
+KEY_MODS is about now: Shift 1, Control 2, Alt
+4.
+|  LOAD X, KEY_MODS
+|  LDI Y, 1
+|  AND X, Y
+|  IFNZ X, with_shift
+
+= A random number
+There is no such chip. ticks is good enough when
+it depends on the user:
+|  LOAD X, ticks
+|  LDI Y, 7
+|  AND X, Y ; 0 - 7
+
+= Negative numbers
+$FF is -1. Adding it subtracts 1.
+|  LDI Y, -1
+|  ADD X, Y
+
+> Mistakes
+> Instructions

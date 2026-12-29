@@ -1,0 +1,53 @@
+= Directives
+! .DEF DEF
+= .DEF - Bytes of data
+Values and texts, with commas between them.
+Texts need a 0 at their end.
+|numbers: .DEF 1, 2, $FF
+|text:    .DEF "Hello\n", 0
+
+! .RES RES
+= .RES - Reserves bytes
+For variables. In an app they are not always 0
+at the start: PUT a value into them.
+|count:  .RES 1
+|buffer: .RES 512
+
+! .INC INC
+= .INC - Includes another file
+From the folder of the project or the library.
+|.INC "desk08.asm"
+
+! .ORG ORG
+= .ORG - Continues at the address
+APP and DOS_PROGRAM do it at the start. To begin
+a table at the start of a page:
+|here:
+|  .ORG ((here + $FF) >> 8) * $100
+|table: .RES 256
+
+! .MAC MAC .CAM CAM
+= .MAC, .CAM - Defines a macro
+The parameters are replaced in its lines. A
+@name belongs to that use of it.
+|.MAC ADD_TO addr, value
+|  LOAD X, addr
+|  ADI X, value
+|  STORE addr, X
+|.CAM
+|  ; Then it is used like an instruction
+|  ADD_TO count, 5
+
+! .RUN RUN_AT
+= .RUN - Code that will be moved
+The names after it are as if the program were at
+the address, but the bytes stay here until the
+next .ORG.
+
+! .OPT OPT
+= .OPT - Shorter programs
+Only PolyASM on a PC uses it, Builder does not
+change anything because of it.
+
+> Macros
+> Assembler

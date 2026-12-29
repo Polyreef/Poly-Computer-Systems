@@ -1,0 +1,77 @@
+= Tutorial 1: A window
+This app counts how many times its button was
+pressed. Make a new project from Empty app,
+delete its text (Edit / Select all, then Cut
+lines), and copy the parts from here: this menu,
+Copy example, then Edit / Paste lines in Studio.
+
+Every app starts with the names of the system,
+its header and its icon:
+
+|.INC "desk08.asm"
+|
+|  APP 0, APP_NO_FILES
+|  .RES 60 ; An empty icon
+|  APP_BEGIN
+
+Then it opens its window, and waits. Everything
+that happens comes from WAIT_EVENT, X is the
+kind of the event.
+
+|  TEXT window
+|  INT WINDOW_OPEN
+|
+|loop:
+|  INT WAIT_EVENT
+|  IFEQ X, EVENT_CONTROL, pressed
+|  IFEQ X, EVENT_CLOSE, quit
+|  GOTO loop
+|
+|quit:
+|  RTS
+
+RTS at the end goes back to the desktop. When
+the button is pressed, count gets 1 more, and
+the window is drawn again:
+
+|pressed:
+|  LOAD X, count
+|  ADI X, 1
+|  STORE count, X
+|  TEXT window
+|  INT WINDOW_REDRAW
+|  GOTO loop
+
+The system calls draw when it needs the inside
+of the window. The background is already white.
+
+|draw:
+|  WRITE 2, 8, text_count
+|  LDI Y, 0
+|  LOAD Z, count
+|  INT DRAW_NUMBER
+|  RTS
+
+At last, the window, its button, the texts and
+the variable. The tool Windows can make this
+part.
+
+|window:
+|  WINDOW 9,60,22,60,FLAG_CLOSE, title,draw,parts
+|parts:
+|  CONTROL CONTROL_BUTTON, 6, 24, 10, text_press
+|  .DEF CONTROL_END
+|
+|title:      .DEF "Counter", 0
+|text_count: .DEF "Pressed: ", 0
+|text_press: .DEF "Press", 0
+|count:      .DEF 0
+
+= Try this
+Count by 5. Add a second button that sets count
+to
+0: in "pressed", Y is the number of the button.
+
+> Tutorial 2
+> Windows
+> Events

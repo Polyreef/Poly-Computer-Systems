@@ -14,3 +14,5 @@ new_name:  .RES 2
 message:   .RES 2 ; Address, or 0
 modified:  .RES 1
 result:    .RES 1
+
+.INC "document.asm"
