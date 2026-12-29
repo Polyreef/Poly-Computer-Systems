@@ -72,6 +72,28 @@ desktop_redraw:
   CALL window_box_repair
   GOTO pointer_show
 
+; X = colour of the desktop and the titles (model 2), Y = pattern of the desktop
+; (model 1), Z = frames for a double click. The screen is drawn again.
+apply_settings:
+  STORE double_click, Z
+  STORE GPU_PAL4A, X ; Colour 0 is always black
+  SHL Y
+  POINT patterns
+  LDR O, Y
+  LDM X
+  ADI O, 1
+  LDM Y
+  LDI O, 0
+  STORE fills + FILL_DESKTOP * 2, X
+  STORE fills + FILL_DESKTOP * 2 + 1, Y
+  GOTO desktop_redraw
+
+patterns: ; Even and odd rows
+  .DEF $AA, $55
+  .DEF $EE, $BB
+  .DEF $11, $44
+  .DEF $00, $00
+
 service_top:
   CALL window_top
   LOAD2 window_address

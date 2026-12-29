@@ -411,11 +411,14 @@ static void test_open(P08_Model model) {
   press(P08_KEY_RIGHT);
   CHECK(pane()[15] == 10 && pane()[14] == 1);
 
-  /* The desktop needs a program for the others */
+  /* A text is opened by the editor */
   CHECK(select_name("File 5000"));
   press(P08_KEY_ENTER);
-  CHECK(asking());
-  press(P08_KEY_ESCAPE);
+  settle();
+  CHECK(windows() == 1 && !asking());
+  menu(0, 4);
+  settle();
+  CHECK(windows() == 1 && *ram(at.pane) == 0x69 && same_list(""));
   CHECK(select_name("Folder"));
   press(P08_KEY_ENTER);
   CHECK(same_list("Folder"));
@@ -682,6 +685,11 @@ static void test_random(P08_Model model, int steps) {
       P08_KEY_UP,    P08_KEY_DOWN,  P08_KEY_DOWN,  P08_KEY_LEFT, P08_KEY_RIGHT,
       P08_KEY_ENTER, P08_KEY_ENTER, P08_KEY_ENTER, 'a',          'b',
       P08_KEY_ESCAPE, P08_KEY_BACKSPACE, P08_KEY_F1 + 5};
+  FS08 system; /* Without the programs that change files or do not wait */
+  FS08_open(&system, image, sizeof(image));
+  FS08_delete(&system, "Programs/Editor");
+  FS08_delete(&system, "Programs/Settings");
+  FS08_delete(&system, "Programs/Snake");
   turn_on(model);
   for (int i = 0; i < steps && !failures; i++) {
     int action = rand() % 10;

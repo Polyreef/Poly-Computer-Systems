@@ -4,8 +4,8 @@ Desk08 - The graphical system of the Poly P08
     a time. It works on both models: in black and white on model 1, and with
     4 colours on model 2. Programs are the same for both.
 
-    It is not finished yet: the only program for it is a demo, Programs/Demo
-    on the disk.
+    These programs are on the disk, in Programs: Editor, Settings, Snake, and
+    Demo, which shows what a window can have. Guide.txt is about writing more.
 
 Trying it:
 
@@ -60,13 +60,14 @@ Using it:
 The desktop:
 
     A click on a drive opens its window. In the window, a click selects a file
-    and a double click opens it: a folder, or a program. The arrows on the
-    right side scroll 10 files. ".." is the folder above.
+    and a double click opens it: a folder, a program, or a text in the Editor.
+    The arrows on the right side scroll 10 files. ".." is the folder above.
 
     +-------------------+----------------------------------------------------+
     | Up, Down          | Selects a file                                     |
     +-------------------+----------------------------------------------------+
-    | Left, Right       | Goes 10 files back or forward                      |
+    | Left, Right       | Goes 10 files back or forward, Page up and Page    |
+    |                   | down do the same                                   |
     +-------------------+----------------------------------------------------+
     | Enter             | Opens the file                                     |
     +-------------------+----------------------------------------------------+
@@ -83,6 +84,41 @@ The desktop:
     Limits: folders cannot be copied, only the files in them. A window shows
     the first 128 files of a folder. About 7 folders can be inside each other,
     more if their names are short.
+
+Editor:
+
+    Opens the text that was selected on the desktop, or starts a new one. The
+    files are in the folder that is open on the desktop, and the limit is 12K.
+
+    The arrows, Home, End, Page up, Page down and a click move the cursor.
+    Backspace and Delete delete a character. Long lines are divided between
+    words, only on the screen. Characters that the font does not have are
+    shown as "?", but they stay in the text.
+
+    Save writes the text with another name first ("Editor new file"), so the
+    old one is not lost if the disk is full.
+
+Settings:
+
+    Colour of the desktop and the titles on model 2, pattern of the desktop on
+    model 1, and the speed of the double click. A change is visible at once,
+    Save keeps it, Cancel and Esc go back to the old one.
+
+    They are in the setup memory, after the settings of AUTO, so they belong
+    to the computer and not to the disk:
+
+    +------+-----------------------------------------------------------------+
+    | C510 | Signature: D8                                                   |
+    | C511 | Colour, 1 - 15                                                  |
+    | C512 | Pattern, 0 - 3                                                  |
+    | C513 | Frames for a double click                                       |
+    | C514 | Checksum: 55 + the 4 bytes above                                |
+    +------+-----------------------------------------------------------------+
+
+Snake:
+
+    Enter starts a game, the arrows turn the snake, Space is a pause, Esc ends
+    the game. The snake gets faster after every 6 apples.
 
 Files:
 
@@ -101,6 +137,8 @@ Files:
     | start.asm   | Runs only once, menus use its memory after that          |
     | desktop.asm | In Software/Apps: the desktop, a program like the others |
     | setup.asm   | In Software/Apps: the installation                       |
+    | document.asm| In Software/Apps: selects the folder that is open on the |
+    |             | desktop, for the programs that use files                 |
     +-------------+----------------------------------------------------------+
 
     On the disk, the system is System/Kernel, and the program that starts
@@ -123,6 +161,8 @@ Memory:
     +-------------+----------------------------------------------------------+
 
 Writing a program:
+
+    This is the shortest one, Guide.txt has more.
 
     .INC "../Desk08/desk08.asm"
     .ORG APP_START
@@ -203,6 +243,12 @@ Services:
     |    |               | The BOX is the area that has to be drawn. X must  |
     |    |               | be 1 if something was drawn, or 0.                |
     | 49 | WINDOW_TOP    | Y:Z = top window, X is 0 if there is none         |
+    | 4A | POLL_EVENT    | WAIT_EVENT without waiting, X is 0 if there is    |
+    |    |               | nothing. For games, with ticks: 1 more in every   |
+    |    |               | frame.                                            |
+    | 4B | SET_SETTINGS  | X = colour of the desktop, Y = pattern, Z =       |
+    |    |               | frames for a double click. Draws everything       |
+    |    |               | again, but does not save them.                    |
     +----+---------------+---------------------------------------------------+
 
     The macro BOX column, row, width, height sets the area for 32 - 34. The

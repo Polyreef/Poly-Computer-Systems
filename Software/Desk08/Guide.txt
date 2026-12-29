@@ -1,0 +1,295 @@
+Writing programs for Desk08
+
+    This is a guide with two complete programs. The list of the services is in
+    Desk08.txt, the files are in FS08.txt and File08.txt, the assembler is in
+    PolyASM.txt, and the processor is in C080.txt.
+
+    Bigger examples are in Software/Apps: snake.asm is a game, settings.asm
+    has buttons, editor.asm uses the keyboard, the mouse and files.
+
+Building and starting one:
+
+    Save the program as Software/Apps/count.asm, then:
+
+    ./build.sh
+    build/polyasm Software/Apps/count.asm -o build/P08/count.bin
+    build/polydisk put build/P08/desk08.img build/P08/count.bin Programs/Count
+    build/P08/polyp08 --model 2 build/P08/desk08.img
+
+    Choose "Try it first", then open drive A, Programs, Count. build.sh makes
+    a new disk every time, so "put" is needed again after it. A program that
+    is in the list in build.sh is always on the disk.
+
+1. A window with a button
+
+    It counts how many times the button was pressed, and it keeps the number
+    in a file.
+
+--- count.asm
+.INC "../Desk08/desk08.asm"
+
+.ORG APP_START
+
+  PUT count, 0
+  CALL load
+  TEXT menus
+  INT SET_MENUS
+  TEXT window
+  INT WINDOW_OPEN
+
+loop:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_CONTROL, pressed
+  IFEQ X, EVENT_MENU, menu
+  IFEQ X, EVENT_CLOSE, quit
+  GOTO loop
+
+pressed: ; There is only one button, so Y is always 0
+  LOAD X, count
+  ADI X, 1
+  STORE count, X
+redraw:
+  TEXT window
+  INT WINDOW_REDRAW
+  GOTO loop
+
+menu: ; Z = item, the line is 1
+  IFEQ Z, 2, quit
+  PUT count, 0
+  GOTO redraw
+
+quit:
+  CALL save
+  RTS
+
+draw: ; The system calls this when the inside of the window has to be drawn
+  WRITE 2, 8, text_count
+  LDI Y, 0
+  LOAD Z, count
+  INT DRAW_NUMBER
+  RTS
+
+load:
+  CALL document_folder
+  IFNZ X, @end
+  TEXT file_name
+  INT FILE_OPEN
+  IFNZ X, @end ; There is no file yet
+  PUT IO_ADDR_H, buffer >> 8
+  PUT IO_ADDR_L, buffer & $FF
+  LDI X, 1 ; Sectors, 512 bytes each
+  INT FILE_READ
+  IFNZ X, @end
+  LOAD X, buffer
+  STORE count, X
+@end:
+  RTS
+
+save:
+  CALL document_folder
+  IFNZ X, @end
+  TEXT file_name
+  INT FILE_DELETE
+  LDI X, TYPE_DATA
+  TEXT file_name
+  INT FILE_CREATE
+  IFNZ X, @end
+  LOAD X, count
+  STORE buffer, X
+  PUT IO_ADDR_H, buffer >> 8
+  PUT IO_ADDR_L, buffer & $FF
+  LDI Y, 0
+  LDI Z, 1 ; Bytes
+  INT FILE_WRITE
+  INT FILE_CLOSE
+@end:
+  RTS
+
+.INC "document.asm"
+
+window:   WINDOW 8, 60, 24, 60, FLAG_CLOSE, title, draw, controls
+controls: CONTROL CONTROL_BUTTON, 6, 24, 12, text_press
+          .DEF CONTROL_END
+
+menus: .DEF "File", 0, "Clear", 0, "-", 0, "Quit", 0, 0
+       .DEF 0
+
+title:      .DEF "Count", 0
+text_count: .DEF "Pressed: ", 0
+text_press: .DEF "Press", 0
+file_name:  .DEF "Count data", 0
+
+count:  .RES 1
+buffer: .RES 512
+---
+
+    - A program starts at APP_START, and it ends with RTS. Then the desktop
+      comes back. The windows do not have to be closed.
+
+    - Everything happens in the loop: WAIT_EVENT returns when there is
+      something to do. Moving the windows, opening the menus and pressing the
+      buttons is the work of the system.
+
+    - The routine of the window (draw) only draws. It can run at any time
+      during ASK, INPUT and the window services, for example when a question
+      disappears. It must not change the variables that the rest of the
+      program uses.
+
+    - When something changes, the easy way is WINDOW_REDRAW. It draws the
+      whole window, so a faster program only draws what has changed, like the
+      next one.
+
+    - document_folder selects the folder that is open on the desktop. That is
+      where the program was started from. If a text was opened, its name is in
+      document. Of the programs on the disk, only the editor uses that.
+
+    - FILE_READ always reads whole sectors, so the buffer has to be a multiple
+      of 512 bytes. FILE_SIZE is the length of the open file.
+
+2. Something that moves
+
+    A game cannot wait for events. POLL_EVENT returns at once, X is 0 if there
+    is nothing. The time comes from ticks: the system adds 1 to it in every
+    frame, 60 times in a second.
+
+--- ball.asm
+.INC "../Desk08/desk08.asm"
+
+SPEED  = 4 ; Frames for a step
+WIDTH  = 28
+HEIGHT = 120
+
+.ORG APP_START
+
+  PUT col, 3
+  PUT row, 40
+  PUT col_step, 1
+  PUT row_step, 8
+  TEXT window
+  INT WINDOW_OPEN
+  LOAD X, ticks
+  STORE last, X
+
+loop:
+  INT POLL_EVENT
+  IFEQ X, EVENT_CLOSE, quit
+  IFEQ X, EVENT_KEY, quit
+  LOAD X, ticks
+  LOAD Y, last
+  SUB X, Y ; Also right when ticks goes from 255 to 0
+  IFLT X, SPEED, loop
+  LOAD X, ticks
+  STORE last, X
+  CALL move
+  GOTO loop
+
+quit:
+  RTS
+
+move:
+  INT DRAW_BEGIN
+  CALL ball_box
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+
+  LOAD X, col
+  LOAD Y, col_step
+  ADD X, Y
+  STORE col, X
+  IFEQ X, 1, @turn_col
+  IFEQ X, WIDTH - 2, @turn_col
+  GOTO @row
+@turn_col:
+  LDI X, 0
+  SUB X, Y
+  STORE col_step, X
+
+@row:
+  LOAD X, row
+  LOAD Y, row_step
+  ADD X, Y
+  STORE row, X
+  IFEQ X, 0, @turn_row
+  IFEQ X, HEIGHT - 8, @turn_row
+  GOTO @draw
+@turn_row:
+  LDI X, 0
+  SUB X, Y
+  STORE row_step, X
+
+@draw:
+  CALL draw
+  INT DRAW_END
+  RTS
+
+draw:
+  CALL ball_box
+  TEXT picture
+  INT DRAW_PICTURE
+  RTS
+
+ball_box:
+  LOAD X, col
+  STORE box_col, X
+  LOAD X, row
+  STORE box_row, X
+  PUT box_w, 1
+  PUT box_h, 8
+  RTS
+
+window: WINDOW 6, 30, WIDTH, HEIGHT + 13, FLAG_CLOSE, title, draw, 0
+title:  .DEF "Ball", 0
+
+picture:
+  .DEF %00111100
+  .DEF %01111110
+  .DEF %11111111
+  .DEF %11111111
+  .DEF %11111111
+  .DEF %11111111
+  .DEF %01111110
+  .DEF %00111100
+
+col:      .RES 1
+row:      .RES 1
+col_step: .RES 1
+row_step: .RES 1
+last:     .RES 1
+---
+
+    - The box has to be set before every drawing, because the services change
+      it.
+
+    - The frame of the window is in its first and last column, and in its last
+      pixel row. The ball turns back before them, or it would erase them.
+
+    - DRAW_BEGIN hides the pointer until DRAW_END. Without them it is hidden
+      and shown twice in every step, and that is slow. ASK and INPUT cannot be
+      used between them, because the pointer would stay hidden.
+
+    - While a menu is open, or a window is moved, POLL_EVENT does not return.
+      The game stops for that time, and ticks goes on.
+
+    - The processor runs at 1 MHz, so there are about 16600 cycles in a frame.
+      Drawing the whole window takes many frames: only draw what has changed.
+
+3. Things that are easy to get wrong
+
+    - LOAD, STORE, PUT and the IF macros use M and N. If M:N is an address,
+      get the values first.
+
+    - O must be 0 when a macro, a jump or a service is used. After LDR O, X
+      and LDM there has to be a LDI O, 0.
+
+    - A service can change every register, the result is in X.
+
+    - A name that starts with @ only belongs to the last name without it.
+
+    - Compare with IFEQ and IFLT. There is no "greater": change the order, or
+      put the other case first.
+
+    - Try it on both models. On model 1, a big menu may not fit into the
+      memory for it, see Desk08.txt.
+
+    - ./build/polyasm FILE -o OUTPUT -l LISTING writes the address of every
+      name, it is useful for finding a problem.

@@ -31,8 +31,6 @@ ICON_ROW   = 20
 ICON_STEP  = 40
 PICTURE_HEIGHT = 20
 
-DOUBLE_CLICK = 30 ; Frames
-
 ; reg = field of the selected pane
 .MAC GET reg, field
   LOAD M, pane
@@ -215,7 +213,9 @@ click: ; Column Y, row Z of the top window
   LOAD Z, click_length
   STORE click_time, Z
   IFNZ Y, @single
-  IFLT X, DOUBLE_CLICK, @fast
+  LOAD Y, double_click
+  POINT @fast
+  JLR X, Y
 @single:
   LOAD X, index
   STORE click_index, X
@@ -249,6 +249,8 @@ key: ; Y = key
   IFEQ Y, KEY_UP, @up
   IFEQ Y, KEY_DOWN, @down
   IFEQ Y, KEY_LEFT, page_up
+  IFEQ Y, KEY_PAGE_UP, page_up
+  IFEQ Y, KEY_PAGE_DOWN, page_down
   IFEQ Y, KEY_RIGHT, page_down
   IFEQ Y, KEY_ENTER, @enter
   IFEQ Y, KEY_DELETE, @delete
@@ -966,6 +968,7 @@ open_entry:
   LOAD X, entry_type
   IFEQ X, TYPE_FOLDER, @folder
   IFEQ X, TYPE_PROGRAM, @program
+  IFEQ X, TYPE_TEXT, @text
   TEXT text_no_program
   GOTO message
 
@@ -992,7 +995,40 @@ open_entry:
 @program:
   CALL select_folder
   IFNZ X, error_message
-  LDI Z, 0 ; The folder will be opened again after it
+  PUT document, 0
+  CALL save_state
+  LOAD2 entry
+  GOTO start_program
+
+@text: ; The editor is on the disk of the system
+  TEXT document
+  STORE2 copy_to
+  LOAD2 entry
+  LDI X, NAME_BYTES
+  CALL copy
+  LOAD X, system_drive
+  TEXT path_programs
+  CALL select_path
+  IFNZ X, @no_editor
+  CALL save_state
+  TEXT name_editor
+  INT RUN
+  PUT desktop_state, 0
+@no_editor:
+  TEXT text_no_editor
+  GOTO message
+
+; Starts the program with the name at Y:Z
+start_program:
+  INT RUN
+  STORE result, X ; Only if it was not possible
+  PUT desktop_state, 0
+  LOAD X, result
+  GOTO error_message
+
+; The folder will be opened again after the program, and the program can use it
+save_state:
+  LDI Z, 0
 @path:
   LDR Y, Z
   ADI Y, PANE_PATH
@@ -1008,12 +1044,7 @@ open_entry:
   LOAD X, pane
   SUI X, (panes >> 8) - 1
   STORE desktop_state, X
-  LOAD2 entry
-  INT RUN
-  STORE result, X ; Only if it was not possible
-  PUT desktop_state, 0
-  LOAD X, result
-  GOTO error_message
+  RTS
 
 ; Y:Z = the end of the path
 path_end:
@@ -1353,6 +1384,9 @@ text_about: .DEF "Desk08\nThe system of the Poly P08", 0
 text_empty: .DEF "Empty", 0
 text_select: .DEF "Open a drive and\nselect a file first.", 0
 text_no_program: .DEF "There is no program\nfor this file yet.", 0
+text_no_editor: .DEF "The editor is not on the\nsystem disk: Programs/Editor", 0
+path_programs: .DEF "Programs", 0, 0
+name_editor: .DEF "Editor", 0
 text_too_deep: .DEF "There are too many folders\ninside each other.", 0
 text_no_folders: .DEF "Folders cannot be copied,\nonly the files in them.", 0
 text_no_copy: .DEF "Copy a file first, then\nopen the folder for it.", 0

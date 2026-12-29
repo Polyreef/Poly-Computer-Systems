@@ -50,6 +50,8 @@ RUN           = $46 ; Starts the program with the name at Y:Z
 INPUT         = $47 ; The same as ASK, but the user can change input_text
 SET_DESKTOP   = $48 ; Y:Z = routine that draws on the desktop
 WINDOW_TOP    = $49 ; Y:Z = top window, X is 0 if there is none
+POLL_EVENT    = $4A ; The same as WAIT_EVENT, but X is 0 if there is nothing
+SET_SETTINGS  = $4B ; X = colour, Y = pattern, Z = frames for a double click
 
 ;----------------------------------- Events -----------------------------------
 
@@ -145,6 +147,19 @@ BUTTON_HEIGHT = 13
   INT DRAW_TEXT
 .CAM
 
+;---------------------------------- Settings ----------------------------------
+
+; In the battery-backed memory, after the settings of AUTO
+SETTINGS_SIGN    = SETUP + 16 ; $D8
+SETTINGS_COLOUR  = SETUP + 17 ; 1 - 15
+SETTINGS_PATTERN = SETUP + 18 ; 0 - 3
+SETTINGS_DOUBLE  = SETUP + 19
+SETTINGS_CHECK   = SETUP + 20 ; $55 + the 4 bytes above
+
+DEFAULT_COLOUR  = 1
+DEFAULT_PATTERN = 0
+DEFAULT_DOUBLE  = 30
+
 ;----------------------------------- Memory -----------------------------------
 
 ; $F000 - $F1FF belongs to AUTO
@@ -174,5 +189,8 @@ ticks_high   = system_data + 9
 INPUT_LENGTH = 20
 input_text   = $FD42 ; The text of INPUT, then 0
 
-desktop_state = $FD58 ; The desktop remembers its folder here
+document     = $FCB4 ; Name of the file that the program has to open, then 0
+double_click = $FCC9 ; Frames
+
+desktop_state = $FD58 ; The folder on the desktop: drive + 1, then its path
 DESKTOP_STATE_BYTES = 168

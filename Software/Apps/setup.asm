@@ -24,7 +24,7 @@ NONE = $FF
 ; The settings of AUTO, see AUTO.txt
 SETUP_SIGN     = $08
 SETUP_CHECKSUM = $55
-DEFAULT_COLOUR = $1F
+AUTO_COLOUR    = $1F
 
 .ORG APP_START
 
@@ -612,7 +612,7 @@ save_order:
 @default:
   PUT SETUP, SETUP_SIGN
   PUT SETUP + 2, 0
-  PUT SETUP + 3, DEFAULT_COLOUR
+  PUT SETUP + 3, AUTO_COLOUR
 @valid:
   PUT SETUP + 1, TARGET
   CALL checksum

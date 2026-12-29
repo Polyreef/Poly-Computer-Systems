@@ -61,6 +61,7 @@ for model in 1 2; do
   done
   for part in 1 2 3; do
     run test_setup_${model}_$part "Software/Desk08/tests/test_setup.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build/P08 $model $part"
+    run test_apps_${model}_$part "Software/Desk08/tests/test_apps.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build/P08 $model $part"
   done
 done
 run test_auto "$P08/tests/test_auto.c $MACHINE" build/P08

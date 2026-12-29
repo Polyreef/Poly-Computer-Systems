@@ -34,7 +34,7 @@ So at the end of December 2026, they stopped writing the code and handed it over
 
 This has become an experiment: how far can the C080 go? Polyreef designed it by hand, as a small processor with only 32 instructions, before there was a computer around it. Its instruction set is still the original one. When something is difficult to do with it, the software has to find a way, the processor does not get new instructions.
 
-So far, it runs a BIOS with a setup screen, tests its own memory, starts programs from disk and draws graphics, all at 1 MHz.
+So far, it runs a BIOS with a setup screen and a graphical operating system with a mouse, a text editor and a game, all at 1 MHz.
 
 - Polyreef decides what gets made and how it should work.
 - Claude writes the code, the tests and the documentation, including this README.
@@ -52,17 +52,20 @@ So far, it runs a BIOS with a setup screen, tests its own memory, starts program
 
 | Working | Planned |
 | ------- | ------- |
-| C080 processor | Desk08: apps and games |
+| C080 processor | More apps and games |
 | G020 (monochrome) and G160 (colour) graphics | Sound chip |
 | FS08 file system | |
 | P08 emulator: two models, floppy drives, hard drive, mouse, setup memory | |
 | PolyASM assembler, PolyDisk for disk images | |
 | AUTO (the BIOS) and the Common08 library | |
 | Desk08: windows, menus, desktop with a file manager, installation | |
+| Text editor, settings and a Snake game for Desk08 | |
 
-Desk08, the graphical operating system, is in progress: it has windows, menus and a desktop that can start programs and copy, rename or delete files. It can be installed on the hard drive, and it will have apps and games.
+Desk08 is the graphical operating system. It has windows, menus and a desktop that can start programs and copy, rename or delete files, and it can be installed on the hard drive. There is a [guide](Software/Desk08/Guide.txt) to writing programs for it.
 
 ![Desk08 on both models](Images/desk08.png)
+
+![The text editor and the Snake game](Images/apps.png)
 
 This was a personal project, and now AI is finishing it, so successors such as a C160 processor or a Poly P16 are unlikely.
 

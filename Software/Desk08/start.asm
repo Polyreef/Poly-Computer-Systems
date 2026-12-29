@@ -42,6 +42,7 @@ kernel_start:
   LOAD X, MOUSE_Y
   STORE mouse_row, X
   CALL pointer_show
+  CALL load_settings
   PUT GPU_CTRL, 1
   STORE MOUSE_CTRL, X
   INTERRUPTS_ON
@@ -53,6 +54,39 @@ kernel_start:
   GOTO program_load
 
 name_setup: .DEF "Setup", 0
+
+; Uses the settings in the battery-backed memory, or the default ones
+load_settings:
+  LDI X, $55
+  LOAD Y, SETTINGS_SIGN
+  ADD X, Y
+  IFEQ Y, $D8, @signed
+@default:
+  LDI X, DEFAULT_COLOUR
+  LDI Y, DEFAULT_PATTERN
+  LDI Z, DEFAULT_DOUBLE
+  GOTO apply_settings
+@signed:
+  LOAD Y, SETTINGS_COLOUR
+  ADD X, Y
+  LOAD Y, SETTINGS_PATTERN
+  ADD X, Y
+  LOAD Y, SETTINGS_DOUBLE
+  ADD X, Y
+  LOAD Y, SETTINGS_CHECK
+  EOR X, Y
+  IFNZ X, @default
+  LOAD X, SETTINGS_COLOUR
+  IFEQ X, 0, @default
+  IFLT X, 16, @colour_ok
+  GOTO @default
+@colour_ok:
+  LOAD Y, SETTINGS_PATTERN
+  IFLT Y, 4, @pattern_ok
+  GOTO @default
+@pattern_ok:
+  LOAD Z, SETTINGS_DOUBLE
+  GOTO apply_settings
 
 ;----------------------------------- Drawing ----------------------------------
 

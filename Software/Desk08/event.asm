@@ -78,13 +78,27 @@ mouse_column:
 
 ; Waits for an event. Clicks on the menus, titles and controls are handled here.
 wait_event:
+  LDI X, 0
+  GOTO start_waiting
+
+; The same, but X is 0 if there is nothing
+poll_event:
+  LDI X, 1
+start_waiting:
+  STORE polling, X
+wait_again:
   CALL window_top
 @loop:
   LOAD X, click_new
   IFNZ X, @click
   LOAD X, KEY_DATA
+  IFNZ X, @pressed
+  LOAD X, polling
   IFEQ X, 0, @loop
+  LDI X, 0
+  RTS
 
+@pressed:
   IFEQ X, KEY_F10, @menu_key
   IFEQ X, KEY_TAB, @tab
   IFEQ X, KEY_F1 + 5, @next_window
@@ -114,7 +128,7 @@ wait_event:
   IFLT X, 2, @loop
   LDI X, 0
   CALL window_raise
-  GOTO wait_event
+  GOTO wait_again
 
 @enter:
   LOAD X, focus
@@ -153,7 +167,7 @@ wait_event:
   POP X
   IFNZ Y, @window
   LOAD Y, modal
-  IFNZ Y, wait_event ; Only the top window can be used
+  IFNZ Y, wait_again ; Only the top window can be used
   GOTO @find
 @desktop:
   CALL window_top
@@ -169,7 +183,7 @@ wait_event:
   POINT @top
   JER Y, Z
   CALL window_raise
-  GOTO wait_event
+  GOTO wait_again
 @top:
   LOAD Y, click_row
   LOAD X, origin_row
@@ -181,7 +195,7 @@ wait_event:
   LOAD X, focus
   CALL control_load
   CALL control_press
-  IFEQ X, 0, wait_event
+  IFEQ X, 0, wait_again
 @control:
   LDI X, EVENT_CONTROL
   LOAD Y, focus
@@ -207,7 +221,7 @@ wait_event:
   IFLT X, 2, @close
 @drag:
   CALL window_drag
-  GOTO wait_event
+  GOTO wait_again
 @close:
   LDI X, EVENT_CLOSE
   RTS
@@ -224,7 +238,7 @@ wait_event:
   POP X
   CALL menu_run
 @menu_end:
-  IFEQ X, 0, wait_event
+  IFEQ X, 0, wait_again
   PSH X
   PSH Y
   PSH Z

@@ -31,7 +31,7 @@ done
 for name in boot kernel; do
   build/polyasm Software/Desk08/$name.asm -o build/P08/desk08_$name.bin -l build/P08/desk08_$name.lst
 done
-for name in desktop setup demo; do
+for name in desktop setup editor settings snake demo; do
   build/polyasm Software/Apps/$name.asm -o build/P08/$name.bin -l build/P08/$name.lst
 done
 disk=build/P08/desk08.img
@@ -43,7 +43,11 @@ build/polydisk put $disk build/P08/desk08_kernel.bin System/Kernel
 build/polydisk put $disk build/P08/desktop.bin System/Desktop
 build/polydisk put $disk build/P08/setup.bin System/Setup
 build/polydisk folder $disk Programs
+build/polydisk put $disk build/P08/editor.bin Programs/Editor
+build/polydisk put $disk build/P08/settings.bin Programs/Settings
+build/polydisk put $disk build/P08/snake.bin Programs/Snake
 build/polydisk put $disk build/P08/demo.bin Programs/Demo
+build/polydisk put $disk "Software/Desk08/Read me.txt" "Read me" --type text
 
 # The --tools option stops here, it does not need SDL3
 if [[ $1 == --tools ]]; then

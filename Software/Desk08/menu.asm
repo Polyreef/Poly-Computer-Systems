@@ -329,6 +329,12 @@ menu_select:
 menu_run:
   CALL menu_show
   PUT menu_last_col, NOTHING
+  LOAD X, menu_held
+  IFNZ X, @loop
+  LOAD X, mouse_col ; Opened by a key: the pointer only counts when it moves
+  STORE menu_last_col, X
+  LOAD X, mouse_row
+  STORE menu_last_row, X
 @loop:
   LOAD X, KEY_DATA
   IFNZ X, @key

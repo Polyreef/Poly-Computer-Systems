@@ -117,6 +117,8 @@ services:
   WORD input
   WORD set_desktop
   WORD service_top
+  WORD poll_event
+  WORD apply_settings
 services_end:
 
 .INC "draw.asm"
@@ -150,6 +152,7 @@ click_new: .RES 1
 click_col: .RES 1
 click_row: .RES 1
 flash_start: .RES 1
+polling:   .RES 1 ; 1 if wait_event must not wait
 modal:     .RES 1 ; Only the top window can be used
 
 origin_col: .RES 1
