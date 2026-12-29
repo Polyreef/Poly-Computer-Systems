@@ -6,7 +6,7 @@
 .INC "desk08.asm"
 
 KERNEL       = $2000
-KERNEL_PAGES = $30 ; It must end before APP_START
+KERNEL_PAGES = $32 ; It must end before APP_START
 
 .ORG BOOT_AREA
 

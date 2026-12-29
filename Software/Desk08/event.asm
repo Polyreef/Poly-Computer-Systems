@@ -6,6 +6,11 @@ frame_handler:
   LOAD X, ticks
   ADI X, 1
   STM X
+  IFNZ X, @same_high
+  LOAD X, ticks_high
+  ADI X, 1
+  STM X
+@same_high:
 
   ; X_H must be the first
   LOAD Y, MOUSE_X_H

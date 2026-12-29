@@ -1,6 +1,6 @@
 ; Demo - Shows the windows, menus and controls of Desk08
 ;
-; It is loaded instead of the desktop, until that is written.
+; An example for writing programs, the tests use it too.
 
 .INC "../Desk08/desk08.asm"
 
@@ -69,7 +69,7 @@ loop:
 @system_menu:
   IFEQ Z, 0, @about
   IFEQ Z, 1, @redraw_all
-  RTS ; The system starts this program again
+  RTS ; Back to the desktop
 @about:
   TEXT message_about
   LDI X, 0
@@ -105,7 +105,7 @@ draw_about:
   RTS
 
 menus:
-  .DEF "Desk08", 0, "About...", 0, "Redraw screen", 0, "-", 0, "Restart", 0, 0
+  .DEF "Desk08", 0, "About...", 0, "Redraw screen", 0, "-", 0, "Quit", 0, 0
   .DEF "Windows", 0, "Controls", 0, "About", 0, 0
   .DEF 0
 

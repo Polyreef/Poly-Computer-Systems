@@ -483,20 +483,27 @@ keep_page:
   PUT keep_s, (APP_START >> 8) - 1 ; Patched
   RTS
 
-; Goes to the next page if the part does not fit on this one
+; Goes to the next page if the part does not fit on this one. One byte of a page
+; always stays free, because keep_t = 0 means that it is empty.
 keep_place:
   LOAD X, keep_t
   SUI X, 1 ; 0 = 256
   LOAD Y, draw_n
-  ADI Y, 1
+  ADI Y, 2
   POINT @next_page
   JLR X, Y
   RTS
 @next_page:
   LOAD X, keep_s
+keep_last_page:
+  IFEQ X, KEEP_START >> 8, @full
   SUI X, 1
   STORE keep_s, X
   PUT keep_t, 0
+  RTS
+@full: ; The box is too big: this part is not kept, and not restored later
+  POP X
+  POP X
   RTS
 
 .MAC KEEP_BYTE

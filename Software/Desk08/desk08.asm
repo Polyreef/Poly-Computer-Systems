@@ -4,7 +4,7 @@
 
 .INC "../Common08/common08.asm"
 
-APP_START = $5000 ; Programs are loaded here
+APP_START = $5200 ; Programs are loaded here
 APP_END   = $A000
 
 ;---------------------------------- Services ----------------------------------
@@ -37,6 +37,7 @@ SET_STYLE   = $36 ; X = style of the text
 DRAW_TEXT   = $37 ; Draws the text at Y:Z
 DRAW_CHAR   = $38 ; Draws character X
 DRAW_NUMBER = $39 ; Draws the number Y:Z
+DRAW_PICTURE = $3A ; Draws the picture at Y:Z in the BOX, 1 bit for a pixel
 
 ; Windows and events
 WAIT_EVENT    = $40 ; Waits for something to happen, X = event
@@ -45,6 +46,10 @@ WINDOW_CLOSE  = $42 ; Closes the window at Y:Z
 WINDOW_REDRAW = $43 ; Draws the window at Y:Z again
 SET_MENUS     = $44 ; Y:Z = menus of the program
 ASK           = $45 ; Shows the message at Y:Z, X is 1 if the answer is OK
+RUN           = $46 ; Starts the program with the name at Y:Z
+INPUT         = $47 ; The same as ASK, but the user can change input_text
+SET_DESKTOP   = $48 ; Y:Z = routine that draws on the desktop
+WINDOW_TOP    = $49 ; Y:Z = top window, X is 0 if there is none
 
 ;----------------------------------- Events -----------------------------------
 
@@ -72,6 +77,10 @@ STYLE_BAR     = 3 ; Black on grey, black on white on model 1
 CHAR_CLOSE     = $10
 CHAR_UNCHECKED = $11
 CHAR_CHECKED   = $12
+CHAR_UP        = $14
+CHAR_DOWN      = $15
+CHAR_FILE      = $19 ; Then 1 more for each type
+CHAR_BACK      = $1E
 
 ;----------------------------------- Windows ----------------------------------
 
@@ -157,6 +166,13 @@ box_h   = system_data + 3
 mouse_col     = system_data + 4 ; Position of the mouse on the screen
 mouse_row     = system_data + 5
 mouse_buttons = system_data + 6
-ticks         = system_data + 7 ; Counts the frames
+ticks         = system_data + 7 ; Counts the frames, ticks_high is the high byte
 
 system_drive = system_data + 8 ; Desk08 was started from here
+ticks_high   = system_data + 9
+
+INPUT_LENGTH = 20
+input_text   = $FD42 ; The text of INPUT, then 0
+
+desktop_state = $FD58 ; The desktop remembers its folder here
+DESKTOP_STATE_BYTES = 168

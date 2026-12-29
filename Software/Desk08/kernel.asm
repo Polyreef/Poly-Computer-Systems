@@ -6,7 +6,7 @@
 
 FONT_COLOUR = HIGH_RAM ; Bank 0, model 2 only
 KEEP_BANK   = 1        ; What is under a menu, model 2 only
-KEEP_START  = $4A00    ; The same on model 1, until APP_START
+KEEP_START  = $4B00    ; The same on model 1, until APP_START
 
 .MAC INTERRUPTS_OFF
   LDI X, $80
@@ -31,43 +31,67 @@ kernel:
 
 ; Starts the desktop. When a program ends, it is loaded again.
 desktop:
+  CALL program_clear
   LOAD X, system_drive
   INT FILE_MOUNT
-  IFNZ X, @error
+  IFNZ X, program_error
   TEXT name_system
   INT FOLDER_OPEN
-  IFNZ X, @error
+  IFNZ X, program_error
   TEXT name_desktop
   INT FILE_OPEN
-  IFNZ X, @error
+  IFNZ X, program_error
+
+; Loads the open file and starts it
+program_load:
   PUT IO_ADDR_H, APP_START >> 8
   PUT IO_ADDR_L, 0
   LDI X, (APP_END - APP_START) / 512
   INT FILE_READ
-  IFNZ X, @error
+  IFNZ X, program_error
   CALL APP_START
-
-  LDI Y, 0
-  LDI Z, 0
-  CALL set_menus
-  CALL pointer_hide
-  PUT window_count, 0
-  BOX 0, MENU_HEIGHT, 40, 200 - MENU_HEIGHT
-  LDI X, FILL_DESKTOP
-  CALL draw_fill
-  CALL pointer_show
   GOTO desktop
 
-@error:
-  TEXT text_no_desktop
+program_error:
+  TEXT text_no_program
   LDI X, 0
   CALL ask
   GOTO desktop
 
+; Starts the program with the name at Y:Z in the selected folder. It only
+; returns if that is not possible, X = FILE_...
+run:
+  INT FILE_OPEN
+  IFNZ X, @end
+  LOAD X, FILE_SIZE
+  IFNZ X, @denied
+  LOAD X, FILE_SIZE + 1
+  IFLT X, (APP_END - APP_START) >> 8, @fits
+@denied:
+  LDI X, FILE_DENIED
+@end:
+  RTS
+@fits:
+  LDI T, STACK & $FF
+  CALL program_clear
+  GOTO program_load
+
+; Removes everything that belongs to the last program
+program_clear:
+  LDI X, 0
+  STORE window_count, X
+  STORE modal, X
+  LDI Y, 0
+  LDI Z, 0
+  CALL set_menus
+  LDI Y, 0
+  LDI Z, 0
+  GOTO set_desktop
+
 name_system:  .DEF "System", 0
 name_desktop: .DEF "Desktop", 0
-text_no_desktop:
-  .DEF "Cannot load the desktop.\n"
+text_no_program:
+  .DEF "Cannot load the program.\n"
   .DEF "Insert the system disk.", 0
 
 services:
@@ -81,13 +105,18 @@ services:
   WORD service_text
   WORD service_char
   WORD service_number
-  .RES 6 * 2
+  WORD service_picture
+  .RES 5 * 2
   WORD wait_event
   WORD window_open
   WORD window_close
   WORD window_redraw
   WORD set_menus
   WORD ask
+  WORD run
+  WORD input
+  WORD set_desktop
+  WORD service_top
 services_end:
 
 .INC "draw.asm"
@@ -111,7 +140,7 @@ kernel_end:
 ;------------------------------------- Data -----------------------------------
 
 ; The first ones are in desk08.asm, programs can use them
-.ORG system_data + 9
+.ORG system_data + 10
 
 window_list:  .RES MAX_WINDOWS * 2
 window_count: .RES 1
@@ -253,6 +282,12 @@ menu_held:      .RES 1
 menu_button:    .RES 1
 menu_last_col:  .RES 1
 menu_last_row:  .RES 1
+
+desktop_routine: .RES 2
+
+picture_from: .RES 2
+picture_col:  .RES 1
+picture_byte: .RES 1
 
 ask_text:   .RES 2
 ask_type:   .RES 1

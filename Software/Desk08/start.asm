@@ -23,6 +23,9 @@ kernel_start:
   STORE window_count, X
   STORE menu_texts, X
   STORE menu_texts + 1, X
+  STORE desktop_routine, X
+  STORE desktop_routine + 1, X
+  STORE desktop_state, X
   STORE mouse_buttons, X
 
   BOX 0, MENU_HEIGHT, 40, 200 - MENU_HEIGHT
@@ -188,6 +191,7 @@ patches:
   PATCH side_loop + 47, 80
   PATCH side_loop + 55, 80
   PATCH keep_page + 1, $BF
+  PATCH keep_last_page + 5, HIGH_RAM >> 8
   PATCH char_shift_1, OP_NOP
   PATCH char_font + 1, FONT_COLOUR >> 8
   PATCH char_shift_2, OP_SHL_X
@@ -219,11 +223,6 @@ patches:
   PATCH pointer_erase_third + 1, 1
   PATCH pointer_erase_third + 2, OP_POP_X
   .DEF 0, 0, 0
-
-; 4 pixels with 2 bits
-pixel_pairs:
-  .DEF $00, $03, $0C, $0F, $30, $33, $3C, $3F
-  .DEF $C0, $C3, $CC, $CF, $F0, $F3, $FC, $FF
 
 ;----------------------------------- Pointer ----------------------------------
 

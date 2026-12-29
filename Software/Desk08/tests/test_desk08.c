@@ -28,7 +28,7 @@
 /* The names in the listings of the assembler */
 static struct {
   uint16_t event, answer, count, window_test, window_about, controls;
-  uint16_t window_list, window_count, pointer_busy, modal, kernel_end;
+  uint16_t menu_texts, window_list, window_count, pointer_busy, modal, kernel_end;
 } at;
 
 static P08 p08;
@@ -196,7 +196,7 @@ static void test_start(P08_Model model) {
   CHECK(ready());
   CHECK(window_count() == 2);
   CHECK(top_window() == at.window_test);
-  CHECK(at.kernel_end <= 0x4A00); /* The menus need the memory after it */
+  CHECK(at.kernel_end <= 0x4B00); /* The menus need the memory after it */
   CHECK(pixel(0, 0) == 3 && pixel(319, 0) == 3 && pixel(0, 11) == 0);
 
   /* The pointer: black corner, white inside, black at the end of the arrow */
@@ -340,6 +340,76 @@ static void test_menus(P08_Model model) {
   press(P08_KEY_ESCAPE);
   CHECK(ready());
   CHECK(same_screen(before, screen(1)));
+}
+
+/* Menus of every size: the picture under them has to come back */
+static void test_menu_sizes(P08_Model model) {
+  turn_on(model);
+  uint16_t place = 0x9000; /* The program does not use it */
+  uint8_t *texts = ram(at.menu_texts);
+  uint8_t before[16000];
+  texts[0] = place >> 8;
+  texts[1] = place & 0xFF;
+  move(319, 199);
+  memcpy(before, screen(0), sizeof(before));
+  for (int length = 1; length <= 24; length++) {
+    for (int items = 1; items <= 17; items++) {
+      /* The bytes of a row, and 2 more for each part of 16. Only whole rows
+         are counted on a page, so this is a bit less than the real limit. */
+      int width = (length + 4) * model;
+      int row = width + (width + 15) / 16 * 2;
+      int lines = items * 10 + 2;
+      if (lines > 255 / row * (model == P08_MODEL_1 ? 7 : 32)) {
+        break;
+      }
+      uint8_t *text = ram(place);
+      memcpy(text, "A", 2);
+      text += 2;
+      for (int i = 0; i < items; i++) {
+        memset(text, 'a' + i, length);
+        text[length] = 0;
+        text += length + 1;
+      }
+      text[0] = text[1] = 0;
+      press(P08_KEY_F1 + 9);
+      frames(items * 4);
+      press(P08_KEY_UP);
+      bool open = pixel(1, 1) == 0;
+      press(P08_KEY_ESCAPE);
+      frames(items * 2);
+      if (!open || memcmp(vram(&p08) + vram_size() * 11 / 200,
+                          before + vram_size() * 11 / 200,
+                          vram_size() * 180 / 200) != 0) {
+        printf("Menu with %d items of %d characters\n", items, length);
+        CHECK(false);
+        return;
+      }
+    }
+  }
+  CHECK(ready());
+
+  /* Too big for model 1, but nothing else can be damaged */
+  static uint8_t kernel[0x2B00];
+  uint8_t *text = ram(place);
+  memcpy(text, "A", 2);
+  text += 2;
+  for (int i = 0; i < 18; i++) {
+    memset(text, 'a', 34);
+    text[34] = 0;
+    text += 35;
+  }
+  text[0] = text[1] = 0;
+  memcpy(kernel, ram(0x2000), sizeof(kernel));
+  press(P08_KEY_F1 + 9);
+  frames(100);
+  press(P08_KEY_ESCAPE);
+  frames(100);
+  int changed = 0; /* Only positions that the code writes into itself */
+  for (size_t i = 0; i < sizeof(kernel); i++) {
+    changed += kernel[i] != *ram(0x2000 + i);
+  }
+  CHECK(changed < 20);
+  CHECK(ready());
 }
 
 static void test_controls(P08_Model model) {
@@ -520,7 +590,7 @@ int main(int argc, char *argv[]) {
   }
   folder = argv[1];
   size_t size;
-  if (!load("desk08.img", image, sizeof(image), &size)) {
+  if (!load("desk08_demo.img", image, sizeof(image), &size)) {
     return 1;
   }
   at.event = find("demo.lst", "event");
@@ -531,6 +601,7 @@ int main(int argc, char *argv[]) {
   at.controls = find("demo.lst", "controls");
   at.window_list = find("desk08_kernel.lst", "window_list");
   at.window_count = find("desk08_kernel.lst", "window_count");
+  at.menu_texts = find("desk08_kernel.lst", "menu_texts");
   at.pointer_busy = find("desk08_kernel.lst", "pointer_busy");
   at.modal = find("desk08_kernel.lst", "modal");
   at.kernel_end = find("desk08_kernel.lst", "kernel_end");
@@ -544,6 +615,7 @@ int main(int argc, char *argv[]) {
     test_pointer(model);
     test_pointer_speed(model);
     test_menus(model);
+    test_menu_sizes(model);
     test_controls(model);
     test_windows(model);
     test_random(model, 1500);

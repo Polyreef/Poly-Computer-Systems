@@ -63,15 +63,117 @@ set_menus:
   STORE2 menu_texts
   GOTO menu_bar
 
+; Y:Z = routine that draws on the desktop, or 0. The screen is drawn again.
+set_desktop:
+  STORE2 desktop_routine
+desktop_redraw:
+  CALL pointer_hide
+  BOX 0, MENU_HEIGHT, 40, 200 - MENU_HEIGHT
+  CALL window_box_repair
+  GOTO pointer_show
+
+service_top:
+  CALL window_top
+  LOAD2 window_address
+  RTS
+
+; Draws the picture at Y:Z in the box: 1 = black, 0 = white
+service_picture:
+  STORE2 picture_from
+  CALL box_origin
+  WITHOUT_POINTER draw_picture
+
+draw_picture:
+  PUT picture_col, 0
+@byte:
+  LOAD2 picture_from
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  NOT X
+  STORE picture_byte, X
+  LDI X, 1
+  CALL add
+  STORE2 picture_from
+  LOAD X, SYS_MODEL
+  IFEQ X, 1, @model_1
+  LOAD X, picture_byte
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  LDI Z, 0
+  CALL @pixels
+  LOAD X, picture_byte
+  LDI Y, $0F
+  AND X, Y
+  LDI Z, 1
+  CALL @pixels
+  GOTO @drawn
+@model_1:
+  LOAD X, picture_byte
+  LDI Z, 0
+  CALL @put
+@drawn:
+  LOAD X, picture_col
+  ADI X, 1
+  STORE picture_col, X
+  LOAD Y, box_w
+  POINT @byte
+  JLR X, Y
+  LOAD X, box_row
+  ADI X, 1
+  STORE box_row, X
+  LOAD X, box_h
+  SUI X, 1
+  STORE box_h, X
+  IFNZ X, draw_picture
+  RTS
+
+@pixels: ; 4 pixels with 2 bits
+  POINT pixel_pairs
+  LDR O, X
+  LDM X
+  LDI O, 0
+@put: ; X = byte Z of the column
+  PSH X
+  PSH Z
+  LOAD Z, box_col
+  LOAD X, picture_col
+  ADD Z, X
+  CALL column_bytes
+  POP X
+  ADD Z, X
+  LOAD Y, box_row
+  CALL draw_address
+  POP X
+  STM X
+  RTS
+
+; 4 pixels with 2 bits
+pixel_pairs:
+  .DEF $00, $03, $0C, $0F, $30, $33, $3C, $3F
+  .DEF $C0, $C3, $CC, $CF, $F0, $F3, $FC, $FF
+
+; The user writes a text, see ASK
+input:
+  LDI X, 2
+  GOTO ask
+
 ; Shows the message at Y:Z in a window. X = 0: only OK, 1: OK and Cancel. X is
 ; 1 if the answer is OK. The screen under it is drawn again after that.
 ask:
   STORE2 ask_text
   STORE ask_type, X
-
-  ; Its size: the longest line and the number of the lines
   PUT ask_width, 20
   PUT ask_height, BUTTON_HEIGHT + TITLE_HEIGHT + 30
+  LOAD X, ask_type
+  IFLT X, 2, @no_input
+  PUT ask_width, INPUT_LENGTH + 3
+  PUT ask_height, BUTTON_HEIGHT * 2 + TITLE_HEIGHT + 34
+@no_input:
+
+  ; Its size: the longest line and the number of the lines
   LDI X, 0
 @next:
   STORE string_length, X
@@ -154,6 +256,9 @@ ask:
   GOTO @wait
 @key:
   IFEQ Y, KEY_ESCAPE, @cancel
+  LOAD X, ask_type
+  IFLT X, 2, @wait
+  CALL input_key
   GOTO @wait
 @button:
   IFEQ Y, 0, @ok
@@ -176,7 +281,67 @@ ask_draw:
   LDI Y, 10
   CALL service_cursor
   LOAD2 ask_text
-  GOTO draw_text
+  CALL draw_text
+  LOAD X, ask_type
+  IFLT X, 2, input_end
+
+; Draws the input_text in its frame
+input_draw:
+  CALL pointer_hide
+  LOAD X, origin_col
+  ADI X, 2
+  STORE box_col, X
+  ADI X, 1
+  STORE text_col, X
+  LOAD X, origin_row
+  LOAD Y, ask_ok + 2
+  ADD X, Y
+  SUI X, 19
+  STORE box_row, X
+  ADI X, 3
+  STORE text_row, X
+  PUT box_w, INPUT_LENGTH + 3
+  PUT box_h, BUTTON_HEIGHT
+  LDI X, FILL_WHITE
+  CALL draw_fill
+  CALL draw_frame
+  TEXT input_text
+  CALL draw_text
+  LDI X, '_'
+  CALL draw_char
+  CALL pointer_show
+input_end:
+  RTS
+
+; Key Y was pressed while the text is edited
+input_key:
+  PSH Y
+  TEXT input_text
+  CALL string_end
+  POP Y
+  IFEQ Y, KEY_BACKSPACE, @delete
+  IFLT Y, ' ', input_end
+  IFLT Y, $7F, @add
+  RTS
+@add:
+  IFEQ X, INPUT_LENGTH, input_end
+  POINT input_text
+  LDR O, X
+  STM Y
+  ADI O, 1
+  LDI X, 0
+  STM X
+  LDI O, 0
+  GOTO input_draw
+@delete:
+  IFEQ X, 0, input_end
+  SUI X, 1
+  POINT input_text
+  LDR O, X
+  LDI X, 0
+  STM X
+  LDI O, 0
+  GOTO input_draw
 
 ask_window:
   WINDOW 0, 0, 0, 0, 0, ask_title, ask_draw, ask_ok

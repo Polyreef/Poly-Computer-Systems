@@ -31,14 +31,18 @@ done
 for name in boot kernel; do
   build/polyasm Software/Desk08/$name.asm -o build/P08/desk08_$name.bin -l build/P08/desk08_$name.lst
 done
-build/polyasm Software/Apps/demo.asm -o build/P08/demo.bin -l build/P08/demo.lst
+for name in desktop demo; do
+  build/polyasm Software/Apps/$name.asm -o build/P08/$name.bin -l build/P08/$name.lst
+done
 disk=build/P08/desk08.img
 rm -f $disk
 build/polydisk new $disk --label Desk08
 build/polydisk boot $disk build/P08/desk08_boot.bin
 build/polydisk folder $disk System
 build/polydisk put $disk build/P08/desk08_kernel.bin System/Kernel
-build/polydisk put $disk build/P08/demo.bin System/Desktop
+build/polydisk put $disk build/P08/desktop.bin System/Desktop
+build/polydisk folder $disk Programs
+build/polydisk put $disk build/P08/demo.bin Programs/Demo
 
 # The --tools option stops here, it does not need SDL3
 if [[ $1 == --tools ]]; then

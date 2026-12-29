@@ -332,8 +332,21 @@ window_box_repair:
   LDI X, FILL_DESKTOP
   CALL draw_fill
 
+  ; The program can draw on the desktop. X is not 0 if it was also outside the
+  ; box, then every window is drawn again.
   LDI X, 0
+  STORE origin_col, X
+  STORE origin_row, X
+  LOAD2 desktop_routine
+  IOR X, Y
+  IOR X, Z
+  IFEQ X, 0, @no_routine
+  LDR M, Y
+  LDR N, Z
+  JSR
+@no_routine:
   STORE repair_all, X
+  LDI X, 0
 @next:
   STORE repair_index, X
   ADI X, 1
