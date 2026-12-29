@@ -1,0 +1,162 @@
+; Desk08 - Names and macros for the system and its programs
+;
+; This file does not add any bytes to the program. See Desk08.txt.
+
+.INC "../Common08/common08.asm"
+
+APP_START = $5000 ; Programs are loaded here
+APP_END   = $A000
+
+;---------------------------------- Services ----------------------------------
+
+; Files, see File08.txt
+FILE_MOUNT    = $20
+FOLDER_ROOT   = $21
+FOLDER_OPEN   = $22
+FOLDER_FIRST  = $23
+FOLDER_NEXT   = $24
+FOLDER_CREATE = $25
+FILE_OPEN     = $26
+FILE_CREATE   = $27
+FILE_READ     = $28
+FILE_WRITE    = $29
+FILE_CLOSE    = $2A
+FILE_SWAP     = $2B
+FILE_DELETE   = $2C
+FILE_RENAME   = $2D
+FILE_SPACE    = $2E
+
+; Drawing. The position is relative to the inside of the window.
+DRAW_BEGIN  = $30 ; Hides the mouse pointer until DRAW_END
+DRAW_END    = $31
+DRAW_FILL   = $32 ; Fills the BOX with X
+DRAW_FRAME  = $33 ; Draws a black frame around the BOX
+DRAW_INVERT = $34 ; Inverts the BOX
+SET_CURSOR  = $35 ; The next text starts in column X, row Y
+SET_STYLE   = $36 ; X = style of the text
+DRAW_TEXT   = $37 ; Draws the text at Y:Z
+DRAW_CHAR   = $38 ; Draws character X
+DRAW_NUMBER = $39 ; Draws the number Y:Z
+
+; Windows and events
+WAIT_EVENT    = $40 ; Waits for something to happen, X = event
+WINDOW_OPEN   = $41 ; Opens the window at Y:Z
+WINDOW_CLOSE  = $42 ; Closes the window at Y:Z
+WINDOW_REDRAW = $43 ; Draws the window at Y:Z again
+SET_MENUS     = $44 ; Y:Z = menus of the program
+ASK           = $45 ; Shows the message at Y:Z, X is 1 if the answer is OK
+
+;----------------------------------- Events -----------------------------------
+
+EVENT_KEY     = 1 ; Y = key
+EVENT_MENU    = 2 ; Y = menu, Z = item, both from 0
+EVENT_CONTROL = 3 ; Y = number of the control in the top window, from 0
+EVENT_CLICK   = 4 ; Y = column, Z = row in the top window
+EVENT_CLOSE   = 5 ; The close box of the top window
+EVENT_DESKTOP = 6 ; Y = column, Z = row on the screen
+
+;----------------------------------- Drawing ----------------------------------
+
+FILL_BLACK   = 0
+FILL_BLUE    = 1 ; Black on model 1
+FILL_GREY    = 2 ; Dots on model 1
+FILL_WHITE   = 3
+FILL_DESKTOP = 4
+FILL_BAR     = 5 ; Title of a window that is not the top one
+
+STYLE_NORMAL  = 0 ; Black on white
+STYLE_INVERSE = 1 ; White on black
+STYLE_TITLE   = 2 ; White on blue
+STYLE_BAR     = 3 ; Black on grey, black on white on model 1
+
+CHAR_CLOSE     = $10
+CHAR_UNCHECKED = $11
+CHAR_CHECKED   = $12
+
+;----------------------------------- Windows ----------------------------------
+
+WINDOW_COL      = 0 ; Column of the left side, 0 - 39
+WINDOW_ROW      = 1 ; Pixel row of the top
+WINDOW_WIDTH    = 2 ; In columns
+WINDOW_HEIGHT   = 3 ; In pixels, with the title
+WINDOW_FLAGS    = 4
+WINDOW_TITLE    = 5 ; 2 bytes: address of the title
+WINDOW_DRAW     = 7 ; 2 bytes: address of a drawing routine, or 0
+WINDOW_CONTROLS = 9 ; 2 bytes: address of the controls, or 0
+WINDOW_FOCUS    = 11 ; Control with the focus, the system changes it
+WINDOW_BYTES    = 12
+
+FLAG_CLOSE = 1 ; Has a close box
+
+TITLE_HEIGHT = 12
+
+CONTROL_END      = 0
+CONTROL_LABEL    = 1
+CONTROL_BUTTON   = 2
+CONTROL_CHECKBOX = 3 ; Its width is 1 if it is checked
+CONTROL_BYTES    = 6
+
+BUTTON_HEIGHT = 13
+
+;----------------------------------- Macros -----------------------------------
+
+.MAC WORD addr
+  .DEF (addr) >> 8, (addr) & $FF
+.CAM
+
+; For the list of the controls. The width of a button is in columns.
+.MAC CONTROL type, column, row, width, text
+  .DEF type, column, row, width
+  WORD text
+.CAM
+
+; For the window, use it with a label
+.MAC WINDOW column, row, width, height, flags, title, draw, controls
+  .DEF column, row, width, height, flags
+  WORD title
+  WORD draw
+  WORD controls
+  .DEF 0
+.CAM
+
+; Sets the area for DRAW_FILL, DRAW_FRAME and DRAW_INVERT, they change it
+.MAC BOX column, row, width, height
+  PUT box_col, column
+  PUT box_row, row
+  PUT box_w, width
+  PUT box_h, height
+.CAM
+
+; Draws the text at addr
+.MAC WRITE column, row, addr
+  LDI X, column
+  LDI Y, row
+  INT SET_CURSOR
+  TEXT addr
+  INT DRAW_TEXT
+.CAM
+
+;----------------------------------- Memory -----------------------------------
+
+; $F000 - $F1FF belongs to AUTO
+file_table  = $F200
+file_buffer = $F400
+file_data   = $F600
+
+FILE_NEW   = file_data     ; Address of the new name for FILE_RENAME
+FILE_ENTRY = file_data + 2 ; The last entry that was found
+FILE_SIZE  = file_data + 38
+
+system_data = $F690
+
+box_col = system_data ; The area for drawing
+box_row = system_data + 1
+box_w   = system_data + 2
+box_h   = system_data + 3
+
+mouse_col     = system_data + 4 ; Position of the mouse on the screen
+mouse_row     = system_data + 5
+mouse_buttons = system_data + 6
+ticks         = system_data + 7 ; Counts the frames
+
+system_drive = system_data + 8 ; Desk08 was started from here

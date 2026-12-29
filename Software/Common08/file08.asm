@@ -15,34 +15,8 @@ FS_HEADER       = $1E0 ; In the first sector
 FS_HEADER_CHECK = 5    ; Signature and version
 FS_HEADER_SIZE  = 7    ; The part after them, in the order of fs_block_size
 
-ENTRY_NAME  = 0  ; 20 characters at most, then at least one 0
-ENTRY_TYPE  = 21
-ENTRY_FIRST = 22 ; First block, 0 if the file is empty
-ENTRY_SIZE  = 24 ; 3 bytes
-ENTRY_BYTES = 32
-
-NAME_BYTES    = 21
 ENTRIES       = 16 ; In a sector
 ROOT_BLOCK    = 1
-
-TYPE_DATA    = 0
-TYPE_FOLDER  = 1
-TYPE_PROGRAM = 2
-TYPE_TEXT    = 3
-TYPE_PICTURE = 4
-
-;----------------------------------- Results ----------------------------------
-
-FILE_OK        = 0
-FILE_ERROR     = 1 ; The disk cannot be read or written
-FILE_NOT_FOUND = 2
-FILE_EXISTS    = 3 ; The name is already used in the folder
-FILE_FULL      = 4 ; No free space on the disk
-FILE_NO_FS     = 5 ; Not an FS08 disk
-FILE_BAD_NAME  = 6 ; Empty, too long, or has a wrong character
-FILE_DENIED    = 7 ; Not possible with this file or folder
-FILE_NOT_EMPTY = 8 ; Only empty folders can be deleted
-FILE_END       = 9 ; No more entries or bytes
 
 ;------------------------------------ Data ------------------------------------
 
@@ -110,18 +84,6 @@ FILE_DATA_SIZE = 130
 .MAC FAIL error
   LDI X, error
   GOTO fs_fail
-.CAM
-
-; Y:Z = 2 bytes at addr
-.MAC LOAD2 addr
-  LOAD Y, addr
-  LOAD Z, (addr) + 1
-.CAM
-
-; 2 bytes at addr = Y:Z
-.MAC STORE2 addr
-  STORE addr, Y
-  STORE (addr) + 1, Z
 .CAM
 
 .MAC COPY to, from, size

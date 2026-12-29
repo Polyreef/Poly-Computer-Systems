@@ -1,0 +1,175 @@
+Desk08 - The graphical system of the Poly P08
+
+    Desk08 has windows, menus and a mouse pointer, and it runs one program at
+    a time. It works on both models: in black and white on model 1, and with
+    4 colours on model 2. Programs are the same for both.
+
+    It is not finished yet. There is no desktop with icons and no installer,
+    the disk starts a demo program (Software/Apps/demo.asm) instead.
+
+Trying it:
+
+    ./build.sh
+    build/P08/polyp08 --model 2 build/P08/desk08.img
+
+Using it:
+
+    +-------------------+----------------------------------------------------+
+    | MOUSE             |                                                    |
+    +-------------------+----------------------------------------------------+
+    | Menus             | Click on the title, then on an item. Or hold the   |
+    |                   | button down, and release it on an item.            |
+    +-------------------+----------------------------------------------------+
+    | Windows           | A click brings them to the top. They can be moved  |
+    |                   | by the title, and closed by the box in it.         |
+    +-------------------+----------------------------------------------------+
+    | KEYBOARD          |                                                    |
+    +-------------------+----------------------------------------------------+
+    | F10               | Menus, then the arrows, Enter or Esc               |
+    +-------------------+----------------------------------------------------+
+    | F6                | Next window                                        |
+    +-------------------+----------------------------------------------------+
+    | Tab               | Next button or checkbox                            |
+    +-------------------+----------------------------------------------------+
+    | Enter             | Presses the button that has the focus              |
+    +-------------------+----------------------------------------------------+
+    | Esc               | Cancels a question                                 |
+    +-------------------+----------------------------------------------------+
+
+Files:
+
+    +-------------+----------------------------------------------------------+
+    | desk08.asm  | Names and macros, every program includes this            |
+    | boot.asm    | AUTO loads this from the disk, then it loads the system. |
+    |             | The file routines stay in the memory.                    |
+    | kernel.asm  | The system, it includes the rest:                        |
+    | draw.asm    | Rectangles and text                                      |
+    | pointer.asm | Mouse pointer                                            |
+    | window.asm  | Windows, buttons and checkboxes                          |
+    | menu.asm    | Menus                                                    |
+    | event.asm   | Interrupts, waiting for events                           |
+    | service.asm | Services for the programs, questions                     |
+    | font.asm    | Characters                                               |
+    | start.asm   | Runs only once, menus use its memory after that          |
+    +-------------+----------------------------------------------------------+
+
+    On the disk, the system is System/Kernel, and the program that starts
+    first is System/Desktop. It is started again when a program ends.
+
+Memory:
+
+    +-------------+----------------------------------------------------------+
+    | 2000 - 49FF | The system                                               |
+    | 4A00 - 4FFF | Model 1: what is under an open menu                      |
+    | 5000 - 9FFF | Program, 20K                                             |
+    | A000 - BFFF | Model 2: bank 0 is the coloured font, bank 1 is for the  |
+    |             | menus. Programs can use banks 2 - 15, but texts cannot   |
+    |             | be in them, because services switch to bank 0.           |
+    | E000 - EFFF | File routines                                            |
+    | F000 - F1FF | AUTO                                                     |
+    | F200 - FDFF | Data of the system                                       |
+    | FE00 - FFFF | Interrupt table, stack                                   |
+    +-------------+----------------------------------------------------------+
+
+Writing a program:
+
+    .INC "../Desk08/desk08.asm"
+    .ORG APP_START
+
+      TEXT menus
+      INT SET_MENUS
+      TEXT window
+      INT WINDOW_OPEN
+    loop:
+      INT WAIT_EVENT
+      IFEQ X, EVENT_MENU, end
+      IFEQ X, EVENT_CLOSE, end
+      GOTO loop
+    end:
+      RTS
+
+    draw:
+      WRITE 1, 4, hello
+      RTS
+
+    window: WINDOW 10, 50, 20, 60, FLAG_CLOSE, title, draw, 0
+    title:  .DEF "Example", 0
+    hello:  .DEF "Hello, world!", 0
+    menus:  .DEF "File", 0, "Quit", 0, 0, 0
+
+    A program ends with RTS. O must be 0 when a service is called. The result
+    is in X, the other registers can change.
+
+    Programs must not call the drawing services while a window that is not the
+    top one would be drawn over: draw in the routine of the window, or when it
+    is the top window.
+
+Positions:
+
+    Horizontally everything is in columns of 8 pixels (0 - 39), vertically in
+    pixels (0 - 199). The menu bar is 12 pixels high. In a window, 0, 0 is
+    the first position under the title.
+
+Services:
+
+    +----+---------------+---------------------------------------------------+
+    | NO | NAME          | DESCRIPTION                                       |
+    +----+---------------+---------------------------------------------------+
+    | 20 | FILE_MOUNT... | Files and folders, 20 - 2E, see File08.txt        |
+    +----+---------------+---------------------------------------------------+
+    | 30 | DRAW_BEGIN    | Hides the pointer until DRAW_END. The others do   |
+    |    |               | this too, but it is faster once for more of them. |
+    | 31 | DRAW_END      |                                                   |
+    | 32 | DRAW_FILL     | Fills the BOX with X (FILL_...)                   |
+    | 33 | DRAW_FRAME    | Black frame inside the edges of the BOX           |
+    | 34 | DRAW_INVERT   | Inverts the BOX, twice is the original            |
+    | 35 | SET_CURSOR    | X = column, Y = row of the next text              |
+    | 36 | SET_STYLE     | X = STYLE_...                                     |
+    | 37 | DRAW_TEXT     | Text at Y:Z until 0, "\n" starts a new line       |
+    | 38 | DRAW_CHAR     | Character X                                       |
+    | 39 | DRAW_NUMBER   | Y:Z as a decimal number                           |
+    +----+---------------+---------------------------------------------------+
+    | 40 | WAIT_EVENT    | Waits, X = event, see below                       |
+    | 41 | WINDOW_OPEN   | Opens the window at Y:Z on the top, at most 6,    |
+    |    |               | ASK needs one of them                             |
+    | 42 | WINDOW_CLOSE  | Closes the window at Y:Z                          |
+    | 43 | WINDOW_REDRAW | Draws the window at Y:Z again                     |
+    | 44 | SET_MENUS     | Menus at Y:Z, 0 = none                            |
+    | 45 | ASK           | Shows the message at Y:Z in a window. X = 0: OK,  |
+    |    |               | 1: OK and Cancel. The result is 1 for OK.         |
+    +----+---------------+---------------------------------------------------+
+
+    The macro BOX column, row, width, height sets the area for 32 - 34. The
+    services change it, so it has to be set every time.
+    WRITE column, row, text is SET_CURSOR and DRAW_TEXT together.
+
+Events:
+
+    +---+---------------+----------------------------------------------------+
+    | X | NAME          | DESCRIPTION                                        |
+    +---+---------------+----------------------------------------------------+
+    | 1 | EVENT_KEY     | Y = key that the system does not use               |
+    | 2 | EVENT_MENU    | Y = menu, Z = item, both from 0, lines count too   |
+    | 3 | EVENT_CONTROL | Y = number of the button or checkbox, from 0,      |
+    |   |               | labels count too                                   |
+    | 4 | EVENT_CLICK   | Y = column, Z = row in the top window              |
+    | 5 | EVENT_CLOSE   | Close box. The program decides what happens.       |
+    | 6 | EVENT_DESKTOP | Y = column, Z = row on the screen                  |
+    +---+---------------+----------------------------------------------------+
+
+Windows, controls and menus:
+
+    WINDOW column, row, width, height, flags, title, draw, controls
+
+    The height contains the title. The routine at draw draws the inside, the
+    background is already white. The system changes the position when the
+    window is moved.
+
+    CONTROL type, column, row, width, text
+
+    CONTROL_LABEL, CONTROL_BUTTON or CONTROL_CHECKBOX. The width is only for
+    buttons, for a checkbox it is 1 if it is checked, the system changes it.
+    The list ends with CONTROL_END.
+
+    The menus are texts that end with 0: the title of a menu, then its items.
+    An empty text ends the menu, another one ends the list. "-" is a line.

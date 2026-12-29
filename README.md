@@ -46,20 +46,23 @@ So far, it runs a BIOS with a setup screen, tests its own memory, starts program
 | P08 | The original specification is Polyreef's. Claude extended it and wrote the emulator. |
 | PolyASM | Claude, with the syntax of Polyreef's older assembler plans. |
 | FS08, PolyDisk | Claude |
-| AUTO, Common08, examples | The idea and the names are Polyreef's, the code is Claude's. |
+| AUTO, Common08, Desk08, examples | The idea and the names are Polyreef's, the code is Claude's. |
 
 ## State
 
 | Working | Planned |
 | ------- | ------- |
-| C080 processor | Operating system with a graphical desktop |
+| C080 processor | Desk08: desktop with icons, installer, apps |
 | G020 (monochrome) and G160 (colour) graphics | Sound chip |
 | FS08 file system | |
 | P08 emulator: two models, floppy drives, hard drive, mouse, setup memory | |
 | PolyASM assembler, PolyDisk for disk images | |
 | AUTO (the BIOS) and the Common08 library | |
+| Desk08: windows, menus, mouse pointer | |
 
-The operating system comes next: it will be installed on the hard drive, and it will have apps and games. Until then, AUTO only starts the computer from a disk, the example disks contain one program each.
+Desk08, the graphical operating system, is in progress: windows, menus and buttons work, and a demo shows them. It will be installed on the hard drive, and it will have apps and games.
+
+![Desk08 on both models](Images/desk08.png)
 
 This was a personal project, and now AI is finishing it, so successors such as a C160 processor or a Poly P16 are unlikely.
 
@@ -69,7 +72,7 @@ This was a personal project, and now AI is finishing it, so successors such as a
 | ------ | ------- |
 | [Components](Components) | Chips: [C080](Components/CPU/C080/C080.txt), [G020](Components/GPU/G020/G020.txt), [G160](Components/GPU/G160/G160.txt) |
 | [Machines](Machines) | Computers built from the chips: [P08](Machines/P08/README.md) |
-| [Software](Software) | Programs for the P08: [AUTO](Software/AUTO/AUTO.txt), [Common08](Software/Common08/Common08.txt), [FS08](Software/Common08/FS08.txt), [examples](Software/Examples) |
+| [Software](Software) | Programs for the P08: [AUTO](Software/AUTO/AUTO.txt), [Common08](Software/Common08/Common08.txt), [FS08](Software/Common08/FS08.txt), [Desk08](Software/Desk08/Desk08.txt), [examples](Software/Examples) |
 | [Tools](Tools) | Programs for development: [PolyASM](Tools/PolyASM/PolyASM.txt), [PolyDisk](Tools/PolyDisk/PolyDisk.txt) |
 
 ## Building
@@ -78,10 +81,10 @@ Needs a C compiler, `pkg-config` and SDL3 (on Fedora: `sudo dnf install gcc pkgc
 
 ```sh
 ./build.sh
-build/P08/polyp08 build/P08/triangle.img
+build/P08/polyp08 --model 2 build/P08/desk08.img
 ```
 
-This starts the computer with a disk in drive A. See the [P08](Machines/P08/README.md) for more.
+This starts the computer with the disk of Desk08 in drive A. See the [P08](Machines/P08/README.md) for more.
 
 `./test.sh` runs every test, it does not need SDL3.
 
