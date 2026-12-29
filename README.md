@@ -1,8 +1,8 @@
 # Poly Computer Systems
 
-Fantasy computers that never existed, with everything they need: processors, graphics chips, emulators, an assembler and software.
+A fantasy computer that never existed, with everything it needs: a processor, graphics chips, an emulator, an assembler and software.
 
-The first one is the **Poly P08**, an 8-bit personal computer.
+It is called the **Poly P08**, an 8-bit personal computer.
 
 ![The start screen of the P08](Images/auto.png)
 
@@ -51,7 +51,7 @@ So at the end of December 2026, they stopped writing the code and handed it over
 | PolyASM assembler | |
 | AUTO startup program and the Common08 library | |
 
-The P08 is probably not the last one. The folders have room for successors, such as a C160 processor or a Poly P16, but those are only ideas for now.
+This was a personal project, and now AI is finishing it, so successors such as a C160 processor or a Poly P16 are unlikely.
 
 ## Folders
 
