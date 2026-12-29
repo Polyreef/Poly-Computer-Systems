@@ -25,9 +25,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char *const type_names[] = {"Data", "Folder", "Program", "Text",
-                                         "Picture"};
-#define TYPE_COUNT 5
+static const char *const type_names[] = {"Data",     "Folder", "Program",
+                                         "Text",     "Picture", "Document",
+                                         "Sheet",    "Slides", "Cards"};
+#define TYPE_COUNT 9
 
 static int usage(void) {
   fprintf(stderr,

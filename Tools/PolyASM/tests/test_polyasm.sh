@@ -67,6 +67,21 @@ bytes '.MAC LD r, v\nLDI r, v\n.CAM\nLD X, 1\nld Y, (2)' 'ad01ae02'
 bytes '.MAC W a\n@l: .DEF @l, a\n.CAM\nmain:\n@l: W @l\nW @l' '00000200'
 bytes '.MAC A1 v\n.DEF v, "v"\n.CAM\n.MAC B1 v\nA1 v+1\nA1 v\n.CAM\nB1 4' '05760476'
 
+# A part that runs somewhere else
+bytes 'a1: .DEF 1\n.RUN $80\na2: .DEF 2, a1, a2, a3, a4\na3:\n.ORG 8\na4: .DEF 3' \
+  '0102008085080000''03'
+
+# Leaving out what is not needed
+P='.MAC P a\nLDI M, a >> 8\nLDI N, a & $FF\n.CAM\n'
+bytes "$P"'P $1234\nP $1256' 'a812a934a812a956'
+bytes "$P"'.OPT\nP $1234\nP $1256\nP $1356' 'a812a934a956a813a956'
+bytes "$P"'.OPT\nP $1234\nLDI M, $12\nP $1256' 'a812a934a812a956'
+bytes "$P"'.OPT\nP $1234\nl1: P $1256' 'a812a934a812a956'
+bytes "$P"'.OPT\nP $1234\nPOP M\nP $1256\nJSR\nP $1256' 'a812a93478a812a95610a812a956'
+bytes "$P"'.OPT\nP l1\nP l1\n.ORG $FF\nl1: .DEF 7' "$(
+  printf 'a800a9ffa9ff'; printf '00%.0s' {1..249}; printf 07)"
+bytes "$P"'.OPT\nP l1\nP l1\nP l1\nl1:\n.RES 8 - l1' 'a800a908a908a908'
+
 # Included files
 printf 'N1 = 7\n' > "$dir/inc.asm"
 bytes '.INC "inc.asm"\n.DEF N1' '07'
@@ -93,6 +108,7 @@ fails '.MAC M1 a' '.MAC without .CAM'
 fails '.INC "none.asm"' 'cannot open file'
 fails '.INC "test.asm"' 'files are included too deeply'
 fails 'A = B\nB = A\n.DEF A' 'unknown name'
+fails '.RUN foo' 'the value of .RUN must be known here'
 fails '.ORG foo' 'the value of .ORG must be known here'
 
 echo "$checks checks, $failures failed"

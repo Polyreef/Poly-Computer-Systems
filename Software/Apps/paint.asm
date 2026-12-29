@@ -34,6 +34,7 @@ FILE_BYTES = COLUMNS * ROWS + 2
 NO_COLUMN  = $FF
 
 DOCUMENT_TYPE = TYPE_PICTURE
+DOCUMENT_TYPE_2 = DOCUMENT_TYPE
 
 OP_NOP   = $00 ; For the patches
 OP_NOT_X = $2D
@@ -1519,6 +1520,7 @@ write_data:
   RTS
 
 .INC "filemenu.asm"
+.INC "filedata.asm"
 
 ;------------------------------------ Texts -----------------------------------
 

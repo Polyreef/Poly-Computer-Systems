@@ -14,8 +14,10 @@
 ;   pick_memory   424 free bytes
 ;   name_temporary  A new file has this name until it is complete
 ;   DOCUMENT_TYPE   TYPE_...
+;   DOCUMENT_TYPE_2 It can open these files too, or the same type
 ;
-; It must set modified to 1 if the document is changed.
+; It must set modified to 1 if the document is changed, and include filedata.asm
+; too.
 
 ; Opens the window, with the file that was selected on the desktop
 start_files:
@@ -161,32 +163,17 @@ name_to_input:
   IFLT Z, NAME_BYTES, @next
   RTS
 
-show_message:
-  LOAD2 message
-  LDI X, 0
-  STORE message, X
-  INT ASK
-  RTS
-
 ; The message for the error X
 set_message:
-  TEXT message_error
-  IFEQ X, FILE_NOT_FOUND, @not_found
-  IFEQ X, FILE_FULL, @full
-  IFEQ X, FILE_BAD_NAME, @bad_name
-  IFEQ X, FILE_DENIED, @folder
-  GOTO @set
-@folder:
-  TEXT message_folder
-  GOTO @set
-@not_found:
   TEXT message_not_found
-  GOTO @set
-@full:
+  IFEQ X, FILE_NOT_FOUND, @set
   TEXT message_full
-  GOTO @set
-@bad_name:
+  IFEQ X, FILE_FULL, @set
   TEXT message_bad_name
+  IFEQ X, FILE_BAD_NAME, @set
+  TEXT message_folder
+  IFEQ X, FILE_DENIED, @set
+  TEXT message_error
 @set:
   STORE2 message
   RTS
@@ -272,6 +259,7 @@ write_file:
   IFEQ X, FILE_DENIED, set_message
   TEXT name_temporary
   INT FILE_DELETE
+document_type: ; Exporting changes this
   LDI X, DOCUMENT_TYPE
   TEXT name_temporary
   INT FILE_CREATE
@@ -314,10 +302,4 @@ message_bad_name:  .DEF "This name cannot be used.", 0
 
 no_name: .DEF 0
   .RES NAME_BYTES - 1
-
-name:      .RES NAME_BYTES
 name_from: .RES 2
-new_name:  .RES 2
-message:   .RES 2 ; Address, or 0
-modified:  .RES 1
-result:    .RES 1

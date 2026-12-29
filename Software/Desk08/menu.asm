@@ -261,8 +261,15 @@ menu_item_text:
 
 menu_hide:
   CALL pointer_hide
+  PUT keep_full, 0
   CALL menu_box
   CALL box_restore
+  LOAD X, keep_full
+  POINT @restored
+  JER O, X
+  CALL menu_box ; There was no place for all of it
+  CALL window_box_repair
+@restored:
   CALL menu_title_invert
   GOTO pointer_show
 

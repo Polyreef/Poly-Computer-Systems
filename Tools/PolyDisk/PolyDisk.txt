@@ -17,7 +17,8 @@ Usage:
     polydisk put disk.img FILE [PATH] [--type TYPE]
         Copies a file to the disk. PATH is a folder or a new name. If the file
         already exists there, it is replaced.
-        The types are data, program, text and picture. Without --type, .txt is
+        The types are data, program, text, picture, and document, sheet, slides
+        or cards for Office08. Without --type, .txt is
         text, .bin is a program and everything else is data.
 
     polydisk get disk.img PATH [FILE]

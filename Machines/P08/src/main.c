@@ -25,6 +25,7 @@
 #include "fs08.h"
 #include "gui.h"
 #include "p08.h"
+#include "print.h"
 
 #define ROM_FILE "auto.bin"
 
@@ -35,6 +36,7 @@ static const struct {
     {"dos08.img", "DOS08 disk"},
     {"desk08.img", "Desk08 disk"},
     {"desk08_apps.img", "Desk08 apps disk"},
+    {"office08.img", "Office08 disk"},
 };
 #define MAX_LATE_FRAMES 5
 #define LIGHT_TIME 6  // Frames, a disk command is often shorter than one
@@ -69,6 +71,9 @@ typedef struct App {
   const char *rom;
   const char *hard;
   const char *setup;
+  const char *print; // Folder for the printed documents
+
+  Print printed; // Pages of the document that is printed now
 
   char *system_disks[GUI_SYSTEM_DISK_COUNT]; // NULL if it is missing
   char *disk_paths[P08_DRIVE_COUNT];
@@ -104,6 +109,7 @@ static void print_usage(void) {
           "  --rom FILE   Use another AUTO ROM\n"
           "  --hard FILE  Use another hard drive, a new file is empty\n"
           "  --setup FILE Keep the setup memory in another file\n"
+          "  --print FOLDER Save the printed documents there\n"
           "  --mute       No sound\n"
           "  --config FILE Keep the settings of the emulator in another file\n"
           "The images are the disks in drive A and B. Everything is also in\n"
@@ -591,6 +597,66 @@ static void finish_dialog(App *app, Dialog *dialog) {
   SDL_free(dialog);
 }
 
+/* The name of a new file in the folder with this extension, false if the time
+   is not known */
+static bool new_file_name(char *path, size_t size, const char *folder,
+                          const char *name, const char *extension) {
+  SDL_Time now;
+  SDL_DateTime date;
+  if (!SDL_GetCurrentTime(&now) || !SDL_TimeToDateTime(now, &date, true)) {
+    return false;
+  }
+  SDL_snprintf(path, size, "%s%s %04d-%02d-%02d %02d-%02d-%02d.%s", folder,
+               name, date.year, date.month, date.day, date.hour, date.minute,
+               date.second, extension);
+  for (int i = 2; SDL_GetPathInfo(path, NULL) && i < 100; i++) {
+    SDL_snprintf(path, size, "%s%s %04d-%02d-%02d %02d-%02d-%02d (%d).%s",
+                 folder, name, date.year, date.month, date.day, date.hour,
+                 date.minute, date.second, i, extension);
+  }
+  return true;
+}
+
+/* The pages from the printer are one PDF */
+static void save_printed(App *app) {
+  if (app->printed.page_count == 0) {
+    return;
+  }
+  char folder[900];
+  const char *user = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS);
+  if (!user) {
+    user = SDL_GetUserFolder(SDL_FOLDER_HOME);
+  }
+  if (app->print) {
+    SDL_snprintf(folder, sizeof(folder), "%s/", app->print);
+  } else {
+    SDL_strlcpy(folder, user ? user : "", sizeof(folder));
+  }
+  char path[1024];
+  bool ok =
+      new_file_name(path, sizeof(path), folder, "Poly P08 print", "pdf") &&
+      Print_save(&app->printed, path);
+  char message[128];
+  SDL_snprintf(message, sizeof(message),
+               ok ? "Printed to %s: %s" : "Cannot save the printed pages",
+               app->print ? "a file" : "Documents", ok ? file_name(path) : "");
+  Gui_notify(&app->gui, message);
+  Print_clear(&app->printed);
+}
+
+static void take_pages(App *app) {
+  if (app->p08.page_printed) {
+    app->p08.page_printed = false;
+    if (!Print_add(&app->printed, app->p08.printed_page)) {
+      Gui_notify(&app->gui, "Not enough memory for the printed page");
+    }
+  }
+  if (app->p08.document_printed) {
+    app->p08.document_printed = false;
+    save_printed(app);
+  }
+}
+
 static void save_picture(App *app) {
   SDL_Time now;
   SDL_DateTime date;
@@ -842,6 +908,7 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
   const char *setup = NULL;
   const char *config = NULL;
   bool mute = false;
+  const char *print = NULL;
   const char *disks[P08_FLOPPY_COUNT] = {NULL};
   int disk_count = 0;
 
@@ -860,6 +927,8 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
       setup = argv[++i];
     } else if (SDL_strcmp(argv[i], "--config") == 0 && i + 1 < argc) {
       config = argv[++i];
+    } else if (SDL_strcmp(argv[i], "--print") == 0 && i + 1 < argc) {
+      print = argv[++i];
     } else if (SDL_strcmp(argv[i], "--mute") == 0) {
       mute = true;
     } else if (argv[i][0] != '-' && disk_count < P08_FLOPPY_COUNT) {
@@ -884,6 +953,7 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
   app->volume = GUI_VOLUME_MAX;
   app->hard = hard;
   app->setup = setup;
+  app->print = print;
   app->dialog_event = SDL_RegisterEvents(1);
 
   /* These files are next to the emulator */
@@ -979,6 +1049,10 @@ static void press_key(App *app, const SDL_KeyboardEvent *event, uint8_t mods) {
     }
   } else if (app->on && !app->paused) {
     uint8_t key = special_key(event->key);
+    if ((mods & P08_MOD_CONTROL) && !(mods & P08_MOD_ALT) &&
+        event->key >= SDLK_A && event->key <= SDLK_Z) {
+      key = event->key - SDLK_A + 1;
+    }
     if (key) {
       P08_press_key(&app->p08, key);
     }
@@ -1066,6 +1140,7 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
 
 static void run_frame(App *app) {
   P08_run_frame(&app->p08);
+  take_pages(app);
   if (app->audio) {
     play_sound(app);
   }
@@ -1135,6 +1210,7 @@ void SDL_AppQuit(void *appstate, SDL_AppResult result) {
   App *app = appstate;
   if (app) {
     save_changes(app);
+    save_printed(app); /* If the document was not complete */
     for (int i = 0; i < P08_DRIVE_COUNT; i++) {
       SDL_free(app->disk_paths[i]);
     }

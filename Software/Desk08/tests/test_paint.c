@@ -174,7 +174,7 @@ static void open_file(int position) {
   frames(200);
 }
 
-/* The icons on the desktop, from 1 */
+/* The icons on the desktop, from 1. Files is always the first. */
 static void open_program(int position) {
   for (int i = 1; i < position; i++) {
     press(P08_KEY_RIGHT);
@@ -423,7 +423,7 @@ static void drag(int tool, int x0, int y0, int x1, int y1) {
 
 static void start_paint(P08_Model model) {
   turn_on(model);
-  open_program(5);
+  open_program(6);
   settle();
   P08_set_mouse(&p08, 319, 199, 0);
   settle();

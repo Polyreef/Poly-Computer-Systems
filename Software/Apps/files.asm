@@ -796,7 +796,7 @@ draw_entry:
   IFNZ X, @back
   LOAD X, drawn_type
   IFLT X, 5, @known
-  LDI X, 0
+  LDI X, CHAR_OFFICE - CHAR_FILE
 @known:
   ADI X, CHAR_FILE
   GOTO @icon

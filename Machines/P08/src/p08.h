@@ -69,6 +69,14 @@
 
 #define P08_SETUP_SIZE 256
 
+// The printer, 1 bit for each dot, 1 = black
+#define P08_PAGE_WIDTH 768
+#define P08_PAGE_HEIGHT 1088
+#define P08_PAGE_ROW_SIZE (P08_PAGE_WIDTH / 8)
+#define P08_PAGE_SIZE (P08_PAGE_ROW_SIZE * P08_PAGE_HEIGHT)
+#define P08_ROW_CYCLES 1000     // 1 ms
+#define P08_EJECT_CYCLES 500000 // 0.5 s
+
 #define P08_SOUND_HZ A040_SAMPLE_HZ
 #define P08_SOUND_SIZE 1100 // More than the samples of a frame
 
@@ -151,6 +159,8 @@ typedef struct P08 {
   uint8_t key_count;
   uint8_t key_ctrl;
   uint8_t key_mods;
+  uint8_t pressed_mods[P08_KEY_BUFFER]; // For each key
+  uint8_t last_mods;
 
   uint16_t mouse_x;
   uint8_t mouse_y;
@@ -175,6 +185,19 @@ typedef struct P08 {
   int16_t sound[P08_SOUND_SIZE]; // Of the last frame, P08_SOUND_HZ
   int sound_count;
   uint64_t sound_next; // Cycle of the next sample
+
+  uint8_t page[P08_PAGE_SIZE]; // In the printer
+  uint8_t print_row[P08_PAGE_ROW_SIZE];
+  int print_position; // In print_row
+  int print_line;     // Next row of the page
+  uint8_t print_mode;
+  uint8_t print_command; // 0 if the printer is not busy
+  uint64_t print_end;    // In cycles
+
+  // The user of the emulator takes the pages, and clears these
+  uint8_t printed_page[P08_PAGE_SIZE];
+  bool page_printed;
+  bool document_printed; // It was the last page
 
   uint8_t setup[P08_SETUP_SIZE]; // Battery-backed
   bool setup_changed;            // Set when it is written

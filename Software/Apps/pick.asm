@@ -316,24 +316,27 @@ pick_read:
   STORE pick_skip, X
   CALL document_folder
   STORE pick_error, X
-  IFNZ X, @end
+  IFNZ X, pick_read_end
   INT FOLDER_FIRST
-@next:
-  IFEQ X, FILE_END, @end
+pick_next:
+  IFEQ X, FILE_END, pick_read_end
   STORE pick_error, X
-  IFNZ X, @end
+  IFNZ X, pick_read_end
   LOAD X, FILE_ENTRY + ENTRY_TYPE ; Only the folders and the right files
-  IFEQ X, TYPE_FOLDER, @use
-  IFEQ X, DOCUMENT_TYPE, @use
-@skip:
+pick_type: ; Write changes these two for a moment
+  IFEQ X, DOCUMENT_TYPE, pick_use
+pick_type_2:
+  IFEQ X, DOCUMENT_TYPE_2, pick_use
+  IFEQ X, TYPE_FOLDER, pick_use
+pick_not:
   INT FOLDER_NEXT
-  GOTO @next
-@use:
+  GOTO pick_next
+pick_use:
   LOAD X, pick_skip
   IFEQ X, 0, @visible
   SUI X, 1
   STORE pick_skip, X
-  GOTO @skip
+  GOTO pick_not
 @visible:
   LOAD X, pick_count
   IFEQ X, PICK_ROWS, @more
@@ -356,10 +359,10 @@ pick_read:
   LOAD X, pick_count
   ADI X, 1
   STORE pick_count, X
-  GOTO @skip
+  GOTO pick_not
 @more:
   PUT pick_more, 1
-@end:
+pick_read_end:
   RTS
 
 pick_draw:
@@ -435,6 +438,9 @@ pick_draw:
   LDI O, ENTRY_TYPE
   LDM X
   LDI O, 0
+  IFLT X, TYPE_DOCUMENT, @known
+  LDI X, CHAR_OFFICE - CHAR_FILE
+@known:
   ADI X, CHAR_FILE
   INT DRAW_CHAR
   LDI X, ' '

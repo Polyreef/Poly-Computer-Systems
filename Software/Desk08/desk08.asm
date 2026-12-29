@@ -100,6 +100,7 @@ CHAR_LEFT      = $16
 CHAR_RIGHT     = $17
 CHAR_FILE      = $19 ; Then 1 more for each type
 CHAR_BACK      = $1E
+CHAR_OFFICE    = $1F ; Files with a type after the pictures
 
 ;----------------------------------- Windows ----------------------------------
 

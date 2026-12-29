@@ -41,6 +41,10 @@ typedef enum FS08_Type {
   FS08_PROGRAM = 2,
   FS08_TEXT = 3,
   FS08_PICTURE = 4,
+  FS08_DOCUMENT = 5, // Office08: Write, Sheet, Slides and Cards
+  FS08_SHEET = 6,
+  FS08_SLIDES = 7,
+  FS08_CARDS = 8,
 } FS08_Type;
 
 // The same numbers as in file08.asm

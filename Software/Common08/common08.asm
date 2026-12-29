@@ -36,7 +36,8 @@ GPU_PAL4B  = $C109 ; Model 2 only
 KEY_DATA   = $C200
 KEY_STATUS = $C201
 KEY_CTRL   = $C202
-KEY_MODS   = $C203
+KEY_MODS   = $C203 ; Held down now, bit 0: Shift, 1: Control, 2: Alt
+KEY_LAST   = $C204 ; When the last key was pressed
 
 ; The sound chip, see A040.txt. The registers are for voice 0, add SND_VOICE for
 ; each of the next ones: SND_PLAY + SND_VOICE * 2 is voice 2.
@@ -80,6 +81,14 @@ MOUSE_Y       = $C602
 MOUSE_BUTTONS = $C603
 MOUSE_CTRL    = $C604
 MOUSE_STATUS  = $C605
+
+PRINT_STATUS  = $C700 ; Bit 7: busy
+PRINT_DATA    = $C701 ; Next byte of the row, the last one prints it
+PRINT_COMMAND = $C702 ; 1: print the row, 2: eject the page, 3: end
+PRINT_MODE    = $C703 ; 0: 768 dots in a row, 1: 384 bigger ones
+PRINT_FEED    = $C704 ; Leaves out this many of the 1088 rows
+PRINT_LINE_H  = $C705
+PRINT_LINE_L  = $C706
 
 IRQ_FRAME    = 1
 IRQ_KEYBOARD = 2
@@ -128,6 +137,10 @@ TYPE_FOLDER  = 1
 TYPE_PROGRAM = 2
 TYPE_TEXT    = 3
 TYPE_PICTURE = 4
+TYPE_DOCUMENT = 5 ; Office08
+TYPE_SHEET   = 6
+TYPE_SLIDES  = 7
+TYPE_CARDS   = 8
 
 ; The results of the file routines
 FILE_OK        = 0

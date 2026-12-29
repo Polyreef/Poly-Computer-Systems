@@ -25,6 +25,8 @@ Installing it:
     If Desk08 is already there, Setup can upgrade it, change its parts, or
     remove it. The documents always stay.
 
+    Office08 has its own disk and setup too, see Software/Office08.
+
     More apps come on their own disks, such as "Desk08 apps"
     (build/P08/desk08_apps.img). Insert it, open the drive on the desktop, then
     open Install. The new icons are on the desktop after that. INSTALL also
@@ -205,6 +207,7 @@ Source files:
     | font.asm       | Characters                                            |
     | start.asm      | Runs only once, menus use its memory after that       |
     | setup.asm      | Setup, a program for DOS: INSTALL on the disk         |
+    | installer.asm  | The common part of this and the setup of Office08     |
     | startup.asm    | Adds Desk08 to C:\Startup, for Setup and Settings     |
     | Software/Apps  | The desktop and the apps, and what they share:        |
     |  document.asm  | Selects the folder that is open in Files              |
@@ -412,5 +415,5 @@ Windows, controls and menus:
     An empty text ends the menu, another one ends the list. "-" is a line.
 
     On model 1 there are 1792 bytes for the picture under an open menu: 15
-    items can be 5 characters wide, 8 items can be 13. A bigger menu leaves a
-    mark on the screen.
+    items can be 5 characters wide, 8 items can be 13. If a menu is bigger,
+    the windows under it are drawn again when it is closed.

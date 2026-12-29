@@ -61,8 +61,8 @@ static void test_memory(P08_Model model) {
   CHECK(rd(0x0000), 0x11);
   CHECK(rd(0x0001), 0x22);
   CHECK(rd(0x1FFF), 0x00);
-  wr(0xC700, 0xFF); /* Free device */
-  CHECK(rd(0xC700), 0x00);
+  wr(0xC800, 0xFF); /* Free device */
+  CHECK(rd(0xC800), 0x00);
 
   /* High RAM */
   bool has_banks = model == P08_MODEL_2;
@@ -131,6 +131,17 @@ static void test_keyboard(void) {
 
   P08_set_mods(&p08, P08_MOD_SHIFT | P08_MOD_ALT);
   CHECK(rd(0xC203), 5);
+
+  /* C204: what was held down when the last key was pressed, not now */
+  P08_press_key(&p08, 'X');
+  P08_set_mods(&p08, P08_MOD_CONTROL);
+  P08_press_key(&p08, 'Y');
+  P08_set_mods(&p08, 0);
+  CHECK(rd(0xC200), 'X');
+  CHECK(rd(0xC204), 5);
+  CHECK(rd(0xC200), 'Y');
+  CHECK(rd(0xC204), 2);
+  CHECK(rd(0xC203), 0);
   wr(0xC202, 1);
   P08_press_key(&p08, 'A');
   CHECK(p08.cpu.irq_pending, 1 << 2);
@@ -471,6 +482,81 @@ static void test_sound(void) {
   CHECK(rd(0xC302), 0);
 }
 
+static void feed_printer(uint8_t command) {
+  wr(0xC702, command);
+  CHECK(rd(0xC700), 0x81);
+  while (rd(0xC700) & 0x80) {
+    P08_run_frame(&p08);
+  }
+}
+
+static int black_dots(void) {
+  int count = 0;
+  for (int i = 0; i < P08_PAGE_SIZE; i++) {
+    for (int bit = 0; bit < 8; bit++) {
+      count += p08.printed_page[i] >> bit & 1;
+    }
+  }
+  return count;
+}
+
+static void test_printer(void) {
+  P08_init(&p08, P08_MODEL_1);
+  CHECK(rd(0xC700), 0x01);
+  feed_printer(3); /* Nothing to eject */
+  CHECK(p08.page_printed, false);
+  CHECK(p08.document_printed, true);
+  p08.document_printed = false;
+
+  /* A full row prints itself, a short one needs a command */
+  for (int i = 0; i < 96; i++) {
+    wr(0xC701, i);
+  }
+  CHECK(rd(0xC700), 0x81);
+  wr(0xC701, 0xFF); /* It is busy, this is lost */
+  P08_run_frame(&p08);
+  CHECK(rd(0xC700), 0x01);
+  wr(0xC701, 0x80);
+  feed_printer(1);
+  CHECK(rd(0xC706), 2);
+  wr(0xC704, 200);
+  wr(0xC704, 100);
+  CHECK(rd(0xC705) << 8 | rd(0xC706), 302);
+  wr(0xC703, 1);
+  wr(0xC701, 0xA5);
+  feed_printer(1);
+  CHECK(rd(0xC705) << 8 | rd(0xC706), 304);
+  feed_printer(2);
+  CHECK(p08.page_printed, true);
+  CHECK(p08.document_printed, false);
+  CHECK(p08.printed_page[95], 95);
+  CHECK(p08.printed_page[96], 0x80);
+  CHECK(p08.printed_page[97], 0);
+  for (int row = 302; row < 304; row++) {
+    CHECK(p08.printed_page[row * 96], 0xCC);
+    CHECK(p08.printed_page[row * 96 + 1], 0x33);
+  }
+  CHECK(rd(0xC706), 0);
+
+  /* The next page is empty, rows after its end are lost */
+  p08.page_printed = false;
+  for (int i = 0; i < 5; i++) {
+    wr(0xC704, 217);
+  }
+  wr(0xC701, 0xFF);
+  feed_printer(1);
+  CHECK(rd(0xC705) << 8 | rd(0xC706), 1087);
+  wr(0xC701, 0xFF);
+  feed_printer(1);
+  CHECK(rd(0xC705) << 8 | rd(0xC706), 1088);
+  wr(0xC701, 0xFF);
+  feed_printer(1);
+  feed_printer(3);
+  CHECK(p08.page_printed, true);
+  CHECK(p08.document_printed, true);
+  CHECK(black_dots(), 16 * 3);
+}
+
 int main(void) {
   test_memory(P08_MODEL_1);
   test_memory(P08_MODEL_2);
@@ -481,6 +567,7 @@ int main(void) {
   test_hard_drive();
   test_mouse();
   test_sound();
+  test_printer();
   test_timing();
   test_interrupts();
 

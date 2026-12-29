@@ -30,6 +30,8 @@ Description:
 
     - Input:   Keyboard, mouse with 2 buttons
 
+    - Output:  R080 printer
+
 Models:
 
     +-------+------+----------+----------------+-----------+
@@ -101,7 +103,9 @@ Devices:
     +--------+----------------+-----+
     | 0xC600 | Mouse          |   6 |
     +--------+----------------+-----+
-    | 0xC700 | Free           |     |
+    | 0xC700 | Printer        |     |
+    +--------+----------------+-----+
+    | 0xC800 | Free           |     |
     +--------+----------------+-----+
 
     IRQ 7 and the NMI are not used.
@@ -151,6 +155,9 @@ Devices:
         |      |        |     |                 Bit 1: Control        |
         |      |        |     |                 Bit 2: Alt            |
         +------+--------+-----+---------------------------------------+
+        | 0x04 | LAST   | R   | MODS when the last key from DATA was  |
+        |      |        |     | pressed                               |
+        +------+--------+-----+---------------------------------------+
 
         New keys are lost while the buffer is full.
 
@@ -160,6 +167,8 @@ Devices:
               0x0A: Enter        0x82: Left     0x86: Page up
               0x1B: Escape       0x83: Right    0x87: Page down
               0x7F: Delete       0x91 - 0x9A: F1 - F10
+              0x01 - 0x1A: Control with a letter. H, I and J are the same
+              as Backspace, Tab and Enter.
 
     Disk:
 
@@ -239,6 +248,38 @@ Devices:
 
         Read X_H first: it also stores X_L and Y, so they belong together
         even if the mouse moves between the reads.
+
+    Printer (R080):
+
+        A page has 1088 rows of 768 dots. It is printed row by row, 1 bit for
+        each dot: 1 = black, the highest bit is on the left.
+
+        +------+---------+-----+--------------------------------------+
+        | REG. | NAME    | R/W | DESCRIPTION                          |
+        +------+---------+-----+--------------------------------------+
+        | 0x00 | STATUS  | R   | Bit 0: Ready, it is always 1         |
+        |      |         |     | Bit 7: Busy                          |
+        +------+---------+-----+--------------------------------------+
+        | 0x01 | DATA    | W   | Next byte of the row, the last one   |
+        |      |         |     | also prints it                       |
+        +------+---------+-----+--------------------------------------+
+        | 0x02 | COMMAND | W   | 1: Print the row, the rest is empty  |
+        |      |         |     | 2: Eject the page                    |
+        |      |         |     | 3: End of the document, also ejects  |
+        |      |         |     |    a page that is not empty          |
+        +------+---------+-----+--------------------------------------+
+        | 0x03 | MODE    | R/W | Bit 0: Double dots, a row is 48      |
+        |      |         |     | bytes instead of 96, and 2 rows high |
+        +------+---------+-----+--------------------------------------+
+        | 0x04 | FEED    | W   | Leaves out this many rows            |
+        +------+---------+-----+--------------------------------------+
+        | 0x05 | LINE_H  | R   | Next row of the page, high byte      |
+        +------+---------+-----+--------------------------------------+
+        | 0x06 | LINE_L  | R   | Next row of the page, low byte       |
+        +------+---------+-----+--------------------------------------+
+
+        A row takes 1 ms, ejecting a page 500 ms. While it is busy, writing
+        does nothing. Rows under the end of the page are lost.
 
 Starting:
 

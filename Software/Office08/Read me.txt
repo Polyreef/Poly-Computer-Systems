@@ -1,0 +1,9 @@
+Office08 for the Poly P08
+
+Write, Sheet, Slides and Cards for Desk08. Desk08 has to be on the hard drive.
+Insert the disk of Office08, and write:
+
+A:
+INSTALL
+
+Then the apps are on the desktop of Desk08.

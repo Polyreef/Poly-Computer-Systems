@@ -501,6 +501,7 @@ keep_last_page:
   PUT keep_t, 0
   RTS
 @full: ; The box is too big: this part is not kept, and not restored later
+  PUT keep_full, 1
   POP X
   POP X
   RTS

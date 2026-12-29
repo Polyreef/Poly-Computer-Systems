@@ -186,7 +186,7 @@ static void open_file(int position) {
   frames(200);
 }
 
-/* The icons on the desktop, from 1 */
+/* The icons on the desktop, from 1. Files is always the first. */
 static void open_program(int position) {
   for (int i = 1; i < position; i++) {
     press(P08_KEY_RIGHT);
@@ -342,7 +342,7 @@ static void remove_character(bool before) {
 
 static void test_typing(P08_Model model, int steps) {
   turn_on(model);
-  open_program(1);
+  open_program(2);
   CHECK(windows() == 1 && word(at.length) == 0);
   text_length = text_cursor = 0;
   static const char words[] = "aaeeiioouu bcdfgh lmnr stwy  ,.\n";
@@ -395,7 +395,7 @@ static void test_typing(P08_Model model, int steps) {
 
 static void test_moving(P08_Model model) {
   turn_on(model);
-  open_program(1);
+  open_program(2);
   text_length = text_cursor = 0;
   for (int i = 0; i < 45; i++) { /* Lines of 0 - 8 characters */
     for (int j = 0; j < i % 9; j++) {
@@ -475,7 +475,7 @@ static void quit_editor(void) { menu(0, 4); }
 /* A pointer that does not move has no effect on a menu opened with F10 */
 static void test_resting_pointer(P08_Model model) {
   turn_on(model);
-  open_program(1);
+  open_program(2);
   settle();
   for (int row = 14; row < 80; row += 10) {
     P08_set_mouse(&p08, 20, row, 0);
@@ -664,7 +664,7 @@ static void test_sound(P08_Model model) {
   turn_on(model);
   listen(60);
   CHECK(voices_started == 0); /* The desktop is quiet */
-  open_program(1);
+  open_program(2);
   settle();
 
   /* A question to type into has no sound, a warning has */
@@ -708,7 +708,7 @@ static bool right_snake(void) {
 
 static void test_snake(P08_Model model) {
   turn_on(model);
-  open_program(3);
+  open_program(4);
   CHECK(windows() == 1 && *ram(at.playing) == 0);
   P08_press_key(&p08, P08_KEY_ENTER);
   frames(30);
@@ -818,7 +818,7 @@ static void test_snake(P08_Model model) {
 
 static void test_settings(P08_Model model) {
   turn_on(model);
-  open_program(2);
+  open_program(3);
   settle();
   uint8_t *vram_byte = vram() + (model == P08_MODEL_2 ? 80 : 40) * 190;
   uint8_t before = *vram_byte;
@@ -838,7 +838,7 @@ static void test_settings(P08_Model model) {
 
   /* Saved, also after it was turned off */
   turn_on(model);
-  open_program(2);
+  open_program(3);
   settle();
   press(P08_KEY_ENTER);
   press(P08_KEY_TAB);
@@ -860,7 +860,7 @@ static void test_settings(P08_Model model) {
 
   /* Without sound, it is kept too */
   turn_on(model);
-  open_program(2);
+  open_program(3);
   settle();
   press(P08_KEY_TAB);
   press(P08_KEY_TAB);
@@ -879,7 +879,7 @@ static void test_settings(P08_Model model) {
   settle();
   CHECK(A040_read_reg(&p08.a040, A040_VOLUME) == 15 && p08.setup[16] == 0);
   turn_on(model);
-  open_program(2);
+  open_program(3);
   settle();
   press(P08_KEY_TAB);
   press(P08_KEY_TAB);

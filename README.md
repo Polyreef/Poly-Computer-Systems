@@ -49,7 +49,7 @@ So far, it runs a BIOS with a setup screen, a DOS, and a graphical system with w
 | P08 | The original specification is Polyreef's. Claude extended it and wrote the emulator. |
 | PolyASM | Claude, with the syntax of Polyreef's older assembler plans. |
 | FS08, PolyDisk | Claude |
-| AUTO, Common08, DOS08, Desk08, apps, examples | The idea and the names are Polyreef's, the code is Claude's. |
+| AUTO, Common08, DOS08, Desk08, Office08, apps, examples | The idea and the names are Polyreef's, the code is Claude's. |
 
 ## State
 
@@ -64,6 +64,8 @@ So far, it runs a BIOS with a setup screen, a DOS, and a graphical system with w
 | AUTO (the BIOS) and the Common08 library | |
 | DOS08: command line, batch files, a text editor, a setup program, and installation of programs from floppy disks | |
 | Desk08: desktop, file manager, notepad, paint, calculator, settings, Snake, and its own setup program | |
+| Office08: word processor, spreadsheet with charts, presentations, database, and its own setup program | |
+| R080 printer, the emulator saves the pages as PDF | |
 
 DOS08 is the operating system. It has the usual commands, and everything else is installed from it, from its own floppy disk. A program gets the whole main memory, and if it needs more than the computer has, then too bad: "Not enough memory".
 
@@ -79,6 +81,10 @@ Desk08 is the graphical system. It is installed from DOS, and it can start the p
 
 ![Setup of Desk08](Images/desk_setup.png)
 
+[Office08](Software/Office08/Office08.txt) is an office suite for Desk08, from its own floppy disk. Write is for letters, Sheet is for tables with formulas and charts, Slides is for presentations, and Cards is for lists. They work on both models, and they can print.
+
+![Write, Sheet, Slides and Cards](Images/office.png)
+
 This was a personal project, and now AI is finishing it, so successors such as a C160 processor or a Poly P16 are unlikely.
 
 ## Folders
@@ -87,7 +93,7 @@ This was a personal project, and now AI is finishing it, so successors such as a
 | ------ | ------- |
 | [Components](Components) | Chips: [C080](Components/CPU/C080/C080.txt), [G020](Components/GPU/G020/G020.txt), [G160](Components/GPU/G160/G160.txt), [A040](Components/APU/A040/A040.txt) |
 | [Machines](Machines) | Computers built from the chips: [P08](Machines/P08/README.md) |
-| [Software](Software) | Programs for the P08: [AUTO](Software/AUTO/AUTO.txt), [Common08](Software/Common08/Common08.txt), [FS08](Software/Common08/FS08.txt), [DOS08](Software/DOS08/DOS08.txt), [Desk08](Software/Desk08/Desk08.txt), [apps](Software/Apps), [examples](Software/Examples) |
+| [Software](Software) | Programs for the P08: [AUTO](Software/AUTO/AUTO.txt), [Common08](Software/Common08/Common08.txt), [FS08](Software/Common08/FS08.txt), [DOS08](Software/DOS08/DOS08.txt), [Desk08](Software/Desk08/Desk08.txt), [Office08](Software/Office08/Office08.txt), [apps](Software/Apps), [examples](Software/Examples) |
 | [Tools](Tools) | Programs for development: [PolyASM](Tools/PolyASM/PolyASM.txt), [PolyDisk](Tools/PolyDisk/PolyDisk.txt) |
 
 ## Building
@@ -101,7 +107,7 @@ build/P08/polyp08
 
 The first time, this starts the computer with the disk of DOS08 in drive A. Setup starts by itself, and puts DOS08 on the hard drive. At the end, eject the disk in the menu of drive A.
 
-For Desk08, select "Desk08 disk" in the same menu, then write `A:` and `INSTALL`.
+For Desk08, select "Desk08 disk" in the same menu, then write `A:` and `INSTALL`. Office08 is installed the same way after that, from "Office08 disk".
 
 Disks, models and the rest are in the toolbar of the window. See the [P08](Machines/P08/README.md) for more.
 

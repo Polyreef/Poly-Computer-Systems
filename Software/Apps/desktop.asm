@@ -576,6 +576,75 @@ draw_label:
 
 ;------------------------------------ Apps ------------------------------------
 
+; Files is always the first one, a newer version can be anywhere in the folder
+files_first:
+  LDI X, 0
+@next:
+  STORE item, X
+  LOAD Y, app_count
+  POINT @compare
+  JLR X, Y
+  RTS
+@compare:
+  CALL name_address
+  STORE2 text_from
+  LDI Z, 0
+@letter:
+  CALL @load
+  POINT name_files
+  LDR O, Z
+  LDM Y
+  LDI O, 0
+  EOR Y, X
+  IFNZ Y, @other
+  ADI Z, 1
+  IFNZ X, @letter
+@move: ; It changes places with the one before it until it is the first
+  LOAD X, item
+  IFEQ X, 0, @end
+  CALL name_address
+  STORE2 text_from
+  LOAD X, item
+  SUI X, 1
+  STORE item, X
+  CALL name_address
+  STORE2 name_before
+  LDI Z, 0
+@exchange:
+  CALL @load
+  PSH X
+  LOAD X, name_before
+  LOAD N, name_before + 1
+  LDR M, X
+  LDR O, Z
+  LDM Y
+  POP X
+  STM X
+  LDI O, 0
+  LOAD X, text_from
+  LOAD N, text_from + 1
+  LDR M, X
+  LDR O, Z
+  STM Y
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, ENTRY_BYTES, @exchange
+  GOTO @move
+@end:
+  RTS
+@other:
+  LOAD X, item
+  ADI X, 1
+  GOTO @next
+@load: ; X = byte Z of the name
+  LOAD X, text_from
+  LOAD N, text_from + 1
+  LDR M, X
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  RTS
+
 ; Reads the names and the headers of the apps
 load_apps:
   PUT app_count, 0
@@ -614,6 +683,7 @@ load_apps:
   GOTO @skip
 
 @headers:
+  CALL files_first
   LDI X, 0
 @app:
   STORE item, X
@@ -765,6 +835,7 @@ drawn:        .RES 1
 label:        .RES LABEL_MAX + 1
 label_length: .RES 1
 text_from:    .RES 2
+name_before:  .RES 2
 clicked:      .RES 1
 click_col:    .RES 1
 click_row:    .RES 1

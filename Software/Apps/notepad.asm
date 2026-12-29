@@ -8,6 +8,7 @@ buffer   = $7600 ; Until APP_END
 TEXT_MAX = APP_END - buffer
 
 DOCUMENT_TYPE = TYPE_TEXT
+DOCUMENT_TYPE_2 = DOCUMENT_TYPE
 
 COLUMNS    = 37
 ROWS       = 18
@@ -496,6 +497,7 @@ small:
   RTS
 
 .INC "filemenu.asm"
+.INC "filedata.asm"
 
 ;------------------------------------ Texts -----------------------------------
 

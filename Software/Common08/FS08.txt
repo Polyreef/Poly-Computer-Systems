@@ -90,6 +90,8 @@ Types:
 
     0: Data    1: Folder    2: Program    3: Text    4: Picture
 
+    5: Document    6: Sheet    7: Slides    8: Cards (Office08.txt)
+
     The others are reserved.
 
     The content of a picture is the number of columns (8 pixels each) and rows,

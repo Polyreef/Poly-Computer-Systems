@@ -16,7 +16,7 @@ BAR_WIDTH  = 50 ; A column is 2 %
 BAR_ROW    = 12
 FILE_ROW   = 9
 OPTION_COL = 6
-MAX_OPTIONS = 4
+MAX_OPTIONS = 5
 
 ;----------------------------------- Screen -----------------------------------
 

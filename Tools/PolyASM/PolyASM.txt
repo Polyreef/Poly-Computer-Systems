@@ -60,7 +60,16 @@ Directives:
     .DEF value, ...     Bytes, a value can also be a "string"
     .RES count          Reserve bytes, they do not make the output longer
                         if nothing follows them
+    .RUN address        The labels after this are as if the program continued
+                        at the address, but the bytes stay where they are,
+                        until the next .ORG. It is for a part that is copied
+                        somewhere before it runs.
     .INC "file"         Include a file, relative to the current one
+    .OPT                From here, "LDI M, value" is left out of the macros if
+                        M already contains that value. It is known until the
+                        next label, call, jump or directive. The program gets
+                        shorter and faster, but it must not change these
+                        instructions while it is running.
 
 Macros:
 

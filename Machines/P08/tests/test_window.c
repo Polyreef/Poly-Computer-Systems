@@ -190,12 +190,12 @@ static void start(int count, char *more[]) {
   SDL_strlcpy(config, in_folder("test.cfg"), sizeof(config));
   SDL_strlcpy(hard, in_folder("hard.img"), sizeof(hard));
   SDL_strlcpy(setup, in_folder("setup.bin"), sizeof(setup));
-  char *args[16] = {"polyp08", "--config", config, "--hard",
-                    hard,      "--setup",  setup,  "--mute"};
+  char *args[16] = {"polyp08", "--config", config,   "--hard",  hard,
+                    "--setup", setup,      "--mute", "--print", test_folder};
   for (int i = 0; i < count; i++) {
-    args[8 + i] = more[i];
+    args[10 + i] = more[i];
   }
-  CHECK(SDL_AppInit((void **)&app, 8 + count, args) == SDL_APP_CONTINUE);
+  CHECK(SDL_AppInit((void **)&app, 10 + count, args) == SDL_APP_CONTINUE);
   frames(2);
 }
 
@@ -417,6 +417,50 @@ static void test_big(void) {
   frames(2);
 }
 
+/* The pages of a document are one PDF */
+/* Control and a letter is a code from 1 to 26, like in a terminal. The computer
+   does not run between the events, so it cannot read them. */
+static void test_control_keys(void) {
+  SDL_Event event = {.type = SDL_EVENT_KEY_DOWN};
+  while (P08_read(&app->p08, 0xC200)) {
+  }
+  event.key.key = SDLK_C;
+  event.key.mod = SDL_KMOD_LCTRL;
+  SDL_AppEvent(app, &event);
+  event.key.key = SDLK_Z;
+  event.key.mod = SDL_KMOD_RCTRL;
+  SDL_AppEvent(app, &event);
+  event.type = SDL_EVENT_KEY_UP;
+  event.key.mod = 0;
+  SDL_AppEvent(app, &event);
+  CHECK(P08_read(&app->p08, 0xC200) == 3);
+  CHECK(P08_read(&app->p08, 0xC204) == P08_MOD_CONTROL);
+  CHECK(P08_read(&app->p08, 0xC200) == 26);
+  CHECK(P08_read(&app->p08, 0xC200) == 0);
+  CHECK(P08_read(&app->p08, 0xC203) == 0);
+}
+
+static void test_printing(void) {
+  int count = 0;
+  for (int page = 0; page < 3; page++) {
+    P08_write(&app->p08, 0xC701, 0xAA);
+    P08_write(&app->p08, 0xC702, 1);
+    frames(2);
+    P08_write(&app->p08, 0xC702, page < 2 ? 2 : 3);
+    frames(40);
+  }
+  CHECK(app->printed.page_count == 0);
+  CHECK(SDL_strstr(app->gui.notice, "Printed to a file") != NULL);
+  char **files = SDL_GlobDirectory(test_folder, "*.pdf", 0, &count);
+  CHECK(count == 1);
+  size_t size = 0;
+  char *pdf = count ? SDL_LoadFile(in_folder(files[0]), &size) : NULL;
+  CHECK(pdf && SDL_strncmp(pdf, "%PDF-1.4", 8) == 0 && size < 8000);
+  CHECK(pdf && SDL_strstr(pdf, "/Count 3") != NULL);
+  SDL_free(pdf);
+  SDL_free(files);
+}
+
 static void test_model(void) {
   CHECK(choose_item(GUI_BUTTON_DRIVE_A, "Disk 6.img"));
   /* A change on the disk is saved before the other computer is started */
@@ -500,6 +544,8 @@ int main(int argc, char *argv[]) {
   test_mouse();
   test_disks();
   test_big();
+  test_control_keys();
+  test_printing();
   test_model();
   test_sizes();
   test_config();

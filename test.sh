@@ -97,13 +97,16 @@ for model in 1 2; do
     run test_system_${model}_$part "Software/Desk08/tests/test_system.c $DISK $MACHINE" "build/P08 $model $part"
     run test_dos08_${model}_$part "Software/DOS08/tests/test_dos08.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build/P08 $model $part"
   done
+  for part in 1 2 3 4 5 6; do
+    run test_office_${model}_$part "Software/Office08/tests/test_office.c $DISK $MACHINE" "build/P08 $model $part"
+  done
   for part in 1 2; do
     run test_edit_${model}_$part "Software/DOS08/tests/test_edit.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build/P08 $model $part"
   done
 done
 if pkg-config --exists sdl3; then
   # It needs the files next to the emulator, and an empty folder
-  start test_window bash -c "$CC $FLAGS $P08/tests/test_window.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE $(pkg-config --cflags --libs sdl3) -o build/P08/test_window && mkdir '$RESULTS/window' && build/P08/test_window '$RESULTS/window/' 2> /dev/null"
+  start test_window bash -c "$CC $FLAGS $P08/tests/test_window.c $P08/src/print.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE $(pkg-config --cflags --libs sdl3) -o build/P08/test_window && mkdir '$RESULTS/window' && build/P08/test_window '$RESULTS/window/' 2> /dev/null"
 else
   echo "SDL3 is missing, test_window is skipped"
 fi

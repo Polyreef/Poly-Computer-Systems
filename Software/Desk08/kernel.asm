@@ -46,7 +46,8 @@ desktop:
   INT FILE_OPEN
   IFNZ X, program_error
 
-; Loads the open file and starts it
+; Loads the open file and starts it. Only the first 19.5K if it is longer: an app
+; can load the rest itself, file_data shows where it is.
 program_load:
   PUT IO_ADDR_H, APP_START >> 8
   PUT IO_ADDR_L, 0
@@ -77,16 +78,9 @@ program_error:
 ; returns if that is not possible, X = FILE_...
 run:
   INT FILE_OPEN
-  IFNZ X, @end
-  LOAD X, FILE_SIZE
-  IFNZ X, @denied
-  LOAD X, FILE_SIZE + 1
-  IFLT X, (APP_END - APP_START) >> 8, @fits
-@denied:
-  LDI X, FILE_DENIED
-@end:
+  IFEQ X, 0, @found
   RTS
-@fits:
+@found:
   LDI T, STACK & $FF
   CALL program_clear
   GOTO program_load
@@ -177,6 +171,7 @@ part_left: .RES 1
 kept_bank:  .RES 1
 keep_s:     .RES 1
 keep_t:     .RES 1
+keep_full:  .RES 1 ; 1 if there was no place for something
 keep_entry: .RES 2
 
 char_s:     .RES 1

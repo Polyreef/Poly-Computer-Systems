@@ -30,6 +30,7 @@ typedef enum Device {
   DEVICE_DISK = 0xC4,
   DEVICE_SETUP = 0xC5,
   DEVICE_MOUSE = 0xC6,
+  DEVICE_PRINTER = 0xC7,
 } Device;
 
 typedef enum SystemRegister {
@@ -46,6 +47,7 @@ typedef enum KeyboardRegister {
   KEYBOARD_STATUS = 0x01,
   KEYBOARD_CTRL = 0x02,
   KEYBOARD_MODS = 0x03,
+  KEYBOARD_LAST = 0x04,
 } KeyboardRegister;
 
 typedef enum DiskRegister {
@@ -80,6 +82,29 @@ typedef enum MouseRegister {
   MOUSE_CTRL = 0x04,
   MOUSE_STATUS = 0x05,
 } MouseRegister;
+
+typedef enum PrinterRegister {
+  PRINTER_STATUS = 0x00,
+  PRINTER_DATA = 0x01,
+  PRINTER_COMMAND = 0x02,
+  PRINTER_MODE = 0x03,
+  PRINTER_FEED = 0x04,
+  PRINTER_LINE_H = 0x05,
+  PRINTER_LINE_L = 0x06,
+} PrinterRegister;
+
+typedef enum PrinterCommand {
+  PRINTER_ROW = 1,
+  PRINTER_EJECT = 2,
+  PRINTER_END = 3,
+} PrinterCommand;
+
+typedef enum PrinterStatus {
+  PRINTER_READY = 0x01,
+  PRINTER_BUSY = 0x80,
+} PrinterStatus;
+
+#define PRINTER_DOUBLE 0x01 /* Mode */
 
 /* The pressed buttons are bits 1 and 2 */
 #define MOUSE_CHANGED 0x01
@@ -138,8 +163,10 @@ static uint8_t read_keyboard(P08 *p08, uint8_t reg) {
       return 0;
     }
     uint8_t key = p08->keys[0];
+    p08->last_mods = p08->pressed_mods[0];
     p08->key_count--;
     memmove(p08->keys, p08->keys + 1, p08->key_count);
+    memmove(p08->pressed_mods, p08->pressed_mods + 1, p08->key_count);
     return key;
   }
   case KEYBOARD_STATUS:
@@ -148,6 +175,8 @@ static uint8_t read_keyboard(P08 *p08, uint8_t reg) {
     return p08->key_ctrl;
   case KEYBOARD_MODS:
     return p08->key_mods;
+  case KEYBOARD_LAST:
+    return p08->last_mods;
   default:
     return 0;
   }
@@ -270,6 +299,87 @@ static uint8_t read_mouse(P08 *p08, uint8_t reg) {
   }
 }
 
+static uint8_t read_printer(const P08 *p08, uint8_t reg) {
+  switch (reg) {
+  case PRINTER_STATUS:
+    return PRINTER_READY | (p08->print_command ? PRINTER_BUSY : 0);
+  case PRINTER_MODE:
+    return p08->print_mode;
+  case PRINTER_LINE_H:
+    return p08->print_line >> 8;
+  case PRINTER_LINE_L:
+    return p08->print_line & 0xFF;
+  default:
+    return 0;
+  }
+}
+
+static void start_printer(P08 *p08, uint8_t command) {
+  p08->print_command = command;
+  p08->print_end = p08->cycles + (command == PRINTER_ROW ? P08_ROW_CYCLES
+                                                         : P08_EJECT_CYCLES);
+}
+
+/* Puts the row on the page once, or twice with double dots. Rows under the end
+   of the page are lost. */
+static void print_row(P08 *p08) {
+  uint8_t row[P08_PAGE_ROW_SIZE];
+  bool doubled = p08->print_mode & PRINTER_DOUBLE;
+  for (int i = 0; i < P08_PAGE_ROW_SIZE; i++) {
+    row[i] = p08->print_row[doubled ? i / 2 : i];
+    if (doubled) {
+      uint8_t half = i % 2 ? row[i] & 0x0F : row[i] >> 4;
+      row[i] = 0;
+      for (int bit = 0; bit < 4; bit++) {
+        row[i] |= half >> bit & 1 ? 3 << bit * 2 : 0;
+      }
+    }
+  }
+  for (int i = 0; i < (doubled ? 2 : 1); i++) {
+    if (p08->print_line < P08_PAGE_HEIGHT) {
+      memcpy(p08->page + p08->print_line * P08_PAGE_ROW_SIZE, row,
+             sizeof(row));
+      p08->print_line++;
+    }
+  }
+  memset(p08->print_row, 0, sizeof(p08->print_row));
+  p08->print_position = 0;
+}
+
+static void write_printer(P08 *p08, uint8_t reg, uint8_t val) {
+  if (p08->print_command) {
+    return;
+  }
+
+  switch (reg) {
+  case PRINTER_DATA:
+    p08->print_row[p08->print_position++] = val;
+    if (p08->print_position ==
+        P08_PAGE_ROW_SIZE / (p08->print_mode & PRINTER_DOUBLE ? 2 : 1)) {
+      start_printer(p08, PRINTER_ROW);
+    }
+    break;
+  case PRINTER_COMMAND:
+    if (val >= PRINTER_ROW && val <= PRINTER_END) {
+      start_printer(p08, val);
+    }
+    break;
+  case PRINTER_MODE:
+    p08->print_mode = val;
+    memset(p08->print_row, 0, sizeof(p08->print_row));
+    p08->print_position = 0;
+    break;
+  case PRINTER_FEED:
+    p08->print_line += val;
+    if (p08->print_line > P08_PAGE_HEIGHT) {
+      p08->print_line = P08_PAGE_HEIGHT;
+    }
+    break;
+  default:
+    break;
+  }
+}
+
 static uint8_t read_device(P08 *p08, uint16_t addr) {
   uint8_t reg = addr & 0xFF;
 
@@ -289,6 +399,8 @@ static uint8_t read_device(P08 *p08, uint16_t addr) {
     return p08->setup[reg];
   case DEVICE_MOUSE:
     return read_mouse(p08, reg);
+  case DEVICE_PRINTER:
+    return read_printer(p08, reg);
   default:
     return 0;
   }
@@ -327,6 +439,9 @@ static void write_device(P08 *p08, uint16_t addr, uint8_t val) {
     if (reg == MOUSE_CTRL) {
       p08->mouse_ctrl = val;
     }
+    break;
+  case DEVICE_PRINTER:
+    write_printer(p08, reg, val);
     break;
   default:
     break;
@@ -416,6 +531,7 @@ void P08_reset(P08 *p08) {
   p08->timer_status = 0;
 
   p08->key_count = 0;
+  p08->last_mods = 0;
   p08->key_ctrl = 0;
 
   p08->mouse_low = 0;
@@ -429,6 +545,12 @@ void P08_reset(P08 *p08) {
   p08->disk_error = false;
   p08->disk_ctrl = 0;
   p08->disk_position = 0;
+
+  /* What is already on the page stays there */
+  memset(p08->print_row, 0, sizeof(p08->print_row));
+  p08->print_position = 0;
+  p08->print_mode = 0;
+  p08->print_command = 0;
 }
 
 void P08_power_cycle(P08 *p08) {
@@ -474,7 +596,9 @@ void P08_press_key(P08 *p08, uint8_t key) {
   if (p08->key_count == P08_KEY_BUFFER) {
     return;
   }
-  p08->keys[p08->key_count++] = key;
+  p08->keys[p08->key_count] = key;
+  p08->pressed_mods[p08->key_count] = p08->key_mods;
+  p08->key_count++;
 
   if (p08->key_ctrl & 0x01) {
     C080_trigger_irq(&p08->cpu, P08_IRQ_KEYBOARD);
@@ -547,6 +671,25 @@ static void update_disk(P08 *p08) {
   }
 }
 
+static void update_printer(P08 *p08) {
+  if (!p08->print_command || p08->cycles < p08->print_end) {
+    return;
+  }
+  if (p08->print_command == PRINTER_ROW) {
+    print_row(p08);
+  } else {
+    /* The end of a document only ejects a page that is not empty */
+    if (p08->print_command == PRINTER_EJECT || p08->print_line > 0) {
+      memcpy(p08->printed_page, p08->page, sizeof(p08->page));
+      p08->page_printed = true;
+    }
+    p08->document_printed |= p08->print_command == PRINTER_END;
+    memset(p08->page, 0, sizeof(p08->page));
+    p08->print_line = 0;
+  }
+  p08->print_command = 0;
+}
+
 static void update_sound(P08 *p08) {
   while (p08->cycles >= p08->sound_next) {
     int16_t sample;
@@ -569,6 +712,7 @@ void P08_run_frame(P08 *p08) {
     C080_step(&p08->cpu);
     update_timer(p08);
     update_disk(p08);
+    update_printer(p08);
     update_sound(p08);
   }
 

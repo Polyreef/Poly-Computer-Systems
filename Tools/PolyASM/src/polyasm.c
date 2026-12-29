@@ -25,6 +25,7 @@
 #define MAX_DEPTH 32
 #define MAX_ARGS 16
 #define MAX_ERRORS 20
+#define MAX_RUNS 1000
 
 /*---------------------------------- Tables ----------------------------------*/
 
@@ -65,7 +66,9 @@ typedef struct Line {
   char *source; // For the listing
   const char *file;
   int number;
-  int depth; // Macro depth, 0 = written in a file
+  int depth;     // Macro depth, 0 = written in a file
+  bool left_out; // See .OPT
+  bool needed;
 } Line;
 
 typedef struct Symbol {
@@ -98,7 +101,13 @@ static bool used[MEMORY_SIZE];
 static int pass;
 static int run; // Pass 1 can run more than once
 static long address;
+static long moved; // .RUN: add this to get the address of a label
 static int errors;
+static bool changed; // A name got another value, or a line was left out
+
+/* .OPT: what M contains here, or -1 */
+static bool optimize;
+static int known_m;
 
 /* The line being processed, for error messages */
 static const char *current_file;
@@ -505,8 +514,10 @@ static uint8_t evaluate_byte(const char *text) {
 
 static void add_line(char *text, const char *source, int depth) {
   lines = grow(lines, line_count + 1, sizeof(*lines));
-  lines[line_count++] = (Line){text, copy(source, strlen(source)), current_file,
-                               current_line, depth};
+  lines[line_count++] = (Line){text,         copy(source, strlen(source)),
+                               current_file, current_line,
+                               depth,        false,
+                               false};
 }
 
 /* Removes the comment and gives local labels (@name) their full name */
@@ -614,8 +625,8 @@ static void expand_line(const char *text, const char *source, int depth) {
   /* Only the label remains of the original line */
   const char *start = skip_spaces(text);
   size_t label = label_length(start);
-  char *label_text = label ? copy(start, strchr(start, ':') + 1 - start)
-                           : copy("", 0);
+  char *label_text =
+      label ? copy(start, strchr(start, ':') + 1 - start) : copy("", 0);
   add_line(label_text, source, depth);
 
   char *args[MAX_ARGS];
@@ -673,8 +684,8 @@ static Macro *start_macro(const char *text) {
   Macro macro = {0};
   macro.name = copy(text, length);
   macro.param_count = split_args(text + length, macro.params);
-  if (length > 0 && (find_macro(macro.name) ||
-                     find_instruction(macro.name) >= 0)) {
+  if (length > 0 &&
+      (find_macro(macro.name) || find_instruction(macro.name) >= 0)) {
     error("name is already used: %s", macro.name);
   }
   for (int i = 0; i < macro.param_count; i++) {
@@ -812,12 +823,15 @@ static void define(const char *name, size_t length, long value, bool label) {
     symbols = grow(symbols, symbol_count + 1, sizeof(*symbols));
     symbol = &symbols[symbol_count++];
     symbol->name = copy(name, length);
+    symbol->value = value;
+    changed = true;
   } else if (symbol->run == run) {
     const char *local = memchr(name, '@', length);
     int shown = (int)(local ? length - (local - name) : length);
     error("name is already used: %.*s", shown, local ? local : name);
     return;
   }
+  changed |= symbol->value != value;
   symbol->value = value;
   symbol->label = label;
   symbol->run = run;
@@ -886,6 +900,43 @@ static void assemble_instruction(int opcode, const char *operands) {
   free_args(args, count);
 }
 
+/* Follows the value of M for .OPT. Returns true if the instruction would load
+   the value that is already there, so it is not needed. Only instructions of
+   macros are left out: a program can change the ones that were written in it.
+ */
+static bool is_known(Line *line, int opcode, const char *operands) {
+  const char *name = instructions[opcode].name;
+  if (same(name, "JMP") || same(name, "JSR") || same(name, "INT") ||
+      same(name, "RTS") || same(name, "RTI")) {
+    known_m = -1;
+    return false;
+  }
+
+  char *args[MAX_ARGS];
+  int count = split_args(operands, args);
+  bool first = count > 0 && same(args[0], "M");
+  bool second = count > 1 && same(args[1], "M");
+  if (first && count == 2 && same(name, "LDI")) {
+    long value;
+    int new_m = evaluate(args[1], &value) ? (int)(value & 0xFF) : -1;
+    if (pass == 1) {
+      bool known = line->depth > 0 && new_m >= 0 && new_m == known_m;
+      if (line->left_out && !known) {
+        line->needed = true; // It would never end if this changed again
+      }
+      known = known && !line->needed;
+      changed |= known != line->left_out;
+      line->left_out = known;
+    }
+    known_m = new_m;
+  } else if ((first && !same(name, "STM") && !same(name, "PSH")) ||
+             (second && same(name, "LSR"))) {
+    known_m = -1;
+  }
+  free_args(args, count);
+  return line->left_out;
+}
+
 static void assemble_define(const char *text) {
   text = skip_spaces(text);
   if (!*text) {
@@ -943,13 +994,19 @@ static void assemble_define(const char *text) {
 }
 
 static void assemble_directive(const char *name, const char *text) {
+  known_m = -1;
+  if (same(name, ".OPT")) {
+    optimize = true;
+    return;
+  }
   if (same(name, ".DEF")) {
     assemble_define(text);
     return;
   }
 
   bool origin = same(name, ".ORG");
-  if (!origin && !same(name, ".RES")) {
+  bool runs_there = same(name, ".RUN");
+  if (!origin && !runs_there && !same(name, ".RES")) {
     error("unknown directive: %s", name);
     return;
   }
@@ -960,22 +1017,32 @@ static void assemble_directive(const char *name, const char *text) {
     }
     return;
   }
+  if (runs_there) {
+    moved = value - address;
+    return;
+  }
+  if (origin) {
+    moved = 0;
+  }
   long target = origin ? value : address + value;
   if (value < 0 || target > MEMORY_SIZE) {
-    error("address is out of range");
+    if (pass == 2) { // .OPT can still make the program shorter in pass 1
+      error("address is out of range");
+    }
     return;
   }
   address = target;
 }
 
-static void assemble_line(const Line *line) {
+static void assemble_line(Line *line) {
   current_file = line->file;
   current_line = line->number;
 
   const char *text = skip_spaces(line->text);
   size_t length = label_length(text);
   if (length > 0) {
-    define(text, length, address, true);
+    define(text, length, address + moved, true);
+    known_m = -1; // The program can come from anywhere
     text = skip_spaces(strchr(text, ':') + 1);
   }
   if (!*text) {
@@ -1002,7 +1069,9 @@ static void assemble_line(const Line *line) {
   if (word[0] == '.') {
     assemble_directive(word, rest);
   } else if (opcode >= 0) {
-    assemble_instruction(opcode, rest);
+    if (!optimize || !is_known(line, opcode, rest)) {
+      assemble_instruction(opcode, rest);
+    }
   } else {
     error("unknown instruction: %s", *word ? word : text);
   }
@@ -1013,6 +1082,8 @@ static void assemble(int new_pass) {
   pass = new_pass;
   run++;
   address = 0;
+  moved = 0;
+  optimize = false;
   for (int i = 0; i < line_count; i++) {
     assemble_line(&lines[i]);
   }
@@ -1069,9 +1140,11 @@ static bool write_listing(const char *path, const char *input) {
   pass = 3; // Only the addresses are needed
   run++;
   address = 0;
+  moved = 0;
+  optimize = false;
   const char *shown_file = line_count > 0 ? lines[0].file : NULL;
   for (int i = 0; i < line_count; i++) {
-    const Line *line = &lines[i];
+    Line *line = &lines[i];
     if (line->file != shown_file) {
       shown_file = line->file;
       fprintf(file, "     |      |             | ; --- %s\n", shown_file);
@@ -1094,7 +1167,7 @@ static bool write_listing(const char *path, const char *input) {
       fprintf(file, "   + | ");
     }
     if (shows_address) {
-      fprintf(file, "%04lX | ", start);
+      fprintf(file, "%04lX | ", start + moved);
     } else {
       fprintf(file, "     | ");
     }
@@ -1108,7 +1181,7 @@ static bool write_listing(const char *path, const char *input) {
     fprintf(file, "| %s\n", line->source);
     for (long j = 4; bytes && j < count; j++) {
       if (j % 4 == 0) {
-        fprintf(file, "     | %04lX | ", start + j);
+        fprintf(file, "     | %04lX | ", start + moved + j);
       }
       fprintf(file, "%02X ", memory[start + j]);
       if (j % 4 == 3 || j == count - 1) {
@@ -1131,8 +1204,9 @@ static bool write_listing(const char *path, const char *input) {
 /*----------------------------------- Main -----------------------------------*/
 
 static int usage(void) {
-  fprintf(stderr, "PolyASM - assembler for the Poly C080\n"
-                  "Usage: polyasm input.asm [-o output.bin] [-l listing.lst]\n");
+  fprintf(stderr,
+          "PolyASM - assembler for the Poly C080\n"
+          "Usage: polyasm input.asm [-o output.bin] [-l listing.lst]\n");
   return 1;
 }
 
@@ -1161,8 +1235,8 @@ int main(int argc, char *argv[]) {
     const char *dot = strrchr(input, '.');
     const char *slash = strrchr(input, '/');
     bool extension = dot && (!slash || dot > slash);
-    append(&default_output, input, extension ? (size_t)(dot - input)
-                                             : strlen(input));
+    append(&default_output, input,
+           extension ? (size_t)(dot - input) : strlen(input));
     append(&default_output, ".bin", 4);
     output = default_output.data;
   }
@@ -1175,13 +1249,13 @@ int main(int argc, char *argv[]) {
     fprintf(stderr, "error: cannot open file: %s\n", input);
     return 1;
   }
-  /* A constant can use names that are defined later, so pass 1 is repeated
-     until there are no new names */
-  int known;
+  /* A constant can use names that are defined later, and .OPT moves the
+     labels, so pass 1 is repeated until nothing changes */
+  int runs = 0;
   do {
-    known = symbol_count;
+    changed = false;
     assemble(1);
-  } while (errors == 0 && symbol_count > known);
+  } while (errors == 0 && changed && ++runs < MAX_RUNS);
   if (errors == 0) {
     assemble(2);
   }

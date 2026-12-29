@@ -1,0 +1,170 @@
+Office08 - Office apps for Desk08
+
+    Four apps for both models of the P08: Write (texts), Sheet (tables), Slides
+    (presentations) and Cards (lists). They share the File menu, the letters,
+    and their pictures: a chart of Sheet can be in a letter or on a slide.
+
+Installing:
+
+    Desk08 has to be on the hard drive first. Then start its Office08 setup from
+    DOS, with the disk of Office08 (build/P08/office08.img) in drive A:
+
+        A:
+        INSTALL
+
+    It installs every app and the examples, or only the selected parts. If
+    Office08 is already there, Setup can upgrade it, change its parts, or
+    remove it. An upgrade does not change the documents, not even the
+    examples, and documents are never removed.
+
+    The disk also contains the system files of Desk08, because Office08 needs
+    the version that came out together with it.
+
+    The apps are on the desktop. Files opens a document with its app.
+
+All of them:
+
+    | File menu     | New, Open, Save, Save as, Print, Quit                    |
+    | Print         | A4 pages on the printer. The emulator saves them as PDF. |
+    | F10           | Menus, then the arrows, Enter or Esc                     |
+    | Ctrl + letter | Shortcuts, see at the apps                               |
+
+    A file is written with another name first, so the old one is not lost if the
+    disk is full. Pictures are not in the documents, only their names: they have
+    to stay in the same folder.
+
+Write:
+
+    Letters have different widths, and can be bold, underlined or large. A
+    paragraph is on the left, in the centre or on the right, or it is in a list.
+    The text is shown like it will be printed.
+
+    | Shift + arrows, mouse     | Select text                                  |
+    | Ctrl + B, Ctrl + U        | Bold, underline: the selection, or what will |
+    |                           | be typed                                     |
+    | Ctrl + X, C, V            | Cut, copy, paste                             |
+    | Ctrl + A, Ctrl + F        | Select all, find                             |
+    | Home, End                 | Start and end of the line                    |
+    | Page up, Page down        | Other parts of the text                      |
+    | Style                     | Bold, underline, large, sides, list          |
+    | Insert                    | A picture from the same folder, or a new page|
+
+    A text can have 54K. Write also opens plain texts, and can save them.
+
+Sheet:
+
+    250 rows and 26 columns. A cell contains a number, a text, or a formula that
+    starts with =. Typing replaces the cell, F2 changes it. ' at the start means
+    that it is a text.
+
+    | + - * / ( )               | Calculating                                  |
+    | < = > <= >= <>            | 1 if it is true, or 0                        |
+    | A1, $A$1                  | Another cell. The part after a $ stays the   |
+    |                           | same if the formula is copied.               |
+    | SUM AVERAGE MIN MAX COUNT | Of any number of cells, areas and values, for|
+    |                           | example =SUM(A1:B9, D4). Texts do not count. |
+    | IF(A1 > 5, 1, 2)          | The second or the third value                |
+    | ABS(x) INT(x) ROUND(x, 2) | Without sign, without decimals, rounded      |
+
+    Numbers have 8 digits before the point and 4 after it. In place of a value,
+    there can be: Error (a mistake in the formula), Too big, Div/0, or Loop (the
+    formula needs itself). ### means that the column is too narrow.
+
+    | Shift + arrows, mouse     | Select cells                                 |
+    | Ctrl + X, C, V            | Cut, copy, paste. A bigger area is filled    |
+    |                           | with what was copied.                        |
+    | Delete                    | Empty cells                                  |
+    | Edit                      | Insert and delete a row, formulas follow it  |
+    | Column                    | Width and number of decimals                 |
+    | Chart                     | Bars, lines or a pie of the selected cells   |
+
+    For a chart, select the values, or more columns: the last one contains the
+    values, the first one their names. If the first value is a text, it is the
+    title. There can be 12 values, 9 in a pie. Save picture makes a file for
+    Write, Slides or Paint.
+
+    CSV files: a text with values between commas, semicolons or tabs can be
+    opened, and Save as CSV writes one.
+
+Slides:
+
+    200 slides. A slide has a layout: Title, List, Text or Picture, and an
+    effect: none, Wipe, Curtain or Zoom. They can be black on white
+    or white on black.
+
+    | Up, Down, Enter           | Another line of the slide                    |
+    | Page up, Page down        | Another slide                                |
+    | Slide                     | New, copy, delete, move                      |
+    | F5                        | Show from the start                          |
+
+    In the show, Space, Enter, the arrows and the mouse go on, Left goes back,
+    Esc ends it. Two slides are printed on a page. The window does not show the
+    bottom of a picture, the show does.
+
+Cards:
+
+    220 cards with 8 fields at most. The list shows three fields, Left and Right
+    go to the others. Enter or a second click opens a card, Esc goes back.
+
+    | Ctrl + N                  | New card                                     |
+    | Ctrl + F                  | Only the cards that contain a text. Show all |
+    |                           | ends it.                                     |
+    | Delete                    | Deletes the selected card                    |
+    | Page up, Page down        | In a card: the one before or after it        |
+    | Field                     | Sort by the selected field, new, rename,     |
+    |                           | delete                                       |
+
+    Sorting puts 9 before 10, and empty ones at the end. Print and Save as CSV
+    use the cards in the list. CSV files can be opened, their first line
+    contains the names of the fields.
+
+Memory:
+
+    A document can use 56K on both models. Model 2 has it in the high memory.
+    Model 1 does not have so much, so the document is in the file "Office swap"
+    on the hard drive, and the parts that are used are in the main memory. The
+    first app that is started makes this file, that takes a few seconds. Some
+    commands are slower there, for example inserting a row.
+
+    Sheet is longer than the space for an app. The system loads its first 19.5K,
+    and Sheet loads the other parts when they are needed: files, printing, the
+    commands of the menus, charts.
+
+Files:
+
+    TYPE_DOCUMENT   The text. $0A ends a paragraph, $01 starts or ends bold
+                    letters, $02 underlined ones. A paragraph can start with
+                    $80 + its style: 1 centre, 2 right, 4 large, 8 list, 16
+                    picture (the text is its name), 32 new page
+    TYPE_SHEET      1, the widths of the 26 columns, their decimals ($FF: all
+                    of them), then for every cell: row, column (from 0), length,
+                    text
+    TYPE_SLIDES     1, number of slides, 1 if they are dark, then 256 bytes for
+                    each: layout (0 - 3), effect (0 - 3), 7 texts with 30 bytes
+                    (title and lines), name of the picture (21 bytes)
+    TYPE_CARDS      1, number of fields, number of cards, the names, then the
+                    values of each card. A text ends with 0.
+
+Source files:
+
+    +----------------+---------------------------------------------------------+
+    | FILE           | CONTENT                                                 |
+    +----------------+---------------------------------------------------------+
+    | office.asm     | Names and macros, every app includes this               |
+    | write.asm      | Write                                                   |
+    | sheet.asm      | Sheet, with cells.asm (memory of the cells), formula.asm|
+    |                | and its parts: sheet_files, sheet_print, sheet_edit,    |
+    |                | chart                                                   |
+    | slides.asm     | Slides                                                  |
+    | cards.asm      | Cards                                                   |
+    | store.asm      | Document memory, reading and writing files              |
+    | store_start.asm| Prepares it, only used once                             |
+    | parts.asm      | Loads the parts of an app, parts_start.asm finds them   |
+    | type.asm       | Letters with different widths, small_font.asm           |
+    | picture.asm    | Shows and prints pictures                               |
+    | print.asm      | Pages for the printer                                   |
+    | export.asm     | Saving as another type of file                          |
+    | csv.asm        | CSV files                                               |
+    | setup.asm      | Setup, a program for DOS: INSTALL on the disk           |
+    | Examples       | The example documents                                   |
+    +----------------+---------------------------------------------------------+
