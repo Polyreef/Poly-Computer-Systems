@@ -150,11 +150,12 @@ static void test_no_disk(P08_Model model) {
   CHECK(on_screen(model_2 ? "G160, 16 colours" : "G020, monochrome"));
   CHECK(on_screen("Main RAM    :  32K OK"));
   CHECK(on_screen(model_2 ? "High RAM    : 128K OK" : "High RAM    : None"));
+  CHECK(on_screen("Sound       : A040, 4 voices"));
   CHECK(on_screen("Drive A     : Empty"));
   CHECK(on_screen("using default settings"));
   CHECK(strcmp(row(23), " Press F1 to enter SETUP") == 0);
-  CHECK(strcmp(row(24), model_2 ? " AUTO4-P08-2-C080-G160"
-                                : " AUTO4-P08-1-C080-G020") == 0);
+  CHECK(strcmp(row(24), model_2 ? " AUTO5-P08-2-C080-G160-A040"
+                                : " AUTO5-P08-1-C080-G020-A040") == 0);
   CHECK(!on_screen("NO SYSTEM DISK"));
   CHECK(wait_for("NO SYSTEM DISK"));
 
@@ -336,7 +337,8 @@ static void test_setup(P08_Model model) {
   CHECK(on_screen("SYSTEM COLOURS") == model_2);
   CHECK(on_screen("Sample") == model_2);
   CHECK(on_screen(model_2 ? "128K High RAM" : "no High RAM"));
-  CHECK(selected(5) && !selected(7));
+  CHECK(on_screen("Startup sound      [On             ]"));
+  CHECK(selected(5) && !selected(6) && !selected(7));
 
   /* Without saving */
   press(P08_KEY_RIGHT);
@@ -360,7 +362,11 @@ static void test_setup(P08_Model model) {
   CHECK(on_screen("[Full           ]"));
   CHECK(!on_screen("The drive that is checked"));
   CHECK(on_screen("Full:  Checks every byte"));
-  CHECK(!selected(5) && selected(7));
+  CHECK(!selected(5) && selected(6));
+  press(P08_KEY_DOWN);
+  press(P08_KEY_RIGHT);
+  CHECK(on_screen("[Off            ]"));
+  CHECK(on_screen("A short beep"));
   if (model_2) {
     press(P08_KEY_DOWN);
     press(P08_KEY_RIGHT);
@@ -416,6 +422,45 @@ static void test_setup(P08_Model model) {
   press(KEY_F(9));
   press('Y');
   CHECK(on_screen("[Drive A        ]"));
+}
+
+/* Samples with a sound until the text appears */
+static int listen(const char *text) {
+  int loud = 0;
+  for (int i = 0; i < 600 && !on_screen(text); i++) {
+    P08_run_frame(&p08);
+    for (int j = 0; j < p08.sound_count; j++) {
+      loud += p08.sound[j] != 0;
+    }
+  }
+  return loud;
+}
+
+static void test_sound(P08_Model model) {
+  turn_on(model);
+  CHECK(listen("NO SYSTEM DISK") == 12 * 625); /* 120 ms */
+  P08_reset(&p08);
+  CHECK(listen("NO SYSTEM DISK") == 12 * 625);
+
+  /* Turned off in the setup */
+  press(P08_KEY_F1);
+  press(P08_KEY_DOWN);
+  press(P08_KEY_DOWN);
+  press(P08_KEY_RIGHT);
+  press(KEY_F(10));
+  P08_press_key(&p08, 'y');
+  CHECK(listen("NO SYSTEM DISK") == 0);
+  P08_power_cycle(&p08);
+  CHECK(listen("NO SYSTEM DISK") == 0);
+  CHECK(!on_screen("default settings"));
+
+  /* The settings of AUTO v4 are still valid */
+  static const uint8_t old[] = {0x08, 0, 1, 0x1F, 0x55 + 0x08 + 1 + 0x1F};
+  memset(p08.setup, 0, sizeof(p08.setup));
+  memcpy(p08.setup, old, sizeof(old));
+  P08_power_cycle(&p08);
+  CHECK(listen("NO SYSTEM DISK") == 12 * 625);
+  CHECK(!on_screen("default settings"));
 }
 
 /* A bit of the RAM that is always 0 */
@@ -584,6 +629,8 @@ int main(int argc, char *argv[]) {
     test_paint(model);
     test_triangle(model);
   }
+  test_sound(P08_MODEL_1);
+  test_sound(P08_MODEL_2);
   test_fault();
 
   printf("%d checks, %d failed\n", checks, failures);

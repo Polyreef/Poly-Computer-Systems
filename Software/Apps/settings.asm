@@ -1,4 +1,4 @@
-; Settings - Changes the look of Desk08
+; Settings - Changes the look and the sound of Desk08
 ;
 ; The changes are visible at once, but they are only kept in the battery-backed
 ; memory if the user saves them. Every other setting belongs to AUTO.
@@ -15,6 +15,7 @@ SPEEDS   = 3
   LDI X, 0
   STORE colour, X
   STORE pattern, X
+  STORE sound, X
   PUT speed, 1
   LOAD X, SETTINGS_SIGN
   IFEQ X, $D8, @saved
@@ -53,6 +54,9 @@ SPEEDS   = 3
   LDI Z, 1
 @speed:
   STORE speed, Z
+  LOAD X, SETTINGS_SOUND
+  IFEQ X, 0, @start
+  PUT sound, 1
 @start:
 
   ; To return to these with Cancel
@@ -62,6 +66,8 @@ SPEEDS   = 3
   STORE old_pattern, X
   LOAD X, speed
   STORE old_speed, X
+  LOAD X, sound
+  STORE old_sound, X
 
   LOAD X, SYS_MODEL
   IFEQ X, 1, @model_1
@@ -86,8 +92,21 @@ loop:
 @control:
   IFEQ Y, 1, @look
   IFEQ Y, 3, @speed
-  IFEQ Y, 4, save
+  IFEQ Y, 5, @sound
+  IFEQ Y, 6, save
   GOTO cancel
+
+@sound:
+  LOAD X, sound
+  LDI Y, 1
+  EOR X, Y
+  STORE sound, X
+  CALL set_texts
+  CALL apply
+  TEXT sound_test ; It is only audible if the sound is on
+  LDI X, 0
+  INT PLAY_SOUND
+  GOTO loop
 
 @look:
   LOAD X, SYS_MODEL
@@ -126,6 +145,8 @@ cancel:
   STORE pattern, X
   LOAD X, old_speed
   STORE speed, X
+  LOAD X, old_sound
+  STORE sound, X
   GOTO apply ; Its RTS ends the program
 
 save:
@@ -135,6 +156,9 @@ save:
   STORE SETTINGS_DOUBLE, Z
   ADD X, Y
   ADD X, Z
+  LOAD Y, sound
+  STORE SETTINGS_SOUND, Y
+  ADD X, Y
   ADI X, $55 + $D8 & $FF
   STORE SETTINGS_CHECK, X
   PUT SETTINGS_SIGN, $D8
@@ -143,6 +167,12 @@ save:
 apply:
   CALL get_values
   INT SET_SETTINGS
+  LDI Y, 15
+  LOAD X, sound
+  IFEQ X, 0, @on
+  LDI Y, 0
+@on:
+  STORE SND_MAIN, Y
   RTS
 
 ; X = colour, Y = pattern, Z = frames for a double click
@@ -193,6 +223,12 @@ set_texts:
   LDM Z
   LDI O, 0
   STORE2 speed_value
+  TEXT name_on
+  LOAD X, sound
+  IFEQ X, 0, @on
+  TEXT name_off
+@on:
+  STORE2 sound_value
   RTS
 
 colours: .DEF 1, 2, 3, 4, 5, 6, 8
@@ -230,9 +266,13 @@ name_black:   .DEF "Black", 0
 name_slow:    .DEF "Slow", 0
 name_normal:  .DEF "Normal", 0
 name_fast:    .DEF "Fast", 0
+name_on:      .DEF "On", 0
+name_off:     .DEF "Off", 0
+
+sound_test: SOUND 800, WAVE_PULSE_4, 8, 0, 10, 0
 
 window:
-  WINDOW 4, 50, 28, 96, FLAG_CLOSE, title, 0, controls
+  WINDOW 4, 40, 28, 118, FLAG_CLOSE, title, 0, controls
 controls:
   .DEF CONTROL_LABEL, 2, 11, 0
 look_label:
@@ -244,14 +284,19 @@ look_value:
   .DEF CONTROL_BUTTON, 16, 30, 10
 speed_value:
   .RES 2
-  CONTROL CONTROL_BUTTON, 5, 62, 8, text_save
-  CONTROL CONTROL_BUTTON, 15, 62, 9, text_cancel
+  CONTROL CONTROL_LABEL, 2, 55, 0, text_sound
+  .DEF CONTROL_BUTTON, 16, 52, 10
+sound_value:
+  .RES 2
+  CONTROL CONTROL_BUTTON, 5, 84, 8, text_save
+  CONTROL CONTROL_BUTTON, 15, 84, 9, text_cancel
   .DEF CONTROL_END
 
 title:        .DEF "Settings", 0
 text_colour:  .DEF "Colour", 0
 text_pattern: .DEF "Desktop", 0
 text_speed:   .DEF "Double click", 0
+text_sound:   .DEF "Sound", 0
 text_save:    .DEF "Save", 0
 text_cancel:  .DEF "Cancel", 0
 
@@ -261,3 +306,5 @@ speed:       .RES 1
 old_colour:  .RES 1
 old_pattern: .RES 1
 old_speed:   .RES 1
+sound:       .RES 1 ; 0: on, 1: off
+old_sound:   .RES 1

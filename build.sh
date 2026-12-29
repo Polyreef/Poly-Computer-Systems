@@ -8,6 +8,7 @@ FLAGS="-std=c99 -O2 -Wall -Wpedantic -Wextra"
 C080=Components/CPU/C080
 G020=Components/GPU/G020
 G160=Components/GPU/G160
+A040=Components/APU/A040
 P08=Machines/P08
 
 mkdir -p build/P08
@@ -55,8 +56,8 @@ if [[ $1 == --tools ]]; then
 fi
 
 # Emulator of the P08
-P08_SOURCES="$P08/src/main.c $P08/src/p08.c $C080/src/c080.c $G020/src/g020.c $G160/src/g160.c"
-P08_INCLUDES="-I $C080/src -I $G020/src -I $G160/src"
+P08_SOURCES="$P08/src/main.c $P08/src/gui.c $P08/src/p08.c Tools/PolyDisk/src/fs08.c $C080/src/c080.c $G020/src/g020.c $G160/src/g160.c $A040/src/a040.c"
+P08_INCLUDES="-I Tools/PolyDisk/src -I $C080/src -I $G020/src -I $G160/src -I $A040/src"
 SDL=$(pkg-config --cflags --libs sdl3)
 $CC $FLAGS $P08_SOURCES $P08_INCLUDES -o build/P08/polyp08 $SDL
 

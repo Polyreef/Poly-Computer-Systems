@@ -13,7 +13,7 @@ Description:
 
     - 8-bit personal computer
 
-    - APU: Axxx (not designed yet)
+    - APU: A040, 4 voices
     - CPU: C080 at 1 MHz, 1 cycle = 1 memory access
     - GPU: G020 or G160
 
@@ -93,7 +93,7 @@ Devices:
     +--------+----------------+-----+
     | 0xC200 | Keyboard       |   2 |
     +--------+----------------+-----+
-    | 0xC300 | APU (later)    |   4 |
+    | 0xC300 | APU            |   4 |
     +--------+----------------+-----+
     | 0xC400 | Disk           |   5 |
     +--------+----------------+-----+
@@ -130,6 +130,10 @@ Devices:
 
         See the specification of the G020 and the G160.
         The video window shows the memory window of the GPU.
+
+    APU:
+
+        See the specification of the A040.
 
     Keyboard:
 
@@ -243,5 +247,5 @@ Starting:
 
 Reset:
 
-    The CPU, the GPU and the devices are reset. The RAM keeps its contents,
+    The CPU, the GPU, the APU and the devices are reset. The RAM keeps its contents,
     it is only cleared when the computer is turned on.

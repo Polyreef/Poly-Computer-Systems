@@ -10,7 +10,7 @@ Desk08 - The graphical system of the Poly P08
 Trying it:
 
     ./build.sh
-    build/P08/polyp08 --model 2 build/P08/desk08.img
+    build/P08/polyp08 build/P08/desk08.img
 
 Installing it on the hard drive:
 
@@ -101,8 +101,8 @@ Editor:
 Settings:
 
     Colour of the desktop and the titles on model 2, pattern of the desktop on
-    model 1, and the speed of the double click. A change is visible at once,
-    Save keeps it, Cancel and Esc go back to the old one.
+    model 1, the speed of the double click, and the sound. A change is visible
+    at once, Save keeps it, Cancel and Esc go back to the old one.
 
     They are in the setup memory, after the settings of AUTO, so they belong
     to the computer and not to the disk:
@@ -112,7 +112,8 @@ Settings:
     | C511 | Colour, 1 - 15                                                  |
     | C512 | Pattern, 0 - 3                                                  |
     | C513 | Frames for a double click                                       |
-    | C514 | Checksum: 55 + the 4 bytes above                                |
+    | C514 | Checksum: 55 + the other 5 bytes                                |
+    | C515 | Sound: 0 = on, 1 = off                                          |
     +------+-----------------------------------------------------------------+
 
 Snake:
@@ -249,11 +250,25 @@ Services:
     | 4B | SET_SETTINGS  | X = colour of the desktop, Y = pattern, Z =       |
     |    |               | frames for a double click. Draws everything       |
     |    |               | again, but does not save them.                    |
+    | 4C | PLAY_SOUND    | Starts the SOUND at Y:Z on voice X (0 - 2). The   |
+    |    |               | system uses voice 3 for the questions.            |
     +----+---------------+---------------------------------------------------+
 
     The macro BOX column, row, width, height sets the area for 32 - 34. The
     services change it, so it has to be set every time.
     WRITE column, row, text is SET_CURSOR and DRAW_TEXT together.
+
+Sounds:
+
+    SOUND pitch, wave, volume, fade, length, slide
+
+    It is a sound for PLAY_SOUND. The pitch is in Hz, the others are the same
+    as the registers of the A040, see A040.txt: WAVE_..., 0 - 15, then the
+    fade, the length and the slide in steps of 10 ms. It plays alone, and
+    everything stops when the program ends.
+
+    Programs can also use the registers (SND_... in common08.asm), but
+    SND_MAIN belongs to the user: it is 0 if the sound is off in Settings.
 
 Events:
 

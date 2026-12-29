@@ -38,6 +38,30 @@ KEY_STATUS = $C201
 KEY_CTRL   = $C202
 KEY_MODS   = $C203
 
+; The sound chip, see A040.txt. The registers are for voice 0, add SND_VOICE for
+; each of the next ones: SND_PLAY + SND_VOICE * 2 is voice 2.
+SND_ID      = $C300
+SND_MAIN    = $C301 ; Volume of everything, 0 - 15
+SND_CTRL    = $C302
+SND_STATUS  = $C303
+SND_PLAYING = $C304
+SND_VOICE   = $10
+SND_PITCH_H = $C310
+SND_PITCH_L = $C311
+SND_WAVE    = $C312
+SND_VOLUME  = $C313
+SND_FADE    = $C314
+SND_LENGTH  = $C315
+SND_SLIDE   = $C316
+SND_PLAY    = $C317
+
+WAVE_SQUARE   = 0
+WAVE_PULSE_4  = 1
+WAVE_PULSE_8  = 2
+WAVE_TRIANGLE = 3
+WAVE_SAW      = 4
+WAVE_NOISE    = 5
+
 DISK_DRIVE    = $C400
 DISK_SECTOR_H = $C401
 DISK_SECTOR_L = $C402
@@ -60,6 +84,7 @@ MOUSE_STATUS  = $C605
 IRQ_FRAME    = 1
 IRQ_KEYBOARD = 2
 IRQ_TIMER    = 3
+IRQ_SOUND    = 4
 IRQ_DISK     = 5
 IRQ_MOUSE    = 6
 

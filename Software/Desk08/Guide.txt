@@ -14,7 +14,7 @@ Building and starting one:
     ./build.sh
     build/polyasm Software/Apps/count.asm -o build/P08/count.bin
     build/polydisk put build/P08/desk08.img build/P08/count.bin Programs/Count
-    build/P08/polyp08 --model 2 build/P08/desk08.img
+    build/P08/polyp08 build/P08/desk08.img
 
     Choose "Try it first", then open drive A, Programs, Count. build.sh makes
     a new disk every time, so "put" is needed again after it. A program that
@@ -273,7 +273,32 @@ last:     .RES 1
     - The processor runs at 1 MHz, so there are about 16600 cycles in a frame.
       Drawing the whole window takes many frames: only draw what has changed.
 
-3. Things that are easy to get wrong
+3. Sounds
+
+    A sound is one line of data, and it plays alone after it was started:
+
+      TEXT jump
+      LDI X, 0 ; Voice, 0 - 2
+      INT PLAY_SOUND
+
+    jump: SOUND 300, WAVE_PULSE_4, 8, 0, 12, 30
+
+    This starts at 300 Hz with the volume 8, does not fade, ends after 120 ms,
+    and goes up by 30 Hz in every 10 ms. More of them:
+
+    bell:      SOUND 1200, WAVE_TRIANGLE, 12, 5, 0, 0
+    laser:     SOUND 2000, WAVE_SAW, 7, 0, 20, -80
+    explosion: SOUND 150, WAVE_NOISE, 15, 6, 0, 0
+
+    - Use another voice if two sounds have to be heard together. On the same
+      voice, the new one replaces the old one.
+
+    - If the length is 0, there must be a fade, or it only stops when the
+      program ends, or with PUT SND_PLAY, 0 (voice 0).
+
+    - Do not change SND_MAIN: that is how the user turns the sound off.
+
+4. Things that are easy to get wrong
 
     - LOAD, STORE, PUT and the IF macros use M and N. If M:N is an address,
       get the values first.

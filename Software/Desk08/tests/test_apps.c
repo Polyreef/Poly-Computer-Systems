@@ -597,6 +597,56 @@ static void test_speed(P08_Model model) {
   CHECK(each < 100);
 }
 
+/*----------------------------------- Sound ----------------------------------*/
+
+static int voices_started; /* Bits, since listen was called */
+static int peak;
+
+static void listen(int count) {
+  voices_started = 0;
+  peak = 0;
+  for (int i = 0; i < count; i++) {
+    P08_run_frame(&p08);
+    voices_started |= A040_read_reg(&p08.a040, A040_PLAYING);
+    for (int j = 0; j < p08.sound_count; j++) {
+      peak = abs(p08.sound[j]) > peak ? abs(p08.sound[j]) : peak;
+    }
+  }
+}
+
+static int pitch(int voice) { /* As it was set, in Hz */
+  const uint8_t *regs = p08.a040.voices[voice].regs;
+  return (regs[A040_PITCH_H] << 8 | regs[A040_PITCH_L]) / 8;
+}
+
+static void test_sound(P08_Model model) {
+  turn_on(model);
+  listen(60);
+  CHECK(voices_started == 0); /* The desktop is quiet */
+  open_program(1);
+  settle();
+
+  /* A question to type into has no sound, a warning has */
+  menu(0, 1);
+  CHECK(asking() && pitch(3) == 0);
+  write_text("Nothing");
+  P08_press_key(&p08, P08_KEY_ENTER);
+  listen(120);
+  CHECK(asking() && voices_started == 1 << 3 && pitch(3) == 660);
+  CHECK(peak > 1000);
+  CHECK(A040_read_reg(&p08.a040, A040_PLAYING) == 0); /* It has ended */
+  press(P08_KEY_ESCAPE);
+
+  /* Everything stops when a program ends */
+  A040_write_reg(&p08.a040, 0x10, 10);
+  A040_write_reg(&p08.a040, 0x17, 1);
+  A040_write_reg(&p08.a040, 0x02, 1);
+  quit_editor();
+  settle();
+  CHECK(A040_read_reg(&p08.a040, A040_PLAYING) == 0);
+  CHECK(A040_read_reg(&p08.a040, A040_CTRL) == 0);
+}
+
 /*----------------------------------- Snake ----------------------------------*/
 
 static uint8_t *cell(int col, int row) { return ram(0x8200 + row * 32 + col); }
@@ -623,8 +673,11 @@ static void test_snake(P08_Model model) {
   CHECK(*ram(at.playing) == 1 && right_snake());
 
   /* It hits the wall alone */
-  frames(300);
+  listen(300);
   CHECK(*ram(at.playing) == 0);
+  CHECK(voices_started == 3 && pitch(0) == 200 && pitch(1) == 400);
+  CHECK(p08.a040.voices[1].regs[A040_SLIDE] == 0x100 - 8);
+  CHECK(A040_read_reg(&p08.a040, A040_PLAYING) == 0);
 
   /* A simple player: goes to the food, but not into anything */
   static const int cols[] = {0, 1, 0, -1};
@@ -635,6 +688,8 @@ static void test_snake(P08_Model model) {
   frames(20);
   int best = 0;
   int wrong = 0;
+  int eat_sounds = 0;
+  int faster_sounds = 0;
   uint8_t old_head = *ram(at.head);
   for (int i = 0; i < 30000 && *ram(at.playing); i++) {
     P08_run_frame(&p08);
@@ -674,11 +729,17 @@ static void test_snake(P08_Model model) {
     if (choice >= 0 && choice != *ram(at.snake_direction)) {
       P08_press_key(&p08, keys[choice]);
     }
-    best = *ram(at.score);
+    if (*ram(at.score) != best) {
+      best = *ram(at.score);
+      eat_sounds += pitch(0) == 500;
+      faster_sounds += best % 6 == 0 && pitch(1) == 250;
+    }
   }
   printf("The snake has eaten %d apples\n", best);
   CHECK(wrong == 0);
   CHECK(best >= 15);
+  CHECK(eat_sounds == best);
+  CHECK(faster_sounds >= 2);
 
   /* Pause, a new game from the menu, quit */
   P08_press_key(&p08, P08_KEY_ENTER);
@@ -730,6 +791,7 @@ static void test_settings(P08_Model model) {
   press(P08_KEY_TAB);
   press(P08_KEY_ENTER);
   press(P08_KEY_TAB);
+  press(P08_KEY_TAB);
   press(P08_KEY_ENTER); /* Save */
   settle();
   CHECK(p08.setup[16] == 0xD8);
@@ -740,6 +802,47 @@ static void test_settings(P08_Model model) {
   settle();
   CHECK(*vram_byte == after && *ram(0xFCC9) == speed);
   CHECK(model == P08_MODEL_1 ? after != before : p08.g160.pal4a == 2);
+
+  /* Without sound, it is kept too */
+  turn_on(model);
+  open_program(2);
+  settle();
+  press(P08_KEY_TAB);
+  press(P08_KEY_TAB);
+  P08_press_key(&p08, P08_KEY_ENTER);
+  listen(30);
+  CHECK(voices_started == 1 && peak == 0);
+  P08_press_key(&p08, P08_KEY_ENTER);
+  listen(30);
+  CHECK(voices_started == 1 && peak > 0);
+  press(P08_KEY_ENTER);
+  press(P08_KEY_ESCAPE); /* Cancel: it is on again */
+  settle();
+  CHECK(A040_read_reg(&p08.a040, A040_VOLUME) == 15 && p08.setup[16] == 0);
+  turn_on(model);
+  open_program(2);
+  settle();
+  press(P08_KEY_TAB);
+  press(P08_KEY_TAB);
+  press(P08_KEY_ENTER);
+  press(P08_KEY_TAB);
+  press(P08_KEY_ENTER);
+  settle();
+  CHECK(p08.setup[16] == 0xD8 && p08.setup[21] == 1);
+  P08_power_cycle(&p08);
+  settle();
+  settle();
+  CHECK(A040_read_reg(&p08.a040, A040_VOLUME) == 0);
+
+  /* The settings from before there was sound are still valid */
+  static const uint8_t old[] = {0xD8, 2, 1, 18, (0x55 + 0xD8 + 2 + 1 + 18) & 0xFF,
+                                0};
+  memcpy(p08.setup + 16, old, sizeof(old));
+  P08_power_cycle(&p08);
+  settle();
+  settle();
+  CHECK(A040_read_reg(&p08.a040, A040_VOLUME) == 15);
+  CHECK(*ram(0xFCC9) == 18);
 
   /* A damaged setting is not used */
   p08.setup[17]++;
@@ -783,6 +886,7 @@ int main(int argc, char *argv[]) {
     test_moving(model);
     test_resting_pointer(model);
   } else {
+    test_sound(model);
     test_snake(model);
     test_settings(model);
   }

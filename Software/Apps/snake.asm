@@ -283,12 +283,20 @@ step:
   LOAD X, eaten
   ADI X, 1
   STORE eaten, X
+  PSH X
+  TEXT sound_eat
+  LDI X, 0
+  INT PLAY_SOUND
+  POP X
   IFLT X, FOOD_FOR_SPEED, @same_speed
   PUT eaten, 0
   LOAD X, speed
   IFEQ X, FASTEST, @same_speed
   SUI X, 1
   STORE speed, X
+  TEXT sound_faster
+  LDI X, 1
+  INT PLAY_SOUND
 @same_speed:
   CALL place_food
   CALL draw_cell
@@ -296,6 +304,12 @@ step:
 
 game_over:
   PUT playing, 0
+  TEXT sound_crash
+  LDI X, 0
+  INT PLAY_SOUND
+  TEXT sound_fall
+  LDI X, 1
+  INT PLAY_SOUND
   RTS
 
 ; Puts the food in a random empty cell, which is cell_col, cell_row after that
@@ -512,6 +526,11 @@ text_best:    .DEF "Best ", 0
 text_start:   .DEF "Enter: new", 0
 text_playing: .DEF "          ", 0
 text_pause:   .DEF "The game is paused.", 0
+
+sound_eat:    SOUND 500, WAVE_PULSE_4, 8, 0, 8, 60
+sound_faster: SOUND 250, WAVE_TRIANGLE, 12, 0, 30, 25
+sound_crash:  SOUND 200, WAVE_NOISE, 12, 3, 0, 0
+sound_fall:   SOUND 400, WAVE_SAW, 8, 0, 45, -8
 
 picture_food:
   .DEF %00001100

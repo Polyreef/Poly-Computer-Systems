@@ -94,6 +94,31 @@ patterns: ; Even and odd rows
   .DEF $11, $44
   .DEF $00, $00
 
+; Starts the sound at Y:Z on voice X. The last one of its 8 bytes is for SND_PLAY.
+play_sound:
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  ADI X, SND_PITCH_H & $FF
+  STORE @to + 1, X
+  LDI X, 0
+@next:
+  LDR M, Y
+  LDR N, Z
+  LDR O, X
+  PSH Y
+  LDM Y
+  LDI M, SND_PITCH_H >> 8
+@to:
+  LDI N, 0 ; Patched
+  STM Y
+  POP Y
+  LDI O, 0
+  ADI X, 1
+  IFLT X, 8, @next
+  RTS
+
 service_top:
   CALL window_top
   LOAD2 window_address
@@ -271,6 +296,11 @@ ask:
   PUT modal, 1
   TEXT ask_window
   CALL window_open
+  LOAD X, ask_type
+  IFEQ X, 2, @wait
+  TEXT ask_sound
+  LDI X, 3
+  CALL play_sound
 @wait:
   CALL wait_event
   IFEQ X, EVENT_CONTROL, @button
@@ -364,6 +394,8 @@ input_key:
   STM X
   LDI O, 0
   GOTO input_draw
+
+ask_sound: SOUND 660, WAVE_TRIANGLE, 12, 2, 0, 0
 
 ask_window:
   WINDOW 0, 0, 0, 0, 0, ask_title, ask_draw, ask_ok

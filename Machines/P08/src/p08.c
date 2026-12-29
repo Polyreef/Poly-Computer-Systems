@@ -26,6 +26,7 @@ typedef enum Device {
   DEVICE_SYSTEM = 0xC0,
   DEVICE_GPU = 0xC1,
   DEVICE_KEYBOARD = 0xC2,
+  DEVICE_SOUND = 0xC3,
   DEVICE_DISK = 0xC4,
   DEVICE_SETUP = 0xC5,
   DEVICE_MOUSE = 0xC6,
@@ -280,6 +281,8 @@ static uint8_t read_device(P08 *p08, uint16_t addr) {
                                      : G020_read_reg(&p08->g020, reg);
   case DEVICE_KEYBOARD:
     return read_keyboard(p08, reg);
+  case DEVICE_SOUND:
+    return A040_read_reg(&p08->a040, reg);
   case DEVICE_DISK:
     return read_disk(p08, reg);
   case DEVICE_SETUP:
@@ -309,6 +312,9 @@ static void write_device(P08 *p08, uint16_t addr, uint8_t val) {
     if (reg == KEYBOARD_CTRL) {
       p08->key_ctrl = val;
     }
+    break;
+  case DEVICE_SOUND:
+    A040_write_reg(&p08->a040, reg, val);
     break;
   case DEVICE_DISK:
     write_disk(p08, reg, val);
@@ -401,6 +407,7 @@ void P08_reset(P08 *p08) {
   C080_reset(&p08->cpu);
   G020_reset(&p08->g020);
   G160_reset(&p08->g160);
+  A040_reset(&p08->a040);
 
   p08->bank = 0;
 
@@ -540,7 +547,21 @@ static void update_disk(P08 *p08) {
   }
 }
 
+static void update_sound(P08 *p08) {
+  while (p08->cycles >= p08->sound_next) {
+    int16_t sample;
+    if (A040_run(&p08->a040, &sample)) {
+      C080_trigger_irq(&p08->cpu, P08_IRQ_SOUND);
+    }
+    if (p08->sound_count < P08_SOUND_SIZE) {
+      p08->sound[p08->sound_count++] = sample;
+    }
+    p08->sound_next += A040_SAMPLE_CYCLES;
+  }
+}
+
 void P08_run_frame(P08 *p08) {
+  p08->sound_count = 0;
   p08->frames++;
   uint64_t end = p08->frames * P08_CLOCK_HZ / P08_FRAME_HZ;
 
@@ -548,6 +569,7 @@ void P08_run_frame(P08 *p08) {
     C080_step(&p08->cpu);
     update_timer(p08);
     update_disk(p08);
+    update_sound(p08);
   }
 
   bool irq = p08->model == P08_MODEL_2 ? G160_end_frame(&p08->g160)

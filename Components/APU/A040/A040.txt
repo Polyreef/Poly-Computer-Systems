@@ -1,0 +1,150 @@
++--------------------------------------+
+|      _       ___    _  _      ___    |
+|     / \     / _ \  | || |    / _ \   |
+|    / _ \   | | | | | || |_  | | | |  |
+|   / ___ \  | |_| | |__   _| | |_| |  |
+|  /_/   \_\  \___/     |_|    \___/   |
+|                                      |
+|             SOUND CHIP               |
++--------------------------------------+
+
+Description:
+
+    4 voices, each of them can play every wave
+
+    Waves:   Square, 2 pulses, triangle, saw, noise
+    Pitch:   0.125 Hz - 8191.875 Hz, in steps of 0.125 Hz
+    Volume:  16 levels for each voice, and 16 for everything
+    Output:  1 channel (mono), 62500 samples per second
+
+    A voice can fade out, change its pitch and stop alone, so a program only
+    has to start it.
+
+Interface:
+
+    - 80 registers
+    - 1 interrupt output (a voice has ended)
+
+    On the P08: registers at 0xC300, IRQ 4
+
+Registers:
+
+    +------+---------+-----+-----------------------------------------+
+    | REG. | NAME    | R/W | DESCRIPTION                             |
+    +------+---------+-----+-----------------------------------------+
+    | 0x00 | ID      | R   | Chip ID: 0x04                           |
+    +------+---------+-----+-----------------------------------------+
+    | 0x01 | VOLUME  | R/W | Volume of everything, 0 - 15            |
+    |      |         |     | 15 after a reset                        |
+    +------+---------+-----+-----------------------------------------+
+    | 0x02 | CTRL    | R/W | Bit 0: Interrupt when a voice has ended |
+    +------+---------+-----+-----------------------------------------+
+    | 0x03 | STATUS  | R   | Bits 0 - 3: Voice 0 - 3 has ended,      |
+    |      |         |     | reading clears them                     |
+    +------+---------+-----+-----------------------------------------+
+    | 0x04 | PLAYING | R   | Bits 0 - 3: Voice 0 - 3 is playing      |
+    +------+---------+-----+-----------------------------------------+
+    | 0x10 |         |     | Voice 0, 0x10 - 0x17                    |
+    +------+---------+-----+-----------------------------------------+
+    | 0x20 |         |     | Voice 1, 0x20 - 0x27                    |
+    +------+---------+-----+-----------------------------------------+
+    | 0x30 |         |     | Voice 2, 0x30 - 0x37                    |
+    +------+---------+-----+-----------------------------------------+
+    | 0x40 |         |     | Voice 3, 0x40 - 0x47                    |
+    +------+---------+-----+-----------------------------------------+
+
+    The registers of a voice:
+
+    +------+---------+-----+-----------------------------------------+
+    | REG. | NAME    | R/W | DESCRIPTION                             |
+    +------+---------+-----+-----------------------------------------+
+    | +0   | PITCH_H | R/W | Pitch in 0.125 Hz, high byte            |
+    +------+---------+-----+-----------------------------------------+
+    | +1   | PITCH_L | R/W | Low byte                                |
+    +------+---------+-----+-----------------------------------------+
+    | +2   | WAVE    | R/W | Wave, see below                         |
+    +------+---------+-----+-----------------------------------------+
+    | +3   | VOLUME  | R/W | Volume, 0 - 15                          |
+    +------+---------+-----+-----------------------------------------+
+    | +4   | FADE    | R/W | The volume is 1 less after every FADE   |
+    |      |         |     | steps, 0 = it does not change           |
+    +------+---------+-----+-----------------------------------------+
+    | +5   | LENGTH  | R/W | Ends after this many steps, 0 = never   |
+    +------+---------+-----+-----------------------------------------+
+    | +6   | SLIDE   | R/W | Hz added to the pitch in every step,    |
+    |      |         |     | signed: -128 - 127                      |
+    +------+---------+-----+-----------------------------------------+
+    | +7   | PLAY    | R/W | Write bit 0: 1 = start, 0 = stop        |
+    |      |         |     | Read: 1 if it is playing                |
+    +------+---------+-----+-----------------------------------------+
+
+    A step is 10 ms. The other registers read as 0, writes to them are
+    ignored. Only the lower 4 bits of the volumes are used.
+
+Playing:
+
+    Set the registers of a voice, then write 1 to PLAY. This always starts it
+    from the beginning, even if it is already playing. The registers keep
+    their values, so the same sound can be started again with only PLAY.
+
+    A voice ends when:
+
+        - LENGTH steps have passed
+        - FADE has reached the volume 0
+        - SLIDE has moved the pitch to 0 or below, or over the highest one
+
+    Then its bit in STATUS is set, and there is an interrupt if CTRL allows
+    it. Stopping it with PLAY does not do these.
+
+    During playing:
+
+        - PITCH_L changes the pitch at once, together with PITCH_H, so write
+          PITCH_H first. SLIDE continues from there.
+        - VOLUME changes the volume at once, FADE continues from there.
+        - The new value of WAVE, FADE, LENGTH and SLIDE is used at once.
+          LENGTH counts from the start of the sound.
+
+    SLIDE and FADE do not change what PITCH and VOLUME read.
+
+Waves:
+
+    +---+-----------+------------------------------------------------+
+    | 0 | Square    | High for 1/2 of the time                       |
+    +---+-----------+------------------------------------------------+
+    | 1 | Pulse 1/4 | High for 1/4 of the time, sharper              |
+    +---+-----------+------------------------------------------------+
+    | 2 | Pulse 1/8 | High for 1/8 of the time, thin                 |
+    +---+-----------+------------------------------------------------+
+    | 3 | Triangle  | Soft                                           |
+    +---+-----------+------------------------------------------------+
+    | 4 | Saw       | Rich, for basses                               |
+    +---+-----------+------------------------------------------------+
+    | 5 | Noise     | Random, changes 16 times in a period: a low    |
+    |   |           | pitch is a rumble, a high one is a hiss        |
+    +---+-----------+------------------------------------------------+
+
+    Any other wave is silent. The triangle and the saw have 32 steps in a
+    period.
+
+Notes:
+
+    PITCH of the octave from middle C. For the next octave, shift it to the
+    left, for the one below, shift it to the right.
+
+    +------+--------+----------+    +------+--------+----------+
+    | NOTE | PITCH  | HZ       |    | NOTE | PITCH  | HZ       |
+    +------+--------+----------+    +------+--------+----------+
+    | C    | 0x082D |  261.63  |    | F#   | 0x0B90 |  369.99  |
+    | C#   | 0x08A9 |  277.18  |    | G    | 0x0C40 |  392.00  |
+    | D    | 0x092D |  293.66  |    | G#   | 0x0CFA |  415.30  |
+    | D#   | 0x09B9 |  311.13  |    | A    | 0x0DC0 |  440.00  |
+    | E    | 0x0A4D |  329.63  |    | A#   | 0x0E91 |  466.16  |
+    | F    | 0x0AEA |  349.23  |    | B    | 0x0F6F |  493.88  |
+    +------+--------+----------+    +------+--------+----------+
+
+Output:
+
+    The chip makes a sample in every 16 cycles of a 1 MHz clock. The sample
+    is the sum of the voices:
+
+        wave (-31 - 31) * volume of the voice * volume of everything

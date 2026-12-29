@@ -426,6 +426,51 @@ static void test_interrupts(void) {
   CHECK(p08.cpu.irq_active, 0);
 }
 
+static int loud_samples(void) { /* In the next frame */
+  int count = 0;
+  P08_run_frame(&p08);
+  for (int i = 0; i < p08.sound_count; i++) {
+    count += p08.sound[i] != 0;
+  }
+  return count;
+}
+
+static void test_sound(void) {
+  P08_init(&p08, P08_MODEL_1);
+  CHECK(rd(0xC300), 0x04);
+  CHECK(rd(0xC301), 15);
+  uint64_t samples = 0;
+  for (int i = 0; i < 60; i++) {
+    CHECK(loud_samples(), 0);
+    CHECK(p08.sound_count < P08_SOUND_SIZE, true);
+    samples += p08.sound_count;
+  }
+  CHECK(samples >= P08_SOUND_HZ - 1 && samples <= P08_SOUND_HZ + 1, true);
+
+  /* Voice 3 for 20 ms, with an interrupt */
+  wr(0xC302, 1);
+  wr(0xC340, 0x0D);
+  wr(0xC341, 0xC0);
+  wr(0xC343, 15);
+  wr(0xC345, 2);
+  wr(0xC347, 1);
+  CHECK(rd(0xC304), 0x08);
+  CHECK(loud_samples() > 1000, true);
+  CHECK(p08.cpu.irq_pending, 0);
+  loud_samples();
+  CHECK(p08.cpu.irq_pending, 1 << 4);
+  CHECK(rd(0xC303), 0x08);
+  CHECK(loud_samples(), 0);
+
+  /* A reset stops it */
+  wr(0xC345, 0);
+  wr(0xC347, 1);
+  CHECK(loud_samples() > 1000, true);
+  P08_reset(&p08);
+  CHECK(loud_samples(), 0);
+  CHECK(rd(0xC302), 0);
+}
+
 int main(void) {
   test_memory(P08_MODEL_1);
   test_memory(P08_MODEL_2);
@@ -435,6 +480,7 @@ int main(void) {
   test_disk();
   test_hard_drive();
   test_mouse();
+  test_sound();
   test_timing();
   test_interrupts();
 

@@ -1,11 +1,13 @@
 ; AUTO - Settings and the setup screen
 
-; The setup memory: signature, first drive, memory test, colour, checksum
+; The setup memory: signature, first drive, memory test, colour, checksum,
+; startup sound
 SETUP_SIGN   = SETUP
 SETUP_ORDER  = SETUP + 1
 SETUP_TEST   = SETUP + 2
 SETUP_COLOUR = SETUP + 3
 SETUP_CHECK  = SETUP + 4
+SETUP_SOUND  = SETUP + 5 ; Old versions left it 0, the same as On
 
 SIGN = $08
 
@@ -25,6 +27,7 @@ HELP_COLUMN  = SPLIT_COLUMN + 3
 default_settings:
   PUT set_order, 0
   STORE set_test, X
+  STORE set_sound, X
   STORE set_saved, X
   PUT set_text, $F
   PUT set_back, $1
@@ -51,6 +54,10 @@ load_settings:
   IFLT X, 2, @test_ok
   RTS
 @test_ok:
+  LOAD X, SETUP_SOUND
+  IFLT X, 2, @sound_ok
+  RTS
+@sound_ok:
   LOAD X, SETUP_COLOUR
   IFLT X, $80, @colour_ok
   RTS
@@ -68,6 +75,8 @@ load_settings:
   STORE set_order, X
   LOAD X, SETUP_TEST
   STORE set_test, X
+  LOAD X, SETUP_SOUND
+  STORE set_sound, X
   PUT set_saved, 1
   RTS
 
@@ -77,6 +86,8 @@ save_settings:
   STORE SETUP_ORDER, X
   LOAD X, set_test
   STORE SETUP_TEST, X
+  LOAD X, set_sound
+  STORE SETUP_SOUND, X
   CALL get_colour
   STORE SETUP_COLOUR, X
   CALL checksum
@@ -93,6 +104,8 @@ checksum:
   LOAD Y, SETUP_TEST
   ADD X, Y
   LOAD Y, SETUP_COLOUR
+  ADD X, Y
+  LOAD Y, SETUP_SOUND
   ADD X, Y
   RTS
 
@@ -122,10 +135,10 @@ setup:
   PUT item, 0
 
   ; The colours can only be set if the model has them
-  PUT item_count, 2
+  PUT item_count, 3
   LOAD X, SYS_MODEL
   IFEQ X, 1, setup_screen
-  PUT item_count, 4
+  PUT item_count, 5
 
 setup_screen:
   INK COLOUR_SETUP
@@ -182,7 +195,7 @@ setup_screen:
   BLOCK HELP_COLUMN, 3, text_head_help
   BLOCK ITEM_COLUMN, 16, text_head_computer
   LOAD X, item_count
-  IFEQ X, 2, @no_colours
+  IFEQ X, 3, @no_colours
   BLOCK ITEM_COLUMN, 9, text_head_colours
 @no_colours:
 
@@ -206,7 +219,7 @@ setup_items:
   JLR X, Y
 
   LOAD X, item_count
-  IFEQ X, 2, @no_sample
+  IFEQ X, 3, @no_sample
   BLOCK ITEM_COLUMN, 14, text_sample_name
   CALL set_colour
   BLOCK VALUE_COLUMN, 14, text_sample
@@ -313,7 +326,7 @@ setup_key:
   LDR O, Y
   STM X
   LDI O, 0
-  IFLT Y, 2, setup_items
+  IFLT Y, 3, setup_items
 
   ; The text would be invisible if the colours were the same
   LOAD X, set_text
@@ -364,6 +377,7 @@ print_item:
   LOAD Y, row_item
   IFEQ Y, 0, @order
   IFEQ Y, 1, @test
+  IFEQ Y, 2, @sound
   TEXT colour_names
   GOTO @name
 @order:
@@ -371,6 +385,9 @@ print_item:
   GOTO @name
 @test:
   TEXT test_names
+  GOTO @name
+@sound:
+  TEXT sound_names
 @name:
   CALL print_name
   LDI X, ']'
@@ -435,18 +452,20 @@ normal_colour:
   INK COLOUR_SETUP
   RTS
 
-item_limits: .DEF 3, 2, 16, 8
-item_rows:   .DEF 5, 7, 11, 12
+item_limits: .DEF 3, 2, 2, 16, 8
+item_rows:   .DEF 5, 6, 7, 11, 12
 
 item_help:
   .DEF help_order >> 8, help_order & $FF
   .DEF help_test >> 8, help_test & $FF
+  .DEF help_sound >> 8, help_sound & $FF
   .DEF help_text >> 8, help_text & $FF
   .DEF help_back >> 8, help_back & $FF
 
 item_names:
   .DEF "First drive    ", 0
   .DEF "Memory test    ", 0
+  .DEF "Startup sound  ", 0
   .DEF "Text           ", 0
   .DEF "Background     ", 0
 
@@ -458,6 +477,10 @@ order_names:
 test_names:
   .DEF "Quick          ", 0
   .DEF "Full           ", 0
+
+sound_names:
+  .DEF "On             ", 0
+  .DEF "Off            ", 0
 
 colour_names:
   .DEF "Black          ", 0
@@ -488,11 +511,11 @@ text_head_computer: .DEF "COMPUTER", 0
 text_head_help:     .DEF "HELP", 0
 
 text_info_1:
-  .DEF "Model 1, AUTO v4\n"
+  .DEF "Model 1, AUTO v5\n"
   .DEF "C080 at 1 MHz, G020 graphics\n"
   .DEF "32K Main RAM, no High RAM", 0
 text_info_2:
-  .DEF "Model 2, AUTO v4\n"
+  .DEF "Model 2, AUTO v5\n"
   .DEF "C080 at 1 MHz, G160 graphics\n"
   .DEF "32K Main RAM, 128K High RAM", 0
 
@@ -515,6 +538,10 @@ help_test:
   .DEF "       every 256 bytes.\n\n"
   .DEF "Full:  Checks every byte,\n"
   .DEF "       but it is slower.", 0
+help_sound:
+  .DEF "A short beep when the\n"
+  .DEF "computer starts, a long\n"
+  .DEF "one for a memory error.", 0
 help_text:
   .DEF "The text colour when the\n"
   .DEF "system starts.", 0

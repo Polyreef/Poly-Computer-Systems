@@ -1,4 +1,4 @@
-; AUTO v4 - Startup program (BIOS) of the Poly P08
+; AUTO v5 - Startup program (BIOS) of the Poly P08
 
 .INC "../Common08/common08.asm"
 
@@ -23,12 +23,16 @@ COLOUR_ALERT = $0C ; Bright red on black
 
 LEFT       = 1 ; Column of the text
 ROW_PARTS  = 7
-ROW_DRIVES = 12
-ROW_NOTICE = 16
+ROW_DRIVES = 13
+ROW_NOTICE = 17
 ROW_BOOT   = 18
 ROW_KEYS   = 23
 
 START_DELAY = 60 ; Frames to press F1
+
+; High bytes of the pitch
+BEEP_HIGH = $1F ; 992 Hz
+BEEP_LOW  = $04 ; 128 Hz
 
 ; The end of the first sector of a system disk
 BOOT_SECTORS = BOOT_AREA + $1FD
@@ -59,6 +63,12 @@ start:
   STORE KEY_CTRL, X
   STORE DISK_CTRL, X
   STORE MOUSE_CTRL, X
+  STORE SND_CTRL, X
+  STORE SND_PLAY, X
+  STORE SND_PLAY + SND_VOICE, X
+  STORE SND_PLAY + SND_VOICE * 2, X
+  STORE SND_PLAY + SND_VOICE * 3, X
+  PUT SND_MAIN, 15
   PUT GPU_MODE, 80
 
   ; Unused interrupts return immediately. The hardware interrupts (0 - 7)
@@ -122,9 +132,19 @@ start:
   INK COLOUR_ALERT
   BLOCK LEFT, ROW_BOOT, text_fault
   INK COLOUR_POST
+  LDI X, BEEP_LOW
+  LDI Y, 60
+  CALL beep
   INT GET_KEY
   IFEQ X, KEY_F1, setup
 @memory_ok:
+
+  LOAD X, fault
+  IFNZ X, @no_beep
+  LDI X, BEEP_HIGH
+  LDI Y, 12
+  CALL beep
+@no_beep:
 
   CALL print_drives
   LOAD X, set_saved
@@ -230,6 +250,21 @@ boot_drive:
   CALL BOOT_AREA
   GOTO start
 
+; A sound with the pitch X * 32 Hz for Y * 10 ms, if it is not turned off
+beep:
+  LOAD Z, set_sound
+  IFNZ Z, @end
+  STORE SND_PITCH_H, X
+  STORE SND_LENGTH, Y
+  PUT SND_PITCH_L, 0
+  STORE SND_WAVE, X ; Square
+  STORE SND_FADE, X
+  STORE SND_SLIDE, X
+  PUT SND_VOLUME, 8
+  PUT SND_PLAY, 1
+@end:
+  RTS
+
 print_drive_letter:
   LOAD X, IO_DRIVE
   ADI X, 'A'
@@ -327,7 +362,7 @@ print_drives:
 test_memory:
   PUT fault, 0
   STORE tested, X
-  BLOCK LEFT, ROW_PARTS + 2, text_main_ram
+  BLOCK LEFT, ROW_PARTS + 3, text_main_ram
   LDI X, MAIN_RAM >> 8
 @main:
   STORE page, X
@@ -336,7 +371,7 @@ test_memory:
   IFLT X, HIGH_RAM >> 8, @main
   CALL print_result
 
-  BLOCK LEFT, ROW_PARTS + 3, text_high_ram
+  BLOCK LEFT, ROW_PARTS + 4, text_high_ram
   LOAD X, SYS_BANKS
   IFNZ X, @has_banks
   SAY text_none
@@ -435,7 +470,7 @@ text_logo:
   .DEF "|_|    \\___/ \\___/", 0
 
 text_title:
-  .DEF "AUTO v4, Basic Input/Output System", 0
+  .DEF "AUTO v5, Basic Input/Output System", 0
 text_model_1:
   .DEF "Poly P08 Model 1", 0
 text_model_2:
@@ -443,10 +478,12 @@ text_model_2:
 
 text_parts_1:
   .DEF "Processor   : C080 at 1 MHz\n"
-  .DEF "Graphics    : G020, monochrome", 0
+  .DEF "Graphics    : G020, monochrome\n"
+  .DEF "Sound       : A040, 4 voices", 0
 text_parts_2:
   .DEF "Processor   : C080 at 1 MHz\n"
-  .DEF "Graphics    : G160, 16 colours", 0
+  .DEF "Graphics    : G160, 16 colours\n"
+  .DEF "Sound       : A040, 4 voices", 0
 
 text_main_ram: .DEF "Main RAM    : ", 0
 text_high_ram: .DEF "High RAM    : ", 0
@@ -478,9 +515,9 @@ text_fault:
 text_keys:
   .DEF "Press F1 to enter SETUP", 0
 text_id_1:
-  .DEF "AUTO4-P08-1-C080-G020", 0
+  .DEF "AUTO5-P08-1-C080-G020-A040", 0
 text_id_2:
-  .DEF "AUTO4-P08-2-C080-G160", 0
+  .DEF "AUTO5-P08-2-C080-G160-A040", 0
 text_starting:
   .DEF "Starting from drive ", 0
 text_disk_error:
@@ -506,6 +543,7 @@ pages_left: .RES 1
 set_values: ; In the order of the setup screen
 set_order:  .RES 1 ; First drive
 set_test:   .RES 1 ; 0: Quick, 1: Full
+set_sound:  .RES 1 ; 0: On, 1: Off
 set_text:   .RES 1 ; Text colour
 set_back:   .RES 1 ; Background colour
 set_saved:  .RES 1 ; 1 if they come from the setup memory

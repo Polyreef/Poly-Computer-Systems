@@ -81,6 +81,10 @@ program_clear:
   LDI X, 0
   STORE window_count, X
   STORE modal, X
+  STORE SND_CTRL, X
+  STORE SND_PLAY, X
+  STORE SND_PLAY + SND_VOICE, X
+  STORE SND_PLAY + SND_VOICE * 2, X
   LDI Y, 0
   LDI Z, 0
   CALL set_menus
@@ -119,6 +123,7 @@ services:
   WORD service_top
   WORD poll_event
   WORD apply_settings
+  WORD play_sound
 services_end:
 
 .INC "draw.asm"

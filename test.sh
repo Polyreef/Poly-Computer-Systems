@@ -1,5 +1,6 @@
 #!/bin/bash
-# Builds and runs every test, SDL3 is not needed
+# Builds and runs every test. Only the one of the window needs SDL3, it is skipped
+# without it.
 set -e
 cd "$(dirname "$0")"
 
@@ -8,6 +9,7 @@ FLAGS="-std=c99 -O2 -Wall -Wpedantic -Wextra"
 C080=Components/CPU/C080
 G020=Components/GPU/G020
 G160=Components/GPU/G160
+A040=Components/APU/A040
 P08=Machines/P08
 
 ./build.sh --tools > /dev/null
@@ -42,7 +44,7 @@ run() {
   start "$1" compile_and_run "$@"
 }
 
-MACHINE="$P08/src/p08.c $C080/src/c080.c $G020/src/g020.c $G160/src/g160.c -I $P08/src -I $C080/src -I $G020/src -I $G160/src"
+MACHINE="$P08/src/p08.c $C080/src/c080.c $G020/src/g020.c $G160/src/g160.c $A040/src/a040.c -I $P08/src -I $C080/src -I $G020/src -I $G160/src -I $A040/src"
 build/polyasm Software/Common08/tests/test_file.asm -o build/tests/test_file.bin > /dev/null
 
 # Disks without the installation: one starts the desktop, the other the demo
@@ -64,11 +66,18 @@ for model in 1 2; do
     run test_apps_${model}_$part "Software/Desk08/tests/test_apps.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build/P08 $model $part"
   done
 done
+if pkg-config --exists sdl3; then
+  # It needs the files next to the emulator, and an empty folder
+  start test_window bash -c "$CC $FLAGS $P08/tests/test_window.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE $(pkg-config --cflags --libs sdl3) -o build/P08/test_window && mkdir '$RESULTS/window' && build/P08/test_window '$RESULTS/window/' 2> /dev/null"
+else
+  echo "SDL3 is missing, test_window is skipped"
+fi
 run test_auto "$P08/tests/test_auto.c $MACHINE" build/P08
 run test_p08 "$P08/tests/test_p08.c $MACHINE"
 run test_c080 "$C080/tests/test_c080.c $C080/src/c080.c -I $C080/src"
 run test_g020 "$G020/tests/test_g020.c $G020/src/g020.c -I $G020/src"
 run test_g160 "$G160/tests/test_g160.c $G160/src/g160.c -I $G160/src"
+run test_a040 "$A040/tests/test_a040.c $A040/src/a040.c -I $A040/src"
 start test_polyasm Tools/PolyASM/tests/test_polyasm.sh build/polyasm
 start test_polydisk Tools/PolyDisk/tests/test_polydisk.sh build/polydisk
 wait

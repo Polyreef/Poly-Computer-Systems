@@ -73,6 +73,8 @@ load_settings:
   ADD X, Y
   LOAD Y, SETTINGS_DOUBLE
   ADD X, Y
+  LOAD Y, SETTINGS_SOUND
+  ADD X, Y
   LOAD Y, SETTINGS_CHECK
   EOR X, Y
   IFNZ X, @default
@@ -85,6 +87,11 @@ load_settings:
   IFLT Y, 4, @pattern_ok
   GOTO @default
 @pattern_ok:
+  LOAD X, SETTINGS_SOUND
+  IFEQ X, 0, @sound_ok
+  PUT SND_MAIN, 0
+@sound_ok:
+  LOAD X, SETTINGS_COLOUR
   LOAD Z, SETTINGS_DOUBLE
   GOTO apply_settings
 

@@ -1,8 +1,10 @@
 # Poly Computer Systems
 
-A fantasy computer that never existed, with everything it needs: a processor, graphics chips, an emulator, an assembler and software.
+A fantasy computer that never existed, with everything it needs: a processor, graphics and sound chips, an emulator, an assembler and software.
 
 It is called the **Poly P08**, an 8-bit personal computer. It has also become a place to experiment, to see what Polyreef's original C080 processor is capable of.
+
+![The emulator with Desk08](Images/emulator.png)
 
 ![The start screen of the P08](Images/auto.png)
 
@@ -34,7 +36,7 @@ So at the end of December 2026, they stopped writing the code and handed it over
 
 This has become an experiment: how far can the C080 go? Polyreef designed it by hand, as a small processor with only 32 instructions, before there was a computer around it. Its instruction set is still the original one. When something is difficult to do with it, the software has to find a way, the processor does not get new instructions.
 
-So far, it runs a BIOS with a setup screen and a graphical operating system with a mouse, a text editor and a game, all at 1 MHz.
+So far, it runs a BIOS with a setup screen and a graphical operating system with a mouse, a text editor and a game with sound, all at 1 MHz.
 
 - Polyreef decides what gets made and how it should work.
 - Claude writes the code, the tests and the documentation, including this README.
@@ -43,6 +45,7 @@ So far, it runs a BIOS with a setup screen and a graphical operating system with
 | ---- | ------- |
 | C080 | Polyreef. Claude reworked the interrupts, corrected the documentation and added the tests. |
 | G020, G160 | Claude, based on Polyreef's older graphics chips. |
+| A040 | Claude |
 | P08 | The original specification is Polyreef's. Claude extended it and wrote the emulator. |
 | PolyASM | Claude, with the syntax of Polyreef's older assembler plans. |
 | FS08, PolyDisk | Claude |
@@ -53,9 +56,10 @@ So far, it runs a BIOS with a setup screen and a graphical operating system with
 | Working | Planned |
 | ------- | ------- |
 | C080 processor | More apps and games |
-| G020 (monochrome) and G160 (colour) graphics | Sound chip |
+| G020 (monochrome) and G160 (colour) graphics | |
+| A040 sound chip with 4 voices | |
 | FS08 file system | |
-| P08 emulator: two models, floppy drives, hard drive, mouse, setup memory | |
+| P08 emulator: two models, floppy drives, hard drive, mouse, setup memory, a toolbar for everything | |
 | PolyASM assembler, PolyDisk for disk images | |
 | AUTO (the BIOS) and the Common08 library | |
 | Desk08: windows, menus, desktop with a file manager, installation | |
@@ -73,7 +77,7 @@ This was a personal project, and now AI is finishing it, so successors such as a
 
 | Folder | Content |
 | ------ | ------- |
-| [Components](Components) | Chips: [C080](Components/CPU/C080/C080.txt), [G020](Components/GPU/G020/G020.txt), [G160](Components/GPU/G160/G160.txt) |
+| [Components](Components) | Chips: [C080](Components/CPU/C080/C080.txt), [G020](Components/GPU/G020/G020.txt), [G160](Components/GPU/G160/G160.txt), [A040](Components/APU/A040/A040.txt) |
 | [Machines](Machines) | Computers built from the chips: [P08](Machines/P08/README.md) |
 | [Software](Software) | Programs for the P08: [AUTO](Software/AUTO/AUTO.txt), [Common08](Software/Common08/Common08.txt), [FS08](Software/Common08/FS08.txt), [Desk08](Software/Desk08/Desk08.txt), [examples](Software/Examples) |
 | [Tools](Tools) | Programs for development: [PolyASM](Tools/PolyASM/PolyASM.txt), [PolyDisk](Tools/PolyDisk/PolyDisk.txt) |
@@ -84,12 +88,12 @@ Needs a C compiler, `pkg-config` and SDL3 (on Fedora: `sudo dnf install gcc pkgc
 
 ```sh
 ./build.sh
-build/P08/polyp08 --model 2 build/P08/desk08.img
+build/P08/polyp08
 ```
 
-This starts the computer with the disk of Desk08 in drive A. See the [P08](Machines/P08/README.md) for more.
+The first time, this starts the computer with the disk of Desk08 in drive A. Disks, models and the rest are in the toolbar of the window. See the [P08](Machines/P08/README.md) for more.
 
-`./test.sh` runs every test, it does not need SDL3.
+`./test.sh` runs every test, only the one of the window needs SDL3.
 
 ## Licence
 

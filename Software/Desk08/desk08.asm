@@ -52,6 +52,7 @@ SET_DESKTOP   = $48 ; Y:Z = routine that draws on the desktop
 WINDOW_TOP    = $49 ; Y:Z = top window, X is 0 if there is none
 POLL_EVENT    = $4A ; The same as WAIT_EVENT, but X is 0 if there is nothing
 SET_SETTINGS  = $4B ; X = colour, Y = pattern, Z = frames for a double click
+PLAY_SOUND    = $4C ; Starts the SOUND at Y:Z on voice X, 0 - 2 (3: system)
 
 ;----------------------------------- Events -----------------------------------
 
@@ -154,7 +155,8 @@ SETTINGS_SIGN    = SETUP + 16 ; $D8
 SETTINGS_COLOUR  = SETUP + 17 ; 1 - 15
 SETTINGS_PATTERN = SETUP + 18 ; 0 - 3
 SETTINGS_DOUBLE  = SETUP + 19
-SETTINGS_CHECK   = SETUP + 20 ; $55 + the 4 bytes above
+SETTINGS_CHECK   = SETUP + 20 ; $55 + the other 5 bytes
+SETTINGS_SOUND   = SETUP + 21 ; 0: on, 1: off
 
 DEFAULT_COLOUR  = 1
 DEFAULT_PATTERN = 0
@@ -194,3 +196,10 @@ double_click = $FCC9 ; Frames
 
 desktop_state = $FD58 ; The folder on the desktop: drive + 1, then its path
 DESKTOP_STATE_BYTES = 168
+
+; A sound for PLAY_SOUND: pitch in Hz, wave, volume, frames of 10 ms to fade by
+; 1, length in 10 ms (0 = until it is stopped), Hz added in every 10 ms
+.MAC SOUND pitch, wave, volume, fade, length, slide
+  WORD (pitch) * 8
+  .DEF wave, volume, fade, length, (slide) & $FF, 1
+.CAM

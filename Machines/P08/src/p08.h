@@ -25,6 +25,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "a040.h"
 #include "c080.h"
 #include "g020.h"
 #include "g160.h"
@@ -68,6 +69,9 @@
 
 #define P08_SETUP_SIZE 256
 
+#define P08_SOUND_HZ A040_SAMPLE_HZ
+#define P08_SOUND_SIZE 1100 // More than the samples of a frame
+
 typedef enum P08_Model {
   P08_MODEL_1 = 1, // G020, no High RAM
   P08_MODEL_2 = 2, // G160, 128K High RAM
@@ -77,6 +81,7 @@ typedef enum P08_Irq {
   P08_IRQ_FRAME = 1,
   P08_IRQ_KEYBOARD = 2,
   P08_IRQ_TIMER = 3,
+  P08_IRQ_SOUND = 4,
   P08_IRQ_DISK = 5,
   P08_IRQ_MOUSE = 6,
 } P08_Irq;
@@ -125,6 +130,7 @@ typedef struct P08 {
   C080 cpu;
   G020 g020; // Model 1
   G160 g160; // Model 2
+  A040 a040;
 
   uint8_t auto_rom[P08_AUTO_ROM_SIZE];
   uint8_t main_ram[P08_MAIN_RAM_SIZE];
@@ -165,6 +171,10 @@ typedef struct P08 {
   uint8_t disk_buffer[P08_SECTOR_SIZE];
   uint16_t disk_position;
   uint64_t disk_end; // In cycles
+
+  int16_t sound[P08_SOUND_SIZE]; // Of the last frame, P08_SOUND_HZ
+  int sound_count;
+  uint64_t sound_next; // Cycle of the next sample
 
   uint8_t setup[P08_SETUP_SIZE]; // Battery-backed
   bool setup_changed;            // Set when it is written

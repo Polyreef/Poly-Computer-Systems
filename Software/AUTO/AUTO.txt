@@ -1,4 +1,4 @@
-AUTO v4 - Startup program (BIOS) of the Poly P08
+AUTO v5 - Startup program (BIOS) of the Poly P08
 
     AUTO is in the ROM at 0x0000, where the C080 starts. It prepares the
     computer, then starts the system from a disk. It has no commands and it
@@ -9,7 +9,8 @@ Startup:
     1. Sets up the stack, the interrupts and the devices.
     2. Loads the settings from the setup memory. If they are not valid, it
        uses the default ones.
-    3. Tests the memory, and shows the parts of the computer.
+    3. Tests the memory, and shows the parts of the computer. A short beep
+       means that it is working, a long low one is a memory error.
     4. Reads the first sector of the disks to find out what they are.
     5. Waits 1 second for F1, which opens the setup screen.
     6. Starts the first system disk: the selected drive, then the others in
@@ -21,6 +22,7 @@ Setup screen:
     First drive     The drive that is checked first
     Memory test     Quick: 16 bytes of every 256
                     Full:  Every byte, takes a few seconds on model 2
+    Startup sound   On or Off, only for the beeps of AUTO
     System colours  Text and background, only on model 2. They cannot be
                     the same. AUTO has its own colours.
 
@@ -45,9 +47,11 @@ Setup screen:
         +--------+-----------------------------------------------+
         | 0xC503 | Colour: background * 16 + text                |
         +--------+-----------------------------------------------+
-        | 0xC504 | Checksum: 0x55 + the 4 bytes above            |
+        | 0xC504 | Checksum: 0x55 + the other 5 bytes            |
         +--------+-----------------------------------------------+
-        | 0xC505 | Reserved, until 0xC50F                        |
+        | 0xC505 | Startup sound: 0 (On), 1 (Off)                |
+        +--------+-----------------------------------------------+
+        | 0xC506 | Reserved, until 0xC50F                        |
         +--------+-----------------------------------------------+
 
 System disks:
