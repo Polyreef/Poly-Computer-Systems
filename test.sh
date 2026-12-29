@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds and runs every test. Only the one of the window needs SDL3, it is skipped
-# without it.
+# Builds and runs every test, or only those that have one of the arguments in
+# their names. Only the one of the window needs SDL3, it is skipped without it.
 set -e
 cd "$(dirname "$0")"
 
@@ -21,10 +21,18 @@ JOBS=${JOBS:-6}
 RESULTS=$(mktemp -d)
 trap 'rm -rf "$RESULTS"' EXIT
 names=()
+FILTERS=("$@")
 
 start() { # name, command
   local name=$1
   shift
+  if [ ${#FILTERS[@]} -gt 0 ]; then
+    local found=
+    for filter in "${FILTERS[@]}"; do
+      [[ $name == *$filter* ]] && found=1
+    done
+    [ "$found" ] || return 0
+  fi
   while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do
     wait -n || true
   done
@@ -46,12 +54,27 @@ run() {
 
 MACHINE="$P08/src/p08.c $C080/src/c080.c $G020/src/g020.c $G160/src/g160.c $A040/src/a040.c -I $P08/src -I $C080/src -I $G020/src -I $G160/src -I $A040/src"
 build/polyasm Software/Common08/tests/test_file.asm -o build/tests/test_file.bin > /dev/null
+build/polyasm Software/DOS08/tests/big.asm -o build/tests/big.bin > /dev/null
 
-# Disks without the installation: one starts the desktop, the other the demo
-cp build/P08/desk08.img build/P08/desk08_desktop.img
-build/polydisk delete build/P08/desk08_desktop.img System/Setup
-cp build/P08/desk08_desktop.img build/P08/desk08_demo.img
-build/polydisk delete build/P08/desk08_demo.img System/Desktop
+# Disks that start Desk08 from DOS: one the desktop, the other the demo. Desk08
+# is in the main folder here, test_dos08 has the installed one.
+disk=build/P08/desk08_desktop.img
+rm -f $disk
+build/polydisk new $disk --label Desk08
+build/polydisk boot $disk build/P08/dos08_boot.bin
+build/polydisk folder $disk System
+build/polydisk put $disk build/P08/desktop.bin System/Desktop
+build/polydisk folder $disk Programs
+for name in Editor Settings Snake Demo Paint; do
+  build/polydisk put $disk build/P08/${name,,}.bin Programs/$name
+done
+build/polydisk put $disk "Software/Desk08/Read me.txt" "Read me" --type text
+build/polydisk put $disk build/P08/desk08_kernel.bin Desk08
+build/polydisk folder $disk DOS
+build/polydisk put $disk build/P08/dos08_command.bin DOS/Command
+echo "@Desk08" > build/tests/startup.txt
+build/polydisk put $disk build/tests/startup.txt Startup --type text
+cp $disk build/P08/desk08_demo.img
 build/polydisk put build/P08/desk08_demo.img build/P08/demo.bin System/Desktop
 
 # The slowest ones are the first
@@ -62,7 +85,7 @@ for model in 1 2; do
     run test_desktop_${model}_$part "Software/Desk08/tests/test_desktop.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build/P08 $model $part"
   done
   for part in 1 2 3; do
-    run test_setup_${model}_$part "Software/Desk08/tests/test_setup.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build/P08 $model $part"
+    run test_dos08_${model}_$part "Software/DOS08/tests/test_dos08.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build/P08 $model $part"
     run test_apps_${model}_$part "Software/Desk08/tests/test_apps.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build/P08 $model $part"
   done
   for part in 1 2; do

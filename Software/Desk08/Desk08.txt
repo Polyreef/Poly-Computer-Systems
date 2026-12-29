@@ -4,35 +4,32 @@ Desk08 - The graphical system of the Poly P08
     a time. It works on both models: in black and white on model 1, and with
     4 colours on model 2. Programs are the same for both.
 
-    These programs are on the disk, in Programs: Editor, Paint, Settings,
+    It is a program for DOS08, like the first graphical systems were: DOS
+    starts it, and Quit to DOS in the first menu goes back.
+
+    Its disk contains the Editor and Settings. The disk of apps contains Paint,
     Snake, and Demo, which shows what a window can have. Guide.txt is about
     writing more.
 
-Trying it:
+Installing it:
 
-    ./build.sh
-    build/P08/polyp08 build/P08/desk08.img
+    DOS08 has to be on the hard drive first, see DOS08.txt. Insert the disk of
+    Desk08 (build/P08/desk08.img) in drive A, then:
 
-Installing it on the hard drive:
+    A:
+    INSTALL
+    C:
+    DESK08
 
-    The disk starts with Setup. "Try it first" opens the desktop without
-    changing anything, and System/Setup starts Setup from there again.
+    The disk of apps (build/P08/desk08_apps.img) is installed the same way,
+    after Desk08. To get a newer version, install it again: only the files that
+    are on the disk are replaced.
 
-    If the hard drive already has files, Setup can keep them: it only replaces
-    the files that are also on the disk. To get a newer version, install it
-    the same way. Otherwise the hard drive is formatted, and everything on it
-    is deleted.
+    To start Desk08 with the computer, create the file Startup in the main
+    folder of the hard drive, with this text: DESK08
 
-    At the end, Setup can make the hard drive the first drive, then the
-    computer starts from it even if there is a disk in drive A. This can be
-    changed in the setup screen of AUTO (F1).
-
-    Every file is copied with another name first, and the boot sectors are
-    written last. If the power goes out, the other files on the hard drive are
-    safe, and Setup can be started again. A few K of the space can be lost.
-
-    Setup copies the files in the main folder of its disk, and the files in
-    the folders there, but not the folders in those.
+    It also runs without a hard drive: DOS in drive A, then B:DESK08\DESK08
+    with the disk of Desk08 in drive B.
 
 Using it:
 
@@ -139,9 +136,7 @@ Files:
 
     +-------------+----------------------------------------------------------+
     | desk08.asm  | Names and macros, every program includes this            |
-    | boot.asm    | AUTO loads this from the disk, then it loads the system. |
-    |             | The file routines stay in the memory.                    |
-    | kernel.asm  | The system, it includes the rest:                        |
+    | kernel.asm  | The system, a program for DOS. It includes the rest:     |
     | draw.asm    | Rectangles and text                                      |
     | pointer.asm | Mouse pointer                                            |
     | window.asm  | Windows, buttons and checkboxes                          |
@@ -151,26 +146,28 @@ Files:
     | font.asm    | Characters                                               |
     | start.asm   | Runs only once, menus use its memory after that          |
     | desktop.asm | In Software/Apps: the desktop, a program like the others |
-    | setup.asm   | In Software/Apps: the installation                       |
     | files.asm   | In Software/Apps: the File menu of the Editor and Paint  |
     | document.asm| In Software/Apps: selects the folder that is open on the |
     |             | desktop, for the programs that use files                 |
     +-------------+----------------------------------------------------------+
 
-    On the disk, the system is System/Kernel, and the program that starts
-    first is System/Desktop. It is started again when a program ends. If there
-    is a System/Setup, that is started first, but only once.
+    On the disk, everything is in one folder, which can be anywhere: the system
+    is Desk08, and the program that starts first is System/Desktop. It is
+    started again when a program ends. The Editor and Paint have to be in
+    Programs, because the desktop opens files with them.
+
+    Programs for DOS cannot run in Desk08, and the other way around.
 
 Memory:
 
     +-------------+----------------------------------------------------------+
-    | 2000 - 4AFF | The system, 123 bytes before the font (4780) are free    |
+    | 2000 - 4AFF | The system, 99 bytes before the font (4780) are free     |
     | 4B00 - 51FF | Model 1: what is under an open menu                      |
     | 5200 - 9FFF | Program, 19.5K                                          |
     | A000 - BFFF | Model 2: bank 0 is the coloured font, bank 1 is for the  |
     |             | menus. Programs can use banks 2 - 15, but texts cannot   |
     |             | be in them, because services switch to bank 0.           |
-    | E000 - EFFF | File routines                                            |
+    | E000 - EFFF | DOS08: file routines, and what it needs to continue      |
     | F000 - F1FF | AUTO                                                     |
     | F200 - FDFF | Data of the system                                       |
     | FE00 - FFFF | Interrupt table, stack                                   |
@@ -204,8 +201,8 @@ Writing a program:
     hello:  .DEF "Hello, world!", 0
     menus:  .DEF "File", 0, "Quit", 0, 0, 0
 
-    A program ends with RTS. O must be 0 when a service is called. The result
-    is in X, the other registers can change.
+    A program ends with RTS, and the desktop starts again. O must be 0 when a
+    service is called. The result is in X, the other registers can change.
 
     Programs must not call the drawing services while a window that is not the
     top one would be drawn over: draw in the routine of the window, or when it
@@ -238,6 +235,7 @@ Services:
     +----+---------------+---------------------------------------------------+
     | NO | NAME          | DESCRIPTION                                       |
     +----+---------------+---------------------------------------------------+
+    | 1A | DOS_HOME      | Selects the folder of Desk08, see DOS08.txt       |
     | 20 | FILE_MOUNT... | Files and folders, 20 - 2E, see File08.txt        |
     +----+---------------+---------------------------------------------------+
     | 30 | DRAW_BEGIN    | Hides the pointer until DRAW_END. The others do   |

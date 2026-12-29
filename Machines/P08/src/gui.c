@@ -360,8 +360,11 @@ static void open_drive_menu(Gui *gui, int drive) {
   const GuiState *state = &gui->state;
   add_item(gui, "Insert a disk...", GUI_INSERT, drive);
   add_item(gui, "New empty disk...", GUI_NEW_DISK, drive);
-  if (state->system_disk) {
-    add_item(gui, "Desk08 disk", GUI_SYSTEM_DISK, drive);
+  for (int i = 0; i < GUI_SYSTEM_DISK_COUNT; i++) {
+    if (state->system_disks[i]) {
+      add_item(gui, state->system_disks[i], GUI_SYSTEM_DISK, drive)
+          ->action.number = i;
+    }
   }
   if (state->recent_count) {
     add_line(gui);

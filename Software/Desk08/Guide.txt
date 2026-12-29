@@ -13,12 +13,13 @@ Building and starting one:
 
     ./build.sh
     build/polyasm Software/Apps/count.asm -o build/P08/count.bin
-    build/polydisk put build/P08/desk08.img build/P08/count.bin Programs/Count
-    build/P08/polyp08 build/P08/desk08.img
+    build/polydisk put build/P08/desk08.img build/P08/count.bin \
+        Desk08/Programs/Count
+    build/P08/polyp08 build/P08/dos08.img build/P08/desk08.img
 
-    Choose "Try it first", then open drive A, Programs, Count. build.sh makes
-    a new disk every time, so "put" is needed again after it. A program that
-    is in the list in build.sh is always on the disk.
+    Write B:DESK08\DESK08, then open drive B, Desk08, Programs, Count.
+    build.sh makes new disks every time, so "put" is needed again after it. A
+    program that is in the list in build.sh is always on the disk.
 
 1. A window with a button
 

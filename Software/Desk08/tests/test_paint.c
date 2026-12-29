@@ -156,6 +156,7 @@ static void turn_on(P08_Model model) {
   P08_load_rom(&p08, rom, size);
   P08_insert_disk(&p08, 0, image, sizeof(image), false);
   P08_set_mouse(&p08, 319, 199, 0);
+  frames(400); /* AUTO and DOS */
   settle();
   settle();
 }

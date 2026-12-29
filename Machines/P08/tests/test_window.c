@@ -206,10 +206,10 @@ static void quit(void) {
 
 static void test_first_start(void) {
   start(0, NULL);
-  /* The disk of Desk08 is inserted if there is nothing to start from */
+  /* The disk of DOS08 is inserted if there is nothing to start from */
   CHECK(app->p08.model == P08_MODEL_2 && app->on);
-  CHECK(app->disk_paths[0] && app->system_disk &&
-        SDL_strcmp(app->disk_paths[0], app->system_disk) == 0);
+  CHECK(app->disk_paths[0] && app->system_disks[0] &&
+        SDL_strcmp(app->disk_paths[0], app->system_disks[0]) == 0);
   CHECK(!app->disk_paths[1] && !app->recent[0]);
   bool light = false;
   for (int i = 0; i < 600; i++) {
@@ -217,7 +217,7 @@ static void test_first_start(void) {
     light |= app->gui.state.drives[0].busy;
   }
   CHECK(light);
-  CHECK(app->p08.g160.mode == 124); /* Desk08 has started */
+  CHECK(app->p08.g160.mode == 80 && app->p08.main_ram[0] == 'P'); /* DOS */
   picture("start.bmp");
 }
 
@@ -316,7 +316,7 @@ static void test_disks(void) {
   CHECK(choose_item(GUI_BUTTON_DRIVE_A, "Insert a disk..."));
   frames(2);
   CHECK(SDL_strstr(last_error, "another drive") != NULL);
-  CHECK(SDL_strcmp(app->disk_paths[0], app->system_disk) == 0);
+  CHECK(SDL_strcmp(app->disk_paths[0], app->system_disks[0]) == 0);
 
   /* Wrong file, cancelled, eject, the list of the last ones */
   SDL_strlcpy(chosen_file, in_folder("test.cfg"), sizeof(chosen_file));
@@ -338,7 +338,10 @@ static void test_disks(void) {
   CHECK(choose_item(GUI_BUTTON_DRIVE_B, "Eject"));
   CHECK(choose_item(GUI_BUTTON_DRIVE_A, "Games.img"));
   CHECK(app->p08.drives[0].inserted && last_error[0] == '\0');
-  CHECK(choose_item(GUI_BUTTON_DRIVE_B, "Desk08 disk"));
+  CHECK(choose_item(GUI_BUTTON_DRIVE_B, "Desk08 apps disk"));
+  CHECK(SDL_strcmp(app->disk_paths[1], app->system_disks[2]) == 0);
+  CHECK(!has_system(&app->p08.drives[1])); /* Only DOS starts the computer */
+  CHECK(choose_item(GUI_BUTTON_DRIVE_B, "DOS08 disk"));
   CHECK(has_system(&app->p08.drives[1]));
 
   /* With the keyboard */
@@ -397,12 +400,9 @@ static void test_big(void) {
   CHECK(SDL_strcmp(app->gui.labels[GUI_BUTTON_PICTURE], "Picture") == 0);
   move(1279, 831);
   CHECK(app->p08.mouse_x == 319 && app->p08.mouse_y == 199);
-  CHECK(choose_item(GUI_BUTTON_DRIVE_A, "Desk08 disk"));
+  CHECK(choose_item(GUI_BUTTON_DRIVE_A, "DOS08 disk"));
   press(SDLK_F12, SDL_KMOD_LSHIFT);
   frames(500);
-  press(SDLK_TAB, 0);
-  press(SDLK_RETURN, 0);
-  frames(200);
   move(700, 500);
   frames(20);
   app->gui.notice[0] = '\0';

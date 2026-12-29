@@ -26,6 +26,7 @@
 #define GUI_BAR_HEIGHT 32 // For scale 1
 #define GUI_DRIVE_COUNT 3
 #define GUI_RECENT_COUNT 6
+#define GUI_SYSTEM_DISK_COUNT 3 // Disks that are next to the emulator
 #define GUI_VOLUME_MAX 4
 #define GUI_TEXT_SIZE 64
 #define GUI_ITEM_COUNT 24
@@ -53,7 +54,7 @@ typedef enum GuiCommand {
   GUI_PAUSE,
   GUI_INSERT,      // Asks for a file, value = drive
   GUI_NEW_DISK,    // value = drive
-  GUI_SYSTEM_DISK, // value = drive
+  GUI_SYSTEM_DISK, // value = drive, number = disk
   GUI_RECENT,      // value = drive, number = place in the list
   GUI_EJECT,       // value = drive
   GUI_MODEL,       // value = model
@@ -75,7 +76,7 @@ typedef struct GuiState {
   int model;
   bool audio; // There is a sound device
   int volume;
-  bool system_disk; // There is a disk of Desk08 next to the emulator
+  const char *system_disks[GUI_SYSTEM_DISK_COUNT]; // Names, NULL: missing
 
   struct {
     char name[GUI_TEXT_SIZE]; // Empty if there is no disk

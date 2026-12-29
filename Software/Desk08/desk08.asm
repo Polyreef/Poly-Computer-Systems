@@ -10,6 +10,8 @@ APP_END   = $A000
 ;---------------------------------- Services ----------------------------------
 
 ; Files, see File08.txt
+DOS_EXIT      = $18 ; Back to DOS, only the desktop needs it
+DOS_HOME      = $1A ; Selects the folder of Desk08
 FILE_MOUNT    = $20
 FOLDER_ROOT   = $21
 FOLDER_OPEN   = $22
@@ -185,7 +187,6 @@ mouse_row     = system_data + 5
 mouse_buttons = system_data + 6
 ticks         = system_data + 7 ; Counts the frames, ticks_high is the high byte
 
-system_drive = system_data + 8 ; Desk08 was started from here
 ticks_high   = system_data + 9
 
 mouse_x = system_data + 10 ; Pixel, 2 bytes: turn off the interrupts to read it

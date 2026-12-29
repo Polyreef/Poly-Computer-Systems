@@ -4,7 +4,7 @@ This is the system of the Poly P08. You are reading this in the Editor, and you 
 
 On the desktop, click on a drive to open it. Double click on a folder or a file to open that too.
 
-These are in the folder Programs:
+These are in the folder Programs. Paint, Snake and Demo have their own disk, install that too:
 
 Editor    Writes texts
 Paint     Draws pictures. Click on a tool and a pattern on the left side. U is undo.
@@ -15,3 +15,5 @@ Demo      Shows what a window can have
 F10 opens the menus without a mouse. F6 goes to the next window, Tab to the next button, and Enter presses it.
 
 To copy a file, use Copy in the File menu, open another folder, then use Paste.
+
+Quit to DOS is in the first menu.

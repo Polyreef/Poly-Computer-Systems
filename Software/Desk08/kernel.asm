@@ -1,6 +1,7 @@
 ; Desk08 - The system: drawing, windows, menus and events
 ;
-; boot.asm loads it to $2000. See Desk08.txt for the memory map.
+; This is a program for DOS08, it loads it to $2000. See Desk08.txt for the
+; memory map.
 
 .INC "desk08.asm"
 
@@ -22,6 +23,9 @@ MOVED_BYTES = 114
 
 .ORG MAIN_RAM
 
+; The header of DOS programs: 32K main memory, 0K high memory
+  .DEF "P8", 32, 0, 0, 0, 0, 0
+
 kernel:
   LDI O, 0
   LDI X, $80
@@ -34,9 +38,7 @@ kernel:
 ; Starts the desktop. When a program ends, it is loaded again.
 desktop:
   CALL program_clear
-  LOAD X, system_drive
-  INT FILE_MOUNT
-  IFNZ X, program_error
+  INT DOS_HOME
   TEXT name_system
   INT FOLDER_OPEN
   IFNZ X, program_error
@@ -51,8 +53,14 @@ program_load:
   LDI X, (APP_END - APP_START) / 512
   INT FILE_READ
   IFNZ X, program_error
+  LOAD2 APP_START ; Programs for DOS cannot run here
+  IFEQ Y, 'P', @maybe_dos
+@start:
   CALL APP_START
   GOTO desktop
+@maybe_dos:
+  IFEQ Z, '8', program_error
+  GOTO @start
 
 program_error:
   TEXT text_no_program

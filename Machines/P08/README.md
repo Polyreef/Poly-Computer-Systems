@@ -23,7 +23,7 @@ Open `build/P08/polyp08`, everything else is in the toolbar:
 
 The icons of the drives are yellow while they are working. In a small window, only the icons are visible.
 
-The first time, the disk of Desk08 is in drive A if the hard drive is empty. After that, the emulator remembers the model, the volume and the disks.
+The first time, the disk of DOS08 is in drive A if the hard drive is empty. The menus of the drives also contain the disks of Desk08 and its apps. After that, the emulator remembers the model, the volume and the disks.
 
 | Key | Function |
 | --- | -------- |

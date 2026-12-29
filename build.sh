@@ -28,28 +28,51 @@ for file in Software/Examples/*.asm; do
   truncate -s 368640 "$name.img"
 done
 
-# The disk of Desk08, it starts with the installation
-for name in boot kernel; do
-  build/polyasm Software/Desk08/$name.asm -o build/P08/desk08_$name.bin -l build/P08/desk08_$name.lst
+# Programs
+for name in boot command format sys install; do
+  build/polyasm Software/DOS08/$name.asm -o build/P08/dos08_$name.bin -l build/P08/dos08_$name.lst
 done
-for name in desktop setup editor settings snake demo paint; do
+build/polyasm Software/Desk08/kernel.asm -o build/P08/desk08_kernel.bin -l build/P08/desk08_kernel.lst
+for name in desktop editor settings snake demo paint; do
   build/polyasm Software/Apps/$name.asm -o build/P08/$name.bin -l build/P08/$name.lst
 done
+
+# The disk of DOS08, the only one that starts the computer
+disk=build/P08/dos08.img
+rm -f $disk
+build/polydisk new $disk --label DOS08
+build/polydisk boot $disk build/P08/dos08_boot.bin
+build/polydisk folder $disk DOS
+build/polydisk put $disk build/P08/dos08_command.bin DOS/Command
+build/polydisk put $disk build/P08/dos08_format.bin DOS/Format
+build/polydisk put $disk build/P08/dos08_sys.bin DOS/Sys
+build/polydisk put $disk Software/DOS08/install.txt Install --type text
+build/polydisk put $disk "Software/DOS08/Read me.txt" "Read me" --type text
+
+# The disk of Desk08, INSTALL copies its folder
 disk=build/P08/desk08.img
 rm -f $disk
 build/polydisk new $disk --label Desk08
-build/polydisk boot $disk build/P08/desk08_boot.bin
-build/polydisk folder $disk System
-build/polydisk put $disk build/P08/desk08_kernel.bin System/Kernel
-build/polydisk put $disk build/P08/desktop.bin System/Desktop
-build/polydisk put $disk build/P08/setup.bin System/Setup
-build/polydisk folder $disk Programs
-build/polydisk put $disk build/P08/editor.bin Programs/Editor
-build/polydisk put $disk build/P08/settings.bin Programs/Settings
-build/polydisk put $disk build/P08/snake.bin Programs/Snake
-build/polydisk put $disk build/P08/demo.bin Programs/Demo
-build/polydisk put $disk build/P08/paint.bin Programs/Paint
-build/polydisk put $disk "Software/Desk08/Read me.txt" "Read me" --type text
+build/polydisk put $disk build/P08/dos08_install.bin Install
+build/polydisk folder $disk Desk08
+build/polydisk put $disk build/P08/desk08_kernel.bin Desk08/Desk08
+build/polydisk folder $disk Desk08/System
+build/polydisk put $disk build/P08/desktop.bin Desk08/System/Desktop
+build/polydisk folder $disk Desk08/Programs
+build/polydisk put $disk build/P08/editor.bin Desk08/Programs/Editor
+build/polydisk put $disk build/P08/settings.bin Desk08/Programs/Settings
+build/polydisk put $disk "Software/Desk08/Read me.txt" "Desk08/Read me" --type text
+
+# More programs for Desk08
+disk=build/P08/desk08_apps.img
+rm -f $disk
+build/polydisk new $disk --label "Desk08 apps"
+build/polydisk put $disk build/P08/dos08_install.bin Install
+build/polydisk folder $disk Desk08
+build/polydisk folder $disk Desk08/Programs
+build/polydisk put $disk build/P08/paint.bin Desk08/Programs/Paint
+build/polydisk put $disk build/P08/snake.bin Desk08/Programs/Snake
+build/polydisk put $disk build/P08/demo.bin Desk08/Programs/Demo
 
 # The --tools option stops here, it does not need SDL3
 if [[ $1 == --tools ]]; then

@@ -292,6 +292,9 @@ static void turn_on(P08_Model model) {
   add_file(&fs, "Folder/Inside", 100);
   P08_insert_disk(&p08, 1, files, sizeof(files), false);
   P08_set_mouse(&p08, 160, 190, 0);
+  for (int i = 0; i < 400; i++) { /* AUTO and DOS */
+    P08_run_frame(&p08);
+  }
   settle();
   settle();
 }

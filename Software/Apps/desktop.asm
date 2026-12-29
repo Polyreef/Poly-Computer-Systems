@@ -1001,7 +1001,7 @@ open_entry:
   LOAD2 entry
   GOTO start_program
 
-@text: ; These programs are on the disk of the system
+@text: ; These programs are in the folder of Desk08
   TEXT name_editor
   GOTO @document
 @picture:
@@ -1013,9 +1013,9 @@ open_entry:
   LOAD2 entry
   LDI X, NAME_BYTES
   CALL copy
-  LOAD X, system_drive
-  TEXT path_programs
-  CALL select_path
+  INT DOS_HOME
+  TEXT name_programs
+  INT FOLDER_OPEN
   IFNZ X, @no_opener
   CALL save_state
   LOAD2 opener
@@ -1024,6 +1024,10 @@ open_entry:
 @no_opener:
   TEXT text_no_opener
   GOTO message
+
+quit:
+  PUT desktop_state, 0
+  INT DOS_EXIT
 
 ; Starts the program with the name at Y:Z
 start_program:
@@ -1354,7 +1358,7 @@ places:
 ;------------------------------------ Texts -----------------------------------
 
 menus:
-  .DEF "Desk08", 0, "About...", 0, 0
+  .DEF "Desk08", 0, "About...", 0, "-", 0, "Quit to DOS", 0, 0
   .DEF "File", 0, "Open", 0, "Copy", 0, "Paste", 0, "-", 0, "New folder...", 0
   .DEF "Rename...", 0, "Delete...", 0, 0
   .DEF "Disk", 0, "Drive A", 0, "Drive B", 0, "Drive C", 0, "-", 0
@@ -1363,7 +1367,9 @@ menus:
 
 menu_routines: ; 8 for each menu
   WORD about
-  .RES 14
+  .RES 2
+  WORD quit
+  .RES 10
   WORD open_entry
   WORD copy_entry
   WORD paste_entry
@@ -1391,8 +1397,8 @@ text_about: .DEF "Desk08\nThe system of the Poly P08", 0
 text_empty: .DEF "Empty", 0
 text_select: .DEF "Open a drive and\nselect a file first.", 0
 text_no_program: .DEF "There is no program\nfor this file yet.", 0
-text_no_opener: .DEF "The program for this file is\nnot on the system disk:\nPrograms/Editor or Paint", 0
-path_programs: .DEF "Programs", 0, 0
+text_no_opener: .DEF "The program for this file is\nnot in the folder Desk08:\nPrograms/Editor or Paint", 0
+name_programs: .DEF "Programs", 0
 name_editor: .DEF "Editor", 0
 name_paint: .DEF "Paint", 0
 text_too_deep: .DEF "There are too many folders\ninside each other.", 0

@@ -27,7 +27,15 @@
 #include "p08.h"
 
 #define ROM_FILE "auto.bin"
-#define SYSTEM_DISK_FILE "desk08.img"
+
+/* The first one starts the computer, the others contain programs for it */
+static const struct {
+  const char *file, *name;
+} system_disks[GUI_SYSTEM_DISK_COUNT] = {
+    {"dos08.img", "DOS08 disk"},
+    {"desk08.img", "Desk08 disk"},
+    {"desk08_apps.img", "Desk08 apps disk"},
+};
 #define MAX_LATE_FRAMES 5
 #define LIGHT_TIME 6  // Frames, a disk command is often shorter than one
 #define SAVE_DELAY 60 // Frames between a change and saving it
@@ -62,7 +70,7 @@ typedef struct App {
   const char *hard;
   const char *setup;
 
-  char *system_disk; // NULL if there is none
+  char *system_disks[GUI_SYSTEM_DISK_COUNT]; // NULL if it is missing
   char *disk_paths[P08_DRIVE_COUNT];
   int lights[P08_DRIVE_COUNT]; // Frames until they are turned off
   char *setup_path;
@@ -451,8 +459,10 @@ static bool load_config(App *app, int *model, char *disks[P08_FLOPPY_COUNT]) {
 
 /* Moves the disk to the start of the list */
 static void add_recent(App *app, const char *path) {
-  if (app->system_disk && SDL_strcmp(path, app->system_disk) == 0) {
-    return; /* It is always in the menu */
+  for (int i = 0; i < GUI_SYSTEM_DISK_COUNT; i++) {
+    if (app->system_disks[i] && SDL_strcmp(path, app->system_disks[i]) == 0) {
+      return; /* It is always in the menu */
+    }
   }
   int place = 0;
   while (place < GUI_RECENT_COUNT - 1 && app->recent[place] &&
@@ -687,7 +697,7 @@ static void do_action(App *app, GuiAction action) {
     open_dialog(app, action.value, true);
     break;
   case GUI_SYSTEM_DISK:
-    use_disk(app, action.value, app->system_disk);
+    use_disk(app, action.value, app->system_disks[action.number]);
     break;
   case GUI_RECENT:
     if (!SDL_GetPathInfo(app->recent[action.number], NULL)) {
@@ -736,7 +746,9 @@ static void update_gui(App *app) {
   state->model = app->p08.model;
   state->audio = app->audio != NULL;
   state->volume = app->volume;
-  state->system_disk = app->system_disk != NULL;
+  for (int i = 0; i < GUI_SYSTEM_DISK_COUNT; i++) {
+    state->system_disks[i] = app->system_disks[i] ? system_disks[i].name : NULL;
+  }
   for (int i = 0; i < P08_DRIVE_COUNT; i++) {
     const P08_Drive *drive = &app->p08.drives[i];
     const char *path = drive->inserted ? app->disk_paths[i] : NULL;
@@ -879,12 +891,15 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
   const char *base = SDL_GetBasePath();
   SDL_snprintf(rom_path, sizeof(rom_path), "%s%s", base ? base : "", ROM_FILE);
   app->rom = rom ? rom : rom_path;
-  if (SDL_asprintf(&app->system_disk, "%s%s", base ? base : "",
-                   SYSTEM_DISK_FILE) < 0) {
-    app->system_disk = NULL;
-  } else if (!SDL_GetPathInfo(app->system_disk, NULL)) {
-    SDL_free(app->system_disk);
-    app->system_disk = NULL;
+  for (int i = 0; i < GUI_SYSTEM_DISK_COUNT; i++) {
+    char **path = &app->system_disks[i];
+    if (SDL_asprintf(path, "%s%s", base ? base : "", system_disks[i].file) <
+        0) {
+      *path = NULL;
+    } else if (!SDL_GetPathInfo(*path, NULL)) {
+      SDL_free(*path);
+      *path = NULL;
+    }
   }
 
   /* Like the last time, but the command line is more important */
@@ -918,9 +933,9 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
   if (error) {
     return fail(NULL, error);
   }
-  if (first_time && disk_count == 0 && app->system_disk &&
+  if (first_time && disk_count == 0 && app->system_disks[0] &&
       !has_system(&app->p08.drives[P08_HARD_DRIVE])) {
-    insert_disk(app, 0, app->system_disk);
+    insert_disk(app, 0, app->system_disks[0]);
   }
 
   if (!open_window(app)) {
@@ -1126,7 +1141,9 @@ void SDL_AppQuit(void *appstate, SDL_AppResult result) {
     for (int i = 0; i < GUI_RECENT_COUNT; i++) {
       SDL_free(app->recent[i]);
     }
-    SDL_free(app->system_disk);
+    for (int i = 0; i < GUI_SYSTEM_DISK_COUNT; i++) {
+      SDL_free(app->system_disks[i]);
+    }
     SDL_free(app->folder);
     SDL_free(app->config_path);
     SDL_free(app->setup_path);

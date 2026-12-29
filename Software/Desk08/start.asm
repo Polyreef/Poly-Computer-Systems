@@ -72,14 +72,7 @@ kernel_start:
   PUT GPU_CTRL, 1
   STORE MOUSE_CTRL, X
   INTERRUPTS_ON
-
-  ; The installation disk has another first program. System is still selected.
-  TEXT name_setup
-  INT FILE_OPEN
-  IFNZ X, desktop
-  GOTO program_load
-
-name_setup: .DEF "Setup", 0
+  GOTO desktop
 
 ; Uses the settings in the battery-backed memory, or the default ones
 load_settings:
@@ -514,7 +507,7 @@ name_system_from:  .DEF "System", 0
 name_desktop_from: .DEF "Desktop", 0
 text_no_program_from:
   .DEF "Cannot load the program.\n"
-  .DEF "Insert the system disk.", 0
+  .DEF "Is it for DOS?", 0
 ask_sound_from: SOUND 660, WAVE_TRIANGLE, 12, 2, 0, 0
 ask_window_from:
   WINDOW 0, 0, 0, 0, 0, ask_title, ask_draw, ask_ok

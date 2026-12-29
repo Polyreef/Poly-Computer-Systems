@@ -168,6 +168,7 @@ static void turn_on(P08_Model model) {
   P08_load_rom(&p08, rom, size);
   P08_insert_disk(&p08, 0, image, sizeof(image), false);
   P08_set_mouse(&p08, 319, 199, 0);
+  frames(400); /* AUTO and DOS */
   settle();
   settle();
 }
@@ -821,6 +822,7 @@ static void test_settings(P08_Model model) {
   uint8_t speed = *ram(0xFCC9);
   CHECK(speed == 18);
   P08_power_cycle(&p08);
+  frames(400);
   settle();
   CHECK(*vram_byte == after && *ram(0xFCC9) == speed);
   CHECK(model == P08_MODEL_1 ? after != before : p08.g160.pal4a == 2);
@@ -852,6 +854,7 @@ static void test_settings(P08_Model model) {
   settle();
   CHECK(p08.setup[16] == 0xD8 && p08.setup[21] == 1);
   P08_power_cycle(&p08);
+  frames(400);
   settle();
   settle();
   CHECK(A040_read_reg(&p08.a040, A040_VOLUME) == 0);
@@ -861,6 +864,7 @@ static void test_settings(P08_Model model) {
                                 0};
   memcpy(p08.setup + 16, old, sizeof(old));
   P08_power_cycle(&p08);
+  frames(400);
   settle();
   settle();
   CHECK(A040_read_reg(&p08.a040, A040_VOLUME) == 15);
@@ -869,6 +873,7 @@ static void test_settings(P08_Model model) {
   /* A damaged setting is not used */
   p08.setup[17]++;
   P08_power_cycle(&p08);
+  frames(400);
   settle();
   CHECK(*vram_byte == before && *ram(0xFCC9) == 30);
   CHECK(model == P08_MODEL_1 || p08.g160.pal4a == 1);
