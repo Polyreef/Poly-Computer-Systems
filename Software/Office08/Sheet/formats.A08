@@ -1,0 +1,229 @@
+; Sheet - Formats of the cells, and values as a text
+;
+; format is one byte of a cell, the bits in it:
+
+FORMAT_NUMBER = $07 ; How a value is shown: NUMBER_..., or 0 if it is that of the column
+FORMAT_BOLD   = $08
+FORMAT_ITALIC = $10
+FORMAT_ALIGN  = $60 ; 0 if it is on the left for a text, on the right for a value
+ALIGN_LEFT    = $20
+ALIGN_CENTRE  = $40
+ALIGN_RIGHT   = $60
+
+NUMBER_ALL     = 1 ; Every digit after the point
+NUMBER_WHOLE   = 2
+NUMBER_TWO     = 3
+NUMBER_MONEY   = 4 ; Like 1,000.00
+NUMBER_PERCENT = 5
+NUMBER_DATE    = 6
+
+; border is the other one, these are its bits:
+
+BORDER_TOP    = $10
+BORDER_BOTTOM = $20
+BORDER_LEFT   = $40
+BORDER_RIGHT  = $80
+
+; For a column: ALL_DIGITS, the number of digits (0 or 2), or COLUMN_FORMAT + NUMBER_...
+COLUMN_FORMAT = $80
+
+; X = NUMBER_... of the cell in cell
+number_format:
+  LOAD X, cell + CELL_FORMAT
+  LDI Y, FORMAT_NUMBER
+  AND X, Y
+  IFNZ X, @end
+  LOAD Y, cell + CELL_COL
+  GET Y, col_digits, Y
+  LDI X, NUMBER_ALL
+  IFEQ Y, ALL_DIGITS, @end
+  LDI X, NUMBER_WHOLE
+  IFEQ Y, 0, @end
+  LDI X, NUMBER_TWO
+  IFLT Y, COLUMN_FORMAT, @end
+  LDR X, Y
+  SUI X, COLUMN_FORMAT
+@end:
+  IFEQ X, NUMBER_MONEY, @money
+  RTS
+@money: ; There are no commas in the values of a CSV file
+  LOAD Y, exporting
+  IFEQ Y, 0, @commas
+  LDI X, NUMBER_TWO
+@commas:
+  RTS
+
+; shown = the value of cell as a text
+value_text:
+  LOAD X, cell + CELL_ERROR
+  IFEQ X, 0, @value
+  SHL X
+  GET Y, error_texts - 2, X
+  ADI X, 1
+  GET Z, error_texts - 2, X
+  STORE @copy + 1, Y
+  STORE @copy + 3, Z
+  LDI Y, 0
+@copy:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Y
+  LDM X
+  LDI O, 0
+  SET shown, Y, X
+  ADI Y, 1
+  IFNZ X, @copy
+  RTS
+
+@value:
+  CALL unpack
+  CALL entry_to_total
+  CALL number_format
+
+; The same with total, X = NUMBER_...
+total_text:
+  STORE number_kind, X
+  IFEQ X, NUMBER_DATE, @date
+@number:
+  LDI Y, 0
+  LOAD X, number_kind
+  IFEQ X, NUMBER_WHOLE, @round
+  LDI Y, 2
+  IFEQ X, NUMBER_TWO, @round
+  IFEQ X, NUMBER_MONEY, @round
+  LDI Y, ALL_DIGITS
+  IFEQ X, NUMBER_PERCENT, @percent
+@round:
+  STORE digits, Y
+  LDR X, Y
+@rounded:
+  CALL round_to
+  LDI Y, 0
+  LOAD X, total + SIGN
+  IFEQ X, 0, @positive
+  LDI X, '-'
+  CALL @add
+@positive:
+  LDI Z, 0
+@zero: ; The first digits that are 0
+  GET X, total, Z
+  IFNZ X, @digit
+  IFEQ Z, WHOLE - 1, @digit
+  ADI Z, 1
+  GOTO @zero
+@digit:
+  GET X, total, Z
+  ADI X, '0'
+  CALL @add
+  ADI Z, 1
+  IFEQ Z, DIGITS, @end
+  LOAD X, number_kind
+  IFEQ X, NUMBER_MONEY, @thousands
+@no_comma:
+  IFLT Z, WHOLE, @digit
+  LOAD X, digits
+  IFEQ X, ALL_DIGITS, @rest
+  ADI X, WHOLE
+  IFSAME X, Z, @end
+@point:
+  IFEQ Z, WHOLE, @add_point
+  GOTO @digit
+@add_point:
+  LDI X, '.'
+  CALL @add
+  GOTO @digit
+@thousands:
+  IFEQ Z, WHOLE - 3, @comma
+  IFEQ Z, WHOLE - 6, @comma
+  GOTO @no_comma
+@comma:
+  LDI X, ','
+  CALL @add
+  GOTO @digit
+@rest: ; Is there a digit that is not 0?
+  PSH Z
+@look:
+  GET X, total, Z
+  IFNZ X, @more
+  ADI Z, 1
+  IFLT Z, DIGITS, @look
+  POP Z
+@end:
+  LOAD X, number_kind
+  IFEQ X, NUMBER_PERCENT, @sign
+@close:
+  LDI X, 0
+@add:
+  SET shown, Y, X
+  ADI Y, 1
+  RTS
+@sign:
+  LDI X, '%'
+  CALL @add
+  GOTO @close
+@more:
+  POP Z
+  GOTO @point
+
+@percent: ; * 100
+  STORE digits, Y
+  LDI Z, 0
+@left:
+  GET X, total + 2, Z
+  SET total, Z, X
+  ADI Z, 1
+  IFLT Z, DIGITS - 2, @left
+  LDI X, 0
+  STORE total + DIGITS - 2, X
+  STORE total + DIGITS - 1, X
+  LDI X, 2
+  GOTO @rounded
+
+@date:
+  CALL total_to_word
+  IFEQ X, 0, @no_date
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @no_date
+  CALL date_split
+  LDI Y, 0
+  LDI X, 19
+  LOAD Z, date_year
+  IFLT Z, 100, @century
+  LDI X, 20
+  SUI Z, 100
+@century:
+  PSH Z
+  CALL @two
+  POP X
+  CALL @two
+  LDI X, '-'
+  CALL @add
+  LOAD X, date_month
+  ADI X, 1
+  CALL @two
+  LDI X, '-'
+  CALL @add
+  LOAD X, date_day
+  ADI X, 1
+  CALL @two
+  GOTO @close
+@no_date:
+  PUT number_kind, NUMBER_ALL
+  GOTO @number
+@two: ; Two digits
+  LDI Z, '0'
+@tens:
+  IFLT X, 10, @ones
+  SUI X, 10
+  ADI Z, 1
+  GOTO @tens
+@ones:
+  PSH X
+  LDR X, Z
+  CALL @add
+  POP X
+  ADI X, '0'
+  GOTO @add
+
+number_kind: .RES 1

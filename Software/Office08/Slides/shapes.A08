@@ -1,0 +1,505 @@
+; Slides - Shapes, and what the theme draws
+
+SOLID   = 0
+WHITE   = 1
+STRIPES = 2
+DOTS    = 3
+MARKS   = 4 ; For the frame of the selected object, the others cover what is under them
+
+patterns: ; 4 rows for each
+  .DEF $FF, $FF, $FF, $FF
+  .DEF 0, 0, 0, 0
+  .DEF $11, $22, $44, $88
+  .DEF $11, $00, $44, $00
+  .DEF $AA, $55, $AA, $55
+
+left_masks:  .DEF $FF, $7F, $3F, $1F, $0F, $07, $03, $01
+right_masks: .DEF $80, $C0, $E0, $F0, $F8, $FC, $FE, $FF
+
+; Fills the area with pattern X: rows area_top - area_bottom, bytes area_left - area_right,
+; the first and the last one with a mask. Only what is in the band.
+fill_area:
+  SHL X
+  SHL X
+  STORE pattern, X
+  LOAD X, area_top
+  LOAD Y, band
+  IFLESS Y, X, @start
+  LDR X, Y
+@start:
+  STORE area_row, X
+  SUB X, Y
+  IFLT X, BAND, @inside
+  RTS
+@inside:
+  TEXT band_bits
+  CALL row_place
+  STORE @address + 1, Y
+  STORE @address + 3, Z
+@row:
+  LOAD X, area_row
+  LOAD Y, area_bottom
+  IFLESS Y, X, @end
+  LOAD Y, band
+  SUB X, Y
+  IFLT X, BAND, @visible
+@end:
+  RTS
+@visible:
+  LOAD X, area_row
+  LDI Y, 3
+  AND X, Y
+  LOAD Y, pattern
+  ADD X, Y
+  GET X, patterns, X
+  STORE area_bits, X
+  LOAD Z, area_left
+  LOAD Y, area_left_mask
+@byte: ; Y = its mask
+  LOAD X, area_right
+  IFSAME X, Z, @last
+  GOTO @bits
+@last:
+  LOAD X, area_right_mask
+  AND Y, X
+@bits:
+  LOAD X, pattern
+  IFEQ X, MARKS * 4, @marks
+@covered: ; What is under it has the other bits of Y
+  LOAD X, area_bits
+  AND X, Y
+  STORE area_new, X
+  NOT Y
+@address:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  AND X, Y
+  LOAD Y, area_new
+  IOR X, Y
+  PSH X
+  LOAD Y, @address + 1
+  LOAD N, @address + 3
+  LDR M, Y
+  LDR O, Z
+  POP X
+  STM X
+  LDI O, 0
+  LDI Y, $FF
+  LOAD X, area_right
+  IFLESS Z, X, @more
+  INC area_row
+  LOAD X, @address + 3
+  ADI X, LINE_BYTES
+  STORE @address + 3, X
+  IFLT X, LINE_BYTES, @page
+  GOTO @row
+@page:
+  INC @address + 1
+  GOTO @row
+@more:
+  ADI Z, 1
+  GOTO @byte
+@marks:
+  LOAD X, area_bits
+  AND Y, X
+  GOTO @covered
+
+; The left side of the area is pixel Y:Z of the slide
+area_from:
+  LDI X, 7
+  AND X, Z
+  GET X, left_masks, X
+  STORE area_left_mask, X
+  CALL pixel_byte
+  STORE area_left, X
+  RTS
+area_to: ; The right one, it is included
+  LDI X, 7
+  AND X, Z
+  GET X, right_masks, X
+  STORE area_right_mask, X
+  CALL pixel_byte
+  STORE area_right, X
+  RTS
+
+pixel_byte: ; X = Y:Z / 8
+  LDR X, Z
+  SHR X
+  SHR X
+  SHR X
+  IFEQ Y, 0, @end
+  ADI X, 32
+@end:
+  RTS
+
+; The area = the box of the object
+object_area:
+  LOAD X, obj_x
+  STORE area_left, X
+  LOAD Y, obj_w
+  ADD X, Y
+  SUI X, 1
+  STORE area_right, X
+  LOAD X, obj_y
+  STORE area_top, X
+  LOAD Y, obj_h
+  ADD X, Y
+  SUI X, 1
+  STORE area_bottom, X
+whole_bytes:
+  LDI X, $FF
+  STORE area_left_mask, X
+  STORE area_right_mask, X
+  RTS
+
+; The pattern for the shape in X, $FF if there is none
+shape_pattern:
+  LOAD X, obj_style
+  LDI Y, FILL
+  AND X, Y
+  LOAD Y, colours
+  IFEQ Y, 0, @known
+  ADI X, 8
+@known:
+  GET X, fill_patterns, X
+  RTS
+
+fill_patterns: ; None, white, black, stripes, dots, blue and grey without colours, then with them
+  .DEF $FF, WHITE, SOLID, STRIPES, DOTS, SOLID, DOTS, 0
+  .DEF $FF, WHITE, SOLID, STRIPES, DOTS, SOLID, SOLID, 0
+
+; Draws the shape that is loaded
+draw_shape:
+  LOAD X, obj_y ; Is it in the band?
+  LOAD Y, band
+  LOAD Z, obj_h
+  ADD Z, X
+  IFLESS Y, Z, @not_before
+  RTS
+@not_before:
+  ADI Y, BAND
+  IFLESS X, Y, @visible
+  RTS
+@visible:
+  LOAD X, obj_type
+  IFEQ X, IS_CIRCLE, draw_circle
+  IFEQ X, IS_LINE, draw_slope
+  IFEQ X, IS_LINE_UP, draw_slope
+  CALL object_area
+  CALL shape_pattern
+  IFEQ X, $FF, @frame
+  CALL fill_area
+@frame:
+  LOAD X, obj_style
+  LDI Y, NO_FRAME
+  AND X, Y
+  IFEQ X, 0, frame_solid
+  RTS
+
+frame_solid:
+  LDI X, SOLID
+; A frame around the box of the object with pattern X
+draw_frame_with:
+  STORE frame_pattern, X
+  CALL object_area
+  COPY area_bottom, area_top
+  LOAD X, frame_pattern
+  CALL fill_area
+  CALL object_area
+  COPY area_top, area_bottom
+  LOAD X, frame_pattern
+  CALL fill_area
+  CALL object_area
+  COPY area_right, area_left
+  PUT area_right_mask, $80
+  LOAD X, frame_pattern
+  CALL fill_area
+  CALL object_area
+  COPY area_left, area_right
+  PUT area_left_mask, $01
+  LOAD X, frame_pattern
+  GOTO fill_area
+
+; Row by row
+draw_circle:
+  CALL shape_pattern
+  STORE circle_pattern, X
+  LOAD X, obj_y
+  LOAD Y, band
+  IFLESS Y, X, @row
+  LDR X, Y
+@row:
+  STORE circle_row, X
+  LOAD Y, band
+  SUB X, Y
+  IFLT X, BAND, @in_band
+@end:
+  RTS
+@in_band:
+  LOAD X, circle_row
+  LOAD Y, obj_y
+  SUB X, Y
+  LOAD Y, obj_h
+  IFLESS X, Y, @inside
+  GOTO @end
+@inside:
+  CALL circle_half
+  STORE half, X
+  LOAD X, circle_row ; The row after it, away from the centre
+  LOAD Y, obj_y
+  SUB X, Y
+  LDR Z, X
+  SHL Z
+  LOAD Y, obj_h
+  IFLESS Z, X, @lower ; More than 255
+  IFLESS Z, Y, @upper
+@lower:
+  ADI X, 1
+  IFSAME X, Y, @edge
+  GOTO @other
+@upper:
+  IFEQ X, 0, @edge
+  SUI X, 1
+@other:
+  CALL circle_half
+  GOTO @outer
+@edge:
+  LDI X, 0
+@outer:
+  LOAD Y, half ; At least one pixel
+  IFLESS X, Y, @thick
+  LDR X, Y
+  SUI X, 1
+@thick:
+  STORE outer_half, X
+  LOAD X, circle_row
+  STORE area_top, X
+  STORE area_bottom, X
+  LOAD X, circle_pattern
+  IFEQ X, $FF, @outline
+  LOAD X, half
+  CALL @left
+  LOAD X, half
+  CALL @right
+  LOAD X, circle_pattern
+  CALL fill_area
+@outline:
+  LOAD X, obj_style
+  LDI Y, NO_FRAME
+  AND X, Y
+  IFNZ X, @next
+  LOAD X, half ; centre - half ... centre - outer_half - 1
+  CALL @left
+  LOAD X, outer_half
+  CALL @centre
+  LOAD X, outer_half
+  ADI X, 1
+  CALL sub2
+  CALL area_to
+  LDI X, SOLID
+  CALL fill_area
+  LOAD X, outer_half
+  CALL @centre
+  LOAD X, outer_half
+  CALL add2
+  CALL area_from
+  LOAD X, half
+  CALL @right
+  LDI X, SOLID
+  CALL fill_area
+@next:
+  LOAD X, circle_row
+  ADI X, 1
+  GOTO @row
+@left: ; The area starts X pixels before the centre
+  PSH X
+  CALL @centre
+  POP X
+  CALL sub2
+  GOTO area_from
+@right:
+  PSH X
+  CALL @centre
+  POP X
+  SUI X, 1
+  CALL add2
+  GOTO area_to
+@centre: ; Y:Z = x * 8 + w * 4
+  LDI Y, 0
+  LOAD Z, obj_x
+  SHL Z
+  LOAD X, obj_w
+  ADD Z, X
+  SHL Z
+  IFLT Z, $80, @low ; It is less than 38 * 4
+  LDI Y, 1
+@low:
+  SHL Z
+  RTS
+
+; X = half of the width of the circle in row X of it
+circle_half:
+  LOAD Y, obj_h ; The lower half is the same
+  SUI Y, 1
+  LDR Z, Y
+  SUB Z, X
+  IFLESS X, Z, @upper
+  LDR X, Z
+@upper:
+  SUB Y, X
+  SUB Y, X
+  LDR X, Y ; X / height, 6 bits
+  LOAD Y, obj_h
+  LDI Z, 1
+@bit:
+  SHL Z
+  IFLT X, $80, @small
+  SHL X
+  GOTO @subtract
+@small:
+  SHL X
+  IFLESS X, Y, @zero
+@subtract:
+  SUB X, Y
+  ADI Z, 1
+@zero:
+  IFLT Z, 64, @bit
+  GET X, circle - 64, Z
+  LOAD Y, obj_w
+  SHL Y
+  SHL Y
+
+; X = X * Y / 256
+multiply_high:
+  STORE count, X
+  LDI X, 0 ; X:Z = the result, from the highest bit
+  LDI Z, 8
+@next:
+  PSH Z
+  LDR Z, Y ; The bits of Y from the lowest: X = (X + number) / 2
+  LDI M, 1
+  AND Z, M
+  IFEQ Z, 0, @even
+  LOAD Z, count
+  ADD X, Z
+  IFLESS X, Z, @carry
+@even:
+  SHR X
+  GOTO @moved
+@carry:
+  SHR X
+  ADI X, $80
+@moved:
+  SHR Y
+  POP Z
+  SUI Z, 1
+  IFNZ Z, @next
+  RTS
+
+; A line from corner to corner, 2 pixels wide
+draw_slope:
+  LDI X, 0
+  STORE slope_x, X
+  STORE slope_x + 1, X
+  STORE slope_rest, X
+  STORE slope_row, X
+@row:
+  LOAD X, slope_x
+  STORE slope_from, X
+  LOAD X, slope_x + 1
+  STORE slope_from + 1, X
+  LOAD X, obj_w ; Two times w * 4: that fits
+  SHL X
+  SHL X
+  STORE count, X
+  CALL @move
+  LOAD X, count
+  CALL @move
+  LOAD X, obj_y
+  LOAD Y, slope_row
+  ADD X, Y
+  LOAD Y, band
+  IFLESS X, Y, @next
+  LDR Z, X
+  SUB Z, Y
+  IFLT Z, BAND, @visible
+  RTS
+@visible:
+  STORE area_top, X
+  STORE area_bottom, X
+  LOAD X, obj_type
+  IFEQ X, IS_LINE_UP, @up
+  LOAD2 slope_from
+  CALL @place
+  CALL area_from
+  LOAD2 slope_x
+  LDI X, 1
+  CALL add2
+  CALL @place
+  CALL area_to
+  GOTO @draw
+@up: ; From the right side
+  LOAD2 slope_x
+  LDI X, 1
+  CALL add2
+  CALL @mirror
+  CALL area_from
+  LOAD2 slope_from
+  CALL @mirror
+  CALL area_to
+@draw:
+  LDI X, SOLID
+  CALL fill_area
+@next:
+  INC slope_row
+  LOAD Y, obj_h
+  IFLESS X, Y, @row
+  RTS
+@move: ; X more, a pixel for each height
+  LOAD Y, slope_rest
+  ADD Y, X
+  IFLESS Y, X, @over
+@check:
+  LOAD X, obj_h
+  IFLESS Y, X, @moved
+@over:
+  LOAD X, obj_h
+  SUB Y, X
+  PSH Y
+  INC2 slope_x
+  POP Y
+  GOTO @check
+@moved:
+  STORE slope_rest, Y
+  RTS
+@place: ; Of the slide
+  LOAD X, obj_x
+@columns:
+  SHL X ; 8 pixels each, it is less than 38
+  SHL X
+  CALL add2
+  GOTO add2
+@mirror: ; Y:Z = (x + w) * 8 - Y:Z
+  PSH Z
+  PSH Y
+  LDI Y, 0
+  LDI Z, 0
+  LOAD X, obj_x
+  LOAD M, obj_w
+  ADD X, M
+  CALL @columns
+  POP M
+  SUB Y, M
+  POP X
+  GOTO sub2
+
+circle: ; Half of the width at each height, 64 * 256
+  .DEF $FF, $FF, $FF, $FF, $FE, $FE, $FE, $FD, $FD, $FC, $FC, $FB
+  .DEF $FA, $F9, $F8, $F7, $F6, $F5, $F4, $F3, $F2, $F0, $EF, $ED
+  .DEF $EC, $EA, $E8, $E6, $E4, $E2, $E0, $DE, $DC, $D9, $D7, $D4
+  .DEF $D1, $CF, $CC, $C9, $C5, $C2, $BF, $BB, $B7, $B3, $AF, $AB
+  .DEF $A6, $A2, $9D, $97, $92, $8C, $86, $7F, $78, $70, $67, $5E
+  .DEF $53, $47, $37, $20

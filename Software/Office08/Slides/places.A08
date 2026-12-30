@@ -1,0 +1,122 @@
+; Slides - Moving an object, or changing its size
+
+; new_... = the place of the object that is loaded
+object_to_new:
+  COPY new_x, obj_x
+  COPY new_y, obj_y
+  COPY new_w, obj_w
+  COPY new_h, obj_h
+  RTS
+
+; The place has to be possible for the object that is loaded: all of it is on the slide
+limit_place:
+  LOAD X, obj_type
+  IFEQ X, IS_TEXT, @text
+  IFEQ X, IS_NOTES, @fixed
+  IFEQ X, IS_PICTURE, @picture
+  LOAD X, new_w
+  IFNZ X, @height
+  PUT new_w, 1
+@height:
+  LOAD X, new_h
+  IFNZ X, @limits
+  PUT new_h, 1
+  GOTO @limits
+@fixed:
+  GOTO object_to_new
+@text:
+  COPY new_h, obj_h
+  LOAD X, new_w
+  IFLT X, 5, @least
+  GOTO @limits
+@least:
+  PUT new_w, 5
+  GOTO @limits
+@picture: ; There are two sizes
+  LOAD X, new_w
+  LOAD Y, obj_w
+  LOAD Z, obj_h
+  IFLESS X, Y, @half
+  IFLESS Y, X, @double
+  LOAD X, new_h
+  IFLESS X, Z, @half
+  IFLESS Z, X, @double
+  GOTO @limits
+@half:
+  PUT new_w, PICTURE_COLS / 2
+  PUT new_h, PICTURE_LINES / 2
+  GOTO @limits
+@double:
+  PUT new_w, PICTURE_COLS
+  PUT new_h, PICTURE_LINES
+@limits:
+  LOAD X, new_w
+  IFLT X, LINE_BYTES + 1, @w
+  LDI X, LINE_BYTES
+  STORE new_w, X
+@w:
+  LDI Y, LINE_BYTES
+  SUB Y, X
+  LOAD X, new_x
+  IFLESS Y, X, @right
+  GOTO @rows
+@right:
+  STORE new_x, Y
+@rows:
+  LOAD X, new_h
+  IFLT X, SLIDE_ROWS + 1, @h
+  LDI X, SLIDE_ROWS
+  STORE new_h, X
+@h:
+  LDI Y, SLIDE_ROWS
+  SUB Y, X
+  LOAD X, new_y
+  IFLESS Y, X, @bottom
+  RTS
+@bottom:
+  STORE new_y, Y
+  RTS
+
+; The selected object gets the place new_...
+place_object:
+  CALL limit_place
+  LOAD X, new_x
+  LOAD Y, obj_x
+  EOR X, Y
+  LOAD Y, new_y
+  LOAD Z, obj_y
+  EOR Y, Z
+  IOR X, Y
+  LOAD Y, new_w
+  LOAD Z, obj_w
+  EOR Y, Z
+  IOR X, Y
+  LOAD Y, new_h
+  LOAD Z, obj_h
+  EOR Y, Z
+  IOR X, Y
+  IFNZ X, @changed
+  RTS
+@changed:
+  CALL typing_change
+  IFNZ X, @possible
+  RTS
+@possible:
+  CALL mark_selected
+  COPY obj_x, new_x
+  COPY obj_y, new_y
+  COPY obj_w, new_w
+  COPY obj_h, new_h
+  CALL store_object
+  LOAD X, obj_type
+  IFEQ X, IS_PICTURE, @layer
+  IFEQ X, IS_TEXT, @text
+  GOTO mark_selected
+@layer:
+  PUT layer_ready, 0
+  GOTO mark_selected
+@text:
+  CALL lay_slide
+  LOAD X, theme ; It can have something at the title
+  IFLT X, THEME_BAR, mark_selected
+  GOTO mark_all

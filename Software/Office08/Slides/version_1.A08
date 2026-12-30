@@ -1,0 +1,148 @@
+; Slides - Documents of the first version, in part 6
+
+; A slide was 256 bytes: layout (title, list, text, picture), effect, title and 6 lines
+; with OLD_FIELD bytes each, name of the picture
+OLD_FIELD   = 30
+OLD_TITLE   = 2
+OLD_PICTURE = 212
+old = band_bits
+
+; slide = the slide at old, X is not 0
+convert_slide:
+  LDI X, 0 ; Every text has an end
+  LDI Z, OLD_TITLE + OLD_FIELD - 1
+@field:
+  SET old, Z, X
+  ADI Z, OLD_FIELD
+  IFLT Z, OLD_PICTURE, @field
+  STORE old + 255, X
+  CALL empty_slide
+  LOAD X, old + 1
+  LDI Y, 3
+  AND X, Y
+  STORE slide + SLIDE_EFFECT, X
+  LOAD X, old
+  AND X, Y
+  STORE old, X
+  SHL X
+  SHL X
+  SHL X
+  TEXT title_places
+  CALL add2
+  STORE2 copy_main
+  CALL old_object
+  LDI X, OLD_TITLE
+  LDI Y, OLD_TITLE + OLD_FIELD
+  CALL old_text
+  LDI X, ROLE_TITLE
+  CALL old_add
+  LOAD X, old
+  IFEQ X, 3, @picture
+  LOAD2 copy_main
+  LDI X, 4
+  CALL add2
+  CALL old_object
+  LDI X, OLD_TITLE + OLD_FIELD
+  LDI Y, OLD_TITLE + OLD_FIELD * 3
+  LOAD Z, old
+  IFEQ Z, 0, @lines ; Only two lines under the title
+  LDI Y, OLD_PICTURE
+@lines:
+  CALL old_text
+  LDI X, ROLE_BODY
+  CALL old_add
+  GOTO @good
+@picture:
+  LOAD X, old + OLD_PICTURE
+  IFEQ X, 0, @good
+  LDI X, 3
+  STORE obj_x, X
+  PUT obj_y, 28
+  PUT obj_w, PICTURE_COLS
+  PUT obj_h, PICTURE_LINES
+  PUT obj_style, 0
+  PUT obj_type, IS_PICTURE
+  LDI Z, 0
+@name:
+  GET X, old + OLD_PICTURE, Z
+  SET new_text, Z, X
+  ADI Z, 1
+  IFNZ X, @name
+  LDI X, 0
+  CALL old_add
+@good:
+  LDI X, 1
+  RTS
+
+; obj_... = a text with the style and place at Y:Z, new_text is empty
+old_object:
+  LDI X, 0
+  STORE obj_type, X
+  STORE new_text, X
+  PUT obj_h, FONT_ROWS * 2 + 3
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LDI O, 1
+  LDM Y
+  LDI O, 2
+  LDM Z
+  LDI O, 3
+  LDM M
+  LDI O, 0
+  PSH M
+  STORE obj_style, X
+  STORE obj_x, Y
+  STORE obj_y, Z
+  POP X
+  STORE obj_w, X
+  RTS
+
+; new_text = the fields from byte X until byte Y, without the empty ones at the end
+old_text:
+  STORE count, Y
+  STORE merge_from, X
+  LDI Z, 0
+  STORE merge_to, Z ; The end of the last one that is not empty
+@field:
+  LOAD Y, merge_from
+@letter:
+  GET X, old, Y
+  IFEQ X, 0, @end
+  SET new_text, Z, X
+  ADI Y, 1
+  ADI Z, 1
+  STORE merge_to, Z
+  GOTO @letter
+@end:
+  LDI X, $0A
+  SET new_text, Z, X
+  ADI Z, 1
+  LOAD X, merge_from
+  ADI X, OLD_FIELD
+  STORE merge_from, X
+  LOAD Y, count
+  IFLESS X, Y, @field
+  LOAD Z, merge_to
+  LDI X, 0
+  SET new_text, Z, X
+  RTS
+
+old_add: ; X = its flags
+  STORE obj_flags, X
+  GOTO add_object
+
+empty_slide:
+  LDI X, 0
+  STORE slide + SLIDE_EFFECT, X
+  STORE slide + SLIDE_SECONDS, X
+  STORE slide + SLIDE_COUNT, X
+  GOTO find_objects
+
+; The usual places of the title and the text: style, column, row, columns. The menu has the
+; same ones, but that is in another part.
+title_places:
+  .DEF LARGE + BOLD + CENTRE, 0, 48, 38,  LARGE + CENTRE, 0, 84, 38
+  .DEF LARGE + BOLD, 0, 5, 38,            LARGE + LIST, 0, 32, 38
+  .DEF LARGE + BOLD, 0, 5, 38,            LARGE, 0, 32, 38
+  .DEF LARGE + BOLD + CENTRE, 0, 5, 38,   0, 0, 0, 0

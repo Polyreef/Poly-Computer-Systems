@@ -8,6 +8,7 @@ key: ; Y = key
   IFLT Y, ' ', @special
   IFLT Y, KEY_DELETE, type_key
 @special:
+  IFEQ Y, KEY_TAB, tab_key
   IFEQ Y, KEY_ENTER, enter
   IFEQ Y, KEY_BACKSPACE, backspace
   IFEQ Y, KEY_DELETE, delete
@@ -114,47 +115,16 @@ moved:
   CALL draw_bar
   GOTO loop
 
-show_lines:
-  CALL draw_lines
-  CALL draw_bar
-  GOTO loop
-
-; Draws the lines from last_line to the cursor, only those two if between is 0
-draw_between:
-  INT DRAW_BEGIN
-  CALL cursor_line
-  LOAD Y, last_line
-  IFLESS Y, X, @order
-  LSR X, Y
-@order: ; From Y to X
-  STORE last_line, X
-  STORE first_line, Y
-@next:
-  LOAD X, first_line
-  CALL draw_line
-  LOAD X, first_line
-  LOAD Y, last_line
-  IFLESS X, Y, @more
-  INT DRAW_END
-  RTS
-@more:
-  LOAD Z, between
-  IFNZ Z, @one
-  STORE first_line, Y
-  GOTO @next
-@one:
-  ADI X, 1
-  STORE first_line, X
-  GOTO @next
-
 ; Writes the letter Y
 type_key:
   STORE letter, Y
+  PUT typing, 1
   CALL replace_selection
   CALL leave_object
   CALL start_edit_here
   LOAD X, letter
 @insert:
+  STORE last_typed, X
   CALL insert
   LOAD X, KEY_STATUS ; The next letters are drawn at the same time
   IFEQ X, 0, end_edit
@@ -173,26 +143,60 @@ type_key:
   LDR X, Y
   GOTO @insert
 
+; In a table to the next cell, after the last one to a new row
+tab_key:
+  CALL cursor_in_table
+  LDI Y, KEY_TAB
+  IFEQ X, 0, type_key
+  PUT shift, 0
+  CALL load_cursor
+@next:
+  CALL text_next
+  IFEQ X, KEY_TAB, moved
+  IFEQ X, 0, table_row
+  IFEQ X, '\n', @row
+  GOTO @next
+@row: ; The next one, if there is one
+  STOREW target
+  CALL read_style
+  LOAD X, found_extra
+  LDI Y, TABLE
+  AND X, Y
+  IFEQ X, 0, table_row
+  LOADW target
+  GOTO moved
+
+cursor_in_table: ; X is not 0 if it is there
+  CALL load_cursor
+  CALL paragraph_style
+  LOAD X, found_extra
+  LDI Y, TABLE
+  AND X, Y
+  RTS
+
 enter:
   CALL replace_selection
   CALL leave_object
+  CALL cursor_in_table
+  IFNZ X, table_row
   CALL start_edit_here
   CALL load_cursor
   CALL letters_at
   STORE old_style, X
   CALL load_cursor
   CALL paragraph_style
+  LDI Y, ALIGN + LIST ; A title is only one paragraph
+  AND X, Y
   PSH X
+  LOAD X, found_extra
+  LDI Y, $FF - BIGGER
+  AND X, Y
+  STORE found_extra, X
   LDI X, '\n'
   CALL insert
   PUT new_style, 0
   POP X
-  LDI Y, ALIGN + LIST ; A title is only one paragraph
-  AND X, Y
-  IFEQ X, 0, @normal
-  ADI X, CODE_STYLE
-  CALL insert
-@normal:
+  CALL insert_style
   CALL change_end
   GOTO end_edit
 
@@ -210,8 +214,15 @@ backspace:
   CALL previous ; The style of the paragraph is the first that disappears
   CALL text_at
   IFLT X, CODE_STYLE, @letter
+@style:
   STOREW mark_from
-  GOTO @delete
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @delete
+  CALL previous
+  CALL text_at
+  IFLT X, CODE_STYLE, @delete
+  GOTO @style
 @letter:
   CALL load_cursor
   CALL before_visible

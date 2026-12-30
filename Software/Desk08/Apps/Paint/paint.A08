@@ -268,6 +268,9 @@ palette:
 .INC "../../../Library/Files/stream.A08"
 .INC "../../../Library/General/words.A08"
 
+file_used: ; For filemenu.A08
+  RTS
+
 .INC "../../../Library/Desk08/filemenu.A08"
 .INC "../../../Library/Desk08/filedata.A08"
 

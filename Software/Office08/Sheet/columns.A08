@@ -1,0 +1,159 @@
+; Sheet - Inserting and deleting columns
+
+insert_column:
+  CALL undo_new_group
+  LDI Y, COLUMNS - 1 ; The last one disappears
+  CALL note_column
+  CALL move_right
+  LDI X, COLUMNS - 1
+  LOAD Y, cur_col
+  LDI Z, 1
+  GOTO shift_columns
+
+delete_column:
+  CALL undo_new_group
+  LOAD Y, cur_col
+  CALL note_column
+  CALL move_left
+  LOAD X, cur_col
+  LDR Y, X
+  ADI Y, 1
+  LDI Z, $FF
+  GOTO shift_columns
+
+; A new column at the cursor, the formulas are not changed
+move_right:
+  LDI X, COLUMNS - 1
+  CALL free_column
+  PUT shift_cols, 1
+  CALL shift_cells
+  LDI Y, COLUMNS - 1
+@next:
+  LOAD X, cur_col
+  IFSAME X, Y, @end
+  LDR X, Y
+  SUI X, 1
+  CALL copy_width
+  SUI Y, 1
+  GOTO @next
+@end:
+  LDI X, LOG_COLUMN_IN
+  GOTO new_column
+
+; The column at the cursor disappears
+move_left:
+  LOAD X, cur_col
+  CALL free_column
+  PUT shift_cols, $FF
+  CALL shift_cells
+  LOAD Y, cur_col
+@next:
+  IFEQ Y, COLUMNS - 1, @end
+  LDR X, Y
+  ADI X, 1
+  CALL copy_width
+  ADI Y, 1
+  GOTO @next
+@end:
+  LDI X, LOG_COLUMN_OUT
+new_column: ; Column Y is empty
+  PSH X
+  LDI X, DEFAULT_WIDTH
+  SET col_widths, Y, X
+  LDI X, ALL_DIGITS
+  SET col_digits, Y, X
+  LOAD X, cur_col
+  CALL undo_add
+  POP X
+  GOTO undo_record
+
+copy_width: ; Of column X to column Y
+  PSH X
+  GET Z, col_widths, X
+  SET col_widths, Y, Z
+  GET Z, col_digits, X
+  SET col_digits, Y, Z
+  POP X
+  RTS
+
+; Deletes the cells in column X
+free_column:
+  STORE at_col, X
+  CALL used_cells
+  LDI X, 0
+@next:
+  STORE at_row, X
+  CALL free_cell
+  LOAD X, at_row
+  LOAD Y, last_row
+  ADI X, 1
+  IFLESS Y, X, @end
+  GOTO @next
+@end:
+  RTS
+
+; Moves the cells from the cursor by shift_cols: 1, or $FF if column cur_col disappears.
+; The column that is moved over has to be empty.
+shift_cells:
+  LDI X, 0
+@row:
+  STORE at_row, X
+  LDI X, COLUMNS - 1 ; Bytes of the columns that move
+  LOAD Y, cur_col
+  SUB X, Y
+  SHL X
+  STORE move_size + 1, X
+  PUT move_size, 0
+  LOAD X, shift_cols
+  IFEQ X, 1, @right
+  STORE at_col, Y
+  CALL index_at
+  STOREW move_to
+  LDI X, 2
+  CALL add2
+  STOREW move_from
+  LDI X, COLUMNS - 1
+  GOTO @move
+@right:
+  STORE at_col, Y
+  CALL index_at
+  STOREW move_from
+  LDI X, 2
+  CALL add2
+  STOREW move_to
+  LOAD X, cur_col
+@move: ; X = the one that will be empty
+  STORE at_col, X
+  LOAD X, move_size + 1
+  IFEQ X, 0, @empty
+  CALL store_move
+@empty:
+  CALL index_at
+  LDI X, 0
+  CALL store_put
+  CALL store_write
+  LOAD X, at_row
+  LOAD Y, last_row
+  ADI X, 1
+  IFLESS Y, X, @records
+  GOTO @row
+
+@records:
+  CALL walk_start
+@next:
+  CALL walk_next
+  IFEQ X, 0, @end
+  LOAD X, cell + CELL_COL
+  LOAD Y, cur_col
+  IFLESS X, Y, @next
+  LOAD Y, shift_cols
+  ADD X, Y
+  PSH X
+  LOADW record
+  LDI X, CELL_COL
+  CALL add2
+  POP X
+  CALL store_write
+  GOTO @next
+@end:
+  RTS

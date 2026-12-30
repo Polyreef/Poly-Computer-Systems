@@ -1,0 +1,189 @@
+; Sheet - Sorting rows, in part 6. permute.A08 moves them.
+;
+; The rows of the selection are sorted by the column of the cursor. If only one cell is
+; selected, it is the whole table without its headings. Numbers are first, then texts, and
+; empty cells are always at the end.
+
+CLASS_NUMBER = 0
+CLASS_TEXT   = 1
+CLASS_EMPTY  = 2
+
+sort_menu: ; Z = 9 or 10
+  LDI X, 1
+  IFEQ Z, 9, @up
+  LDI X, 4
+@up:
+  STORE sort_before, X
+  CALL undo_new_group
+  CALL order_selection
+  LOAD X, row_1
+  LOAD Y, row_2
+  IFSAME X, Y, @table
+  CALL limit_selection
+  GOTO @area
+@table:
+  CALL used_cells
+  COPY row_2, last_row
+  COPY col_2, last_col
+  PUT col_1, 0
+  LOAD X, fix_rows
+  STORE row_1, X
+  IFNZ X, @area
+  STORE at_row, X ; Is the first row a heading: a text above a number?
+  COPY at_col, cur_col
+  CALL sort_class
+  IFEQ X, CLASS_TEXT, @text
+  GOTO @area
+@text:
+  PUT at_row, 1
+  CALL sort_class
+  IFEQ X, CLASS_NUMBER, @heading
+  GOTO @area
+@heading:
+  PUT row_1, 1
+@area:
+  LOAD X, row_1
+  LOAD Y, row_2
+  IFLESS X, Y, @sort
+  GOTO loop
+
+@sort:
+  LDI X, 0
+@row:
+  STORE sort_count, X
+  LOAD Y, row_1
+  ADD X, Y
+  LOAD Y, row_2
+  IFLESS Y, X, @sorted
+  STORE at_row, X
+  STORE key_row, X
+  COPY at_col, cur_col
+  CALL sort_class ; The key is in total or edit
+  STORE sort_key, X
+  LDI Z, 0
+@key:
+  GET X, cell + CELL_TEXT, Z
+  SET edit, Z, X
+  ADI Z, 1
+  IFNZ X, @key
+  CALL entry_to_total
+  LDI Y, 0 ; Its place is from Y to Z
+  LOAD Z, sort_count
+@search:
+  IFSAME Y, Z, @place
+  LDR X, Z
+  SUB X, Y
+  SHR X
+  ADD X, Y
+  PSH Y
+  PSH Z
+  PSH X
+  GET X, order, X
+  STORE at_row, X
+  CALL sort_compare
+  STORE sort_result, X
+  POP X
+  POP Z
+  POP Y
+  STORE sort_middle, X
+  LOAD X, sort_result
+  IFNZ X, @before
+  LOAD Y, sort_middle
+  ADI Y, 1
+  GOTO @search
+@before:
+  LOAD Z, sort_middle
+  GOTO @search
+@place:
+  LOAD X, key_row
+@insert:
+  GET Z, order, Y
+  STORE sort_middle, Z
+  SET order, Y, X
+  LOAD Z, sort_count
+  IFSAME Y, Z, @next
+  LOAD X, sort_middle
+  ADI Y, 1
+  GOTO @insert
+@next:
+  LOAD X, sort_count
+  ADI X, 1
+  GOTO @row
+
+@sorted:
+  GOTO sort_rows
+
+; X = CLASS_... of the cell at_row, at_col, its value is in entry
+sort_class:
+  CALL load_shown
+  IFEQ X, 0, @empty
+  LOAD X, cell + CELL_KIND
+  IFEQ X, KIND_TEXT, @text
+  LOAD X, cell + CELL_ERROR
+  IFNZ X, @empty
+  CALL unpack
+  LDI X, CLASS_NUMBER
+  RTS
+@text:
+  LOAD X, cell + CELL_TEXT
+  IFEQ X, 0, @empty
+  LDI X, CLASS_TEXT
+  RTS
+@empty:
+  LDI X, CLASS_EMPTY
+  RTS
+
+; X is 1 if the key has to be before the one in at_row, at_col
+sort_compare:
+  CALL sort_class
+  LOAD Y, sort_key
+  IFLESS Y, X, @yes
+  IFLESS X, Y, @no
+  IFEQ X, CLASS_EMPTY, @no
+  IFEQ X, CLASS_TEXT, @text
+  CALL compare_numbers
+@result:
+  LOAD Y, sort_before
+  IFSAME X, Y, @yes
+@no:
+  LDI X, 0
+  RTS
+@yes:
+  LDI X, 1
+  RTS
+@text:
+  LDI Z, 0
+@letter:
+  GET X, edit, Z
+  CALL sort_letter
+  PSH X
+  GET X, cell + CELL_TEXT, Z
+  CALL sort_letter
+  POP Y
+  IFLESS Y, X, @less
+  IFLESS X, Y, @more
+  IFEQ X, 0, @no
+  ADI Z, 1
+  GOTO @letter
+@less:
+  LDI X, 1
+  GOTO @result
+@more:
+  LDI X, 4
+  GOTO @result
+
+; The letter X as a capital
+sort_letter:
+  IFLT X, 'a', @end
+  IFLT X, 'z' + 1, @small
+@end:
+  RTS
+@small:
+  SUI X, 'a' - 'A'
+  RTS
+
+sort_before: .RES 1 ; Result of compare_numbers if the key has to be before
+key_row:    .RES 1
+sort_key:    .RES 1
+sort_middle: .RES 1
+sort_result: .RES 1

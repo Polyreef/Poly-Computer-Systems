@@ -1,0 +1,10 @@
+; Part 7 of Sheet: the cells of a chart, and the chart in a cell
+
+.INC "chart_values.A08"
+.INC "chart_keep.A08"
+.INC "share.A08"
+.INC "../../Library/General/clipboard.A08"
+.INC "../Shared/dialog.A08"
+
+table_end:
+  .RES PART_AREA + PART_SIZE - table_end ; An error here means that it is too long

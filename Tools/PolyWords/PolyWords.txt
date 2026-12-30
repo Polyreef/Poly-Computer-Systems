@@ -1,0 +1,36 @@
+PolyWords - The dictionary of the spelling checker of Write
+
+    Makes a dictionary for Office08 (.Y08) from a list of words, on the PC.
+
+Usage:
+
+    polywords WORDS.txt DICTIONARY.Y08
+
+    The list has one word in each line, in small letters. A word can contain ',
+    and it can have 20 letters. build.sh uses
+    Software/Office08/Write/Dictionary/English.txt, the result is on the disk of
+    Office08. Its words are from a list in the public domain (the package words of
+    Fedora), those that are used often.
+
+The dictionary:
+
+    It does not contain the words, only bits. 4 of them belong to a word, they
+    are 1 if the word is in the list. So its size is always 129 sectors (64.5K),
+    and Write reads only one of them for a word. It never finds a mistake in a
+    word of the list, but it accepts a few wrong words, less than 1 in 1000.
+
+    | Sector  |                                                                |
+    |---------|----------------------------------------------------------------|
+    | 0       | A table with the numbers 0 - 255 in a mixed order, then the    |
+    |         | text "Dictionary"                                              |
+    | 1 - 128 | The bits, those of a word are in one sector                    |
+
+    The hash of a word has 7 bytes. They start as 0 - 6, then for each letter:
+    byte = table[byte ^ letter].
+
+    | Byte  |                                                                  |
+    |-------|------------------------------------------------------------------|
+    | 0     | Sector - 1, its highest bit does not matter                      |
+    | 1 - 4 | The low 8 bits of the places of the 4 bits in the sector         |
+    | 5     | Their high 4 bits: 1, then 2 * 16                                |
+    | 6     | 3, then 4 * 16                                                   |

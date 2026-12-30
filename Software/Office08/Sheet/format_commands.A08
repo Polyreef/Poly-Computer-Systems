@@ -1,0 +1,326 @@
+; Sheet - The formats of the selection
+;
+; If whole columns are selected, a number format belongs to the columns. The other ones are
+; only for the cells that are used.
+
+; Button Y does the same as an item in the menu Format
+tool_item:
+  GET Z, @items, Y
+  IFEQ Z, $FF, sum_above
+  GOTO format_menu
+@items: .DEF 0, 1, 3, 4, 5, 9, 10, 11, $FF
+
+format_menu: ; Z = item
+  PSH Z
+  CALL undo_new_group
+  COPY at_row, cur_row
+  COPY at_col, cur_col
+  CALL load_cell
+  POP Z
+  SHL Z
+  GET X, format_items, Z
+  STORE format_mask, X
+  GET Y, format_items + 1, Z
+  STORE format_value, Y
+  IFEQ X, 0, @lines
+  LOAD Z, format ; The second time it takes the format away
+  AND Z, X
+  IFSAME Z, Y, @away
+  GOTO @known
+@away:
+  LDI Y, 0
+  STORE format_value, Y
+@known:
+  CALL order_selection
+  LOAD X, row_2
+  LOAD Y, row_1
+  SUB X, Y
+  IFEQ X, ROWS - 1, @whole
+  TEXT change_format
+  GOTO @change
+@lines:
+  TEXT change_border
+@change:
+  PSH Y
+  PSH Z
+  CALL order_selection
+  POP Z
+  POP Y
+  CALL limit_selection
+  CALL for_limited
+@done:
+  CALL no_change ; The values are the same
+  CALL mark_selection
+  CALL changed
+  GOTO update
+
+@whole:
+  LOAD X, format_mask
+  IFEQ X, FORMAT_NUMBER, @columns
+  TEXT change_format
+  GOTO @change
+@columns:
+  LOAD Y, col_1
+@column:
+  CALL note_column
+  LOAD X, format_value
+  IFEQ X, 0, @all
+  IFEQ X, NUMBER_ALL, @all
+  ADI X, COLUMN_FORMAT
+  GOTO @store
+@all:
+  LDI X, ALL_DIGITS
+@store:
+  SET col_digits, Y, X
+  LOAD X, col_2
+  IFSAME X, Y, @cells
+  ADI Y, 1
+  GOTO @column
+@cells: ; Their own formats would hide it
+  PUT format_value, 0
+  TEXT change_format
+  GOTO @change
+
+; If all of a row or a column is selected, only the used cells of it count
+limit_selection:
+  PSH Y
+  PSH Z
+  LOAD X, row_1
+  LOAD Y, row_2
+  SUB Y, X
+  IFEQ Y, ROWS - 1, @limit
+  LOAD X, col_1
+  LOAD Y, col_2
+  SUB Y, X
+  IFEQ Y, COLUMNS - 1, @limit
+@end:
+  POP Z
+  POP Y
+  RTS
+@limit:
+  CALL used_cells
+  LOAD X, last_row
+  LOAD Y, row_2
+  IFLESS Y, X, @row_known
+  LOAD Y, row_1
+  IFLESS X, Y, @row_known
+  STORE row_2, X
+@row_known:
+  LOAD X, last_col
+  LOAD Y, col_2
+  IFLESS Y, X, @end
+  LOAD Y, col_1
+  IFLESS X, Y, @end
+  STORE col_2, X
+  GOTO @end
+
+change_format:
+  CALL load_cell
+  STORE there, X
+  LOAD X, format
+  LOAD Y, format_mask
+  LDI Z, $FF
+  EOR Z, Y
+  AND X, Z
+  LOAD Y, format_value
+  IOR X, Y
+  LOAD Y, format
+  IFSAME X, Y, @end
+  STORE format, X
+  GOTO put_format
+@end:
+  RTS
+
+change_border:
+  CALL load_cell
+  STORE there, X
+  LOAD X, format_value
+  IFEQ X, LINES_NONE, @none
+  LDI Z, 0
+  LOAD X, at_row
+  LOAD Y, row_2
+  IFSAME X, Y, @bottom
+  GOTO @not_bottom
+@bottom:
+  LDI Z, BORDER_BOTTOM
+@not_bottom:
+  LOAD Y, format_value
+  IFEQ Y, LINES_UNDER, @add
+  LOAD Y, row_1
+  IFSAME X, Y, @top
+  GOTO @not_top
+@top:
+  ADI Z, BORDER_TOP
+@not_top:
+  LOAD X, at_col
+  LOAD Y, col_1
+  IFSAME X, Y, @left
+  GOTO @not_left
+@left:
+  ADI Z, BORDER_LEFT
+@not_left:
+  LOAD Y, col_2
+  IFSAME X, Y, @right
+  GOTO @add
+@right:
+  ADI Z, BORDER_RIGHT
+@add:
+  LOAD X, border
+  IOR X, Z
+@store:
+  LOAD Y, border
+  IFSAME X, Y, @end
+  STORE border, X
+  GOTO put_format
+@none:
+  LDI X, 0
+  GOTO @store
+@end:
+  RTS
+
+; The cell at_row, at_col gets format and border, it was loaded. there is 0 if it was empty.
+put_format:
+  LDI Z, 0
+  LOAD X, there
+  IFEQ X, 0, @end
+  STORE keep_value, X
+@text:
+  GET X, cell + CELL_TEXT, Z
+  SET edit, Z, X
+  ADI Z, 1
+  IFNZ X, @text
+  CALL put_cell
+  PUT keep_value, 0
+  RTS
+@end:
+  STORE edit, X
+  GOTO put_cell
+
+; The button Sum: a formula with the numbers above the cursor, or on its left
+sum_above:
+  LDI X, 0
+  STORE edit, X
+  STORE edit_at, X
+  STORE edit_length, X
+  LDI Z, 0
+@formula:
+  GET X, @start, Z
+  IFEQ X, 0, @range
+  PSH Z
+  CALL edit_insert
+  POP Z
+  ADI Z, 1
+  GOTO @formula
+@range:
+  LDI X, 0
+  LDI Y, 1
+  CALL @count
+  IFNZ X, @found
+  LDI X, 1
+  LDI Y, 0
+  CALL @count
+@found:
+  IFEQ X, 0, @no_range
+  CALL @reference ; The first one
+  LDI X, ':'
+  CALL edit_insert
+  COPY at_row, to_row
+  COPY at_col, to_col
+  CALL @reference
+@no_range:
+  LDI X, ')'
+  CALL edit_insert
+  PUT editing, 2
+  GOTO update
+@start: .DEF "=SUM(", 0
+
+@count: ; at_row, at_col = the first of the values before the cursor, to_... = the last one.
+  STORE col_step, X ; X and Y = the direction. X is 0 if there is none.
+  STORE row_step, Y
+  LDI X, 0
+@next:
+  STORE height, X
+  LOAD X, cur_row
+  LOAD Y, height
+  ADI Y, 1
+  PSH Y
+  LOAD M, row_step
+  IFEQ M, 0, @same_row
+  IFLESS X, Y, @stop
+  SUB X, Y
+@same_row:
+  STORE at_row, X
+  POP Y
+  PSH Y
+  LOAD X, cur_col
+  LOAD Z, col_step
+  IFEQ Z, 0, @same_col
+  IFLESS X, Y, @stop
+  SUB X, Y
+@same_col:
+  STORE at_col, X
+  CALL load_value
+  IFEQ X, 0, @stop
+  LOAD X, cell + CELL_KIND
+  IFEQ X, KIND_TEXT, @stop
+  LOAD X, height
+  IFNZ X, @not_last
+  COPY to_row, at_row
+  COPY to_col, at_col
+@not_last:
+  POP X
+  GOTO @next
+@stop:
+  POP X
+  LOAD X, height
+  IFEQ X, 0, @end
+  LOAD Y, row_step ; Back to the last good one
+  IFEQ Y, 0, @side
+  LOAD Y, cur_row
+  SUB Y, X
+  STORE at_row, Y
+  COPY at_col, cur_col
+  LDI X, 1
+@end:
+  RTS
+@side:
+  LOAD Y, cur_col
+  SUB Y, X
+  STORE at_col, Y
+  COPY at_row, cur_row
+  LDI X, 1
+  RTS
+
+@reference:
+  LOAD X, at_col
+  ADI X, 'A'
+  CALL edit_insert
+  LOAD X, at_row
+  ADI X, 1
+  GOTO insert_number
+
+LINES_UNDER = 1
+LINES_BOX   = 2
+LINES_NONE  = 3
+
+format_items: ; Mask and value. The mask is 0 for the lines.
+  .DEF FORMAT_BOLD, FORMAT_BOLD
+  .DEF FORMAT_ITALIC, FORMAT_ITALIC
+  .DEF 0, 0
+  .DEF FORMAT_ALIGN, ALIGN_LEFT
+  .DEF FORMAT_ALIGN, ALIGN_CENTRE
+  .DEF FORMAT_ALIGN, ALIGN_RIGHT
+  .DEF 0, 0
+  .DEF FORMAT_NUMBER, NUMBER_ALL
+  .DEF FORMAT_NUMBER, NUMBER_WHOLE
+  .DEF FORMAT_NUMBER, NUMBER_TWO
+  .DEF FORMAT_NUMBER, NUMBER_MONEY
+  .DEF FORMAT_NUMBER, NUMBER_PERCENT
+  .DEF FORMAT_NUMBER, NUMBER_DATE
+  .DEF 0, 0
+  .DEF 0, LINES_UNDER
+  .DEF 0, LINES_BOX
+  .DEF 0, LINES_NONE
+
+format_mask:  .RES 1
+format_value: .RES 1

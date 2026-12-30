@@ -29,6 +29,7 @@ wait_again:
   RTS
 
 @pressed:
+  LDR Y, X
   IFEQ X, KEY_F10, @menu_key
   IFEQ X, KEY_TAB, @tab
   IFEQ X, KEY_F1 + 5, @next_window
@@ -50,9 +51,7 @@ wait_again:
   IFEQ X, 1, @loop
   IFEQ X, 2, @control
 @no_control:
-  LDR X, Y
-@key:
-  LDR Y, X
+@key: ; Y
   LDI X, EVENT_KEY
   RTS
 
@@ -68,8 +67,8 @@ wait_again:
 
 @tab: ; Control and Tab: the next app
   LOAD X, KEY_LAST
-  LDI Y, MOD_CONTROL
-  AND X, Y
+  LDI Z, MOD_CONTROL
+  AND X, Z
   IFEQ X, 0, @focus
   LDI Z, NOTHING
 @item:
@@ -79,6 +78,8 @@ wait_again:
   IFNZ X, @loop
   GOTO @system
 @focus:
+  LOAD X, focus ; Without controls it is a key like the others
+  IFEQ X, FOCUS_NONE, @key
   CALL focus_next
   GOTO @loop
 
@@ -97,12 +98,9 @@ wait_again:
 
 @enter:
   LOAD X, focus
-  IFEQ X, FOCUS_NONE, @enter_key
+  IFEQ X, FOCUS_NONE, @key
   CALL control_enter
   GOTO @control
-@enter_key:
-  LDI X, KEY_ENTER
-  GOTO @key
 
 @click:
   PUT click_new, 0

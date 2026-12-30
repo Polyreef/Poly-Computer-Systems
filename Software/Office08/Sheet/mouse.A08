@@ -1,0 +1,255 @@
+; Sheet - The mouse, in part 2
+
+click: ; Column Y, row Z
+  IFLT Z, EDIT_TOP - 1, @tool
+  IFLT Z, HEADER_TOP - 1, @edit
+  IFEQ Y, SCROLL_COL, @scroll
+  IFLT Z, GRID_TOP, @whole_column
+  IFLT Y, GRID_LEFT + 1, @whole_row
+  CALL find_mouse
+  IFEQ X, 0, loop
+  LOAD X, editing
+  IFEQ X, 0, @select
+  CALL needs_reference
+  IFNZ X, @reference
+  LOAD X, new_row
+  PSH X
+  LOAD X, new_col
+  PSH X
+  CALL finish_edit
+  POP X
+  STORE new_col, X
+  POP X
+  STORE new_row, X
+@select:
+  CALL mark_selection
+  LOAD X, new_row
+  STORE cur_row, X
+  LOAD Y, new_col
+  STORE cur_col, Y
+  LOAD Z, KEY_MODS
+  LDI M, 1
+  AND Z, M
+  IFNZ Z, @shift
+  STORE anchor_row, X
+  STORE anchor_col, Y
+@shift:
+  CALL mark_selection
+  INT DRAW_BEGIN
+  CALL draw_rows
+  CALL draw_edit
+  INT DRAW_END
+@drag:
+  CALL drag_cell
+  IFEQ X, 0, loop
+  CALL mark_selection
+  COPY cur_row, new_row
+  COPY cur_col, new_col
+  CALL mark_selection
+  INT DRAW_BEGIN
+  CALL draw_rows
+  CALL draw_edit
+  INT DRAW_END
+  GOTO @drag
+
+@tool:
+  CALL tools_click
+  IFEQ X, TOOL_END, loop
+  PSH X
+  CALL finish_edit
+  POP Y
+  GOTO tool_command
+
+; All of the column or the row, the cursor is at its start
+@whole_column:
+  LDI Z, GRID_TOP
+  CALL find_mouse
+  IFEQ X, 0, loop
+  CALL finish_edit
+  CALL mark_selection
+  LDI X, 0
+  STORE cur_row, X
+  LDI Y, ROWS - 1
+  STORE anchor_row, Y
+  LOAD X, new_col
+  LDR Y, X
+  GOTO @columns
+@whole_row:
+  CALL mouse_row_of
+  IFEQ X, 0, loop
+  CALL finish_edit
+  CALL mark_selection
+  LOAD X, new_row
+  STORE cur_row, X
+  STORE anchor_row, X
+  LDI X, 0
+  LDI Y, COLUMNS - 1
+@columns:
+  STORE cur_col, X
+  STORE anchor_col, Y
+  CALL mark_selection
+  INT DRAW_BEGIN
+  CALL draw_rows
+  CALL draw_edit
+  INT DRAW_END
+  GOTO loop
+
+@scroll:
+  CALL scroll_click
+  GOTO loop
+
+@edit:
+  LOAD X, editing
+  IFNZ X, loop
+  CALL cell_to_edit
+  PUT editing, 2
+  CALL draw_edit
+  GOTO loop
+
+@reference: ; The cell gets into the formula, or a range
+  COPY to_row, new_row
+  COPY to_col, new_col
+  CALL @insert
+  CALL draw_edit
+@wait:
+  CALL drag_cell
+  IFNZ X, @wait
+  LOAD X, new_row
+  LOAD Y, to_row
+  EOR X, Y
+  LOAD Y, new_col
+  LOAD Z, to_col
+  EOR Y, Z
+  IOR X, Y
+  IFEQ X, 0, loop
+  LDI X, ':'
+  CALL edit_insert
+  CALL @insert
+  CALL draw_edit
+  GOTO loop
+@insert:
+  LOAD X, new_col
+  ADI X, 'A'
+  CALL edit_insert
+  LOAD X, new_row
+  ADI X, 1
+  GOTO insert_number
+
+; X is not 0 if the edited text is a formula, and something is needed at the
+; cursor
+needs_reference:
+  LOAD X, edit
+  IFEQ X, '=', @formula
+@no:
+  LDI X, 0
+  RTS
+@formula:
+  LOAD Y, edit_at
+  IFEQ Y, 0, @no
+@space:
+  SUI Y, 1
+  GET X, edit, Y
+  IFEQ X, ' ', @space
+  LDI Z, 0
+@next:
+  GET Y, @before, Z
+  IFEQ Y, 0, @no
+  IFSAME X, Y, @yes
+  ADI Z, 1
+  GOTO @next
+@yes:
+  LDI X, 1
+  RTS
+@before: .DEF "=+-*/(,;<>:", 0
+
+; Waits until the mouse is on another cell: new_row and new_col. X is 0 if the
+; button is released.
+drag_cell:
+  LOAD X, mouse_buttons
+  LDI Y, BUTTON_LEFT
+  AND X, Y
+  IFNZ X, @held
+  RTS
+@held:
+  LDI X, $80
+  SIR X
+  LOAD2 mouse_x
+  STORE2 click_x
+  LOAD Z, mouse_row
+  LDI X, 0
+  SIR X
+  SUI Z, 24 ; The inside of the window
+  IFLT Z, GRID_TOP, drag_cell
+  IFLT Z, GRID_TOP + GRID_ROWS * ROW_HEIGHT, @inside
+  GOTO drag_cell
+@inside:
+  LOAD X, new_row
+  PSH X
+  LOAD X, new_col
+  PSH X
+  CALL find_mouse
+  POP Y
+  POP Z
+  IFEQ X, 0, @again
+  LOAD X, new_col
+  EOR X, Y
+  LOAD Y, new_row
+  EOR Y, Z
+  IOR X, Y
+  IFNZ X, @end
+  GOTO drag_cell
+@again:
+  STORE new_col, Y
+  STORE new_row, Z
+  GOTO drag_cell
+@end:
+  RTS
+
+; new_row and new_col = the cell at click_x and row Z, X is 0 if there is none
+find_mouse:
+  CALL mouse_row_of
+  IFNZ X, @row_known
+@none:
+  LDI X, 0
+  RTS
+@row_known:
+  LOAD2 click_x ; Pixels -> column of 8 pixels in the window
+  SHR Z
+  SHR Z
+  SHR Z
+  IFEQ Y, 0, @left
+  ADI Z, 32
+@left:
+  IFLT Z, GRID_LEFT + 1, @none
+  SUI Z, 1
+  CALL first_column
+@column:
+  GET Y, col_ends, X
+  IFLESS Z, Y, @found
+  CALL next_column
+  LOAD Y, view_end
+  IFLESS X, Y, @column
+  GOTO @none
+@found:
+  STORE new_col, X
+  LDI X, 1
+  RTS
+
+; new_row = the row of cells at row Z, X is 0 if there is none
+mouse_row_of:
+  SUI Z, GRID_TOP
+  LDI X, 0
+@line:
+  IFLT Z, ROW_HEIGHT, @found
+  SUI Z, ROW_HEIGHT
+  ADI X, 1
+  GOTO @line
+@found:
+  IFLT X, GRID_ROWS, @visible
+  LDI X, 0
+  RTS
+@visible:
+  CALL line_row
+  STORE new_row, X
+  LDI X, 1
+  RTS

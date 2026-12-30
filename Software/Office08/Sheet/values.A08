@@ -1,0 +1,225 @@
+; Sheet - The parts of formulas, and values. calculate.A08 is only loaded to
+; calculate, but these are needed all the time.
+
+; Calculates what the changed cells need, then the part that was there comes back
+recalculate:
+  LOAD X, part_now
+  PSH X
+  NEED 6
+  CALL find_changed
+  LOAD X, formulas
+  IFNZ X, waiting_formulas
+  CALL no_change
+  GOTO part_back
+calculate:
+  LOAD X, part_now
+  PSH X
+  PUT formulas, 1
+waiting_formulas:
+  NEED 4
+  CALL calculate_waiting
+part_back:
+  POP X
+  GOTO need_part
+
+; Calls the routine Y:Z in part X, then the part that was there comes back
+call_part:
+  STORE @call + 1, Y
+  STORE @call + 3, Z
+  LOAD Y, part_now
+  PSH Y
+  CALL need_part
+@call:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  JSR
+  GOTO part_back
+
+; Continues at Y:Z in part X
+go_part:
+  PSH Y
+  PSH Z
+  CALL need_part
+  POP N
+  POP M
+  JMP
+
+; Y:Z = label X of those at Y:Z
+label_place:
+  PSH Y
+  LDR Y, X
+  SHL Y
+  SHL Y
+  SHL Y
+  ADD X, Y
+  POP Y
+  GOTO add2
+
+; formula = the text of cell
+cell_to_formula:
+  LDI Z, 0
+@next:
+  GET X, cell + CELL_TEXT, Z
+  SET formula, Z, X
+  ADI Z, 1
+  IFNZ X, @next
+  RTS
+
+next_char:
+  INC at
+  RTS
+
+; A reference at at: ref_row, ref_col, ref_fixed (bit 0: $ before the column, 1:
+; before the row), and at moves after it. X is 0 if it is something else.
+read_reference:
+  LOAD X, at
+  PSH X
+  PUT ref_fixed, 0
+  CALL @dollar
+  IFEQ X, 0, @letter
+  INC ref_fixed
+@letter:
+  CALL capital
+  IFLT X, 'A', @no
+  IFLT X, 'Z' + 1, @column
+  GOTO @no
+@column:
+  SUI X, 'A'
+  STORE ref_col, X
+  CALL next_char
+  CALL @dollar
+  IFEQ X, 0, @row
+  LOAD X, ref_fixed
+  ADI X, 2
+  STORE ref_fixed, X
+@row:
+  LDI Z, 0
+@digit: ; Z = row
+  LOAD Y, at
+  GET X, formula, Y
+  IFLT X, '0', @end
+  IFLT X, '9' + 1, @is_digit
+@end:
+  IFEQ Z, 0, @no
+  IFLT Z, ROWS + 1, @yes
+@no:
+  POP X
+  STORE at, X
+  LDI X, 0
+  RTS
+@is_digit:
+  SUI X, '0'
+  IFLT Z, 26, @times
+  GOTO @no
+@times:
+  SHL Z ; * 10
+  LDR Y, Z
+  SHL Z
+  SHL Z
+  ADD Z, Y
+  ADD Z, X
+  CALL next_char
+  GOTO @digit
+@yes:
+  SUI Z, 1
+  STORE ref_row, Z
+  POP X
+  LDI X, 1
+  RTS
+@dollar: ; X is not 0 if there was one
+  LOAD Y, at
+  GET X, formula, Y
+  IFEQ X, '$', @skip
+  LDI X, 0
+  RTS
+@skip:
+  CALL next_char
+  LDI X, 1
+  RTS
+
+; X = the character at at, as a capital
+capital:
+  LOAD Y, at
+  GET X, formula, Y
+  IFLT X, 'a', @end
+  IFLT X, 'z' + 1, @small
+@end:
+  RTS
+@small:
+  SUI X, 'a' - 'A'
+  RTS
+
+; Rounds total to X digits after the point
+round_to:
+  IFLT X, DIGITS - WHOLE, @round
+  RTS
+@round:
+  ADI X, WHOLE
+  LDR Z, X
+  STORE place, X
+  GET X, total, Z
+  PSH X
+  LDI X, 0
+@clear:
+  SET total, Z, X
+  ADI Z, 1
+  IFLT Z, DIGITS, @clear
+  POP X
+  IFLT X, 5, no_minus_zero
+  LOAD Z, place
+@more:
+  IFEQ Z, 0, too_big
+  SUI Z, 1
+  GET X, total, Z
+  ADI X, 1
+  IFLT X, 10, @last
+  LDI X, 0
+  SET total, Z, X
+  GOTO @more
+@last:
+  SET total, Z, X
+  RTS
+
+; X = 1 if total < entry, 2 if they are the same, 4 if total > entry
+compare_numbers:
+  LOAD X, total + SIGN
+  LOAD Y, entry + SIGN
+  IFLESS X, Y, @more
+  IFLESS Y, X, @less
+  LDI Z, 0
+@next:
+  PSH X ; The sign of both
+  GET X, total, Z
+  GET Y, entry, Z
+  IFLESS X, Y, @smaller
+  IFLESS Y, X, @bigger
+  POP X
+  ADI Z, 1
+  IFLT Z, DIGITS, @next
+  LDI X, 2
+  RTS
+@smaller:
+  POP X
+  IFNZ X, @more
+@less:
+  LDI X, 1
+  RTS
+@bigger:
+  POP X
+  IFNZ X, @less
+@more:
+  LDI X, 4
+  RTS
+
+entry_to_total:
+  LDI Z, 0
+@next:
+  POINT entry
+  LDR O, Z
+  LDM X
+  POINT total
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, NUMBER, @next
+  RTS

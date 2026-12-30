@@ -1,0 +1,483 @@
+; Sheet - The names of all functions, and those that are used most. The others are in
+; functions.A08.
+
+FUNCTION_SUM     = 0 ; These are for many_values
+FUNCTION_AVERAGE = 1
+FUNCTION_MIN     = 2
+FUNCTION_MAX     = 3
+FUNCTION_COUNT   = 4
+FUNCTIONS_HERE   = 14
+FUNCTION_BARS    = 26
+
+function_names:
+  .DEF "SUM", 0, "AVERAGE", 0, "MIN", 0, "MAX", 0, "COUNT", 0
+  .DEF "IF", 0, "AND", 0, "OR", 0, "NOT", 0
+  .DEF "ABS", 0, "INT", 0, "SQRT", 0, "ROUND", 0, "MOD", 0 ; Until here: FUNCTIONS_HERE
+  .DEF "LEN", 0, "UPPER", 0, "LEFT", 0, "RIGHT", 0, "MID", 0
+  .DEF "YEAR", 0, "MONTH", 0, "DAY", 0, "WEEKDAY", 0
+  .DEF "LOOKUP", 0, "COUNTIF", 0, "SUMIF", 0, "BARS", 0, "LINES", 0, "PIE", 0, 0
+function_places:
+  WORD many_values
+  WORD many_values
+  WORD many_values
+  WORD many_values
+  WORD many_values
+  WORD function_if
+  WORD function_and
+  WORD function_or
+  WORD function_not
+  WORD function_abs
+  WORD function_int
+  WORD function_sqrt
+  WORD function_round
+  WORD function_mod
+
+function:
+  LOAD X, at
+  STORE function_start, X
+  LDI Z, 0 ; Place in the names
+  STORE function_kind, Z
+@name:
+  GET X, function_names, Z
+  IFEQ X, 0, bad_formula
+@letter:
+  GET X, function_names, Z
+  IFEQ X, 0, @name_end
+  STORE digit, X
+  CALL capital
+  LOAD Y, digit
+  EOR X, Y
+  IFNZ X, @different
+  CALL next_char
+  ADI Z, 1
+  GOTO @letter
+@different: ; The next name
+  GET X, function_names, Z
+  ADI Z, 1
+  IFNZ X, @different
+@next_name:
+  COPY at, function_start
+  INC function_kind
+  GOTO @name
+@name_end:
+  ADI Z, 1
+  LOAD Y, at
+  GET X, formula, Y
+  IFEQ X, '(', @found
+  GOTO @next_name
+@found:
+  CALL next_char
+  LOAD X, function_kind
+  IFLT X, FUNCTIONS_HERE, @here
+
+  ; The others: first their values
+  PSH X
+  LDI X, 0
+@argument:
+  PSH X
+  CALL read_argument
+  POP X
+  ADI X, 1
+  PSH X
+  CALL peek
+  IFEQ X, ')', @ready
+  CALL expect_comma
+  POP X
+  GOTO @argument
+@ready:
+  POP X
+  STORE arguments, X
+  POP X
+  STORE function_kind, X
+  GOTO function_there
+
+@here:
+  SHL X
+  GET Y, function_places, X
+  GET Z, function_places + 1, X
+  LDR M, Y
+  LDR N, Z
+  JMP
+
+; Pushes a value, or a range: its first and last row and column, with the type TYPE_RANGE
+read_argument:
+  CALL peek
+  LOAD X, at
+  PSH X
+  CALL read_reference
+  IFEQ X, 0, @value
+  CALL peek
+  IFEQ X, ':', @range
+@value:
+  POP X
+  STORE at, X
+  CALL comparison
+  GOTO push_total
+@range:
+  POP X
+  CALL range_end
+  COPY total, range_row
+  COPY total + 1, range_col
+  COPY total + 2, ref_row
+  COPY total + 3, ref_col
+  PUT total_type, TYPE_RANGE
+  GOTO push_total
+
+;------------------------------------ Logic -----------------------------------
+
+function_if: ; Only one of the two values is calculated, so the other can be an error
+  CALL comparison
+  CALL expect_comma
+  CALL is_true
+  IFNZ X, @true
+  CALL skip_value
+  CALL expect_comma
+  CALL comparison
+  GOTO function_end
+@true:
+  CALL comparison
+  CALL expect_comma
+  CALL skip_value
+  GOTO function_end
+
+function_and:
+  LDI X, 1
+  LDI Y, 0
+  GOTO logic
+function_or:
+  LDI X, 0
+  LDI Y, 1
+logic: ; X = the result so far, Y = what decides it
+  PSH X
+  PSH Y
+  CALL comparison
+  CALL is_true
+  POP Y
+  IFSAME X, Y, @decides
+  POP X
+@next:
+  PSH X
+  PSH Y
+  CALL peek
+  POP Y
+  IFEQ X, ')', @end
+  PSH Y
+  CALL expect_comma
+  POP Y
+  POP X
+  GOTO logic
+@decides:
+  POP X
+  LDR X, Y
+  GOTO @next
+@end:
+  POP X
+small_end: ; The value is X
+  CALL small_total
+function_end:
+  LDI X, ')'
+  GOTO expect
+
+function_not:
+  CALL comparison
+  CALL is_true
+  LDI Y, 1
+  EOR X, Y
+  GOTO small_end
+
+; X = 1 if total is not 0
+is_true:
+  LDI Z, 0
+@next:
+  GET X, total, Z
+  IFNZ X, @yes
+  ADI Z, 1
+  IFLT Z, DIGITS, @next
+  RTS
+@yes:
+  LDI X, 1
+  RTS
+
+; Moves to the next , or )
+skip_value:
+  LDI Z, 0 ; Parentheses
+@next:
+  CALL peek
+  IFEQ X, 0, bad_formula
+  IFEQ X, '"', @quote
+  IFEQ X, '(', @open
+  IFEQ X, ')', @close
+  IFNZ Z, @skip
+  IFEQ X, ',', @end
+  IFEQ X, ';', @end
+@skip:
+  CALL next_char
+  GOTO @next
+@quote:
+  CALL next_char
+  CALL peek
+  IFEQ X, 0, bad_formula
+  IFEQ X, '"', @skip
+  GOTO @quote
+@open:
+  ADI Z, 1
+  GOTO @skip
+@close:
+  IFEQ Z, 0, @end
+  SUI Z, 1
+  GOTO @skip
+@end:
+  RTS
+
+expect_comma:
+  LDI X, ','
+  GOTO expect
+
+;----------------------------------- Numbers ----------------------------------
+
+function_abs:
+  CALL comparison
+  PUT total + SIGN, 0
+number_end:
+  PUT total_type, 0
+  GOTO function_end
+
+function_int:
+  CALL comparison
+  CALL cut_total
+  GOTO number_end
+
+; Only the digits before the point stay
+cut_total:
+  LDI Z, WHOLE
+  LDI X, 0
+@clear:
+  SET total, Z, X
+  ADI Z, 1
+  IFLT Z, DIGITS, @clear
+  GOTO no_minus_zero
+
+function_round:
+  CALL comparison
+  CALL next_small
+  LDR X, Z
+  CALL round_to
+  GOTO number_end
+
+; Z = the next value, 255 at most. total stays.
+next_small:
+  CALL push_total
+  CALL expect_comma
+  CALL comparison
+  CALL total_to_word
+  IFEQ X, 0, @big
+  IFEQ Y, 0, @known
+@big:
+  LDI Z, 255
+@known:
+  PSH Z
+  CALL pop_total
+  POP Z
+  RTS
+
+function_mod: ; x - y * INT(x / y)
+  CALL comparison
+  CALL push_total
+  CALL expect_comma
+  CALL comparison
+  CALL push_total
+  CALL total_to_entry
+  LDI X, VALUE_BYTES * 2
+  CALL peek_total
+  CALL divide_entry
+  CALL cut_total
+  CALL multiply
+  CALL total_to_entry
+  LOAD X, entry + SIGN
+  LDI Y, 1
+  EOR X, Y
+  STORE entry + SIGN, X
+  LDI X, VALUE_BYTES * 2
+  CALL peek_total
+  CALL add_entry
+  LOAD X, total + SIGN
+  IFEQ X, 0, @positive
+  CALL total_to_entry
+  LDI X, VALUE_BYTES
+  CALL peek_total
+  CALL add_entry
+@positive:
+  CALL drop_number
+drop_end:
+  CALL drop_number
+  GOTO number_end
+
+function_sqrt: ; Better and better, from above: r = (r + x / r) / 2
+  CALL comparison
+  CALL is_true
+  IFEQ X, 0, number_end
+  LOAD X, total + SIGN
+  IFNZ X, bad_formula
+  CALL push_total
+  CALL one_to_entry
+@next:
+  CALL add_entry
+  CALL push_total
+  CALL total_to_entry
+  LDI X, VALUE_BYTES * 2
+  CALL peek_total
+  CALL divide_entry
+  CALL add_entry
+  CALL one_to_entry
+  PUT entry + WHOLE - 1, 0
+  PUT entry + WHOLE, 5
+  CALL multiply
+  CALL total_to_entry
+  CALL pop_total
+  CALL compare_numbers
+  PSH X
+  CALL entry_to_total
+  TEXT entry
+  CALL set_zero
+  POP X
+  IFEQ X, 4, @next
+  GOTO drop_end
+
+; entry = 1
+one_to_entry:
+  TEXT entry
+  CALL set_zero
+  PUT entry + WHOLE - 1, 1
+  RTS
+
+; Reads the end of a range: range_row, range_col - ref_row, ref_col
+range_end: ; Its first cell was read
+  CALL next_char
+  COPY range_row, ref_row
+  COPY range_col, ref_col
+  CALL peek
+  CALL read_reference
+  IFEQ X, 0, bad_formula
+  LOAD X, range_row
+  LOAD Y, ref_row
+  IFLESS X, Y, @rows
+  STORE range_row, Y
+  STORE ref_row, X
+@rows:
+  LOAD X, range_col
+  LOAD Y, ref_col
+  IFLESS X, Y, @columns
+  STORE range_col, Y
+  STORE ref_col, X
+@columns:
+  RTS
+
+; SUM, AVERAGE, MIN, MAX and COUNT. The result so far is in total.
+many_values:
+  LDI X, 0
+  STORE total_type, X
+  STORE count, X
+  STORE count + 1, X
+  TEXT total
+  CALL set_zero
+@value:
+  CALL peek
+  LOAD X, at
+  PSH X
+  CALL read_reference
+  IFEQ X, 0, @single
+  CALL peek
+  IFEQ X, ':', @range
+@single:
+  POP X
+  STORE at, X
+  LOAD X, function_kind
+  PSH X
+  LOADW count
+  PSH Y
+  PSH Z
+  CALL push_total
+  CALL comparison
+  CALL total_to_entry
+  CALL pop_total
+  POP Z
+  POP Y
+  STOREW count
+  POP X
+  STORE function_kind, X
+  LOAD X, entry_type
+  IFNZ X, @next
+  CALL @take
+@next:
+  CALL peek
+  CALL next_char
+  IFEQ X, 0, bad_formula
+  LOAD Y, at
+  SUI Y, 1
+  GET X, formula, Y
+  IFEQ X, ',', @value
+  IFEQ X, ';', @value
+  IFEQ X, ')', @end
+  GOTO bad_formula
+
+@range:
+  POP X
+  CALL range_end
+  COPY at_row, range_row
+@row:
+  COPY at_col, range_col
+@cell:
+  CALL cell_value
+  IFEQ X, 1, @number
+@other:
+  LOAD X, at_col
+  LOAD Y, ref_col
+  ADI X, 1
+  STORE at_col, X
+  SUI X, 1
+  IFLESS X, Y, @cell
+  LOAD X, at_row
+  LOAD Y, ref_row
+  ADI X, 1
+  STORE at_row, X
+  SUI X, 1
+  IFLESS X, Y, @row
+  GOTO @next
+@number:
+  CALL @take
+  GOTO @other
+
+@take: ; entry is the next value
+  INC2 count
+  LOAD X, function_kind
+  IFLT X, FUNCTION_MIN, add_entry
+  IFEQ X, FUNCTION_COUNT, @end_take
+  LOADW count
+  IFNZ Y, @compare
+  IFEQ Z, 1, entry_to_total
+@compare:
+  CALL compare_numbers
+  LOAD Y, function_kind
+  IFEQ Y, FUNCTION_MAX, @max
+  IFEQ X, 4, entry_to_total
+@end_take:
+  RTS
+@max:
+  IFEQ X, 1, entry_to_total
+  RTS
+
+@end:
+  LOAD X, function_kind
+  IFEQ X, FUNCTION_COUNT, @count
+  IFEQ X, FUNCTION_AVERAGE, @average
+  RTS
+@count:
+  LOADW count
+  GOTO word_total
+@average:
+  CALL push_total
+  LOADW count
+  CALL word_to_total
+  CALL total_to_entry
+  CALL pop_total
+  GOTO divide_entry

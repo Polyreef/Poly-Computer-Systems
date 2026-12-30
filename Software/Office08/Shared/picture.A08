@@ -6,16 +6,20 @@ PICTURE_ROW  = 32 ; Bytes
 picture_data = line_bits + PICTURE_ROW
 
 ; Opens the picture with the name at Y:Z in the folder of the document. X is not
-; 0 if there is a problem.
+; 0 if there is a problem. Older documents have the name without its type.
 picture_open:
-  PSH Y
-  PSH Z
+  STORE2 picture_name_at
   CALL document_folder
-  POP Z
-  POP Y
   IFNZ X, @end
+  LOAD2 picture_name_at
+  INT FILE_OPEN
+  IFEQ X, 0, @opened
+  CALL picture_full_name
+  IFNZ X, @end
+  TEXT picture_full
   INT FILE_OPEN
   IFNZ X, @end
+@opened:
   LOAD X, FILE_SIZE + 1
   IFEQ X, (PICTURE_ROWS * PICTURE_ROW + 2) >> 8, @size
   LDI X, 1
@@ -25,6 +29,38 @@ picture_open:
   SUI X, (PICTURE_ROWS * PICTURE_ROW + 2) & $FF
 @end:
   RTS
+
+; picture_full = the name with the type after it. X is not 0 if it had one.
+picture_full_name:
+  LDI Z, 0
+@next:
+  LOAD X, picture_name_at
+  LOAD N, picture_name_at + 1
+  LDR M, X
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  IFEQ X, '.', @end
+  SET picture_full, Z, X
+  IFEQ X, 0, @type
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @next
+@end:
+  LDI X, 1
+  RTS
+@type:
+  LDI Y, 0
+@letter:
+  GET X, picture_type, Y
+  SET picture_full, Z, X
+  ADI Z, 1
+  ADI Y, 1
+  IFNZ X, @letter
+  RTS
+
+picture_type:    .DEF ".I08", 0
+picture_name_at: .RES 2
+picture_full:    .RES NAME_BYTES + 5
 
 ; Reads the next rows to picture_data + picture_from, X = their number
 picture_read:
@@ -112,46 +148,6 @@ picture_show:
   PUT box_w, PICTURE_ROW
   LOAD2 picture_place
   INT DRAW_PICTURE
-  RTS
-
-; Prints the picture at Y:Z in the middle of the page
-picture_print:
-  CALL picture_open
-  IFNZ X, @end
-  PUT picture_use + 1, @part >> 8
-  PUT picture_use + 3, @part & $FF
-  GOTO picture_parts
-@end:
-  RTS
-@part:
-  STORE picture_row, X
-@row:
-  CALL print_wait
-  CALL @margin
-  LDI X, PICTURE_ROW
-@byte:
-  STORE picture_end, X
-  LDR M, Y
-  LDR N, Z
-  LDM X
-  STORE PRINT_DATA, X
-  LDI X, 1
-  CALL add2
-  DEC picture_end
-  IFNZ X, @byte
-  CALL @margin
-  DEC picture_row
-  IFNZ X, @row
-  RTS
-@margin:
-  PSH Y
-  LDI X, 0
-  LDI Y, (48 - PICTURE_ROW) / 2
-@next:
-  STORE PRINT_DATA, X
-  SUI Y, 1
-  IFNZ Y, @next
-  POP Y
   RTS
 
 picture_left:  .RES 1

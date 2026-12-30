@@ -1,13 +1,13 @@
 ; Sheet - Spreadsheet of Office08
 ;
-; cells.A08 stores the cells, formula.A08 calculates them. The grid is drawn row
+; cells.A08 stores the cells, calculate.A08 calculates the formulas. The grid is drawn row
 ; by row, only the rows that changed.
 
 .INC "../../Library/Desk08/macros08.A08"
 
 pick_memory = $9C00 ; For pick.A08, see macros08.A08
 
-PARTS = 4
+PARTS = 8
 
 DOCUMENT_TYPE   = TYPE_SHEET
 DOCUMENT_TYPE_2 = TYPE_TABLE
@@ -15,11 +15,17 @@ DOCUMENT_SAVE   = DOCUMENT_TYPE
 
 FILE_VERSION = 1
 
-EDIT_TOP   = 2 ; In the window
-HEADER_TOP = 15
-GRID_TOP   = 26
-GRID_ROWS  = 13
+EDIT_TOP   = 15 ; In the window, the buttons are above it
+HEADER_TOP = 28
+GRID_TOP   = 39
+GRID_ROWS  = 12
+FIX_ROWS   = 8 ; Fixed rows at most
 ROW_HEIGHT = 11
+SCROLL_ROW  = 27
+SCROLL_ROWS = 149
+SCROLL_LIMIT = 238 ; ROWS - GRID_ROWS
+PICTURE_ROWS = 160 ; Of a chart
+
 GRID_LEFT  = 3 ; Columns for the number of the row
 
 MIN_WIDTH     = 2 ; Of a column, 8 pixels each
@@ -37,6 +43,13 @@ owner      = words + 12
 compact_to = words + 14
 count      = words + 16
 power      = words + 18
+marked     = words + 20 ; GRID_ROWS bytes: the lines that have to be drawn
+find_text  = words + 32 ; NAME_BYTES
+
+shared = $9E00 ; Until the variables of store.A08, 200 bytes
+col_starts = shared      ; Of the visible columns
+col_ends   = shared + 26
+shown      = shared + 52 ; 16 bytes, legends and sizes are after it
 
 edit = bytes      ; The text that is edited, TEXT_MAX letters
 cell = bytes + 64 ; A copy of a record
@@ -67,6 +80,13 @@ cell = bytes + 64 ; A copy of a record
   LDI X, FONT_NARROW
   INT SET_FONT
 
+  LDI Z, 63
+  LDI X, 0
+@clear:
+  SET words, Z, X
+  SUI Z, 1
+  IFNZ Z, @clear
+
   CALL parts_start
   CALL store_start
   IFEQ X, 0, @start
@@ -79,22 +99,25 @@ cell = bytes + 64 ; A copy of a record
   STORE exporting, X
   STORE editing, X
   STORE copied, X
+  STORE keep_value, X
+  STORE fix_rows, X
+  STORE fix_cols, X
+  STORE find_text, X
   CALL start_files
 
 loop:
+  NEED 2
+  CALL menu_state
   INT WAIT_EVENT
   IFEQ X, EVENT_KEY, key
   IFEQ X, EVENT_MENU, menu
-  IFEQ X, EVENT_CLICK, @click
+  IFEQ X, EVENT_CLICK, click
   IFEQ X, EVENT_CLOSE, @close
   GOTO loop
 @close:
   CALL finish_edit
   NEED 0
   GOTO quit
-@click:
-  NEED 2
-  GOTO click
 
 menu: ; Y = menu, Z = item
   PSH Y
@@ -103,18 +126,42 @@ menu: ; Y = menu, Z = item
   POP Z
   POP Y
   IFEQ Y, 0, @file
-  IFEQ Y, 3, @chart
-  NEED 2
-  IFEQ Y, 1, edit_menu
-  GOTO column_menu
+  IFEQ Y, 4, @chart
+  IFEQ Y, 1, @edit
+  IFEQ Y, 2, @format
+  IFLT Z, 4, @lines
+  IFEQ Z, 9, @sort
+  IFEQ Z, 10, @sort
+  NEED 6
+  GOTO cells_menu
+@format:
+  NEED 6
+  GOTO format_menu
+@sort:
+  NEED 6
+  GOTO sort_menu
+@lines:
+  NEED 5
+  GOTO lines_menu
+@edit:
+  IFLT Z, 11, @change
+  NEED 6
+  GOTO find_menu
+@change:
+  NEED 5
+  GOTO edit_menu
 @chart:
-  NEED 3
-  GOTO chart
+  IFEQ Z, 4, @kept
+  NEED 7
+  GOTO chart_selection
+@kept:
+  NEED 5
+  GOTO open_chart
 @file:
-  IFEQ Z, 5, @print
+  IFEQ Z, 6, @print
   NEED 0
-  IFEQ Z, 6, @csv
-  GOTO file_menu
+  IFEQ Z, 7, @csv
+  GOTO file_items
 @csv:
   LDI X, TYPE_TABLE
   GOTO export
@@ -122,40 +169,127 @@ menu: ; Y = menu, Z = item
   NEED 1
   GOTO print
 
-save_chart: ; Called by part 1
+save_chart: ; Called by part 3
   LDI X, TYPE_PICTURE
   NEED 0
   GOTO export
+
+text_no_space: .DEF "There is no space for the swap\nfile on drive C.", 0
 
 early_end:
   .RES PART_AREA - early_end ; An error here means that it is too long
   .ORG PART_AREA + PART_SIZE
 
-.INC "sheet_keys.A08"
-.INC "sheet_editing.A08"
-.INC "sheet_view.A08"
+tool_command: ; For part 2: button Y
+  NEED 6
+  GOTO tool_item
+
+sort_rows: ; For part 6
+  NEED 5
+  GOTO move_sorted
+
+clear_cells: ; For part 2
+  NEED 5
+  GOTO clear
+
+; The system draws the window: this can be while another part is there
+draw:
+  LDI X, 2
+  TEXT draw_window
+  GOTO call_part
+
+; Draws the rows that were marked
+draw_marked:
+  LDI X, 2
+  TEXT draw_rows
+  GOTO call_part
+
+; Draws everything that was marked, and the text of the cell. The commands end here.
+update:
+  LOAD X, message
+  IFEQ X, 0, @draw
+  CALL show_message ; Now, because the text can be in a part
+@draw:
+  NEED 2
+  CALL show_cursor
+  INT DRAW_BEGIN
+  CALL draw_rows
+  CALL draw_edit
+  INT DRAW_END
+  GOTO loop
+
+write_data: ; Called by part 0
+  LOAD X, exporting
+  IFEQ X, TYPE_PICTURE, @picture
+  IFEQ X, 0, write_sheet
+  LDI X, 7
+  TEXT write_csv
+  GOTO call_part
+@picture:
+  NEED 7
+  CALL read_chart
+  LDI X, 3
+  TEXT write_picture
+  CALL call_part
+  NEED 0
+  RTS
+
+.INC "editing.A08"
+.INC "formats.A08"
+.INC "calculated.A08"
+.INC "dates.A08"
+.INC "render.A08"
 
 .INC "../../Library/Desk08/parts.A08"
 .INC "cells.A08"
-.INC "formula.A08"
+.INC "chart_data.A08"
+.INC "values.A08"
+.INC "changes.A08"
 .INC "../../Library/General/decimal.A08"
 .INC "../../Library/Desk08/store.A08"
+.INC "../../Library/Files/stream_write.A08"
+type_bigger = type_char ; There are only small letters
 .INC "../Shared/type.A08"
+.INC "../Shared/undo.A08"
+.INC "../Shared/bars.A08"
 .INC "../../Library/Desk08/filedata.A08"
 
 ;------------------------------------ Texts -----------------------------------
 
 menus:
   .DEF "File", 0, "New", MENU_KEY, 'N', 0, "Open...", MENU_KEY, 'O', 0
+  .DEF "Recent...", 0
   .DEF "Save", MENU_KEY, 'S', 0, "Save as...", 0, "-", 0
   .DEF "Print", MENU_KEY, 'P', 0, "Save as CSV", 0, "-", 0
   .DEF "Quit", MENU_KEY, 'Q', 0, 0
-  .DEF "Edit", 0, "Cut", MENU_KEY, 'X', 0, "Copy", MENU_KEY, 'C', 0
-  .DEF "Paste", MENU_KEY, 'V', 0, "Clear", 0, "-", 0, "Insert row", 0
-  .DEF "Delete row", 0, 0
-  .DEF "Column", 0, "Wider", 0, "Narrower", 0, "-", 0, "All digits", 0
-  .DEF "No decimals", 0, "2 decimals", 0, 0
-  .DEF "Chart", 0, "Bars", 0, "Lines", 0, "Pie", 0, 0
+  .DEF "Edit", 0
+menu_undo: .DEF MENU_GREY, "Undo", MENU_KEY, 'Z', 0
+menu_redo: .DEF MENU_GREY, "Redo", MENU_KEY, 'Y', 0, "-", 0
+  .DEF "Cut", MENU_KEY, 'X', 0, "Copy", MENU_KEY, 'C', 0
+menu_paste: .DEF MENU_GREY, "Paste", MENU_KEY, 'V', 0
+  .DEF "Clear", 0, "-", 0
+  .DEF "Fill down", MENU_KEY, 'D', 0, "Fill right", MENU_KEY, 'R', 0, "-", 0
+  .DEF "Find...", MENU_KEY, 'F', 0, "Find next", MENU_KEY, KEY_F1 + 2, 0, 0
+  .DEF "Format", 0
+menu_bold:    .DEF MENU_NORMAL, "Bold", MENU_KEY, 'B', 0
+menu_italic:  .DEF MENU_NORMAL, "Italic", MENU_KEY, 'T', 0, "-", 0
+menu_left:    .DEF MENU_NORMAL, "Left", 0
+menu_centre:  .DEF MENU_NORMAL, "Centre", 0
+menu_right:   .DEF MENU_NORMAL, "Right", 0, "-", 0
+menu_all:     .DEF MENU_NORMAL, "All digits", 0
+menu_whole:   .DEF MENU_NORMAL, "No decimals", 0
+menu_two:     .DEF MENU_NORMAL, "2 decimals", 0
+menu_money:   .DEF MENU_NORMAL, "Money", 0
+menu_percent: .DEF MENU_NORMAL, "Percent", 0
+menu_date:    .DEF MENU_NORMAL, "Date", 0, "-", 0
+  .DEF "Line under", 0, "Box", 0, "No lines", 0, 0
+  .DEF "Cells", 0, "Insert row", 0, "Delete row", 0
+  .DEF "Insert column", 0, "Delete column", 0, "-", 0
+  .DEF "Wider", 0, "Narrower", 0, "Fit the width", 0, "-", 0
+  .DEF "Sort up", 0, "Sort down", 0, "-", 0
+menu_fixed: .DEF MENU_NORMAL, "Fix headings", 0, 0
+  .DEF "Chart", 0, "Bars", 0, "Lines", 0, "Pie", 0, "-", 0
+  .DEF "Open the chart", 0, 0
   .DEF 0
 
 window: WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_new, draw, 0
@@ -165,14 +299,15 @@ error_texts:
   WORD text_big
   WORD text_divide
   WORD text_loop
+  WORD text_none
 text_syntax: .DEF "Error", 0
 text_big:    .DEF "Too big", 0
 text_divide: .DEF "Div/0", 0
 text_loop:   .DEF "Loop", 0
+text_none:   .DEF "None", 0
 
 text_new:      .DEF "New sheet", 0
 text_full:     .DEF "The sheet is full.", 0
-text_no_space: .DEF "There is no space for the swap\nfile on drive C.", 0
 
 ;------------------------------------ Data ------------------------------------
 
@@ -180,13 +315,8 @@ text_no_space: .DEF "There is no space for the swap\nfile on drive C.", 0
 col_widths: .RES COLUMNS
 col_digits: .RES COLUMNS
 
-col_starts: .RES COLUMNS ; Of the visible ones
-col_ends:   .RES COLUMNS
-marked:     .RES GRID_ROWS ; Rows that have to be drawn
 
 formula: .RES TEXT_MAX + 4
-numbers: .RES NUMBERS * NUMBER
-shown:   .RES 16
 
 editing:        .RES 1
 exporting:      .RES 1 ; Type of the file, or 0
@@ -202,6 +332,10 @@ new_col:        .RES 1
 view_row:       .RES 1
 view_col:       .RES 1
 view_end:       .RES 1
+fix_rows:       .RES 1
+fix_cols:       .RES 1
+format:         .RES 1 ; Of the cell that was loaded last, see formats.A08
+border:         .RES 1
 at_row:         .RES 1
 at_col:         .RES 1
 row_1:          .RES 1
@@ -215,6 +349,7 @@ from_col_2:     .RES 1
 to_row:         .RES 1
 to_col:         .RES 1
 row_step:       .RES 1
+sort_count:     .RES 1
 col_step:       .RES 1
 height:         .RES 1
 width:          .RES 1
@@ -222,6 +357,7 @@ backwards:      .RES 1
 shift_rows:     .RES 1
 shift_cols:     .RES 1
 shift_from:     .RES 1
+shift_from_col: .RES 1
 shift_all:      .RES 1
 adjusting:      .RES 1
 last_row:       .RES 1
@@ -242,6 +378,9 @@ loaded_type:    .RES 1
 quoted:         .RES 1
 part:           .RES 1
 part_size:      .RES 1
+keep_value:     .RES 1
+changed_area:   .RES 4 ; Rows, columns
+area:           .RES 4
 digit:          .RES 1
 at:             .RES 1
 formulas:       .RES 1
@@ -256,7 +395,6 @@ ref_col:        .RES 1
 ref_fixed:      .RES 1
 range_row:      .RES 1
 range_col:      .RES 1
-function_kind:  .RES 1
 function_start: .RES 1
 
 program_end:
@@ -264,15 +402,25 @@ program_end:
   .ORG program_end
 
 .INC "../../Library/Desk08/store_start.A08"
+.INC "../../Library/Files/chain.A08"
 .INC "../../Library/Desk08/parts_start.A08"
 
   .ORG PART_AREA
-.INC "sheet_files.A08"
+.INC "files.A08"
   PART 1
-.INC "sheet_print.A08"
+.INC "print.A08"
   PART 2
-.INC "sheet_edit.A08"
+.INC "window.A08"
   PART 3
 .INC "chart.A08"
+  PART 4
+.INC "calculate.A08"
+  PART 5
+.INC "commands.A08"
+  PART 6
+.INC "styles.A08"
+  PART 7
+.INC "chart_table.A08"
   .ORG APP_END + (PARTS - 1) * PART_SIZE - 1
+  .RUN PART_AREA
   .DEF 0 ; The last part is complete in the file too

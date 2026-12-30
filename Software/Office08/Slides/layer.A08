@@ -1,0 +1,167 @@
+; Slides - The pictures of a slide in the document memory, in part 1
+
+; LAYER = the pictures of the current slide, layer_there is 0 if it has none
+build_layer:
+  PUT layer_ready, 1
+  LDI X, 0
+  STORE layer_there, X
+@object:
+  LOAD Y, slide + SLIDE_COUNT
+  IFSAME X, Y, @end
+  CALL load_object
+  LOAD X, object
+  LDI Y, 0
+  SET missing, X, Y
+  LOAD X, obj_type
+  IFEQ X, IS_PICTURE, @picture
+@next:
+  LOAD X, object
+  ADI X, 1
+  GOTO @object
+@end:
+  RTS
+@picture:
+  LOAD X, layer_there
+  IFNZ X, @cleared
+  CALL clear_layer
+@cleared:
+  LOAD X, obj_y
+  STORE layer_row, X
+  PUT layer_odd, 0
+  LOAD2 text_at
+  CALL picture_open
+  IFNZ X, @missing
+  PUT picture_use + 1, add_rows >> 8
+  PUT picture_use + 3, add_rows & $FF
+  CALL picture_parts
+  INT FILE_CLOSE
+  GOTO @next
+@missing:
+  LOAD X, object
+  LDI Y, 1
+  SET missing, X, Y
+  GOTO @next
+
+clear_layer:
+  PUT layer_there, 1
+  LDI X, 0
+  LDI Z, 0
+@zero:
+  SET layer_line, Z, X
+  ADI Z, 1
+  IFLT Z, LINE_BYTES, @zero
+  TEXT LAYER
+  LDI X, SLIDE_ROWS
+@row:
+  STORE count, X
+  PUT2 block_at, layer_line
+  LDI X, LINE_BYTES
+  CALL store_save
+  DEC count
+  IFNZ X, @row
+  RTS
+
+; The next X rows of the picture are at Y:Z
+add_rows:
+  STORE layer_left, X
+  STORE2 layer_from
+@row:
+  LOAD X, layer_row
+  IFLT X, SLIDE_ROWS, @inside
+  RTS
+@inside:
+  LOAD X, obj_w
+  IFEQ X, PICTURE_COLS, @whole
+  CALL @halve
+  LOAD X, layer_odd ; Two rows together
+  LDI Y, 1
+  EOR X, Y
+  STORE layer_odd, X
+  IFNZ X, @moved
+  PUT2 block_at, layer_line
+  LDI X, PICTURE_COLS / 2
+  GOTO @save
+@whole:
+  COPY block_at, layer_from
+  COPY block_at + 1, layer_from + 1
+  LDI X, PICTURE_COLS
+@save:
+  PSH X
+  TEXT LAYER
+  LOAD X, layer_row
+  CALL row_place
+  LOAD X, obj_x
+  CALL add2
+  POP X
+  CALL store_save
+  INC layer_row
+@moved:
+  LOAD2 layer_from
+  LDI X, PICTURE_COLS
+  CALL add2
+  STORE2 layer_from
+  DEC layer_left
+  IFNZ X, @row
+  RTS
+
+@halve: ; layer_line = half of the row, together with the last one if layer_odd is 1
+  LDI Z, 0
+@byte:
+  PSH Z
+  LOAD2 layer_from
+  POP X
+  PSH X
+  SHL X
+  CALL add2
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LDI O, 1
+  LDM Y
+  LDI O, 0
+  PSH Y
+  CALL @nibble
+  LDR Z, X
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  POP X
+  PSH Z
+  CALL @nibble
+  POP Y
+  IOR X, Y
+  POP Z
+  LOAD Y, layer_odd
+  IFEQ Y, 0, @store
+  GET Y, layer_line, Z
+  IOR X, Y
+@store:
+  SET layer_line, Z, X
+  ADI Z, 1
+  IFLT Z, PICTURE_COLS / 2, @byte
+  RTS
+@nibble: ; X = 8 pixels -> 4
+  LDI Z, 0
+  LDI Y, 4
+@pair:
+  SHL Z
+  PSH Y
+  LDI Y, $C0
+  AND Y, X
+  IFEQ Y, 0, @white
+  ADI Z, 1
+@white:
+  POP Y
+  SHL X
+  SHL X
+  SUI Y, 1
+  IFNZ Y, @pair
+  LDR X, Z
+  RTS
+
+layer_line: .RES LINE_BYTES
+layer_from: .RES 2
+layer_left: .RES 1
+layer_row:  .RES 1
+layer_odd:  .RES 1

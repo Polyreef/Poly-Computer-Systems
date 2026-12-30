@@ -1,0 +1,352 @@
+; The menu item Recent...: the last documents with their folders. Each app has its own
+; file, one sector in the folder Desk08. For each document it contains:
+;
+;   0        Number of the bytes with this one, 0 at the end
+;   1        Name, then 0
+;   ...      Folder, like desktop_state: drive + 1, the names, then 0
+;
+; The app contains recent_file, the name of the file.
+
+RECENT_MAX  = 8
+RECENT_ROWS = 6
+
+; Item Z of the menu, Recent... is the third one
+file_items:
+  IFLT Z, 2, file_menu
+  IFEQ Z, 2, recent_menu
+  SUI Z, 1
+  GOTO file_menu
+
+; A document in the folder Templates stays there: the one in the window has no name then, and
+; its folder is the one before Templates. X is 0 if it is another folder.
+from_template:
+  LDI Z, 1
+@folder: ; Y = the start of a name, they end with 0
+  LDR Y, Z
+@letter:
+  GET X, desktop_state, Z
+  IFEQ X, 0, @name_end
+  ADI Z, 1
+  GOTO @letter
+@name_end:
+  IFSAME Y, Z, @end ; This is the root
+  ADI Z, 1
+  GET X, desktop_state, Z
+  IFNZ X, @folder
+  LDR Z, Y
+  PSH Y
+  LDI Y, 0
+@same:
+  GET X, name_templates, Y
+  PSH X
+  GET X, desktop_state, Z
+  POP M
+  EOR X, M
+  IFNZ X, @other
+  ADI Y, 1
+  ADI Z, 1
+  IFLT Y, 10, @same
+  POP Z
+  LDI X, 0
+  SET desktop_state, Z, X
+  TEXT no_name
+  CALL set_name
+  LDI X, 1
+  RTS
+@other:
+  POP Y
+@end:
+  LDI X, 0
+  RTS
+
+name_templates: .DEF "Templates", 0
+
+; filemenu.A08 calls this after a document was opened or got a new name
+file_used:
+  LOAD X, name
+  IFNZ X, @named
+@unnamed:
+  RTS
+@named:
+  CALL from_template
+  IFNZ X, @unnamed
+  CALL recent_read
+  PUT2 recent_to, line_bits + 1
+  TEXT name
+  CALL recent_text
+  TEXT desktop_state
+  STORE2 recent_from
+  CALL recent_get
+  CALL recent_put
+@folder:
+  LOAD2 recent_from
+  CALL recent_text
+  LOAD X, recent_length
+  IFNZ X, @folder
+  LOAD X, recent_to + 1 ; line_bits is the start of a page
+  STORE line_bits, X
+  STORE recent_size, X
+
+  ; Then the old ones
+  PUT2 recent_from, pick_memory
+  PUT recent_count, 1
+@old:
+  LOAD2 recent_from
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @end
+  STORE recent_length, X
+  CALL @same
+  IFNZ X, @skip
+  LOAD X, recent_count
+  IFEQ X, RECENT_MAX, @end
+  LOAD2 recent_to
+  LOAD X, recent_length
+  CALL add2
+  IFLT Y, (line_bits >> 8) + 2, @fits
+  GOTO @end
+@fits:
+  INC recent_count
+  LOAD Y, recent_length
+@copy:
+  CALL recent_get
+  CALL recent_put
+  SUI Y, 1
+  IFNZ Y, @copy
+  GOTO @old
+@skip:
+  LOAD2 recent_from
+  LOAD X, recent_length
+  CALL add2
+  STORE2 recent_from
+  GOTO @old
+@end:
+  LDI X, 0
+  CALL recent_put
+
+  INT DOS_HOME ; If this does not work, there is nothing to do
+  TEXT recent_file
+  INT FILE_DELETE
+  TEXT recent_file
+  INT FILE_CREATE
+  IFNZ X, @not_written
+  PUT IO_ADDR_H, line_bits >> 8
+  PUT IO_ADDR_L, 0
+  LDI Y, 2
+  LDI Z, 0
+  INT FILE_WRITE
+  INT FILE_CLOSE
+@not_written:
+  RTS
+
+@same: ; X is not 0 if the old one is the same as the new one
+  LOAD Y, recent_size
+  EOR X, Y
+  IFNZ X, @no
+  LOAD2 recent_from
+  STORE2 recent_other
+  LDI Z, 0
+@compare:
+  POINT line_bits
+  LDR O, Z
+  LDM Y
+  LDI O, 0
+  LOAD X, recent_other
+  LOAD N, recent_other + 1
+  LDR M, X
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  EOR X, Y
+  IFNZ X, @no
+  ADI Z, 1
+  LOAD X, recent_size
+  IFLESS Z, X, @compare
+  LDI X, 1
+  RTS
+@no:
+  LDI X, 0
+  RTS
+
+; Copies the text at Y:Z with its 0, recent_length = its letters
+recent_text:
+  STORE2 recent_from
+  PUT recent_length, 0
+@next:
+  CALL recent_get
+  CALL recent_put
+  IFEQ X, 0, @end
+  INC recent_length
+  GOTO @next
+@end:
+  RTS
+
+; X = the next byte at recent_from. Y and Z do not change, also in recent_put.
+recent_get:
+  PSH Y
+  PSH Z
+  LOAD2 recent_from
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  PSH X
+  INC2 recent_from
+  POP X
+  POP Z
+  POP Y
+  RTS
+recent_put:
+  PSH Y
+  PSH Z
+  PSH X
+  LOAD2 recent_to
+  LDR M, Y
+  LDR N, Z
+  STM X
+  INC2 recent_to
+  POP X
+  POP Z
+  POP Y
+  RTS
+
+; pick_memory = the file
+recent_read:
+  INT DOS_HOME
+  TEXT recent_file
+  INT FILE_OPEN
+  IFNZ X, @none
+  PUT IO_ADDR_H, pick_memory >> 8
+  PUT IO_ADDR_L, 0
+  LDI X, 1
+  INT FILE_READ
+  PSH X
+  INT FILE_CLOSE
+  POP X
+  IFNZ X, @none
+  RTS
+@none:
+  PUT pick_memory, 0
+  RTS
+
+; Y:Z = document X
+recent_place:
+  LDI Y, pick_memory >> 8
+  LDI Z, 0
+@next:
+  IFEQ X, 0, @end
+  PSH X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL add2
+  POP X
+  SUI X, 1
+  GOTO @next
+@end:
+  RTS
+
+; For the list: the name of document X
+recent_item:
+  CALL recent_place
+  LDI X, 1
+  CALL add2
+  LDI X, 0
+  RTS
+
+; The user chooses one of them
+recent_menu:
+  CALL can_discard
+  IFEQ X, 0, loop
+  CALL recent_read
+  LDI X, 0
+@count:
+  PSH X
+  CALL recent_place
+  LDR M, Y
+  LDR N, Z
+  LDM Y
+  POP X
+  IFEQ Y, 0, @counted
+  ADI X, 1
+  GOTO @count
+@counted:
+  STORE recent_list + LISTBOX_COUNT, X
+  IFNZ X, @open
+  TEXT recent_none
+  INT ASK
+  GOTO loop
+@open:
+  LDI X, 0
+  STORE recent_list + LISTBOX_TOP, X
+  STORE recent_list + LISTBOX_SELECTED, X
+  TEXT recent_window
+  INT WINDOW_OPEN
+@wait:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_CLOSE, @cancel
+  IFEQ X, EVENT_KEY, @key
+  IFEQ X, EVENT_CONTROL, @control
+  GOTO @wait
+@key:
+  IFEQ Y, KEY_ESCAPE, @cancel
+  GOTO @wait
+@control:
+  IFEQ Y, 1, @chosen
+  IFEQ Y, 2, @cancel
+  IFEQ Z, 0, @wait
+@chosen: ; The list is lost when the document is drawn
+  LOAD X, recent_list + LISTBOX_SELECTED
+  CALL recent_item
+  STORE2 recent_from
+  PUT2 recent_to, input_text
+  CALL recent_text_here
+  PUT2 recent_to, desktop_state
+  CALL recent_get
+  CALL recent_put
+@folder:
+  CALL recent_text_here
+  LOAD X, recent_length
+  IFNZ X, @folder
+  CALL @close
+  CALL new_document
+  TEXT input_text
+  CALL set_name
+  CALL load
+  TEXT window
+  INT WINDOW_REDRAW
+  LOAD X, message
+  IFEQ X, 0, loop
+  CALL show_message
+  GOTO loop
+@cancel:
+  CALL @close
+  GOTO loop
+@close:
+  TEXT recent_window
+  INT WINDOW_CLOSE
+  RTS
+recent_text_here:
+  LOAD2 recent_from
+  GOTO recent_text
+
+recent_window:
+  WINDOW 7, 50, 26, 102, FLAG_CLOSE + FLAG_MODAL, recent_title, 0, recent_controls
+recent_controls:
+  CONTROL CONTROL_LIST, 1, 4, 23, recent_list
+  CONTROL CONTROL_BUTTON, 4, 72, 8, recent_text_open
+  CONTROL CONTROL_BUTTON, 14, 72, 8, recent_text_cancel
+  .DEF CONTROL_END
+recent_list: LIST_DATA RECENT_ROWS, 0, recent_item
+
+recent_title:       .DEF "Recent documents", 0
+recent_text_open:   .DEF "Open", 0
+recent_text_cancel: .DEF "Cancel", 0
+recent_none:        .DEF "There are no recent documents.", 0
+
+recent_from:   .RES 2
+recent_to:     .RES 2
+recent_other:  .RES 2
+recent_length: .RES 1
+recent_size:   .RES 1
+recent_count:  .RES 1

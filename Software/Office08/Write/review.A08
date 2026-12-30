@@ -1,0 +1,159 @@
+; Write - The window that shows words of the text one after another, for replacing and
+; for the spelling
+;
+; It shows the text between mark_from and mark_to with what is around it. The document is
+; only drawn again at the end.
+
+REVIEW_CHANGE = 0 ; Its buttons
+REVIEW_SKIP   = 1
+REVIEW_THIRD  = 2 ; Add, or All
+REVIEW_CLOSE  = 3
+REVIEW_BEFORE = 14 ; Letters
+REVIEW_ALL    = 42
+
+; Y:Z = text of the third button
+review_start:
+  STORE2 review_third + 4
+  PUT review_text, 0
+  PUT review_field, 0
+  PUT selecting, 0
+  LDI X, 1
+  TEXT review_window
+  GOTO dialog_open
+
+; Shows it, X = REVIEW_...
+review_ask:
+  LOADW mark_from ; What is before it, in the same paragraph
+  LDI X, 0
+@back:
+  STORE review_at, X
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @start
+  CALL previous
+  CALL text_at
+  IFEQ X, '\n', @line
+  IFLT X, CODE_STYLE, @count
+@line:
+  CALL next_place
+  GOTO @start
+@count:
+  IFLT X, ' ', @code
+  LOAD X, review_at
+  ADI X, 1
+  IFLT X, REVIEW_BEFORE, @back
+  GOTO @first
+@code:
+  LOAD X, review_at
+  GOTO @back
+@first:
+  STORE review_at, X
+@start:
+  LDI X, 0
+@copy: ; Y:Z = place in the text, X = letters until now
+  STORE review_count, X
+  CALL text_next
+  IFEQ X, 0, @end
+  IFEQ X, '\n', @end
+  IFEQ X, KEY_TAB, @space
+  IFLT X, ' ', @skip
+  IFLT X, CODE_STYLE, @letter
+@skip:
+  LOAD X, review_count
+  GOTO @copy
+@space:
+  LDI X, ' '
+@letter:
+  PSH Y
+  LOAD Y, review_count
+  SET review_text, Y, X
+  POP Y
+  LOAD X, review_count
+  ADI X, 1
+  IFLT X, REVIEW_ALL, @copy
+  STORE review_count, X
+@end:
+  LOAD X, review_count
+  LDI Y, 0
+  SET review_text, X, Y
+  TEXT review_window
+  INT WINDOW_REDRAW
+  GOTO dialog_wait
+
+; Replaces it with the field, the next place is after that
+review_change:
+  LOADW mark_from
+  CALL start_edit
+  CALL delete_marked
+  LDI Z, 0
+@next:
+  GET X, review_field, Z
+  IFEQ X, 0, @end
+  PSH Z
+  CALL insert
+  POP Z
+  ADI Z, 1
+  GOTO @next
+@end:
+  INC review_changes
+  RTS
+
+; After everything: the cursor stays there
+review_end:
+  LOADW length ; The text can be shorter
+  IFLESS2 cursor, @last
+  GOTO @known
+@last:
+  CALL go_to
+@known:
+  CALL skip_style
+  PUT editing, 0
+  CALL scroll_to_cursor
+  GOTO dialog_close
+
+review_draw:
+  LDI X, 1
+  LDI Y, 6
+  INT SET_CURSOR
+  LOAD X, review_text
+  IFNZ X, @text
+  TEXT review_wait
+  INT DRAW_TEXT
+  RTS
+@text:
+  TEXT review_text
+  INT DRAW_TEXT
+  LDI X, 1
+  LDI Y, 6
+  INT SET_CURSOR
+  LOAD X, review_at
+  INT SET_LETTER
+  LOAD X, review_length
+  INT INVERT_LETTERS
+  RTS
+
+review_window: WINDOW 2, 70, 36, 74, FLAG_CLOSE + FLAG_MODAL, review_title, review_draw, review_controls
+review_controls:
+  CONTROL CONTROL_FIELD, 1, 22, 34, review_field_data
+  CONTROL CONTROL_BUTTON, 1, 44, 8, review_text_change
+  CONTROL CONTROL_BUTTON, 10, 44, 8, review_text_skip
+review_third:
+  CONTROL CONTROL_BUTTON, 19, 44, 7, review_text_all
+  CONTROL CONTROL_BUTTON, 27, 44, 8, review_text_close
+  .DEF CONTROL_END
+review_field_data: FIELD_DATA NAME_BYTES - 1, review_field
+
+review_title:       .DEF "Check the text", 0
+review_wait:        .DEF "Looking...", 0
+review_text_change: .DEF "Change", 0
+review_text_skip:   .DEF "Skip", 0
+review_text_all:    .DEF "All", 0
+review_text_add:    .DEF "Add", 0
+review_text_close:  .DEF "Close", 0
+
+review_changes: .RES 1
+review_at:      .RES 1 ; First letter of it in review_text
+review_length:  .RES 1
+review_count:   .RES 1
+review_field:   .RES NAME_BYTES
+review_text:    .RES REVIEW_ALL + 1

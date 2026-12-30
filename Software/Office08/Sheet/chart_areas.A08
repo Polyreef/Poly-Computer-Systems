@@ -1,6 +1,8 @@
 ; Sheet, charts - Areas
 
 SOLID   = 0 ; The slices use all of them in this order
+WHITE   = 1
+CHECKS  = 2
 STRIPES = 3
 DOTS    = 7
 
@@ -135,66 +137,3 @@ tangents: ; Of the angles, 64 are a quarter of the circle. * 256
   .DEF $02, $6A, $02, $98, $02, $CB, $03, $07, $03, $4C, $03, $9D
   .DEF $03, $FE, $04, $74, $05, $07, $05, $C3, $06, $BE, $08, $1C
   .DEF $0A, $27, $0D, $8F, $14, $5B, $28, $BC
-chart_window: WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_chart, chart_draw, chart_controls
-chart_controls:
-  CONTROL CONTROL_BUTTON, 1, 161, 18, text_save_picture
-  CONTROL CONTROL_BUTTON, 21, 161, 10, text_close
-  .DEF CONTROL_END
-
-text_chart:        .DEF "Chart", 0
-text_save_picture: .DEF "Save picture...", 0
-text_close:        .DEF "Close", 0
-text_no_values: .DEF "Select 12 numbers at most, 9 for\na pie. Their names can be in\nanother column on their left.", 0
-
-chart_title: .RES TEXT_MAX + 4
-names:  .RES MAX_VALUES * LABEL
-values: .RES MAX_VALUES * LABEL
-sizes:  .RES MAX_VALUES ; Height of a bar, or the angle where a slice ends
-biggest:       .RES NUMBER
-sum_of_values: .RES NUMBER
-
-pack_from: .RES 2
-pack_to:   .RES 2
-tangent:   .RES 2
-band:        .RES 1
-carry_1:     .RES 1
-carry_2:     .RES 1
-value_count: .RES 1
-value:       .RES 1
-value_x:     .RES 1
-value_step:  .RES 1
-angle:       .RES 1
-x_1:         .RES 1
-x_2:         .RES 1
-y_1:         .RES 1
-y_2:         .RES 1
-pattern:     .RES 1
-left_mask:   .RES 1
-right_mask:  .RES 1
-fill_y:      .RES 1
-fill_low:    .RES 1
-fill_high:   .RES 1
-fill_bits:   .RES 1
-point_x:     .RES 1
-point_y:     .RES 1
-last_x:      .RES 1
-last_y:      .RES 1
-line_x:      .RES 1
-line_y:      .RES 1
-line_dy:     .RES 1
-line_way:    .RES 1
-line_rest:   .RES 1
-label_end:   .RES 1
-label_x:     .RES 1
-pie_lower:   .RES 1
-pie_row:     .RES 1
-pie_half:    .RES 1
-pie_bits:    .RES 1
-slice_from:  .RES 1
-slice_to:    .RES 1
-quarter:     .RES 1
-near:        .RES 1
-far:         .RES 1
-
-chart_end:
-  .RES PART_AREA + PART_SIZE - chart_end ; An error here means that it is too long

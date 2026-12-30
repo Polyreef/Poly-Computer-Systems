@@ -1,172 +1,298 @@
-; Slides - Slides
+; Slides - The slides in the document memory (store.A08)
+;
+; They are one after the other from 0, index contains where each of them starts, and the
+; end of the last one. The current slide is at slide in the main memory, it is only
+; written back if it changed.
 
-slide_menu:
-  LOAD X, cur_slide
-  IFEQ Z, 0, @new
-  IFEQ Z, 1, @copy
-  IFEQ Z, 2, @delete
-  IFEQ Z, 4, @up
-  LOAD Y, slides ; Down: the next one goes up
-  ADI X, 1
-  IFLESS X, Y, @exchange
-  GOTO loop
-@up:
-  IFEQ X, 0, loop
-  CALL @swap
-  LOAD X, cur_slide
-  SUI X, 1
-  GOTO @moved
-@exchange:
-  CALL @swap
-  LOAD X, cur_slide
-  ADI X, 1
-@moved:
-  STORE modified, S ; Not 0
-  GOTO go_to_slide
-
-@swap: ; Slides X - 1 and X
-  STORE swapped, X
-  LDI Z, 0
-@byte:
-  LOAD Y, swapped
-  CALL store_read
-  STORE letter, X
-  SUI Y, 1
-  CALL store_read
-  PSH X
-  LOAD X, letter
-  CALL store_write
-  POP X
+; Y:Z = the index of slide X
+index_place:
+  LDI Y, INDEX >> 8
+  LDR Z, X
+  SHL Z
+  IFLT X, 128, @end
   ADI Y, 1
-  CALL store_write
-  ADI Z, 1
-  IFNZ Z, @byte
-  RTS
-
-@new:
-  CALL make_space
-  IFEQ X, 0, loop
-  LOAD Y, cur_slide
-  ADI Y, 1
-  CALL empty_slide
-  GOTO @go_there
-@copy:
-  CALL make_space
-  IFEQ X, 0, loop
-  LOAD Y, cur_slide
-  STORE move_from, Y
-  ADI Y, 1
-  STORE move_to, Y
-  PUT2 move_size, 256
-  LDI X, 0
-  STORE move_from + 1, X
-  STORE move_to + 1, X
-  CALL store_move
-@go_there:
-  LOAD X, cur_slide
-  ADI X, 1
-  GOTO @moved
-
-@delete:
-  LOAD Y, slides
-  IFEQ Y, 1, @only
-  STORE move_to, X
-  ADI X, 1
-  STORE move_from, X
-  SUB Y, X
-  STORE move_size, Y
-  LDI X, 0
-  STORE move_from + 1, X
-  STORE move_to + 1, X
-  STORE move_size + 1, X
-  IFEQ Y, 0, @last
-  CALL store_move
-@last:
-  DEC slides
-  LOAD Y, cur_slide
-  IFLESS Y, X, @same
-  SUI X, 1
-  GOTO @moved
-@same:
-  LDR X, Y
-  GOTO @moved
-@only:
-  LDI Y, 0
-  CALL empty_slide
-  LDI X, 0
-  GOTO @moved
-
-; Moves the slides after the current one, X is 0 if there are too many
-make_space:
-  LOAD X, slides
-  IFLT X, MAX_SLIDES, @fits
-  TEXT text_many
-  LDI X, 0
-  INT ASK
-  LDI X, 0
-  RTS
-@fits:
-  LOAD Y, cur_slide
-  ADI Y, 1
-  STORE move_from, Y
-  SUB X, Y
-  STORE move_size, X
-  ADI Y, 1
-  STORE move_to, Y
-  LDI Y, 0
-  STORE move_from + 1, Y
-  STORE move_to + 1, Y
-  STORE move_size + 1, Y
-  IFEQ X, 0, @end
-  CALL store_move
 @end:
+  RTS
+
+; Y:Z = place of slide X
+slide_place:
+  CALL index_place
+index_read:
+  CALL store_next
+  PSH X
+  CALL store_read
+  LDR Z, X
+  POP Y
+  RTS
+
+; Copies slide_size bytes between Y:Z and slide: X = 0 to the main memory, 1 to the
+; document
+copy_slide:
+  STORE copy_saves, X
+  STORE2 copy_place
+  PUT2 copy_main, slide
+  LOAD2 slide_size
+@next: ; Y:Z bytes are left
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @end
+  LDI X, 128
+  IFNZ Y, @part
+  IFLT Z, 128, @rest
+  GOTO @part
+@rest:
+  LDR X, Z
+@part:
+  PSH X
+  CALL sub2
+  STORE2 copy_left
+  COPY2 block_at, copy_main
+  LOAD X, copy_saves
+  LOAD2 copy_place
+  IFEQ X, 0, @load
+  POP X
+  PSH X
+  CALL store_save
+  GOTO @copied
+@load:
+  POP X
+  PSH X
+  CALL store_load
+@copied:
+  STORE2 copy_place
+  POP X
+  LOAD2 copy_main
+  CALL add2
+  STORE2 copy_main
+  LOAD2 copy_left
+  GOTO @next
+@end:
+  RTS
+
+; Reads the current slide
+read_slide:
+  LOAD X, cur_slide
+  CALL slide_length
+  LOAD X, cur_slide
+  CALL slide_place
+  LDI X, 0
+  STORE slide_changed, X
+  STORE layer_ready, X
+  CALL copy_slide
+  GOTO find_objects
+
+; slide_size = the bytes of slide X in the document
+slide_length:
+  PSH X
+  CALL slide_place
+  STOREW move_from
+  POP X
+  ADI X, 1
+  CALL slide_place
+  LOAD X, move_from + 1
+  CALL sub2
+  LOAD X, move_from
+  SUB Y, X
+  STORE2 slide_size
+  RTS
+
+; Writes it back if it changed
+flush_slide:
+  LOAD X, slide_changed
+  IFNZ X, write_slide
+  RTS
+write_slide:
+  PUT slide_changed, 0
+  LOAD2 slide_end
+  LDI X, slide & $FF
+  CALL sub2
+  SUI Y, slide >> 8
+  STORE2 slide_size
+  LOAD X, cur_slide
+  CALL resize_slide
+  LOAD X, cur_slide
+  CALL slide_place
+  LDI X, 1
+  GOTO copy_slide
+
+; Slide X gets slide_size bytes, the slides after it move
+resize_slide:
+  STORE sized, X
+  CALL slide_place
+  LOAD X, slide_size + 1
+  CALL add2
+  LOAD X, slide_size
+  ADD Y, X
+  STOREW move_to ; Where the next one has to start
+  LOAD X, sized
+  ADI X, 1
+  CALL slide_place
+  STOREW move_from
+  LOAD X, slides
+  CALL slide_place
+  LOAD X, move_from + 1
+  CALL sub2
+  LOAD X, move_from
+  SUB Y, X
+  STOREW move_size
+  LOADW move_to ; The difference
+  LOAD X, move_from + 1
+  CALL sub2
+  LOAD X, move_from
+  SUB Y, X
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @end
+  STORE2 difference
+  LOAD X, move_size
+  LOAD Y, move_size + 1
+  IOR X, Y
+  IFEQ X, 0, @index
+  CALL store_move
+@index:
+  LOAD X, sized
+@next:
+  ADI X, 1
+  STORE sized, X
+  CALL slide_place
+  LOAD X, difference + 1
+  CALL add2
+  LOAD X, difference
+  ADD Y, X
+  LOAD X, sized
+  CALL write_index
+  LOAD X, sized
+  LOAD Y, slides
+  IFLESS X, Y, @next
+@end:
+  RTS
+
+; The index of slide X = Y:Z
+write_index:
+  PSH Z
+  PSH Y
+  CALL index_place
+  POP X
+  CALL store_put
+  POP X
+  GOTO store_write
+
+; A new slide X with 0 bytes
+index_insert:
+  STORE sized, X
+  CALL index_move
+  STOREW move_from
+  LDI X, 2
+  CALL add2
+  STOREW move_to
+  CALL store_move
   INC slides
   RTS
 
-; Slide Y is an empty list
-empty_slide:
-  LDI Z, 0
-@next:
-  LDI X, 0
-  CALL store_write
-  ADI Z, 1
-  IFNZ Z, @next
-  LDI X, LAYOUT_LIST
-  GOTO store_write
+; Removes slide X, it has 0 bytes
+index_remove:
+  STORE sized, X
+  CALL index_move
+  STOREW move_to
+  LDI X, 2
+  CALL add2
+  STOREW move_from
+  LOAD X, move_size + 1 ; Without its own
+  SUI X, 2
+  STORE move_size + 1, X
+  IFLT X, $FE, @move
+  DEC move_size
+@move:
+  CALL store_move
+  DEC slides
+  RTS
 
-layout_menu: ; Z = layout
-  IFEQ Z, LAYOUT_PICTURE, @picture
-@store:
-  LOAD Y, cur_slide
-  LDR X, Z
-  LDI Z, SLIDE_LAYOUT
-  CALL store_write
-  STORE modified, S ; Not 0
-  GOTO slide_changed
-@picture:
-  CALL pick_picture
-  PSH X
-  CALL pick_restore
-  POP X
-  IFEQ X, 0, loop
-  TEXT input_text
-  CALL picture_open
-  IFEQ X, 0, @found
-  TEXT text_folder
+; Y:Z = the index of slide sized, move_size = its bytes until the end
+index_move:
+  LOAD X, slides
+  LOAD Y, sized
+  SUB X, Y
+  ADI X, 1
+  LDI Y, 0
+  LDR Z, X
+  SHL Z
+  IFLT X, 128, @small
+  LDI Y, 1
+@small:
+  STOREW move_size
+  LOAD X, sized
+  GOTO index_place
+
+; X is 0 if the document is so full that the current slide cannot grow. Then there is no Undo
+; any more, or it is a message.
+has_room:
+  LOAD X, slides
+  CALL slide_place
+  LDR X, Y
+  ADI X, SLIDE_BYTES / 256 + 1
+  LOAD Y, undo_place
+  IFLESS X, Y, @yes
+  LOAD X, undo_pages
+  IFEQ X, 0, @full
   LDI X, 0
-  INT ASK
-  GOTO loop
-@found:
-  INT FILE_CLOSE
-  LDI Z, 0
-@name:
-  GET X, input_text, Z
-  PSH Z
-  LOAD Y, cur_slide
-  ADI Z, SLIDE_PICTURE
-  CALL store_write
-  POP Z
-  ADI Z, 1
-  IFLT Z, NAME_BYTES, @name
-  LDI Z, LAYOUT_PICTURE
-  GOTO @store
+  LDI Y, INDEX >> 8
+  CALL undo_start
+  GOTO has_room
+@full:
+  PUT2 message, text_full
+  LDI X, 0
+  RTS
+@yes:
+  LDI X, 1
+  RTS
+
+; Logs the current slide before a command changes it. X is 0 if the document is full.
+change_slide:
+  CALL has_room
+  IFNZ X, @possible
+  RTS
+@possible:
+  LDI X, 0
+  STORE typing, X
+  CALL undo_new_group
+  CALL change_more
+  LDI X, 1
+  RTS
+change_more: ; In the same command
+  LDI X, 1
+  STORE modified, X
+  STORE slide_changed, X
+
+; Adds the current slide to the log
+log_slide:
+  LDI X, UNDO_CONTENT
+; The same with type X
+log_slide_as:
+  PSH X
+  LOAD X, cur_slide
+  CALL undo_add
+  LOAD2 slide_end
+  LDI X, slide & $FF
+  CALL sub2
+  SUI Y, slide >> 8
+  STORE2 slide_size
+  LDI Y, slide >> 8
+  LDI Z, slide & $FF
+@byte:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL undo_add
+  LDI X, 1
+  CALL add2
+  LOAD X, slide_end + 1
+  EOR X, Z
+  IFNZ X, @byte
+  LOAD X, slide_end
+  EOR X, Y
+  IFNZ X, @byte
+  POP X
+  GOTO undo_record
+
+undo_flush: ; Every record is complete
+  RTS

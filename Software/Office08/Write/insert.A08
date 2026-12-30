@@ -1,13 +1,16 @@
-; Write - Insert
+; Part 4 of Write: the menu Insert, and Count words
+
+insert_menu:
+  IFEQ Z, 0, insert_picture
+  IFEQ Z, 2, insert_table
+  IFEQ Z, 3, insert_labels
+  LDI X, CODE_STYLE + PAGE
+  GOTO insert_object
 
 insert_picture:
-  CALL pick_picture
-  PSH X
-  CALL pick_restore
-  POP X
+  CALL choose_picture
   IFEQ X, 0, loop
-  TEXT input_text
-  CALL picture_open
+  CALL find_picture
   IFEQ X, 0, @found
   TEXT text_folder
   LDI X, 0
@@ -20,21 +23,7 @@ insert_picture:
 ; A paragraph with the style X, input_text is the name of the picture
 insert_object:
   STORE letter, X
-  CALL replace_selection
-  CALL load_cursor
-  CALL paragraph_end
-  CALL go_to
-  CALL start_edit_here
-  CALL load_cursor ; An empty paragraph is replaced
-  LDR X, Y
-  IOR X, Z
-  IFEQ X, 0, @here
-  CALL previous
-  CALL text_at
-  IFEQ X, '\n', @here
-  LDI X, '\n'
-  CALL insert
-@here:
+  CALL new_paragraph
   LOAD X, letter
   CALL insert
   LOAD X, letter
@@ -51,11 +40,231 @@ insert_object:
 @end:
   LDI X, '\n'
   CALL insert
-
   GOTO end_edit
 
-problem:
-  LOAD X, message
+; Asks for the size of the table, and inserts it
+insert_table:
+  LDI X, 4
+  TEXT table_window
+  CALL dialog_ok
   IFEQ X, 0, loop
-  CALL show_message
+  TEXT table_columns
+  CALL small_number
+  PSH X
+  TEXT table_rows
+  CALL small_number
+  PSH X
+  CALL dialog_close ; This loads another part, and then this one again
+  CALL new_paragraph
+  POP X
+  STORE rows_left, X
+  POP X
+  IFLT X, 13, @columns ; Narrower ones have no space for letters
+  LDI X, 12
+@columns:
+  SUI X, 1
+  STORE columns_left, X
+  LOADW cursor
+  STOREW mark_from ; After the style of the first row
+@row:
+  PUT found_extra, TABLE
+  LDI X, 0
+  CALL insert_style
+  LOAD X, columns_left
+  CALL insert_tabs
+  LOADW change_to
+  CALL go_to
+  LDI X, '\n'
+  CALL insert
+  DEC rows_left
+  IFNZ X, @row
+  LOADW cursor
+  STOREW change_to
+  LOADW mark_from
+  CALL go_to
+  CALL skip_style
+  GOTO end_edit
+
+; X = the number at Y:Z, 1 - 99
+small_number:
+  LDI X, 0
+@next: ; X = the number until here
+  STORE rows_left, X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  SUI X, '0'
+  IFLT X, 10, @digit
+  LOAD X, rows_left
+  IFNZ X, @end
+  LDI X, 1
+@end:
+  RTS
+@digit:
+  STORE columns_left, X
+  LDI X, 1
+  CALL add2
+  PSH Y
+  LOAD Y, rows_left ; * 10
+  LDR X, Y
+  SHL X
+  SHL X
+  ADD X, Y
+  SHL X
+  LOAD Y, columns_left
+  ADD X, Y
+  POP Y
+  GOTO @next
+
+; The header and the footer: the old ones are replaced
+insert_labels:
+  LDI X, HEADER
+  TEXT header_text
+  CALL @old
+  LDI X, FOOTER
+  TEXT footer_text
+  CALL @old
+  LDI X, 4
+  TEXT labels_window
+  CALL dialog_ok
+  IFEQ X, 0, loop
+  LOADW length ; The cursor stays at its letter
+  LOAD X, cursor
+  SUB Y, X
+  LOAD X, cursor + 1
+  CALL sub2
+  PSH Y
+  PSH Z
+  PUT selecting, 0
+  LDI Y, 0
+  LDI Z, 0
+  CALL go_to
+  CALL start_edit
+@remove:
+  LDI Y, 0
+  LDI Z, 0
+  CALL read_style
+  LDI Y, HEADER
+  AND X, Y
+  IFEQ X, HEADER, @byte
+  GOTO @removed
+@byte:
+  CALL remove
+  IFEQ X, '\n', @remove
+  IFNZ X, @byte
+@removed:
+  LDI X, HEADER
+  TEXT header_text
+  CALL @new
+  LDI X, FOOTER
+  TEXT footer_text
+  CALL @new
+  POP Z
+  POP Y
+  STOREW mark_to
+  LOADW length
+  LOAD X, mark_to
+  SUB Y, X
+  LOAD X, mark_to + 1
+  CALL sub2
+  IFLESS2 length, @cursor
+  LDI Y, 0 ; It was in one of them
+  LDI Z, 0
+@cursor:
+  CALL go_to
+  CALL skip_style
+  PUT editing, 0
+  CALL scroll_to_cursor
+  CALL dialog_close ; Everything is drawn again
   GOTO loop
+
+@old: ; The text at Y:Z = that of the label X
+  STORE2 label_at
+  CALL find_label
+  IFNZ X, @copy
+  STORE found_name, X
+@copy:
+  LDI X, 0
+@letter:
+  STORE rows_left, X
+  GET X, found_name, X
+  LOAD2 label_at
+  LDR M, Y
+  LDR N, Z
+  STM X
+  IFEQ X, 0, @end
+  INC2 label_at
+  LOAD X, rows_left
+  ADI X, 1
+  GOTO @letter
+
+@new: ; Inserts the label X with the text at Y:Z, if there is any
+  STORE2 label_at
+  ADI X, CODE_STYLE
+  LDR M, Y
+  LDR N, Z
+  LDM Y
+  IFEQ Y, 0, @end
+@insert:
+  CALL insert
+  LOAD2 label_at
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @line
+  PSH X
+  INC2 label_at
+  POP X
+  GOTO @insert
+@line:
+  LDI X, '\n'
+  CALL insert
+@end:
+  RTS
+
+rows_left:    .RES 1
+columns_left: .RES 1
+label_at:     .RES 2
+
+table_window: WINDOW 8, 60, 24, 74, FLAG_CLOSE + FLAG_MODAL, text_table, 0, table_controls
+table_controls:
+  CONTROL CONTROL_FIELD, 12, 5, 4, table_columns_field
+  CONTROL CONTROL_FIELD, 12, 23, 4, table_rows_field
+  CONTROL CONTROL_LABEL, 2, 8, 0, text_columns_label
+  CONTROL CONTROL_LABEL, 2, 26, 0, text_rows_label
+  CONTROL CONTROL_BUTTON, 3, 44, 8, text_ok
+  CONTROL CONTROL_BUTTON, 13, 44, 8, text_cancel
+  .DEF CONTROL_END
+table_columns_field: FIELD_DATA 2, table_columns
+table_rows_field:    FIELD_DATA 2, table_rows
+table_columns: .DEF "3", 0, 0
+table_rows:    .DEF "3", 0, 0
+
+labels_window: WINDOW 2, 60, 36, 86, FLAG_CLOSE + FLAG_MODAL, text_labels, 0, labels_controls
+labels_controls:
+  CONTROL CONTROL_FIELD, 1, 14, 34, header_field
+  CONTROL CONTROL_FIELD, 1, 42, 34, footer_field
+  CONTROL CONTROL_LABEL, 1, 3, 0, text_header_label
+  CONTROL CONTROL_LABEL, 1, 31, 0, text_footer_label
+  CONTROL CONTROL_BUTTON, 7, 58, 8, text_ok
+  CONTROL CONTROL_BUTTON, 20, 58, 8, text_cancel
+  .DEF CONTROL_END
+header_field: FIELD_DATA LABEL_BYTES - 1, header_text
+footer_field: FIELD_DATA LABEL_BYTES - 1, footer_text
+header_text: .RES LABEL_BYTES
+footer_text: .RES LABEL_BYTES
+
+text_folder: .DEF "The picture has to be in the\nfolder of the document.", 0
+text_table:         .DEF "Table", 0
+text_columns_label: .DEF "Columns", 0
+text_rows_label:    .DEF "Rows", 0
+text_labels:        .DEF "Header and footer", 0
+text_header_label:  .DEF "Header:", 0
+text_footer_label:  .DEF "Footer (# is the number of the page):", 0
+text_ok:            .DEF "OK", 0
+text_cancel:        .DEF "Cancel", 0
+
+.INC "count.A08"
+
+part_4_end:
+  .RES PART_AREA + PART_SIZE - part_4_end ; An error here means that it is too long

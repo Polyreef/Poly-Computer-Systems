@@ -620,6 +620,9 @@ replace: ; Everywhere, from the start of the text
   IFEQ X, 0, not_found
   GOTO loop
 
+file_used: ; For filemenu.A08
+  RTS
+
 .INC "../../Library/Desk08/filemenu.A08"
 .INC "../../Library/Desk08/filedata.A08"
 

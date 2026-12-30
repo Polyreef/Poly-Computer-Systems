@@ -70,6 +70,94 @@ store_step:
 @end:
   RTS
 
+; Copies X bytes (1 - 255) from Y:Z to block_at in the main memory, or in the
+; other direction. Y:Z moves after them. This is a lot faster than single bytes.
+store_load:
+  PSH X
+  LDI X, 0
+  GOTO copy_block
+store_save:
+  PSH X
+  LDI X, 1
+copy_block:
+  STORE block_save, X
+  POP X
+@part: ; X bytes are left
+  STORE block_left, X
+  PSH Y
+  CALL store_at
+  PSH N
+  PSH M
+  LOAD X, block_save
+  IFNZ X, @save
+  POP X
+  STORE @from + 1, X
+  POP X
+  STORE @from + 3, X
+  COPY @to + 1, block_at
+  COPY @to + 3, block_at + 1
+  GOTO @count
+@save:
+  POP X
+  STORE @to + 1, X
+  POP X
+  STORE @to + 3, X
+  COPY @from + 1, block_at
+  COPY @from + 3, block_at + 1
+  PUT store_dirty, 1
+@count: ; Until the end of the page
+  LOAD X, block_left
+  LDI Y, 0
+  SUB Y, Z
+  IFEQ Y, 0, @copy
+  POINT @copy
+  JLR X, Y
+  LDR X, Y
+@copy:
+  PSH Z
+  LDR Y, X
+  LDI Z, 0
+@from:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Z
+  LDM X
+@to:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  POINT @from
+  JLR Z, Y
+  POP Z
+  LOAD X, block_left
+  SUB X, Y
+  IFNZ X, @more
+  LDR X, Y
+  POP Y
+  GOTO add2 ; The place after them
+@more:
+  STORE block_left, X
+  LOAD X, block_at + 1
+  ADD X, Y
+  STORE block_at + 1, X
+  POINT @page
+  JLR X, Y
+@next_part:
+  LDR X, Y
+  POP Y
+  CALL add2
+  LOAD X, block_left
+  GOTO @part
+@page:
+  INC block_at
+  GOTO @next_part
+
+block_at:   .RES 2
+block_left: .RES 1
+block_save: .RES 1
+
 store_dirty: .RES 1
 
 ;------------------------------------ Swap ------------------------------------
@@ -212,6 +300,7 @@ swap_sectors = words - SWAP_PARTS / SWAP_BLOCK * 2 ; After the memory of pick.A0
 ; Copies move_size bytes from move_from to move_to, the two can overlap. These
 ; are changed.
 store_move:
+  PUT move_most, 128
   LOADW move_from
   IFLESS2 move_to, @from_end
 @up:
@@ -237,7 +326,18 @@ store_move:
 @end:
   RTS
 
-@from_end: ; From the last byte
+@from_end: ; From the last byte. One part is not longer than the distance.
+  LOADW move_to
+  LOAD X, move_from + 1
+  CALL sub2
+  LOAD X, move_from
+  SUB Y, X
+  IFNZ Y, @far
+  IFLT Z, 128, @near
+@far:
+  LDI Z, 128
+@near:
+  STORE move_most, Z
   LOADW move_size
   LOAD X, move_from + 1
   CALL add2
@@ -268,13 +368,14 @@ store_move:
   CALL move_run
   GOTO @down
 
-; move_count = 128 bytes at most, X is 0 if there is nothing left
+; move_count = move_most bytes at most, X is 0 if there is nothing left
 move_part:
-  LDI Y, 128
+  LOAD Y, move_most
   LOAD X, move_size
   IFNZ X, @store
   LOAD X, move_size + 1
-  IFLT X, 128, @last
+  POINT @last
+  JLR X, Y
   GOTO @store
 @last:
   LDR Y, X
@@ -292,9 +393,46 @@ move_limit:
 @end:
   RTS
 
-; Copies move_count bytes, nothing crosses a page. Both can be in another bank,
-; so they are in line_bits between the two.
+; Copies move_count bytes, nothing crosses a page. If the two are in different
+; banks, the bytes are in line_bits between them.
 move_run:
+  LOAD X, SYS_BANKS
+  IFEQ X, 0, @direct ; Model 1 has both parts in the memory
+  LOAD X, move_from
+  LOAD Y, move_to
+  EOR X, Y
+  IFLT X, $20, @direct
+  GOTO @other_bank
+@direct:
+  LOADW move_from
+  CALL store_at
+  LDR X, M
+  LDR Y, N
+  STORE @source + 1, X
+  STORE @source + 3, Y
+  LOADW move_to
+  CALL store_at
+  LDR X, M
+  LDR Y, N
+  STORE @target + 1, X
+  STORE @target + 3, Y
+  LOAD Y, move_count
+  LDI Z, 0
+@source:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Z
+  LDM X
+@target:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLESS Z, Y, @source
+  GOTO @end
+
+@other_bank:
   LOADW move_from
   CALL store_at
   LDR X, M
@@ -332,8 +470,8 @@ move_run:
   LDI O, 0
   ADI Z, 1
   IFLESS Z, Y, @next
+@end:
   PUT store_dirty, 1
-
   LOADW move_size
   LOAD X, move_count
   CALL sub2
@@ -344,6 +482,6 @@ move_run:
 
 .INC "../General/words.A08"
 
-.INC "../Files/stream.A08"
 
 move_count: .RES 1
+move_most:  .RES 1

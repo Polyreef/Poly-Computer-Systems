@@ -124,7 +124,7 @@ Types:
     | V08 | Table        | CSV: values between commas, a line for each row   |
     | W08 | Work file    | Only needed while a program is running            |
     | X08 | Index        | Of the help in Studio08                           |
-    | Y08 |              | Free                                              |
+    | Y08 | Dictionary   | For the spelling checker of Write                 |
     | Z08 | Settings     | What a program remembers                          |
     +-----+--------------+---------------------------------------------------+
 

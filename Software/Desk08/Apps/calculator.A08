@@ -466,6 +466,7 @@ show_number:
   GOTO @print
 
 .INC "../../Library/General/decimal.A08"
+.INC "../../Library/General/multiply.A08"
 
 ;------------------------------------ Texts -----------------------------------
 

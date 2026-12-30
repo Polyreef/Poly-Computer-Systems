@@ -1,5 +1,9 @@
 ; Write - Find
 
+find_menu:
+  IFEQ Z, 10, find_next
+  IFEQ Z, 11, replace
+
 find:
   LDI Z, 0
 @copy:
@@ -60,7 +64,7 @@ found_here:
 @skip:
   CALL text_next
   IFEQ X, 0, @no
-  IFLT X, UNDERLINE + 1, @skip
+  IFLT X, CODE_LAST + 1, @skip
   IFLT X, CODE_STYLE, @compare
   GOTO @skip
 @compare:
@@ -88,3 +92,6 @@ found_here:
 @small:
   SUI X, 'a' - 'A'
   RTS
+
+text_find:     .DEF "Find this text:", 0
+text_nothing:  .DEF "It is not in the text.", 0

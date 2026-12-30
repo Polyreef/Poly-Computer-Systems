@@ -1,0 +1,317 @@
+; Slides - The objects of the current slide, it is in the main memory at slide
+
+; object_places = the address of each object, and the end of the slide
+find_objects:
+  STORE count, O
+  TEXT slide + SLIDE_HEAD
+@next:
+  LOAD X, count
+  SHL X
+  SET object_places, X, Y
+  ADI X, 1
+  SET object_places, X, Z
+  LOAD X, count
+  PSH Y
+  LOAD Y, slide + SLIDE_COUNT
+  IFSAME X, Y, @end
+  POP Y
+  ADI X, 1
+  STORE count, X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL add2
+  GOTO @next
+@end:
+  POP Y
+  STORE2 slide_end
+  RTS
+
+; Y:Z = address of object X, or the end after the last one
+object_place:
+  SHL X
+  GET Y, object_places, X
+  ADI X, 1
+  GET Z, object_places, X
+  RTS
+
+; Object X: its header -> obj_..., text_at = the address of its text
+load_object:
+  STORE object, X
+  CALL object_place
+  STORE2 object_at
+  STORE @from + 1, Y
+  STORE @from + 3, Z
+  LDI X, OBJECT_HEAD
+  CALL add2
+  STORE2 text_at
+  LDI Z, 0
+@from:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  SET obj_size, Z, X
+  ADI Z, 1
+  IFLT Z, OBJECT_HEAD, @from
+  RTS
+
+; The header of the same object = obj_...
+store_object:
+  LOAD2 object_at
+  STORE @to + 1, Y
+  STORE @to + 3, Z
+  LDI Z, 0
+@next:
+  GET X, obj_size, Z
+@to:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Z
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, OBJECT_HEAD, @next
+  RTS
+
+; X = letter Z of the object. Y and Z do not change.
+text_letter:
+  LOAD X, text_at
+  LOAD N, text_at + 1
+  LDR M, X
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  RTS
+
+; X is not 0 if the object is drawn: the notes have their own view
+object_visible:
+  LOAD X, obj_type
+  IFEQ X, IS_NOTES, @notes
+  LOAD X, notes_view
+  LDI Y, 1
+  EOR X, Y
+  RTS
+@notes:
+  LOAD X, notes_view
+  RTS
+
+; Makes place for X bytes at Y:Z in the slide. X is 0 if there is none.
+open_gap:
+  STORE gap_size, X
+  STORE2 gap_at
+  LOAD2 slide_end
+  CALL add2
+  LDI X, (slide + SLIDE_BYTES) & $FF
+  CALL sub2
+  SUI Y, (slide + SLIDE_BYTES) >> 8
+  IFLT Y, $80, @full
+  CALL gap_length
+@part: ; From the end: Y:Z bytes are left
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, gap_done
+  LDI X, 128
+  IFNZ Y, @count
+  IFLT Z, 128, @last
+  GOTO @count
+@last:
+  LDR X, Z
+@count:
+  STORE gap_count, X
+  CALL sub2
+  STORE2 gap_left
+  LOAD X, gap_at + 1
+  CALL add2
+  LOAD X, gap_at
+  ADD Y, X
+  STORE @from + 1, Y
+  STORE @from + 3, Z
+  LOAD X, gap_size
+  CALL add2
+  STORE @to + 1, Y
+  STORE @to + 3, Z
+  LOAD Z, gap_count
+@byte:
+  SUI Z, 1
+  LDR O, Z
+@from:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDM X
+@to:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  STM X
+  LDI O, 0
+  IFNZ Z, @byte
+  LOAD2 gap_left
+  GOTO @part
+@full:
+  LDI X, 0
+  RTS
+gap_done:
+  LOAD2 slide_end
+  LOAD X, gap_size
+  CALL add2
+  STORE2 slide_end
+  LDI X, 1
+  RTS
+
+; Y:Z = bytes from gap_at to the end of the slide
+gap_length:
+  LOAD2 slide_end
+  LOAD X, gap_at + 1
+  CALL sub2
+  LOAD X, gap_at
+  SUB Y, X
+  RTS
+
+; Removes X bytes at Y:Z
+close_gap:
+  STORE gap_size, X
+  STORE2 gap_at
+  STORE @to + 1, Y
+  STORE @to + 3, Z
+  CALL add2
+  STORE @from + 1, Y
+  STORE @from + 3, Z
+  LOAD2 slide_end
+  LOAD X, gap_size
+  CALL sub2
+  STORE2 slide_end
+  CALL gap_length
+  LDR X, Z ; Pages, and the bytes of the last one
+  LDI Z, 0
+  STORE gap_count, X
+  PSH Y
+@byte:
+  POP Y
+  IFNZ Y, @copy
+  LOAD X, gap_count
+  IFSAME X, Z, @end
+@copy:
+  PSH Y
+@from:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Z
+  LDM X
+@to:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFNZ Z, @byte
+  INC @from + 1
+  INC @to + 1
+  POP Y
+  SUI Y, 1
+  PSH Y
+  GOTO @byte
+@end:
+  RTS
+
+; The object changes by X bytes at Y:Z: adds or removes them
+grow_object:
+  CALL open_gap
+  IFEQ X, 0, @no
+  LOAD X, obj_size
+  LOAD Y, gap_size
+  ADD X, Y
+  GOTO object_resized
+@no:
+  RTS
+shrink_object:
+  CALL close_gap
+  LOAD X, obj_size
+  LOAD Y, gap_size
+  SUB X, Y
+object_resized:
+  STORE obj_size, X
+  CALL store_object
+  LOAD X, object
+  CALL find_objects
+  LOAD X, object
+  CALL load_object
+  LDI X, 1
+  RTS
+
+; A new object at the end of the slide (the notes stay the last one), its header is in
+; obj_... and its text at new_text. It is loaded then. X is 0 if there is no space.
+add_object:
+  LOAD X, slide + SLIDE_COUNT
+  IFEQ X, 0, @found
+  LDR Z, X
+  SUI X, 1
+  PSH Z
+  CALL object_place
+  LDR M, Y
+  LDR N, Z
+  LDI O, OBJECT_TYPE
+  LDM Y
+  LDI O, 0
+  POP X
+  IFEQ Y, IS_NOTES, @before
+  GOTO @found
+@before:
+  SUI X, 1
+@found:
+  GOTO add_object_at
+
+; The same, but it will be object X
+add_object_at:
+  STORE new_object, X
+  LOAD X, slide + SLIDE_COUNT
+  IFLT X, MAX_OBJECTS, @place
+@full:
+  PUT2 message, text_slide_full
+  LDI X, 0
+  RTS
+@place:
+  LDI Z, 0
+@length:
+  GET X, new_text, Z
+  ADI Z, 1
+  IFNZ X, @length
+  ADI Z, OBJECT_HEAD
+  STORE obj_size, Z
+  LOAD X, new_object
+  CALL object_place
+  STORE2 object_at
+  LOAD X, obj_size
+  CALL open_gap
+  IFEQ X, 0, @full
+  LOAD2 object_at
+  LDI X, OBJECT_HEAD
+  CALL add2
+  STORE @to + 1, Y
+  STORE @to + 3, Z
+  LDI Z, 0
+@letter:
+  GET X, new_text, Z
+@to:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Z
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFNZ X, @letter
+  CALL store_object
+  INC slide + SLIDE_COUNT
+  CALL find_objects
+  LOAD X, new_object
+  CALL load_object
+  LDI X, 1
+  RTS
+
+; Removes the object that is loaded
+remove_object:
+  LOAD2 object_at
+  LOAD X, obj_size
+  CALL close_gap
+  DEC slide + SLIDE_COUNT
+  GOTO find_objects

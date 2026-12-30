@@ -1,0 +1,76 @@
+; Slides - The colours of model 2, theme.A08 finds them
+
+; The colours of a part of the slide that was drawn now: columns from tile_col, rows from
+; tile_row, tile_w and tile_h. The last ones are over the others.
+draw_tints:
+  LOAD Z, tints
+@next:
+  IFEQ Z, 0, @end
+  SUI Z, 1
+  PSH Z
+  CALL @tint
+  POP Z
+  GOTO @next
+@end:
+  RTS
+@tint:
+  GET X, tint_col, Z
+  GET Y, tint_right, Z
+  STORE tint_from, X
+  STORE tint_to, Y
+  LOAD X, tile_col
+  LOAD Y, tile_w
+  CALL @common
+  IFEQ X, 0, @end
+  STORE box_w, X
+  ADI Y, 1
+  STORE box_col, Y
+  GET X, tint_top, Z
+  GET Y, tint_bottom, Z
+  STORE tint_from, X
+  STORE tint_to, Y
+  LOAD X, tile_row
+  LOAD Y, tile_h
+  CALL @common
+  IFEQ X, 0, @end
+  STORE box_h, X
+  LOAD X, canvas_top
+  ADD Y, X
+  STORE box_row, Y
+  GET X, tint_colour, Z
+  INT DRAW_TINT
+  RTS
+@common: ; X from, Y long: Y = start and X = size of what is also in tint_from - tint_to
+  ADD Y, X
+  STORE count, Y
+  LOAD Y, tint_to
+  PSH X
+  LOAD X, count
+  IFLESS Y, X, @end_known
+  LDR Y, X
+@end_known: ; Y = the end
+  POP X
+  STORE count, Y
+  LOAD Y, tint_from
+  IFLESS X, Y, @start_known
+  LDR Y, X
+@start_known:
+  LOAD X, count
+  IFLESS Y, X, @some
+  LDI X, 0
+  RTS
+@some:
+  SUB X, Y
+  RTS
+
+; Y:Z += X * LINE_BYTES
+row_place:
+  IFEQ X, 0, @end
+  PSH X
+  LDI X, LINE_BYTES
+  CALL add2
+  POP X
+  SUI X, 1
+  GOTO row_place
+@end:
+  RTS

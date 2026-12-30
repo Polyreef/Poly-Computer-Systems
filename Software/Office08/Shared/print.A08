@@ -1,27 +1,187 @@
 ; Printing: a page has 544 rows of 384 dots, line_bits is in its middle
+;
+;   CALL print_ask      X is 0 if the answer is Cancel
+; @copy:
+;   CALL print_start
+;   ...                 print_need, print_line, print_feed, print_next_page. If print_over
+;                       is not 0, the rest is not needed.
+;   CALL print_end      X is not 0 if there is another copy
+;   IFNZ X, @copy
+;
+; print_header and print_footer draw the text above and under the page in line_bits, it
+; is empty before them. An app without its own ones has these:
+; print_header = print_nothing
+; print_footer = print_number
+;
+; Pages that were not chosen only move print_row.
 
-PRINT_TOP    = 28 ; Empty rows
+PRINT_TOP    = 28 ; Rows before the text, with the header
+PRINT_HEADER = 8  ; Rows before the header
 PRINT_LIMIT  = 1032 ; Of the 1088 rows of the printer, 2 for each of ours
 PRINT_BOTTOM = 1050
 PRINT_MARGIN = 5 ; Bytes on both sides
+PRINT_DIGITS = 3
 
-print_start:
-  PUT print_page, 0
+; Asks for the pages and the number of copies
+print_ask:
+  LDI X, 0
+  STORE print_copies_text, X
+  STORE print_from_text, X
+  STORE print_to_text, X
+  TEXT print_ask_window
+  INT WINDOW_OPEN
+@wait:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_CLOSE, @cancel
+  IFEQ X, EVENT_KEY, @key
+  IFEQ X, EVENT_CONTROL, @control
+  GOTO @wait
+@key:
+  IFEQ Y, KEY_ESCAPE, @cancel
+  GOTO @wait
+@control:
+  IFEQ Y, 6, @print
+  IFEQ Y, 7, @print ; To the page view
+  IFEQ Y, 8, @cancel
+  IFEQ Z, 0, @wait ; Enter in a field
+@print:
+  PSH Y
+  TEXT print_copies_text
+  LDI X, 1
+  CALL print_value
+  PSH X
+  TEXT print_from_text
+  LDI X, 1
+  CALL print_value
+  PSH X
+  TEXT print_to_text
+  LDI X, $FF
+  CALL print_value
+  PSH X
+  CALL @close ; This can load the part again that contains the variables
+  POP X
+  STORE print_last, X
+  POP X
+  STORE print_first, X
+  POP X
+  STORE print_copies, X
+  PUT print_viewing, 0
+  POP X
+  IFEQ X, 7, @view
   PUT PRINT_MODE, 1
   TEXT print_window
   INT WINDOW_OPEN
+  LDI X, 1
+  RTS
+@view:
+  STORE print_viewing, X
+  CALL pages_start
+  LDI X, 1
+  RTS
+@cancel:
+  CALL @close
+  LDI X, 0
+  RTS
+@close:
+  TEXT print_ask_window
+  INT WINDOW_CLOSE
+  RTS
+
+; X = the number at Y:Z, or X if it is empty or wrong
+print_value:
+  STORE print_other, X
+  STORE2 print_from
+  LDI X, 0
+@next: ; X = the number until here
+  STORE print_left, X
+  LOAD2 print_from
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @end
+  IFLT X, '0', @other
+  IFLT X, '9' + 1, @digit
+@other:
+  LOAD X, print_other
+  RTS
+@digit:
+  SUI X, '0'
+  STORE print_rows, X
+  INC2 print_from
+  LOAD X, print_left
+  IFLT X, 25, @fits
+  GOTO @other
+@fits:
+  SHL X
+  LDR Y, X
+  SHL X
+  SHL X
+  ADD X, Y
+  LOAD Y, print_rows
+  ADD X, Y
+  GOTO @next
+@end:
+  LOAD X, print_left
+  IFEQ X, 0, @other
+  RTS
+
+; Ends this page and starts the next one
+print_next_page:
+  CALL print_end_page
+  LDI X, 2
+  CALL print_command
+  GOTO print_new_page
+print_start:
+  LDI X, 0
+  STORE print_page, X
+  STORE print_over, X
 print_new_page:
   INC print_page
-  LDI X, PRINT_TOP
-  GOTO print_feed
+  LDI Y, 0
+  STORE print_row, Y
+  STORE print_row + 1, Y
+  LOAD Y, print_first
+  IFLESS X, Y, @off
+  LOAD Y, print_last
+  IFLESS Y, X, @over
+  LOAD X, print_viewing
+  IFEQ X, 0, @on
+  CALL pages_new_page
+  LOAD X, print_over
+  IFNZ X, @off
+@on:
+  LDI X, 1
+  GOTO @store
+@over:
+  PUT print_over, 1
+@off:
+  LDI X, 0
+@store:
+  STORE print_on, X
+  LDI X, PRINT_HEADER
+  CALL print_feed
+  CALL print_clear
+  CALL print_header
+  LDI X, FONT_ROWS
+  CALL print_line
+  LDI X, PRINT_TOP - PRINT_HEADER - FONT_ROWS
 
-; Leaves out X rows
+; Leaves out X rows. Z does not change.
 print_feed:
+  CALL print_count
   LDR Y, X
+  LOAD X, print_on
+  IFEQ X, 0, @end
+  LOAD X, print_viewing
+  IFNZ X, @view
   CALL print_wait
   STORE PRINT_FEED, Y
   STORE PRINT_FEED, Y
+@end:
   RTS
+@view:
+  LDR X, Y
+  GOTO pages_feed
 
 print_wait: ; Y and Z do not change
   LOAD X, PRINT_STATUS
@@ -30,57 +190,101 @@ print_wait: ; Y and Z do not change
 @end:
   RTS
 
+; print_row += X * 2, no register changes
+print_count:
+  PSH X
+  PSH Y
+  SHL X
+  LOAD Y, print_row + 1
+  ADD Y, X
+  STORE print_row + 1, Y
+  IFLESS Y, X, @carry
+  GOTO @end
+@carry:
+  INC print_row
+@end:
+  POP Y
+  POP X
+  RTS
+
 ; The next X rows have to be on the same page. This can start a new one, so
 ; line_bits must be empty before it.
 print_need:
   SHL X
-  PSH X
-  CALL print_wait
-  LOAD2 PRINT_LINE_H
-  POP X
+  LOAD2 print_row
   CALL add2
   IFLT Y, PRINT_LIMIT >> 8, @fits
   IFLT Z, PRINT_LIMIT & $FF, @fits
-  CALL print_end_page
-  LDI X, 2
-  CALL print_command
-  GOTO print_new_page
+  GOTO print_next_page
 @fits:
   RTS
 
 print_command:
   LDR Y, X
+  LOAD X, print_on
+  IFNZ X, print_command_now
+  RTS
+print_command_now: ; Y
+  LOAD X, print_viewing
+  IFNZ X, print_nothing
   CALL print_wait
   STORE PRINT_COMMAND, Y
   RTS
 
+; Until the row Y:Z of the page
+print_down:
+  STORE2 print_from
+@next:
+  LOAD2 print_row
+  LOAD X, print_from
+  IFLESS Y, X, @feed
+  IFSAME Y, X, @low
+@end:
+  RTS
+@low:
+  LOAD X, print_from + 1
+  IFLESS Z, X, @feed
+  GOTO @end
+@feed:
+  LOAD X, print_on
+  IFEQ X, 0, @count
+  LOAD X, print_viewing
+  IFNZ X, @view
+  CALL print_wait
+  PUT PRINT_FEED, 1
+  GOTO @count
+@view: ; Every second row is one of ours
+  LOAD X, print_row + 1
+  LDI Y, 1
+  AND X, Y
+  IFEQ X, 0, @count
+  CALL pages_down
+@count:
+  INC2 print_row
+  GOTO @next
+
 ; The number of the page
 print_end_page:
-  CALL print_wait
-  LOAD X, PRINT_LINE_H
-  LOAD Y, PRINT_LINE_L
-  IFLT X, PRINT_BOTTOM >> 8, @feed
-  IFLT Y, PRINT_BOTTOM & $FF, @feed
-  GOTO @number
-@feed:
-  PUT PRINT_FEED, 1
-  GOTO print_end_page
-@number:
-  CALL type_clear
-  PUT type_style, 0
-  PUT type_col, 17
-  TEXT print_text_page
-  CALL type_text
-  LOAD X, print_page
-  CALL type_number
+  LDI Y, PRINT_BOTTOM >> 8
+  LDI Z, PRINT_BOTTOM & $FF
+  CALL print_down
+  CALL print_clear
+  CALL print_footer
   LDI X, FONT_ROWS
 
 ; Prints X rows of line_bits
 print_line:
+  CALL print_count
   STORE print_rows, X
+  LOAD X, print_on
+  IFNZ X, @print
+  RTS
+@print:
   TEXT line_bits
   STORE2 print_from
 @row:
+  LOAD X, print_viewing
+  IFNZ X, @view
   CALL print_wait
   CALL @margin
   LOAD2 print_from
@@ -99,9 +303,14 @@ print_line:
   IFNZ X, @byte
   STORE2 print_from
   CALL @margin
+@done:
   DEC print_rows
   IFNZ X, @row
   RTS
+@view:
+  LDI X, LINE_BYTES
+  CALL pages_add
+  GOTO @done
 @margin:
   LDI X, 0
   LDI Y, PRINT_MARGIN
@@ -111,14 +320,37 @@ print_line:
   IFNZ Y, @next
   RTS
 
-; Ends the document
+print_clear:
+  CALL type_clear
+  PUT type_style, 0
+print_nothing:
+  RTS
+
+print_number: ; "Page 1"
+  PUT type_col, 17
+  TEXT print_text_page
+  CALL type_text
+  LOAD X, print_page
+  GOTO type_number
+
+; Ends this copy, X is not 0 if there is another one
 print_end:
   CALL print_end_page
-  LDI X, 3
+  LOAD X, print_viewing
+  IFNZ X, pages_end
+  DEC print_copies
+  IFEQ X, 0, @last
+  LDI X, 2
   CALL print_command
+  LDI X, 1
+  RTS
+@last:
+  LDI Y, 3
+  CALL print_command_now
   CALL print_wait
   TEXT print_window
   INT WINDOW_CLOSE
+  LDI X, 0
   RTS
 
 print_draw:
@@ -126,11 +358,49 @@ print_draw:
   RTS
 
 print_window: WINDOW 10, 80, 20, 46, 0, print_text_title, print_draw, 0
-print_text_title: .DEF "Printer", 0
-print_text:       .DEF "Printing...", 0
-print_text_page:  .DEF "Page ", 0
+print_ask_window:
+  WINDOW 8, 60, 24, 74, FLAG_CLOSE + FLAG_MODAL, print_text_title, 0, print_controls
 
-print_page: .RES 1
-print_rows: .RES 1
-print_left: .RES 1
-print_from: .RES 2
+print_controls:
+  CONTROL CONTROL_FIELD, 9, 5, 5, print_copies_field
+  CONTROL CONTROL_FIELD, 9, 23, 5, print_from_field
+  CONTROL CONTROL_FIELD, 18, 23, 5, print_to_field
+  CONTROL CONTROL_LABEL, 1, 8, 0, print_text_copies
+  CONTROL CONTROL_LABEL, 1, 26, 0, print_text_pages
+  CONTROL CONTROL_LABEL, 15, 26, 0, print_text_to
+  CONTROL CONTROL_BUTTON, 1, 44, 7, print_text_print
+  CONTROL CONTROL_BUTTON, 9, 44, 6, print_text_view
+  CONTROL CONTROL_BUTTON, 16, 44, 7, print_text_cancel
+  .DEF CONTROL_END
+print_copies_field: FIELD_DATA PRINT_DIGITS, print_copies_text
+print_from_field:   FIELD_DATA PRINT_DIGITS, print_from_text
+print_to_field:     FIELD_DATA PRINT_DIGITS, print_to_text
+
+print_text_title:  .DEF "Printer", 0
+print_text:        .DEF "Printing...", 0
+print_text_page:   .DEF "Page ", 0
+print_text_copies: .DEF "Copies", 0
+print_text_pages:  .DEF "Pages", 0
+print_text_to:     .DEF "to", 0
+print_text_print:  .DEF "Print", 0
+print_text_view:   .DEF "View", 0
+print_text_cancel: .DEF "Cancel", 0
+
+print_copies_text: .RES PRINT_DIGITS + 1
+print_from_text:   .RES PRINT_DIGITS + 1
+print_to_text:     .RES PRINT_DIGITS + 1
+
+print_viewing: .RES 1 ; Not 0 for the page view
+print_copies: .RES 1 ; How many are left
+print_first:  .RES 1 ; Pages
+print_last:   .RES 1
+print_on:     .RES 1 ; 0 if this page is not printed
+print_over:   .RES 1 ; 1 after the last page
+print_row:    .RES 2 ; Of the printer
+print_page:   .RES 1
+print_rows:   .RES 1
+print_left:   .RES 1
+print_from:   .RES 2
+print_other:  .RES 1
+
+.INC "print_view.A08"

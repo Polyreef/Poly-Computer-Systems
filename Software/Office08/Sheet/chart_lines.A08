@@ -1,0 +1,105 @@
+; Sheet, charts - Lines
+
+; A point, and the line from the one before it
+draw_point:
+  LOAD X, value_x
+  LOAD Y, value_step
+  SHR Y
+  ADD X, Y
+  STORE point_x, X
+  LOAD X, baseline
+  SUI X, 1
+  LOAD Y, size
+  SUB X, Y
+  STORE point_y, X
+  CALL draw_marker
+  LOAD X, value
+  IFEQ X, 0, @end
+
+  COPY line_x, last_x
+  COPY line_y, last_y
+  LDI X, 1 ; Down or up?
+  LOAD Y, point_y
+  LOAD Z, last_y
+  IFLESS Z, Y, @down
+  LDI X, $FF
+  LSR Y, Z
+@down:
+  STORE line_way, X
+  SUB Y, Z
+  STORE line_dy, Y
+  LOAD X, value_step
+  SHR X
+  STORE line_rest, X
+@step: ; One more column: how many rows is it?
+  LOAD X, line_y
+  STORE y_1, X
+  LOAD X, line_rest
+  LOAD Y, line_dy
+@rows:
+  IFLESS X, Y, @row
+  SUB X, Y
+  STORE line_rest, X
+  LOAD X, line_y
+  LOAD Y, y_1
+  IFLESS Y, X, @order
+  LSR X, Y
+@order:
+  STORE y_1, Y
+  ADI X, 1
+  STORE y_2, X
+  CALL line_column
+  INC line_x
+  LOAD Y, point_x
+  IFLESS X, Y, @step
+@end:
+  COPY last_x, point_x
+  COPY last_y, point_y
+  RTS
+@row:
+  PSH X
+  LOAD X, line_y
+  LOAD Z, line_way
+  ADD X, Z
+  STORE line_y, X
+  POP X
+  LOAD Z, value_step
+  ADD X, Z
+  GOTO @rows
+
+; Column line_x of a line, y_1 - y_2. The other lines have gaps.
+line_column:
+  LOAD Y, one_series
+  GET Y, line_gaps, Y
+  LOAD X, line_x
+  STORE x_1, X
+  STORE x_2, X
+  AND X, Y
+  IFNZ X, @gap
+  AREA SOLID
+@gap:
+  RTS
+
+; The point at point_x, point_y
+draw_marker:
+  LOAD Z, one_series
+  GET Y, marker_widths, Z
+  LOAD X, point_x
+  SUB X, Y
+  STORE x_1, X
+  LOAD X, point_x
+  ADD X, Y
+  STORE x_2, X
+  GET Y, marker_heights, Z
+  LOAD X, point_y
+  SUB X, Y
+  STORE y_1, X
+  LOAD X, point_y
+  ADD X, Y
+  STORE y_2, X
+  AREA SOLID
+  RTS
+
+line_gaps:      .DEF 0, 2, 4, 1
+marker_widths:  .DEF 2, 1, 3, 0
+marker_heights: .DEF 2, 1, 0, 3

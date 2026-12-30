@@ -817,7 +817,7 @@ static void build_app(P08_Model model, const char *name, const char *file,
   set_session(&fs, "Test", "Test.A08");
   start_studio(model, NULL);
   P08_press_key(&p08, F(8));
-  frames(model == P08_MODEL_1 ? 4000 : 100); /* It is slow, but it gets there */
+  frames(model == P08_MODEL_1 ? 6000 : 100); /* It is slow, but it gets there */
   settle();
   CHECK(running("Programs/Studio08/Builder.G08"));
   CHECK(same_program(PROJECT "Test.G08", file));

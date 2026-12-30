@@ -1,0 +1,91 @@
+; Write - Paragraphs that are not text: pictures, page breaks and headers, in part 1
+
+; Draws the line that is loaded, see draw_object in write.A08
+draw_object_now:
+  COPY box_row, line_now_y ; Its background
+  LDI Y, LINE_ROWS
+  LOAD X, style
+  LDI Z, HEADER
+  AND Z, X
+  IFEQ Z, PAGE, @rows
+  IFEQ Z, HEADER, @rows
+  LDI Y, PICTURE_ROWS + 2
+@rows:
+  LOAD X, line_now_y
+  LDI Z, TEXT_BOTTOM
+  SUB Z, X
+  IFLESS Y, Z, @fits
+  LDR Y, Z
+@fits:
+  STORE box_h, Y
+  STORE height, Y
+  PUT box_col, 1
+  PUT box_w, LINE_BYTES
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+  LOAD X, style
+  LDI Y, HEADER
+  AND X, Y
+  IFEQ X, PAGE, @page
+  PSH X
+  CALL picture_name
+  POP X
+  IFEQ X, HEADER, @label
+  PUT picture_end, TEXT_BOTTOM
+  LOAD X, line_now_y
+  ADI X, 1
+  TEXT found_name
+  CALL picture_show
+  IFEQ X, 0, @cursor
+  CALL type_clear ; It is not there: only its name
+  PUT type_style, 0
+  PUT type_col, 12
+  TEXT text_missing
+  CALL type_text
+  TEXT found_name
+  CALL type_text
+  GOTO @text
+@label:
+  PUT type_style, 0
+  PUT type_col, 1
+  TEXT text_header
+  LOAD X, style
+  IFEQ X, HEADER, @label_text
+  TEXT text_footer
+@label_text:
+  CALL type_text
+  PUT type_col, 7
+  TEXT found_name
+  CALL type_text
+  GOTO @text
+@page:
+  PUT type_style, 0
+  PUT type_col, 14
+  TEXT text_page
+  CALL type_text
+@text:
+  LDI X, LINE_ROWS
+  LOAD Y, line_now_y
+  CALL type_show
+@cursor: ; It is in a frame if the cursor is there
+  CALL load_cursor
+  IFLESS2 line_from, @end
+  IFLESS2 line_next, @frame
+  LOAD X, line_ended
+  IFEQ X, LAST, @frame
+@end:
+  RTS
+@frame:
+  PUT cursor_col, 0
+  PUT cursor_bit, 0
+  PUT box_col, 1
+  PUT box_w, LINE_BYTES
+  COPY box_row, line_now_y
+  COPY box_h, height
+  INT DRAW_FRAME
+  RTS
+
+text_missing:  .DEF "Picture is missing: ", 0
+text_header:   .DEF "Header:", 0
+text_footer:   .DEF "Footer:", 0
+text_page:     .DEF "- - - Page break - - -", 0

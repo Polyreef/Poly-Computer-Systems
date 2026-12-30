@@ -1,0 +1,71 @@
+; Sheet - Formulas with a text as their result
+
+ROOM_STEP = 16 ; More than what is needed, so the next result can be longer
+ROOM      = 48 ; At most, with the 0 at the end
+
+; The record of owner gets the text at total_type. If it is too short for it, there will be
+; a new one.
+store_text:
+  COPY2 record, owner
+  CALL load_record
+  CALL load_area
+  LDI Z, 0
+@formula:
+  GET X, cell + CELL_TEXT, Z
+  ADI Z, 1
+  IFNZ X, @formula
+  STORE digit, Z
+  LOAD Y, total_type
+@letter:
+  GET X, texts, Y
+  SET cell + CELL_TEXT, Z, X
+  ADI Y, 1
+  ADI Z, 1
+  IFEQ X, 0, @copied
+  LDR X, Z
+  LOAD M, digit
+  SUB X, M
+  IFLT X, ROOM - 1, @letter
+  LDI X, 0
+  SET cell + CELL_TEXT, Z, X
+  ADI Z, 1
+@copied:
+  ADI Z, CELL_TEXT + AREA_BYTES ; The size that it needs
+  PUT cell + CELL_KIND, KIND_FORMULA + READY
+  PUT cell + CELL_ERROR, RESULT_TEXT
+  LOAD X, cell + CELL_SIZE
+  IFLESS X, Z, @bigger
+  CALL cell_ready
+  LOADW record
+  LOAD X, cell + CELL_SIZE
+  SUI X, AREA_BYTES
+  CALL store_save
+  GOTO cell_changed
+@bigger:
+  PSH Z
+  CALL has_space
+  POP Z
+  IFEQ X, 0, @no_space
+  ADI Z, ROOM_STEP
+  IFLT Z, CELL_TEXT + TEXT_MAX + 1 + ROOM + AREA_BYTES, @size
+  LDI Z, CELL_TEXT + TEXT_MAX + 1 + ROOM + AREA_BYTES
+@size:
+  STORE cell + CELL_SIZE, Z
+  LDI Y, AREA_BYTES
+@area:
+  SUI Y, 1
+  SUI Z, 1
+  GET X, area, Y
+  SET cell, Z, X
+  IFNZ Y, @area
+  LOADW record
+  CALL store_step
+  LDI X, DEAD
+  CALL store_write
+  COPY at_row, cell + CELL_ROW
+  COPY at_col, cell + CELL_COL
+  CALL write_record
+  GOTO cell_changed
+@no_space:
+  LDI X, ERROR_BIG
+  GOTO store_result

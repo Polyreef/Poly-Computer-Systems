@@ -1,8 +1,7 @@
 Office08 - Office apps for Desk08
 
     Four apps for both models of the P08: Write (texts), Sheet (tables), Slides
-    (presentations) and Cards (lists). They share the File menu, the letters,
-    and their pictures: a chart of Sheet can be in a letter or on a slide.
+    (presentations) and Cards (lists). They look the same, and work together.
 
 Installing:
 
@@ -12,9 +11,9 @@ Installing:
         A:
         INSTALL
 
-    It installs every app and the examples, or only the selected parts. If
-    Office08 is already there, Setup can upgrade it, change its parts, or
-    remove it. An upgrade does not change the documents, not even the
+    It installs every app, the examples and the templates, or only the selected
+    parts. If Office08 is already there, Setup can upgrade it, change its parts,
+    or remove it. An upgrade does not change the documents, not even the
     examples, and documents are never removed.
 
     Setup checks the version of Desk08, and stops if it is too old. It never
@@ -24,159 +23,236 @@ Installing:
 
 All of them:
 
-    | File menu     | New, Open, Save, Save as, Print, Quit                    |
-    | Print         | A4 pages on the printer. The emulator saves them as PDF. |
+    | File menu     | New, Open, Recent, Save, Save as, Print, Quit            |
+    | Print         | Copies, pages, and View, that shows them on the screen.  |
+    |               | A4 pages on the printer, the emulator saves them as PDF. |
+    | Ctrl + Z, Y   | Undo, and do it again                                    |
+    | Ctrl + X, C, V| Cut, copy, paste, between the apps too                   |
     | F1            | Help                                                     |
     | F10           | Menus, then the arrows, Enter or Esc                     |
-    | Ctrl + letter | Shortcuts, see at the apps                               |
+    | Mouse         | The buttons under the title, the scroll bar              |
 
     A file is written with another name first, so the old one is not lost if the
     disk is full. Pictures are not in the documents, only their names: they have
     to stay in the same folder.
 
+    Documents to start with are in the folder Templates, in Documents: letters,
+    a report, a budget, an invoice, a presentation and two kinds of cards. An
+    app opens a document of a folder with this name as a new one without a
+    name. Anything that is saved there is a template.
+
+Together:
+
+    - Cells that are copied in Sheet become a table in Write and in Slides.
+    - A chart of Sheet, or a picture of Paint, can be in a letter or on a slide.
+    - Cards writes a letter for every card (Letters... in its File menu). The
+      letter is a document of Write with the names of fields, like Dear <Name>.
+    - Sheet and Cards open and write CSV files (.V08), Write plain texts.
+
 Write:
 
-    Letters have different widths, and can be bold, underlined or large. A
-    paragraph is on the left, in the centre or on the right, or it is in a list.
+    Letters have different widths, and can be bold, italic or underlined, in
+    four sizes. A paragraph is on the left, in the centre or on the right, in a
+    list or numbered, farther from the side, with more space between its lines.
     The text is shown like it will be printed.
 
     | Shift + arrows, mouse     | Select text                                  |
-    | Ctrl + B, Ctrl + U        | Bold, underline: the selection, or what will |
-    |                           | be typed                                     |
-    | Ctrl + X, C, V            | Cut, copy, paste                             |
-    | Ctrl + A, Ctrl + F        | Select all, find                             |
+    | Ctrl + B, T, U            | Bold, italic, underline: the selection, or   |
+    |                           | what will be typed                           |
+    | Ctrl + A                  | Select all                                   |
+    | Ctrl + F, F3, Ctrl + R    | Find, find the next one, replace             |
+    | F7                        | Spelling                                     |
     | Home, End                 | Start and end of the line                    |
     | Page up, Page down        | Other parts of the text                      |
-    | Style                     | Bold, underline, large, sides, list          |
-    | Insert                    | A picture from the same folder, or a new page|
+    | Tab                       | In a table: the next cell, or a new row      |
+    | Insert                    | A picture, a new page, a table, and the      |
+    |                           | header and footer of every page              |
 
-    A text can have 54K. Write also opens plain texts, and can save them.
+    A text can have 54K. The spelling checker knows English words. It accepts
+    less than 1 in 1000 wrong ones, see Tools/PolyWords. The words that the
+    user adds are in Desk08\Own words.Z08.
 
 Sheet:
 
-    250 rows and 26 columns. A cell contains a number, a text, or a formula that
-    starts with =. Typing replaces the cell, F2 changes it. ' at the start means
-    that it is a text.
+    250 rows and 26 columns. A cell contains a number, a date (2026-12-30), a
+    text, or a formula that starts with =. Typing replaces the cell, F2 changes
+    it. ' at the start means that it is a text.
 
     | + - * / ( )               | Calculating                                  |
     | < = > <= >= <>            | 1 if it is true, or 0                        |
+    | &                         | Two texts after each other                   |
     | A1, $A$1                  | Another cell. The part after a $ stays the   |
-    |                           | same if the formula is copied.               |
+    |                           | same if the formula is copied. A click on a  |
+    |                           | cell writes it.                              |
     | SUM AVERAGE MIN MAX COUNT | Of any number of cells, areas and values, for|
     |                           | example =SUM(A1:B9, D4). Texts do not count. |
-    | IF(A1 > 5, 1, 2)          | The second or the third value                |
-    | ABS(x) INT(x) ROUND(x, 2) | Without sign, without decimals, rounded      |
+    | IF(A1 > 5, 1, 2)          | The second or the third value, they can be   |
+    |                           | texts                                        |
+    | AND(x, y) OR(x, y) NOT(x) | 1 or 0                                       |
+    | ABS(x) INT(x) SQRT(x)     | Without sign, without decimals, square root  |
+    | ROUND(x, 2) MOD(x, y)     | Rounded, what is left after dividing         |
+    | LEN(t) UPPER(t)           | Number of the letters, capitals              |
+    | LEFT(t, 3) RIGHT(t, 3)    | Letters of a text                            |
+    | MID(t, 2, 3)              | 3 letters from the second one                |
+    | YEAR MONTH DAY WEEKDAY    | Of a date, Monday is 1                       |
+    | LOOKUP(x, A1:C9, 3)       | The third column of the row that starts with |
+    |                           | x                                            |
+    | COUNTIF(A1:A9, x)         | How many are the same as x                   |
+    | SUMIF(A1:A9, x, B1:B9)    | The sum of B where A is x                    |
 
     Numbers have 8 digits before the point and 4 after it. In place of a value,
-    there can be: Error (a mistake in the formula), Too big, Div/0, or Loop (the
-    formula needs itself). ### means that the column is too narrow.
+    there can be: Error (a mistake in the formula), Too big, Div/0, None (LOOKUP
+    has not found it), or Loop (the formula needs itself). ### means that the
+    column is too narrow. The computer has no clock, so there is no function
+    for today.
 
     | Shift + arrows, mouse     | Select cells                                 |
-    | Ctrl + X, C, V            | Cut, copy, paste. A bigger area is filled    |
-    |                           | with what was copied.                        |
+    | Ctrl + D, Ctrl + R        | Fill down, fill right                        |
+    | Ctrl + F, F3              | Find, find the next one                      |
     | Delete                    | Empty cells                                  |
-    | Edit                      | Insert and delete a row, formulas follow it  |
-    | Column                    | Width and number of decimals                 |
+    | Format                    | Letters, sides, decimals, money, percent,    |
+    |                           | dates, lines                                 |
+    | Cells                     | Rows and columns, their width, sorting, and  |
+    |                           | headings that are always visible             |
     | Chart                     | Bars, lines or a pie of the selected cells   |
 
-    For a chart, select the values, or more columns: the last one contains the
-    values, the first one their names. If the first value is a text, it is the
-    title. There can be 12 values, 9 in a pie. Save picture makes a file for
-    Write, Slides or Paint.
+    Only the formulas that need a changed cell are calculated again.
 
-    CSV files (.V08): a text with values between commas, semicolons or tabs can
-    be opened, and Save as CSV writes one.
+    For a chart, select the values, and their names if there are any. There can
+    be up to 4 columns of values and 24 rows, 9 in a pie. Keep... puts the chart
+    in a cell as a formula, then it follows the values. Save picture... makes a
+    file for Write, Slides or Paint.
 
 Slides:
 
-    200 slides. A slide has a layout: Title, List, Text or Picture, and an
-    effect: none, Wipe, Curtain or Zoom. They can be black on white
-    or white on black.
+    200 slides. A slide has up to 12 objects: texts, boxes, circles, lines and
+    pictures. New ones start with a title, a list, a text or a picture.
 
-    | Up, Down, Enter           | Another line of the slide                    |
+    | Tab, a click              | Select an object                             |
+    | Arrows                    | Move it, with Shift: change its size. The    |
+    |                           | mouse can do it too, the corner is for the   |
+    |                           | size.                                        |
+    | Enter, Esc                | Write in it, and leave it                    |
     | Page up, Page down        | Another slide                                |
-    | Slide                     | New, copy, delete, move                      |
     | Ctrl + M, Ctrl + D        | New slide, copy of the slide                 |
+    | Ctrl + T                  | New text                                     |
     | F5, F7                    | Show from the start, or from this slide      |
+    | F6                        | Overview: nine slides at once                |
+    | F8                        | Notes of the slide, they are not in the show |
+
+    A theme changes how all slides look: Plain, Dark, Blue, Bar, Lines or Frame.
+    There are eight effects. A slide can wait for a key or for some seconds.
 
     In the show, Space, Enter, the arrows and the mouse go on, Left goes back,
-    Esc ends it. Two slides are printed on a page. The window does not show the
-    bottom of a picture, the show does.
+    Esc ends it. Two slides are printed on a page, or one with its notes. The
+    window does not show the bottom of a slide, Show / Lower part does.
+
+    The G160 has colours for whole bytes only, so a blue object is as wide as a
+    number of 8 pixels, and a white text cannot be in only a part of one.
 
 Cards:
 
-    220 cards with 8 fields at most. The list shows three fields, Left and Right
-    go to the others. Enter or a second click opens a card, Esc goes back.
+    1000 cards with 12 fields. A field is a text, a number, a date, Yes or no,
+    or one of some choices. The list shows the fields next to each other. Enter
+    or a second click opens a card, Esc goes back. In Layout, the mouse moves
+    the fields of the card.
 
-    | Ctrl + M                  | New card                                     |
-    | Ctrl + F                  | Only the cards that contain a text. Show all |
-    |                           | ends it.                                     |
+    | Ctrl + M, Ctrl + D        | New card, copy of the card                   |
+    | Ctrl + L, Ctrl + K        | The list, the card                           |
+    | Ctrl + F                  | Only the cards that contain a text, or are   |
+    |                           | the same, smaller or bigger. Show all ends   |
+    |                           | it.                                          |
     | Delete                    | Deletes the selected card                    |
     | Page up, Page down        | In a card: the one before or after it        |
-    | Field                     | Sort by the selected field, new, rename,     |
-    |                           | delete                                       |
+    | Field                     | New, change, delete, its place and width     |
+    | Find / Sort...            | By two fields, up or down                    |
 
-    Sorting puts 9 before 10, and empty ones at the end. Print and Save as CSV
-    use the cards in the list. CSV files can be opened, their first line
-    contains the names of the fields.
+    Empty values are at the end after sorting. Printing, Letters... and Save as
+    CSV use the cards in the list. A printed list can have groups and totals.
+    CSV files can be opened, their first line contains the names of the fields.
+    Undo takes back everything except deleting a field.
 
 Memory:
 
-    A document can use 56K on both models. Model 2 has it in the high memory.
-    Model 1 does not have so much, so the document is in Swap 1.W08 on the
-    hard drive, and the parts that are used are in the main memory. The
-    first app that is started makes this file, that takes a few seconds. Some
-    commands are slower there, for example inserting a row.
+    A document can use 56K on both models, a part of it is for Undo. Model 2 has
+    it in the high memory. Model 1 does not have so much, so the document is in
+    a file (Swap 1.W08 - Swap 4.W08) on the hard drive, and the parts that are
+    used are in the main memory. The first app that is started makes this file,
+    that takes a few seconds. Some commands are slower there.
 
-    Sheet is longer than the space for an app. The system loads its first 19.5K,
-    and Sheet loads the other parts when they are needed: files, printing, the
-    commands of the menus, charts.
+    The apps are longer than their space. The system loads the start of an app,
+    and the app loads its other parts when they are needed: see the names of
+    the parts at the top of each folder, and Library/Desk08/parts.A08.
 
 Files:
 
+    Numbers with 2 bytes have the higher one first. The first versions of .P08
+    and .C08 can still be opened, they are saved as the new ones.
+
     .D08 Write      The text. $0A ends a paragraph, $01 starts or ends bold
-                    letters, $02 underlined ones. A paragraph can start with
-                    $80 + its style: 1 centre, 2 right, 4 large, 8 list, 16
-                    picture (the text is its name), 32 new page
-    .S08 Sheet      1, the widths of the 26 columns, their decimals ($FF: all
-                    of them), then for every cell: row, column (from 0), length,
-                    text
-    .P08 Slides     1, number of slides, 1 if they are dark, then 256 bytes for
-                    each: layout (0 - 3), effect (0 - 3), 7 texts with 30 bytes
-                    (title and lines), name of the picture (21 bytes)
-    .C08 Cards      1, number of fields, number of cards, the names, then the
-                    values of each card. A text ends with 0.
+                    letters, $02 underlined, $08 italic ones. A paragraph can
+                    start with $80 + its style: 1 centre, 2 right, 4 large, 8
+                    list, 16 picture (the text is its name), 32 new page, 48
+                    header, 49 footer. + 64: there is a second byte, $80 + 1 - 3
+                    steps to the right, 4 bigger, 8 numbered, 16 or 32 space
+                    between the lines, 64 a row of a table ($09 between cells)
+    .S08 Sheet      1, the widths of the 26 columns, their decimals ($FF: all of
+                    them, 0, 2, or $80 + format), maybe $FE and the number of
+                    the fixed rows and columns, then for every cell: row, column
+                    (from 0), length, text. Length + $80: two bytes before the
+                    text, format and lines, see Sheet/formats.A08
+    .P08 Slides     2, number of slides, theme, then for each slide: number of
+                    its bytes (2), effect, seconds, number of objects. An object
+                    is: number of its bytes, type, style, column, row, width,
+                    height, role, text and 0, see Slides/slides.A08
+    .C08 Cards      2, the fields (Cards/fields.A08), how they are sorted (4
+                    bytes), number of cards (2), then for each card: number of
+                    its bytes (2) and its values, each with 0 at its end
 
 Source files:
 
+    Each app has its own folder. The file with the name of the app contains its
+    variables, menus and the list of its modules, and the comment at the top of
+    a module says what it does. Some of them are the parts of the app that are
+    loaded when they are needed:
+
     +----------------+---------------------------------------------------------+
-    | Write          | write.A08, and its modules: keys, text, selection,      |
-    |                | clipboard, insert, find, mouse, lines, drawing, files,  |
-    |                | print                                                   |
+    | Write          | 0 files, 1 print, 2 typing, 3 commands, 4 insert,       |
+    |                | 5 tools                                                 |
     +----------------+---------------------------------------------------------+
-    | Sheet          | sheet.A08 with sheet_keys, sheet_editing, sheet_view,   |
-    |                | cells (memory of the cells) and formula. Its parts:     |
-    |                | sheet_files, sheet_print, sheet_edit, chart             |
+    | Sheet          | 0 files, 1 print, 2 window, 3 chart, 4 calculate,       |
+    |                | 5 commands, 6 styles, 7 chart_table                     |
     +----------------+---------------------------------------------------------+
-    | Slides         | slides.A08, and its modules: keys, deck, fields,        |
-    |                | drawing, show, print, files                             |
+    | Slides         | 0 files, 1 print, 2 window, 3 commands, 4 formats,      |
+    |                | 5 show, 6 overview, 7 bands                             |
     +----------------+---------------------------------------------------------+
-    | Cards          | cards.A08, and its modules: keys, card, mouse, records, |
-    |                | find, sort, fields, drawing, print, files               |
+    | Cards          | 0 files, 1 print, 2 list, 3 commands, 4 dialogs, 5 sort,|
+    |                | 6 card, 7 document                                      |
     +----------------+---------------------------------------------------------+
     | Shared         | What more than one app uses:                            |
-    |  type.A08      | Letters with different widths                           |
-    |  picture.A08   | Shows and prints pictures                               |
-    |  print.A08     | Pages for the printer                                   |
+    |  type.A08      | Letters with different widths, also type_sizes and      |
+    |                | type_invert                                             |
+    |  undo.A08      | The logs of Undo and Redo, undo_run                     |
+    |  toolbar.A08   | The buttons under the title                             |
+    |  scroll.A08    | The scroll bar, scroll_use, bars                        |
+    |  dialog.A08    | Windows with questions                                  |
+    |  recent.A08    | Recent documents, and opening templates                 |
+    |  picture.A08   | Shows pictures, picture_print                           |
+    |  print.A08     | The window Print, pages for the printer, print_view     |
     |  export.A08    | Saving as another type of file                          |
     |  csv.A08       | CSV files                                               |
     +----------------+---------------------------------------------------------+
     | Setup          | INSTALL on the disk                                     |
     +----------------+---------------------------------------------------------+
+    | Help           | The topics of Help                                      |
+    +----------------+---------------------------------------------------------+
     | Examples       | The example documents                                   |
+    +----------------+---------------------------------------------------------+
+    | Templates      | The documents in the folder Templates                   |
     +----------------+---------------------------------------------------------+
     | Office08.L08   | The list of what is on the disk                         |
     +----------------+---------------------------------------------------------+
 
-    The document memory, the parts of apps and other common routines are in
-    Software/Library.
+    A part cannot use the names of another part, Library/tests/test_parts.sh
+    checks this. The document memory and other common routines are in
+    Software/Library. The dictionary is made by Tools/PolyWords.

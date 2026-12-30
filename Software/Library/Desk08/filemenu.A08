@@ -8,6 +8,8 @@
 ;                 yet. If there is a problem, it goes to set_message with
 ;                 FILE_... in X, or stores the address of a text in message.
 ;   write_data    Writes the document to the open file, X = FILE_...
+;   file_used     A file was opened, or saved with a new name: this can remember it,
+;                 or it is only RTS
 ;   window, menus
 ;   text_new      The title without a name
 ;   text_discard
@@ -189,9 +191,8 @@ set_message:
 load:
   CALL @try
   LOAD2 message
-  IFNZ Y, @failed
-  RTS
-@failed:
+  IFEQ Y, 0, file_used
+
   PSH Y
   PSH Z
   CALL new_document
@@ -246,6 +247,7 @@ save_as: ; The name only changes if it worked
   IFNZ X, @end
   TEXT input_text
   CALL set_name
+  GOTO file_used
 @end:
   RTS
 

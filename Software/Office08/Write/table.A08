@@ -1,0 +1,158 @@
+; Write - Tables: every row is a paragraph with TABLE, tabs are between its cells
+
+; Finds out how wide the cells are, and goes to the first one
+table_start:
+  LOADW line_from
+  CALL paragraph_start
+  CALL count_tabs
+  ADI X, 1
+  STORE type_rest, X
+  LDI Y, LINE_BYTES
+  LDI Z, 0
+@divide:
+  LOAD X, type_rest
+  IFLESS Y, X, @divided
+  SUB Y, X
+  ADI Z, 1
+  GOTO @divide
+@divided:
+  STORE cell_bytes, Z
+  LDI X, 0
+  GOTO table_cell
+
+; To the next cell
+table_tab:
+  LOAD Y, cell_bytes
+  LDI X, 0
+@next:
+  ADD X, Y
+  LOAD Z, type_col
+  IFLESS Z, X, table_cell
+  GOTO @next
+table_cell:
+  STORE type_col, X
+  PUT type_bit, 3
+  RTS
+
+; X = number of the tabs from Y:Z until the end of the paragraph, 15 at most. Y:Z = its
+; end, with_letters is 0 if there was nothing else.
+count_tabs:
+  LDI X, 0
+  STORE tabs, X
+  STORE with_letters, X
+@next:
+  CALL text_at
+  IFEQ X, 0, @end
+  IFEQ X, '\n', @end
+  IFEQ X, KEY_TAB, @tab
+  IFLT X, CODE_STYLE, @letter
+@more:
+  CALL next_place
+  GOTO @next
+@letter:
+  STORE with_letters, X
+  GOTO @more
+@tab:
+  LOAD X, tabs
+  IFEQ X, 15, @more
+  INC tabs
+  GOTO @more
+@end:
+  LOAD X, tabs
+  RTS
+
+; Inserts X tabs, the cursor stays before them. The change ends here.
+insert_tabs:
+  STORE tabs, X
+  LOADW cursor
+  STOREW target
+@next:
+  LOAD X, tabs
+  IFEQ X, 0, @end
+  DEC tabs
+  LDI X, KEY_TAB
+  CALL insert
+  GOTO @next
+@end:
+  CALL load_cursor
+  STOREW change_to
+  LOADW target
+  GOTO go_to
+
+; Draws the lines of the row in line_bits
+draw_grid:
+  LOAD X, state ; The upper one is only for the first row
+  LDI Y, FIRST
+  AND X, Y
+  IFEQ X, 0, @columns
+  LOAD X, number_indent
+  IFEQ X, TABLE, @columns
+  LDI Y, line_bits >> 8
+  LDI Z, line_bits & $FF
+  CALL @row
+@columns:
+  LOAD X, line_ended
+  IFEQ X, 0, @sides
+  LDI Y, (line_bits + (TABLE_ROWS - 1) * LINE_BYTES) >> 8
+  LDI Z, (line_bits + (TABLE_ROWS - 1) * LINE_BYTES) & $FF
+  CALL @row
+@sides:
+  LDI X, 1
+  LDI Z, LINE_BYTES - 1
+  CALL @column
+  LDI Z, 0
+@next:
+  LDI X, $80
+  PSH Z
+  CALL @column
+  POP Z
+  LOAD X, cell_bytes
+  ADD Z, X
+  LOAD Y, tabs ; A cell for each of them after the first one
+  SUI Y, 1
+  STORE tabs, Y
+  IFLT Y, $FF, @next
+  RTS
+
+@row: ; At Y:Z, all of it is in the same page
+  STORE type_rest, Y
+  LDI Y, LINE_BYTES
+@byte:
+  LOAD X, type_rest
+  LDR M, X
+  LDR N, Z
+  LDI X, $FF
+  STM X
+  ADI Z, 1
+  SUI Y, 1
+  IFNZ Y, @byte
+  RTS
+
+@column: ; The bits X in byte Z
+  STORE type_mask, X
+  LDI Y, TABLE_ROWS
+  LDI X, line_bits >> 8
+@line:
+  PSH X
+  PSH Y
+  LOAD Y, type_mask
+  LDR M, X
+  LDR N, Z
+  LDM X
+  IOR X, Y
+  STM X
+  POP Y
+  POP X
+  ADI Z, LINE_BYTES
+  IFLT Z, LINE_BYTES, @page
+@same:
+  SUI Y, 1
+  IFNZ Y, @line
+  RTS
+@page:
+  ADI X, 1
+  GOTO @same
+
+cell_bytes:   .RES 1
+tabs:         .RES 1
+with_letters: .RES 1

@@ -1,4 +1,4 @@
-; Sheet, charts - Drawing
+; Sheet, charts - Titles, lines and names around the values
 
 ; Draws the rows band - band + 15 in line_bits
 draw_band:
@@ -6,10 +6,10 @@ draw_band:
   PUT type_style, BOLD
   LOAD X, band
   IFNZ X, @no_title
+  PUT label_end, 250
   LDI X, 8
-  LDI Y, 250
-  TEXT chart_title
-  CALL draw_label_at_8
+  TEXT title_text
+  CALL label_text
   LDI Y, (line_bits + FONT_ROWS * LINE_BYTES) >> 8 ; It moves 2 rows down
   LDI Z, (line_bits + FONT_ROWS * LINE_BYTES) & $FF
 @down:
@@ -30,210 +30,245 @@ draw_band:
   LOAD X, chart_kind
   IFEQ X, CHART_PIE, draw_pie
 
-  LDI X, 8 ; The axes
+  LOAD X, band
+  IFEQ X, BAND, @scale ; Over the highest line: its value, and what it is
+  GOTO @axes
+@scale:
+  PUT label_end, 250
+  LDI X, 10
+  TEXT scale_text
+  CALL label_text
+  LOAD X, label_x
+  ADI X, 8
+  PSH X
+  LDI X, 2
+  CALL find_title
+  POP X
+  CALL label_text
+
+@axes:
+  LDI X, 8
   STORE x_1, X
   STORE x_2, X
   PUT y_1, 20
-  PUT y_2, BASELINE
+  COPY y_2, baseline
   AREA SOLID
   PUT x_2, 250
-  PUT y_1, BASELINE
+  COPY y_1, baseline
   AREA SOLID
-  LDI X, 25 ; Dotted lines at 100, 75, 50 and 25 %
+  LDI X, TOP ; Dotted lines at 100, 75, 50 and 25 %
 @level:
   STORE y_1, X
   STORE y_2, X
   PSH X
   AREA DOTS
   POP X
-  ADI X, 25
-  IFLT X, BASELINE, @level
-
-  LOAD Y, value_count ; Width of a value: 240 / count
-  LDI X, 240
-  LDI Z, 0
-@divide:
-  IFLESS X, Y, @divided
-  SUB X, Y
-  ADI Z, 1
-  GOTO @divide
-@divided:
-  IFLT Z, 60, @store_step
-  LDI Z, 60
-@store_step:
-  STORE value_step, Z
-  LDI X, 10
-  STORE value_x, X
-  LDI X, 0
-@value:
-  STORE value, X
-  LOAD X, chart_kind
-  IFEQ X, CHART_LINES, @line
-  CALL draw_bar
-  GOTO @labels
-@line:
-  CALL draw_point
-@labels:
-  LOAD X, band ; Under it: the name and the value
-  TEXT names
-  IFEQ X, 128, @label
-  TEXT values
-  IFEQ X, 144, @label
-  GOTO @next
-@label:
-  PSH Y
-  PSH Z
-  LOAD X, value
-  CALL label_place
-  POP X
-  CALL add2
-  POP X
-  ADD Y, X
-  CALL draw_label_here
-@next:
-  LOAD X, value_x
-  LOAD Y, value_step
-  ADD X, Y
-  STORE value_x, X
-  LOAD X, value
-  ADI X, 1
-  LOAD Y, value_count
-  IFLESS X, Y, @value
-  RTS
-
-draw_bar:
-  LOAD X, value
-  GET X, sizes, X
-  IFNZ X, @visible
-  RTS
-@visible:
-  LDI Y, BASELINE
-  SUB Y, X
-  STORE y_1, Y
-  PUT y_2, BASELINE
-  LOAD X, value_x
-  ADI X, 2
-  STORE x_1, X
-  LOAD X, value_x
-  LOAD Y, value_step
-  ADD X, Y
-  SUI X, 3
-  STORE x_2, X
-  AREA STRIPES
-  LOAD X, x_1 ; Its edges
-  LOAD Y, x_2
-  PSH Y
-  STORE x_2, X
-  AREA SOLID
-  POP X
-  STORE x_2, X
-  LOAD Y, x_1
-  PSH Y
-  STORE x_1, X
-  AREA SOLID
-  POP X
-  STORE x_1, X
-  COPY y_2, y_1
-  AREA SOLID
-  RTS
-
-; A point, and the line from the one before it
-draw_point:
-  LOAD X, value_x
-  LOAD Y, value_step
+  LOAD Y, chart_height
+  SHR Y
   SHR Y
   ADD X, Y
-  STORE point_x, X
-  LOAD Y, value
-  GET Y, sizes, Y
-  LDI Z, BASELINE - 1
-  SUB Z, Y
-  STORE point_y, Z
-  SUI X, 2
-  STORE x_1, X
-  ADI X, 4
-  STORE x_2, X
-  LDR X, Z
-  SUI X, 2
-  STORE y_1, X
-  ADI X, 4
-  STORE y_2, X
-  AREA SOLID
-  LOAD X, value
-  IFEQ X, 0, @end
+  LOAD Y, baseline
+  IFLESS X, Y, @level
 
-  COPY line_x, last_x
-  COPY line_y, last_y
-  LDI X, 1 ; Down or up?
-  LOAD Y, point_y
-  LOAD Z, last_y
-  IFLESS Z, Y, @down
-  LDI X, $FF
-  LSR Y, Z
-@down:
-  STORE line_way, X
-  SUB Y, Z
-  STORE line_dy, Y
-  LOAD X, value_step
-  SHR X
-  STORE line_rest, X
-@step: ; One more column: how many rows is it?
-  LOAD X, line_y
-  STORE y_1, X
-  LOAD X, line_rest
-  LOAD Y, line_dy
-@rows:
-  IFLESS X, Y, @row
-  SUB X, Y
-  STORE line_rest, X
-  LOAD X, line_y
-  LOAD Y, y_1
-  IFLESS Y, X, @order
-  LSR X, Y
-@order:
-  STORE y_1, Y
+  LDI X, 0
+@series:
+  STORE one_series, X
+  STORE value, O
+  COPY value_x, first_x
+@value:
+  LOAD X, value ; Its size
+  LOAD Y, one_series
+@column:
+  IFEQ Y, 0, @found
+  ADI X, MAX_VALUES
+  SUI Y, 1
+  GOTO @column
+@found:
+  GET X, sizes, X
+  STORE size, X
+  LOAD Y, chart_kind
+  IFEQ Y, CHART_LINES, @line
+  CALL draw_bar
+  GOTO @next
+@line:
+  CALL draw_point
+@next:
+  CALL next_value
+  IFLESS X, Y, @value
+  LOAD X, one_series
   ADI X, 1
-  STORE y_2, X
-  LOAD X, line_x
-  STORE x_1, X
-  STORE x_2, X
-  AREA SOLID
-  INC line_x
-  LOAD Y, point_x
-  IFLESS X, Y, @step
-@end:
-  COPY last_x, point_x
-  COPY last_y, point_y
-  RTS
-@row:
-  PSH X
-  LOAD X, line_y
-  LOAD Z, line_way
-  ADD X, Z
-  STORE line_y, X
-  POP X
-  LOAD Z, value_step
-  ADD X, Z
-  GOTO @rows
+  LOAD Y, series_count
+  IFLESS X, Y, @series
 
-; Draws the text at Y:Z at value_x, until the next value
-draw_label_here:
+  LOAD X, baseline ; Under it: the names, the values or the legend, the title
+  ADI X, 3
+  LOAD Y, band
+  IFSAME X, Y, @names
+  ADI X, BAND
+  IFSAME X, Y, @second
+  IFEQ Y, PICTURE_ROWS - BAND, @under
+  RTS
+@second:
+  LOAD X, series_count
+  IFLT X, 2, @one_series
+  GOTO draw_legend
+@one_series:
+  LDI X, 1
+  CALL find_title
+  IFNZ X, @under
+  LOAD X, value_count
+  IFLT X, MAX_LABELS + 1, @values
+  RTS
+@under:
+  LDI X, 1
+  CALL find_title
+  CALL text_pixels
+  IFLT X, 240, @centre
+  LDI X, 240
+@centre:
+  SHR X
+  LDI Y, 129
+  SUB Y, X
   PSH Y
+  PUT label_end, 254
+  LDI X, 1
+  CALL find_title
+  POP X
+  GOTO label_text
+@values:
+  TEXT values
+  GOTO @labels
+@names:
+  TEXT names
+@labels: ; Y:Z = the first one
+  STORE2 pack_from
+  STORE value, O
+  COPY value_x, first_x
+@label:
+  LOAD X, value
+  LOAD Y, label_step
+  IFEQ Y, 1, @width
+  SHR X
+@width:
+  PSH X
+  LOAD X, value_x
+  LOAD Z, value_step
+@wider:
+  ADD X, Z
+  IFLESS X, Z, @edge
+  SUI Y, 1
+  IFNZ Y, @wider
+  GOTO @wide
+@edge:
+  LDI X, 255
+@wide:
+  STORE label_end, X
+  POP X
+  LOAD2 pack_from
+  CALL label_place
+  LOAD X, value_x
+  ADI X, 1
+  CALL label_text
+  LOAD X, label_step
+@skip:
+  PSH X
+  CALL next_value
+  POP Z
+  IFLESS X, Y, @more
+  RTS
+@more:
+  LDR X, Z
+  SUI X, 1
+  IFNZ X, @skip
+  GOTO @label
+
+; Y:Z = title X of the chart: 1 is under it, 2 beside it. X is 0 if it is empty.
+find_title:
+  TEXT chart_titles
+@letter:
+  PSH X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFNZ X, @same
+  POP X
+  SUI X, 1
+  IFNZ X, @letter
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  RTS
+@same:
+  POP X
+  GOTO @letter
+
+; X = the next value, Y = value_count
+next_value:
   LOAD X, value_x
   LOAD Y, value_step
   ADD X, Y
-  STORE label_end, X
-  POP Y
-  LOAD X, value_x
-  ADI X, 3
-  GOTO draw_label_at
+  STORE value_x, X
+  INC value
+  LOAD Y, value_count
+  RTS
 
-draw_label_at_8:
-  STORE label_end, Y
-  TEXT chart_title
+; The names of the columns, with their patterns
+draw_legend:
+  STORE one_series, O
+  PUT value_x, 16
+@next:
+  LOAD X, band
+  LOAD Y, chart_kind
+  IFEQ Y, CHART_LINES, @line
+  STORE y_1, X
+  ADI X, 7
+  STORE y_2, X
+  LOAD X, value_x
+  STORE x_1, X
+  ADI X, 7
+  STORE x_2, X
+  CALL draw_box
+  GOTO @name
+@line:
+  ADI X, 4
+  STORE point_y, X
+  STORE y_1, X
+  STORE y_2, X
+  LOAD X, value_x
+  SUI X, 6
+@dot:
+  STORE line_x, X
+  CALL line_column
+  LOAD X, line_x
+  ADI X, 1
+  LOAD Y, value_x
+  ADI Y, 8
+  IFLESS X, Y, @dot
+  LOAD X, value_x
+  ADI X, 1
+  STORE point_x, X
+  CALL draw_marker
+@name:
+  LOAD X, value_x
+  ADI X, 56 - 2
+  STORE label_end, X
+  LOAD X, one_series
+  TEXT legends
+  CALL label_place
+  LOAD X, value_x
+  ADI X, 11
+  CALL label_text
+  LOAD X, value_x
+  ADI X, 56
+  STORE value_x, X
+  INC one_series
+  LOAD Y, series_count
+  IFLESS X, Y, @next
+  RTS
 
 ; Draws the text at Y:Z from pixel X, until label_end
-draw_label_at:
+label_text:
   PSH X
   PSH Y
   LDI Y, 7

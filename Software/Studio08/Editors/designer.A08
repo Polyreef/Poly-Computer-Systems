@@ -349,6 +349,10 @@ record: ; Y:Z += X * 32
 .INC "designer_files.A08"
 
 .INC "../Shared/splice.A08"
+
+file_used: ; For filemenu.A08
+  RTS
+
 .INC "../../Library/Desk08/filemenu.A08"
 .INC "../../Library/Desk08/filedata.A08"
 .INC "../../Library/Files/stream.A08"

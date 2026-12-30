@@ -1,0 +1,335 @@
+; Part 4 of Sheet: calculates the formulas
+;
+;   =A1+B2*(3-C3)/2    + - * / ( ) and references, $A$1 does not change if the
+;                      cell is copied
+;   =A1&" pieces"      Texts one after the other
+;   =A1>=B1            < > = <= >= <>, the result is 1 or 0
+;   =SUM(A1:B9, C3)    The functions are in functions.A08
+;
+; See calculated.A08 for the values.
+
+; Calculates every formula that has no value yet. They can need each other in any
+; order, so there are more rounds, until there is one that does not help: those that
+; are left need themselves. If a value changes, cell_changed is called.
+calculate_waiting:
+  CALL no_change
+@round:
+  LOAD X, formulas
+  IFEQ X, 0, @end
+  LDI X, 0
+  STORE formulas, X
+  STORE progress, X
+  CALL walk_start
+@next:
+  CALL walk_next
+  IFEQ X, 0, @round_end
+  LOAD X, cell + CELL_KIND
+  IFEQ X, KIND_FORMULA, @formula
+  GOTO @next
+@formula:
+  COPY2 owner, record
+  CALL load_record
+  CALL cell_to_formula
+  CALL evaluate
+  IFEQ X, NOT_READY, @later
+  STORE progress, S ; Anything but 0
+  CALL store_result
+  GOTO @next
+@later:
+  PUT formulas, 1
+  GOTO @next
+@round_end:
+  LOAD X, progress
+  IFNZ X, @round
+
+  CALL walk_start ; Only circular ones are left
+@circular:
+  CALL walk_next
+  IFEQ X, 0, @end
+  LOAD X, cell + CELL_KIND
+  IFEQ X, KIND_FORMULA, @loop
+  GOTO @circular
+@loop:
+  COPY2 owner, record
+  LDI X, ERROR_LOOP
+  CALL store_result
+  GOTO @circular
+@end:
+  RTS
+
+; The formula of the record owner has the error X, or the value total
+store_result:
+  IFEQ X, RESULT_TEXT, store_text
+  STORE new_error, X
+  IFEQ X, 0, @value
+  TEXT total
+  CALL set_zero
+@value:
+  COPY2 record, owner
+  LDI X, CELL_TEXT
+  CALL load_part
+  CALL unpack ; The old one
+  LOAD X, cell + CELL_ERROR
+  LOAD Y, new_error
+  EOR X, Y
+  STORE cell + CELL_ERROR, Y
+  LDI Z, 0
+@compare:
+  PSH X
+  GET X, total, Z
+  GET Y, entry, Z
+  EOR Y, X
+  POP X
+  IOR X, Y
+  ADI Z, 1
+  IFLT Z, NUMBER, @compare
+  PSH X
+  CALL pack
+  PUT cell + CELL_KIND, KIND_FORMULA + READY
+  CALL store_value
+  POP X
+  IFNZ X, cell_changed
+  RTS
+
+; Calculates the text in formula. X = error, total = the result if it is 0
+evaluate:
+  STORE stack_s, S
+  STORE stack_t, T
+  LDI X, 0
+  STORE numbers_used, X
+  STORE error, X
+  LDI X, 1
+  STORE text_free, X
+  STORE at, X
+  CALL comparison
+  CALL peek
+  IFNZ X, bad_formula
+  LOAD X, error
+  IFNZ X, @big
+  LOAD X, total_type
+  IFEQ X, 0, @end
+  LDI X, RESULT_TEXT
+@end:
+  RTS
+@big:
+  LDI X, ERROR_BIG
+  RTS
+
+; X = next character that is not a space
+peek:
+  LOAD Y, at
+  GET X, formula, Y
+  IFEQ X, ' ', @space
+  RTS
+@space:
+  INC at
+  GOTO peek
+
+; The next character must be X
+expect:
+  PSH X
+  CALL peek
+  POP Y
+  IFEQ X, ';', @comma
+@compare:
+  EOR X, Y
+  IFNZ X, bad_formula
+  GOTO next_char
+@comma:
+  LDI X, ','
+  GOTO @compare
+
+; total = a value, or 1 or 0 if it is compared with another one
+comparison:
+  CALL joined
+  CALL peek
+  LDI Z, 1 ; Bit 0: less, 1: the same, 2: more
+  IFEQ X, '<', @operator
+  LDI Z, 2
+  IFEQ X, '=', @operator
+  LDI Z, 4
+  IFEQ X, '>', @operator
+  RTS
+@operator:
+  STORE operator, Z
+  CALL next_char
+  CALL peek
+  LDI Z, 2
+  IFEQ X, '=', @second
+  LDI Z, 4
+  IFEQ X, '>', @second
+  GOTO @right
+@second:
+  LOAD X, operator
+  IOR X, Z
+  STORE operator, X
+  CALL next_char
+@right:
+  LOAD X, operator
+  PSH X
+  CALL push_total
+  CALL joined
+  CALL total_to_entry
+  CALL pop_total
+  CALL compare_values
+  POP Y
+  AND X, Y
+  IFEQ X, 0, small_total
+  LDI X, 1
+  GOTO small_total
+
+; total = a sum, or texts with & between them
+joined:
+  CALL sum
+@next:
+  CALL peek
+  IFEQ X, '&', @join
+  RTS
+@join:
+  CALL next_char
+  CALL to_text
+  CALL push_total
+  CALL sum
+  CALL to_text
+  LOAD X, total_type
+  PSH X
+  CALL pop_total
+  LOAD Z, total_type
+  COPY total_type, text_free
+  CALL @add
+  POP Z
+  CALL @add
+  LDI X, 0
+  CALL add_letter
+  GOTO @next
+@add: ; The text at Z, without its end
+  GET X, texts, Z
+  IFEQ X, 0, @added
+  CALL add_letter
+  ADI Z, 1
+  GOTO @add
+@added:
+  RTS
+
+sum:
+  CALL product
+@next:
+  CALL peek
+  IFEQ X, '+', @add
+  IFEQ X, '-', @add
+  RTS
+@add:
+  PSH X
+  CALL next_char
+  CALL push_total
+  CALL product
+  CALL total_to_entry
+  CALL pop_total
+  POP X
+  IFEQ X, '+', @plus
+  LOAD X, entry + SIGN
+  LDI Y, 1
+  EOR X, Y
+  STORE entry + SIGN, X
+@plus:
+  CALL add_entry
+  PUT total_type, 0
+  GOTO @next
+
+add_entry:
+  LOAD X, error ; add would clear it
+  IFNZ X, too_big_to_add
+  CALL add
+  GOTO no_minus_zero
+
+product:
+  CALL factor
+@next:
+  CALL peek
+  IFEQ X, '*', @multiply
+  IFEQ X, '/', @multiply
+  RTS
+@multiply:
+  PSH X
+  CALL next_char
+  CALL push_total
+  CALL factor
+  CALL total_to_entry
+  CALL pop_total
+  POP X
+  IFEQ X, '/', @divide
+  CALL multiply
+@done:
+  PUT total_type, 0
+  GOTO @next
+@divide:
+  CALL divide_entry
+  GOTO @done
+
+divide_entry:
+  LDI Z, 0
+@zero:
+  GET X, entry, Z
+  IFNZ X, divide
+  ADI Z, 1
+  IFLT Z, DIGITS, @zero
+  LDI X, ERROR_DIVIDE
+  GOTO fail
+
+factor:
+  PUT total_type, 0
+  CALL peek
+  IFEQ X, '"', @quote
+  IFEQ X, '-', @minus
+  IFEQ X, '(', @parentheses
+  IFEQ X, '.', @number
+  IFLT X, '0', @other
+  IFLT X, '9' + 1, @number
+@other:
+  CALL read_reference
+  IFEQ X, 0, function
+  COPY at_row, ref_row
+  COPY at_col, ref_col
+  GOTO total_from_cell
+@quote: ; A text until the next "
+  TEXT total
+  CALL set_zero
+  CALL next_char
+  COPY total_type, text_free
+@letter:
+  LOAD Z, at
+  GET X, formula, Z
+  IFEQ X, 0, bad_formula
+  ADI Z, 1
+  STORE at, Z
+  IFEQ X, '"', @quote_end
+  CALL add_letter
+  GOTO @letter
+@quote_end:
+  LDI X, 0
+  GOTO add_letter
+@number:
+  CALL scan_number
+  IFEQ X, 0, bad_formula
+  RTS
+@minus:
+  CALL next_char
+  CALL factor
+  LOAD X, total + SIGN
+  LDI Y, 1
+  EOR X, Y
+  STORE total + SIGN, X
+  PUT total_type, 0
+  GOTO no_minus_zero
+@parentheses:
+  CALL next_char
+  CALL comparison
+  LDI X, ')'
+  GOTO expect
+
+.INC "basic_functions.A08"
+.INC "text_results.A08"
+.INC "../../Library/General/multiply.A08"
+
+calculate_end:
+  .RES PART_AREA + PART_SIZE - calculate_end ; An error here means that it is too long

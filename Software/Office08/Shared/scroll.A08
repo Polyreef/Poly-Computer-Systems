@@ -1,0 +1,116 @@
+; The scroll bar at the right side of a document. It looks like CONTROL_SCROLL, but it
+; can change without drawing the window again, and it never gets the keys.
+; scroll_use.A08 is for the mouse.
+;
+; The app contains SCROLL_ROW and SCROLL_ROWS (its place in the window) and SCROLL_LIMIT
+; (the biggest value).
+
+SCROLL_COL    = 39
+SCROLL_BUTTON = 10
+SCROLL_THUMB  = 8
+SCROLL_WAY    = SCROLL_ROWS - SCROLL_BUTTON * 2 - SCROLL_THUMB
+SCROLL_START  = SCROLL_ROW + SCROLL_BUTTON ; The first row of the thumb
+
+; All of it, scroll_show has to be after this
+scroll_draw:
+  CALL scroll_box
+  LDI X, FILL_GREY
+  INT DRAW_FILL
+  LDI Y, SCROLL_ROW
+  LDI X, CHAR_UP
+  CALL @button
+  LDI Y, SCROLL_ROW + SCROLL_ROWS - SCROLL_BUTTON
+  LDI X, CHAR_DOWN
+  CALL @button
+  PUT scroll_shown, 0
+  RTS
+@button:
+  PSH X
+  PSH Y
+  LDI X, SCROLL_COL
+  ADI Y, 1
+  INT SET_CURSOR
+  LDI X, STYLE_NORMAL
+  INT SET_STYLE
+  POP Y
+  POP X
+  PSH Y
+  INT DRAW_CHAR
+  POP Y
+  LDI X, SCROLL_BUTTON
+  CALL scroll_part
+  INT DRAW_FRAME
+  RTS
+
+; The value is X
+scroll_show:
+  LDI Y, SCROLL_WAY
+  LDI Z, SCROLL_LIMIT
+  CALL scale
+  ADI X, SCROLL_START
+  LOAD Y, scroll_shown
+  IFSAME X, Y, @end
+  STORE scroll_shown, X
+  IFEQ Y, 0, @thumb
+  LDI X, SCROLL_THUMB
+  CALL scroll_part
+  LDI X, FILL_GREY
+  INT DRAW_FILL
+@thumb:
+  LOAD Y, scroll_shown
+  LDI X, SCROLL_THUMB
+  CALL scroll_part
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+  LOAD Y, scroll_shown
+  LDI X, SCROLL_THUMB
+  CALL scroll_part
+  INT DRAW_FRAME
+  CALL scroll_box
+  INT DRAW_FRAME
+@end:
+  RTS
+
+; The box is the bar, or X rows of it from row Y
+scroll_box:
+  LDI Y, SCROLL_ROW
+  LDI X, SCROLL_ROWS
+scroll_part:
+  STORE box_h, X
+  STORE box_row, Y
+  PUT box_col, SCROLL_COL
+  PUT box_w, 1
+  RTS
+
+; X = X * Y / Z
+scale:
+  STORE scale_count, X
+  STORE scale_add, Y
+  STORE scale_max, Z
+  LDI Y, 0
+  LDI Z, 0
+@step:
+  LOAD X, scale_count
+  IFEQ X, 0, @end
+  SUI X, 1
+  STORE scale_count, X
+  LOAD X, scale_add
+  ADD Y, X
+  POINT @subtract ; More than 255
+  JLR Y, X
+@check:
+  LOAD X, scale_max
+  POINT @step
+  JLR Y, X
+@subtract:
+  LOAD X, scale_max
+  SUB Y, X
+  ADI Z, 1
+  GOTO @check
+@end:
+  LDR X, Z
+  RTS
+
+scale_count:  .RES 1
+scale_add:    .RES 1
+scale_max:    .RES 1

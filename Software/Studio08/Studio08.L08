@@ -52,6 +52,7 @@ file	../Desk08/Apps/calculator.A08	Desk08/Projects/Calculator/Calculator.A08
 file	Examples/Calculator.J08	Desk08/Projects/Calculator/Project.J08
 file	../Library/General/decimal.A08	Desk08/Projects/Calculator/decimal.A08
 file	../Library/General/decimal_names.A08	Desk08/Projects/Calculator/decimal_names.A08
+file	../Library/General/multiply.A08	Desk08/Projects/Calculator/multiply.A08
 folder	Desk08/Projects/Ball
 file	@Studio08/Ball.A08	Desk08/Projects/Ball/Ball.A08
 file	Examples/Ball.J08	Desk08/Projects/Ball/Project.J08

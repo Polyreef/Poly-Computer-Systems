@@ -1,44 +1,206 @@
-; Sheet, charts - Values
+; Sheet, charts - Values, in part 7. chart.A08 draws them.
 
-; Reads the selected cells, X is 0 if there is nothing to draw
-read_values:
+chart_selection: ; Z = CHART_..., the selected cells
+  STORE chart_kind, Z
   CALL order_selection
+  COPY chart_range, row_1
+  COPY chart_range + 1, col_1
+  COPY chart_range + 2, row_2
+  COPY chart_range + 3, col_2
   LDI X, 0
-  STORE chart_title, X
-  STORE value_count, X
-  TEXT sum_of_values
-  CALL set_zero
-  TEXT biggest
-  CALL set_zero
-  COPY at_row, row_1
-  COPY at_col, col_2
-  CALL load_cell
-  IFEQ X, 0, @first
-  LOAD X, cell + CELL_KIND
-  IFEQ X, KIND_TEXT, @title
-  GOTO @first
-@title:
-  INC row_1
+  STORE chart_kept, X
+  STORE chart_titles, X
+  STORE chart_titles + 1, X
+  STORE chart_titles + 2, X
+show_chart:
+  CALL read_chart
+  IFEQ X, 0, @none
+  LDI X, 3
+  TEXT chart
+  GOTO go_part
+@none:
+  PUT2 message, text_no_values
+  GOTO update
+
+; chart_new = what is in the chart, X is 0 if there is nothing to draw
+read_chart:
   LDI Z, 0
 @letter:
-  GET X, cell + CELL_TEXT, Z
-  SET chart_title, Z, X
+  GET X, chart_titles, Z
+  IFLT Z, TITLE_BYTES - 1, @store_title
+  LDI X, 0
+@store_title:
+  SET chart_new + CHART_TITLE, Z, X
   ADI Z, 1
   IFNZ X, @letter
 
-@first:
-  LOAD X, row_1
-@next:
-  STORE at_row, X
-  LOAD Y, row_2
-  IFLESS Y, X, @done
-  LOAD X, value_count
+  COPY row_1, chart_range
+  COPY row_2, chart_range + 2
+  LOAD X, chart_range + 3
+  STORE col_2, X
+  LOAD Y, chart_range + 1
+  STORE names_col, Y
+  STORE col_1, X ; A pie has only one column of values
+  LDI Z, 1
+  LOAD X, chart_kind
+  IFEQ X, CHART_PIE, @series
+  LOAD X, col_2
+  IFSAME X, Y, @series
+  ADI Y, 1
+  STORE col_1, Y
+  SUB X, Y
+  IFLT X, MAX_SERIES, @some_series
+  GOTO @none
+@some_series:
+  LDR Z, X
+  ADI Z, 1
+@series:
+  STORE chart_new + CHART_SERIES, Z
+
+  ; The first row can have the names of the columns: if the last one is a text, or if
+  ; there is nothing over the names of the rows
+  COPY at_row, row_1
+  COPY at_col, col_2
+  CALL is_text
+  IFNZ X, @header
+  LOAD X, chart_new + CHART_SERIES
+  IFEQ X, 1, @no_header
+  COPY at_col, names_col
+  CALL load_shown
+  IFNZ X, @no_header
+@header:
+  PUT series, 0
+@legend:
+  LOAD Y, col_1
+  ADD X, Y
+  STORE at_col, X
+  LOAD X, series
+  TEXT legends
+  CALL label_to
+  CALL copy_cell
+  INC series
+  LOAD Y, chart_new + CHART_SERIES
+  IFLESS X, Y, @legend
+  LOAD X, chart_new + CHART_TITLE
+  IFNZ X, @titled
+  IFEQ Y, 1, @over ; at_col is still that column
+  COPY at_col, names_col
+@over: ; One column: its name is the title, else what is over the names
+  CALL is_text
+  IFEQ X, 0, @titled
+  LDI X, 0
+  TEXT chart_new + CHART_TITLE
+  CALL label_to
+  CALL label_start
+  LDI X, TITLE_BYTES - 1
+  CALL copy_limited
+@titled:
+  INC row_1
+@no_header:
+  LOAD X, row_2
+  LOAD Y, row_1
+  IFLESS X, Y, @none
+  SUB X, Y
   LDI Y, MAX_VALUES
   LOAD Z, chart_kind
   IFLT Z, CHART_PIE, @limit
   LDI Y, MAX_SLICES
 @limit:
-  IFSAME X, Y, @none
+  IFLESS X, Y, @values
+@none:
+  LDI X, 0
+  RTS
+@values:
+  ADI X, 1
+  STORE chart_new + CHART_COUNT, X
+  TEXT sum_of_values
+  CALL set_zero
+  TEXT biggest
+  CALL set_zero
+  STORE slice_end, O
+  STORE error, O
+  TEXT first_look
+  CALL for_limited
+  LDI Z, 0
+@zero:
+  GET X, biggest, Z
+  IFNZ X, @sizes
+  ADI Z, 1
+  IFLT Z, DIGITS, @zero
+  GOTO @none
+@sizes:
+  LDI X, 100 ; Pixels
+  LOAD Y, chart_new + CHART_SERIES
+  IFEQ Y, 1, @height
+  LDI Z, 0 ; Is there a title under it?
+@first_title:
+  GET Y, chart_titles, Z
+  ADI Z, 1
+  IFNZ Y, @first_title
+  GET Y, chart_titles, Z
+  IFEQ Y, 0, @height
+  LDI X, 84 ; There is one more line of text
+@height:
+  STORE chart_new + CHART_HEIGHT, X
+  TEXT measure
+  CALL for_limited
+  LDI Y, 1
+  LOAD X, chart_new + CHART_COUNT
+  IFLT X, MAX_LABELS + 1, @every
+  LDI Y, 2
+@every:
+  STORE chart_new + CHART_STEP, Y
+  COPY at_row, row_1 ; The names of the rows
+@name:
+  COPY at_col, names_col
+  CALL value_number
+  LOAD Y, chart_new + CHART_STEP
+  IFEQ Y, 1, @place
+  SHR X
+@place:
+  TEXT chart_new + CHART_NAMES
+  CALL label_to
+  LOAD X, names_col
+  LOAD Y, chart_range + 3
+  IFSAME X, Y, @no_name
+  CALL copy_cell
+  GOTO @named
+@no_name:
+  PUT shown, 0
+  CALL copy_shown
+@named:
+  LOAD X, at_row
+  LOAD Y, chart_new + CHART_STEP
+  ADD X, Y
+  STORE at_row, X
+  LOAD Y, row_2
+  IFLESS Y, X, @end
+  GOTO @name
+@end:
+  LDI X, 1
+  RTS
+
+; X = the number of the value in its column
+value_number:
+  LOAD X, at_row
+  LOAD Y, row_1
+  SUB X, Y
+  RTS
+
+; X is not 0 if there is a text in the cell, it is in cell then
+is_text:
+  CALL load_shown
+  IFEQ X, 0, @end
+  LOAD X, cell + CELL_KIND
+  IFEQ X, KIND_TEXT, @yes
+  LDI X, 0
+@end:
+  RTS
+@yes:
+  LDI X, 1
+  RTS
+
+first_look: ; The biggest value, their sum, and their texts
   CALL read_one ; -> entry
   TEXT sum_of_values
   CALL number_to_total
@@ -48,162 +210,147 @@ read_values:
   TEXT biggest
   CALL number_to_total
   CALL compare_numbers
+  PSH X
   IFEQ X, 1, @bigger
-  GOTO @named
+  GOTO @text
 @bigger:
   CALL entry_to_total
   TEXT biggest
   CALL total_to_number
-@named:
-  CALL @names
-  INC value_count
-  LOAD X, at_row
-  ADI X, 1
-  GOTO @next
-@done:
+@text:
+  CALL value_text
+  POP X
+  IFEQ X, 1, @scale
+  GOTO @label
+@scale:
   LDI Z, 0
-@zero:
-  GET X, biggest, Z
-  IFNZ X, @sizes
+@letter:
+  GET X, shown, Z
+  SET chart_new + CHART_SCALE, Z, X
   ADI Z, 1
-  IFLT Z, DIGITS, @zero
-@none:
-  LDI X, 0
+  IFLT Z, SCALE_BYTES, @letter
+@label:
+  LOAD X, chart_new + CHART_SERIES
+  IFEQ X, 1, @one
+@no_label:
   RTS
+@one:
+  CALL value_number
+  IFLT X, MAX_LABELS, @store
+  GOTO @no_label
+@store:
+  TEXT chart_new + CHART_VALUES
+  CALL label_to
+  GOTO copy_shown
 
-@sizes: ; value / biggest * 100, or value / sum * 255 for a pie
-  LDI X, 0
-  STORE value, X
-  STORE angle, X
-  STORE error, X
-@size:
-  LOAD X, row_1
-  LOAD Y, value
-  ADD X, Y
-  STORE at_row, X
-  COPY at_col, col_2
+measure: ; value / biggest * height, or the end of the slice: value / sum * 255
   CALL read_one
   CALL entry_to_total
   LOAD X, chart_kind
   IFEQ X, CHART_PIE, @slice
   TEXT biggest
   CALL number_to_entry
-  CALL divide
-  TEXT number_100
-  CALL @scale
+  LDI X, 9
+  CALL fraction ; * 512
+  STORE @add + 1, Y
+  STORE @add + 3, Z
+  LDI Y, 1 ; * height / 512, rounded
+  LDI Z, 0
+  LOAD X, chart_new + CHART_HEIGHT
+@add:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  ADD Y, M
+  PSH X
+  LDR X, N
+  CALL add2
+  POP X
+  SUI X, 1
+  IFNZ X, @add
+  LDR X, Y
+  SHR X
   GOTO @store
 @slice:
   TEXT sum_of_values
   CALL number_to_entry
-  CALL divide
-  TEXT number_255
-  CALL @scale
-  LOAD Y, angle
-  ADD X, Y
-  STORE angle, X
-@store:
-  LOAD Y, value
+  LDI X, 8
+  CALL fraction ; * 256
+  SUB Z, Y ; 255 at most
+  LOAD X, slice_end
+  ADD X, Z
+  STORE slice_end, X
+@store: ; MAX_VALUES for each column
+  PSH X
+  CALL value_number
+  LOAD Y, at_col
+  LOAD Z, col_1
+  SUB Y, Z
+@column:
+  IFEQ Y, 0, @found
+  ADI X, MAX_VALUES
+  SUI Y, 1
+  GOTO @column
+@found:
+  LDR Y, X
+  POP X
   SET sizes, Y, X
-  ADI Y, 1
-  STORE value, Y
-  LOAD X, value_count
-  IFLESS Y, X, @size
-  LDI X, 1
-  RTS
-@scale: ; X = total * the number at Y:Z, rounded
-  CALL number_to_entry
-  CALL multiply
-  LDI X, 0
-  CALL round_to
-  LDI Y, WHOLE - 3
-  LDI X, 0
-@digit:
-  SHL X
-  LDR Z, X
-  SHL X
-  SHL X
-  ADD X, Z
-  GET Z, total, Y
-  ADD X, Z
-  ADI Y, 1
-  IFLT Y, WHOLE, @digit
   RTS
 
-@names: ; The name and the value, 8 letters of them
-  LOAD X, value_count
+; The next copy_... goes to label X at Y:Z
+label_to:
   CALL label_place
-  LDI X, names & $FF
-  CALL add2
-  ADI Y, names >> 8
-  PSH Y
-  PSH Z
-  CALL value_text
-  LOAD X, value_count
-  CALL label_place
-  LDI X, values & $FF
-  CALL add2
-  ADI Y, values >> 8
-  CALL copy_label
-  LOAD X, col_1
-  LOAD Y, col_2
-  IFSAME X, Y, @no_name
-  STORE at_col, X
-  CALL load_cell
-  IFEQ X, 0, @no_name
+  STORE label_byte + 1, Y
+  STORE label_byte + 3, Z
+  RTS
+
+; Copies the text or the value of the cell
+copy_cell:
+  CALL load_shown
+  IFEQ X, 0, @nothing
   LOAD X, cell + CELL_KIND
-  IFEQ X, KIND_TEXT, @text_name
+  IFEQ X, KIND_TEXT, copy_letters
   CALL value_text
-  GOTO @copy_name
-@text_name:
-  LDI Z, 0
-@text:
-  GET X, cell + CELL_TEXT, Z
-  SET shown, Z, X
-  ADI Z, 1
-  IFLT Z, LABEL, @text
-  GOTO @copy_name
-@no_name:
-  PUT shown, 0
-@copy_name:
-  POP Z
-  POP Y
+  GOTO copy_shown
+@nothing:
+  STORE shown, X
+copy_shown:
+  TEXT shown
   GOTO copy_label
+copy_letters:
+  CALL label_start
 
-; Y:Z = X * LABEL
-label_place:
-  LDR Z, X
-  SHL Z
-  SHL Z
-  SHL Z
-  ADD Z, X
-  LDI Y, 0
-  RTS
-
-; Copies shown to Y:Z, LABEL - 1 letters at most
+; Copies LABEL - 1 letters at most from Y:Z
 copy_label:
-  STORE @to + 1, Y
-  STORE @to + 3, Z
+  LDI X, LABEL - 1
+copy_limited: ; X at most
+  STORE letter_limit, X
+  STORE label_from + 1, Y
+  STORE label_from + 3, Z
   LDI Z, 0
-@next:
-  GET X, shown, Z
-  IFLT Z, LABEL - 1, @to
+label_from:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  LOAD Y, letter_limit
+  IFLESS Z, Y, label_byte
   LDI X, 0
-@to:
+label_byte:
   LDI M, 0 ; Patched
   LDI N, 0
   LDR O, Z
   STM X
   LDI O, 0
   ADI Z, 1
-  IFNZ X, @next
+  IFNZ X, label_from
   RTS
 
 ; entry = the value of the cell, 0 if there is none or it is negative
 read_one:
-  COPY at_col, col_2
   TEXT entry
   CALL set_zero
-  CALL load_cell
+  CALL load_shown
   IFEQ X, 0, @empty
   LOAD X, cell + CELL_KIND
   IFEQ X, KIND_TEXT, @empty
@@ -218,7 +365,7 @@ read_one:
   CALL pack
   LDI X, 0
   STORE cell + CELL_ERROR, X
-  COPY cell + CELL_COL, col_2
+  COPY cell + CELL_COL, at_col
 @end:
   RTS
 
@@ -261,5 +408,67 @@ number_from:
   STORE copy_from + 3, Z
   RTS
 
-number_100: .DEF 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0
-number_255: .DEF 0, 0, 0, 0, 0, 2, 5, 5, 0, 0, 0, 0, 0
+; Y:Z = total / entry with X more bits, total is not bigger than entry
+fraction:
+  ADI X, 1
+  STORE fraction_bits, X
+  LOAD X, entry
+  LOAD Y, total
+  IOR X, Y
+  IFEQ X, 0, @start
+  LDI Z, DIGITS - 1 ; Twice as much has to be possible too
+@right:
+  GET X, entry - 1, Z
+  SET entry, Z, X
+  GET X, total - 1, Z
+  SET total, Z, X
+  SUI Z, 1
+  IFNZ Z, @right
+  STORE entry, Z
+  STORE total, Z
+@start:
+  LDI Y, 0
+  LDI Z, 0
+@bit:
+  CALL double
+  PSH Y
+  PSH Z
+  CALL compare_numbers
+  IFEQ X, 1, @less
+  PUT entry + SIGN, 1
+  CALL add
+  PUT entry + SIGN, 0
+  POP Z
+  ADI Z, 1
+  PSH Z
+@less:
+  LDI Z, DIGITS ; total * 2
+  LDI Y, 0
+@digit:
+  SUI Z, 1
+  GET X, total, Z
+  SHL X
+  ADD X, Y
+  LDI Y, 0
+  IFLT X, 10, @no_carry
+  SUI X, 10
+  LDI Y, 1
+@no_carry:
+  SET total, Z, X
+  IFNZ Z, @digit
+  POP Z
+  POP Y
+  DEC fraction_bits
+  IFNZ X, @bit
+  RTS
+
+fraction_bits: .RES 1
+
+text_no_values: .DEF "Select 24 rows of numbers at most,\n9 for a pie, in up to 4 columns.\nTheir names can be in another\ncolumn on the left.", 0
+
+biggest:       .RES NUMBER
+sum_of_values: .RES NUMBER
+slice_end:     .RES 1
+names_col:     .RES 1
+series:        .RES 1
+letter_limit:  .RES 1

@@ -1,0 +1,107 @@
+; Sheet - Which formulas have to be calculated after a change, in part 6
+
+; For each row: the first and the last column that has changed. The first one is
+; $FF if there is none. Nothing else needs line_bits while the formulas are found.
+changed_from = line_bits
+changed_to   = line_bits + 256
+
+; Finds the formulas that need the changed area, and those that need them. They have to be
+; calculated, the others keep their values. formulas is not 0 if there is one.
+find_changed:
+  LDI Z, 0
+  LDI X, $FF
+  LDI Y, 0
+@none:
+  LDI M, changed_from >> 8
+  LDR N, Z
+  STM X
+  ADI M, 1
+  STM Y
+  ADI Z, 1
+  IFNZ Z, @none
+  STORE formulas, Y
+
+  LOAD Z, changed_area
+@row:
+  LOAD X, changed_area + 1
+  POINT @search
+  JLR X, Z
+  LOAD X, changed_area + 2
+  SET changed_from, Z, X
+  LOAD X, changed_area + 3
+  SET changed_to, Z, X
+  ADI Z, 1
+  GOTO @row
+
+@search: ; Until there are no more
+  PUT progress, 0
+  CALL walk_start
+@next:
+  CALL walk_next
+  IFEQ X, 0, @searched
+  LOAD X, cell + CELL_KIND
+  IFEQ X, KIND_FORMULA, @waits
+  IFEQ X, KIND_FORMULA + READY, @test
+  GOTO @next
+@searched:
+  LOAD X, progress
+  IFNZ X, @search
+  RTS
+
+@waits: ; Its value is not calculated yet
+  LOAD Z, cell + CELL_ROW
+  LOAD Y, cell + CELL_COL
+  GET X, changed_from, Z
+  IFEQ X, $FF, @found
+  POINT @found
+  JLR Y, X
+  GET X, changed_to, Z
+  POINT @found
+  JLR X, Y
+  PUT formulas, 1
+  GOTO @next
+
+@test: ; Is something in its area?
+  CALL load_area
+  LOAD Z, area
+@area_row:
+  LOAD X, area + 1
+  POINT @next
+  JLR X, Z
+  GET X, changed_from, Z
+  LOAD Y, area + 3
+  POINT @next_row
+  JLR Y, X
+  GET X, changed_to, Z
+  LOAD Y, area + 2
+  POINT @next_row
+  JLR X, Y
+  LDI X, KIND_FORMULA
+  STORE cell + CELL_KIND, X
+  LOADW record
+  LDI X, CELL_KIND
+  CALL add2
+  LDI X, KIND_FORMULA
+  CALL store_write
+  GOTO @found
+@next_row:
+  ADI Z, 1
+  GOTO @area_row
+
+@found: ; The formula in cell will change too
+  LDI X, 1
+  STORE progress, X
+  STORE formulas, X
+  LOAD Z, cell + CELL_ROW
+  LOAD Y, cell + CELL_COL
+  GET X, changed_from, Z
+  POINT @no_first
+  JLR X, Y
+  SET changed_from, Z, Y
+@no_first:
+  GET X, changed_to, Z
+  POINT @no_last
+  JLR Y, X
+  SET changed_to, Z, Y
+@no_last:
+  GOTO @next

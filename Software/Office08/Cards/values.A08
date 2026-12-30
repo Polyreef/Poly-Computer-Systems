@@ -1,0 +1,388 @@
+; Cards - The values of the card at card, and how they are drawn on it
+
+; Y:Z = value X of card. X is not 0 if it is missing, Y:Z is an empty text then.
+find_value:
+  LDI Y, card >> 8
+  LDI Z, card & $FF
+@field:
+  IFEQ X, 0, @end
+  PSH X
+  LOAD X, card_end + 1
+  EOR X, Z
+  IFNZ X, @letter
+  LOAD X, card_end
+  EOR X, Y
+  IFEQ X, 0, @missing
+@letter:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFNZ Z, @same_page
+  ADI Y, 1
+@same_page:
+  IFNZ X, @letter
+  POP X
+  SUI X, 1
+  GOTO @field
+@missing:
+  POP X
+@end:
+  RTS
+
+; edit = value X of card, and edit_length
+get_value:
+  CALL find_value
+  LDI X, 0
+@next:
+  STORE edit_length, X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  PSH Y
+  LOAD Y, edit_length
+  SET edit, Y, X
+  POP Y
+  IFEQ X, 0, @end
+  ADI Z, 1
+  IFNZ Z, @same_page
+  ADI Y, 1
+@same_page:
+  LOAD X, edit_length
+  ADI X, 1
+  IFLT X, TEXT_MAX, @next
+  STORE edit_length, X
+  LDI Y, 0
+  SET edit, X, Y
+@end:
+  RTS
+
+; card_end += X, the byte there is 0. X is 0 if there is no space.
+card_grows:
+  LOADW card_end
+  CALL add2
+  IFLT Y, (card + CARD_BYTES) >> 8, @fits
+  IFLT Z, (card + CARD_BYTES) & $FF, @last_page
+@no:
+  LDI X, 0
+  RTS
+@last_page:
+  IFLT Y, ((card + CARD_BYTES) >> 8) + 1, @fits
+  GOTO @no
+@fits:
+  STOREW card_end
+  CALL end_card
+  LDI X, 1
+  RTS
+
+; The part of the text at text_from that fits in text_left pixels: it ends at text_end, the
+; next one starts at text_next. X is 0 if this is the last one.
+break_text:
+  LDI X, 0
+  STORE text_space, X
+  COPY2 text_end, text_from
+@next:
+  LOAD2 text_end
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @last
+  STORE letter, X
+  CALL type_width
+  LOAD2 text_left
+  CALL sub2
+  STORE2 text_left
+  LOAD X, letter
+  IFEQ X, ' ', @space
+  IFLT Y, $80, @fits
+  LOAD X, text_space ; Too long: until the last space
+  IFEQ X, 0, @inside
+  COPY2 text_next, text_space
+  LOAD2 text_space
+  LDI X, 1
+  CALL sub2
+  STORE2 text_end
+  LDI X, 1
+  RTS
+@inside: ; There is none
+  LOAD2 text_end
+  LOAD X, text_from + 1
+  EOR X, Z
+  IFNZ X, @some
+  LOAD X, text_from
+  EOR X, Y
+  IFEQ X, 0, @fits ; At least one letter
+@some:
+  STORE2 text_next
+  LDI X, 1
+  RTS
+@space:
+  LOAD2 text_end
+  LDI X, 1
+  CALL add2
+  STORE2 text_space
+@fits:
+  INC2 text_end
+  GOTO @next
+@last:
+  LOAD2 text_end
+  STORE2 text_next
+  RTS
+
+; Starts a line of the value with value_width columns
+start_line:
+  LOAD Z, value_width
+  LDI Y, 0
+  CALL double
+  CALL double
+  CALL double
+  STORE2 text_left
+  GOTO break_text
+
+; Finds where the parts of field are: X = the line of its box. Y = the line of its value,
+; or NOTHING.
+field_parts:
+  STORE box_line, X
+  PUT label_width, 0
+  LOAD Z, field
+  GET X, field_x, Z
+  STORE value_col, X
+  GET X, field_w, Z
+  STORE value_width, X
+  GET X, labels, Z
+  LOAD Y, box_line
+  IFEQ X, LABEL_NONE, @end
+  IFEQ X, LABEL_ABOVE, @above
+  LOAD X, value_width ; Half of it at most
+  SHR X
+  IFLT X, LABEL_COLS, @label
+  LDI X, LABEL_COLS
+@label:
+  STORE label_width, X
+  LOAD Z, value_col
+  ADD Z, X
+  STORE value_col, Z
+  LOAD Z, value_width
+  SUB Z, X
+  STORE value_width, Z
+@end:
+  RTS
+@above:
+  COPY label_width, value_width
+  LOAD Y, box_line
+  SUI Y, 1 ; NOTHING for the first one
+  RTS
+
+; line_bits = line X of the card
+render_line:
+  STORE line, X
+  CALL type_clear
+  LDI X, 0
+@field:
+  STORE column, X
+  GET X, columns, X
+  STORE field, X
+  LOAD Z, line
+  GET Y, field_y, X
+  IFLESS Z, Y, @next
+  SUB Z, Y
+  GET Y, field_h, X
+  IFLESS Z, Y, @here
+  GOTO @next
+@here:
+  LDR X, Z
+  CALL render_field
+  LOAD X, printing
+  IFNZ X, @next
+  LOAD X, arranging
+  IFEQ X, 0, @next
+  CALL outline_field ; Part 6 is there now
+@next:
+  LOAD X, column
+  ADI X, 1
+  LOAD Y, fields
+  IFLESS X, Y, @field
+  RTS
+
+; Line X of the box of field
+render_field:
+  CALL field_parts
+  PSH Y
+  LOAD X, box_line
+  IFNZ X, @no_label
+  LOAD X, label_width
+  IFEQ X, 0, @no_label
+  LOAD Z, field
+  GET X, field_x, Z
+  STORE type_col, X
+  LOAD Y, label_width
+  ADD X, Y
+  STORE limit, X
+  PUT type_bit, 0
+  PUT type_style, BOLD
+  LOAD X, field
+  CALL name_of
+  CALL limited_text
+@no_label:
+  PUT type_style, 0
+  LDI X, 0
+  STORE is_current, X
+  LOAD X, open
+  IFEQ X, 0, @other
+  LOAD X, printing
+  IFNZ X, @other
+  LOAD X, column
+  LOAD Y, cur_column
+  EOR X, Y
+  IFNZ X, @other
+  PUT is_current, 1
+  PUT2 text_from, edit
+  POP X
+  IFEQ X, NOTHING, @end
+  PSH X
+  CALL @dots
+  POP X
+  LOAD Y, edit_first
+  ADD X, Y
+  GOTO @skip
+@other:
+  POP X
+  IFEQ X, NOTHING, @end
+  PSH X
+  LOAD X, printing
+  IFNZ X, @no_dots
+  CALL @dots
+@no_dots:
+  LOAD X, field
+  CALL find_value
+  STORE2 text_from
+  POP X
+@skip: ; X lines are before it
+  IFEQ X, 0, render_text
+  PSH X
+  CALL start_line
+  COPY2 text_from, text_next
+  POP Y
+  IFEQ X, 0, @empty
+  LDR X, Y
+  SUI X, 1
+  GOTO @skip
+@empty:
+@end:
+  RTS
+
+@dots: ; Under the value, a line for the current one
+  LDI Y, $55
+  LOAD X, is_current
+  IFEQ X, 0, @pattern
+  LDI Y, $FF
+@pattern:
+  LOAD Z, value_col
+  LOAD X, value_width
+  ADD X, Z
+  STORE limit, X
+@byte:
+  SET line_bits + (ROW_HEIGHT - 1) * LINE_BYTES, Z, Y
+  ADI Z, 1
+  LOAD X, limit
+  IFLESS Z, X, @byte
+  RTS
+
+; The line of the value that starts at text_from
+render_text:
+  CALL start_line
+  COPY type_col, value_col
+  PUT type_bit, 0
+  LOAD X, field
+  GET X, types, X
+  IFEQ X, IS_YES, @yes
+@letter:
+  LOAD2 text_from
+  LOAD X, is_current
+  IFEQ X, 0, @no_cursor
+  LDI X, edit & $FF ; Is the cursor before this letter?
+  LOAD M, edit_at
+  ADD X, M
+  EOR X, Z
+  IFNZ X, @no_cursor
+  LDI X, FONT_ROWS + 1
+  TEXT cursor_glyph
+  CALL type_blit
+  LOAD2 text_from
+@no_cursor:
+  LOAD X, text_end + 1
+  EOR X, Z
+  IFNZ X, @draw
+  LOAD X, text_end
+  EOR X, Y
+  IFNZ X, @draw
+  RTS
+@draw:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL type_char
+  INC2 text_from
+  GOTO @letter
+@yes: ; A box
+  LDI X, FONT_ROWS
+  TEXT box_glyph
+  CALL type_blit
+  LOAD2 text_from
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 'Y', @checked
+  GOTO @box
+@checked:
+  LDI X, FONT_ROWS
+  TEXT check_glyph
+  CALL type_blit
+@box:
+  INC type_col
+  PUT type_bit, 4
+  PUT is_current, 0
+  GOTO @letter
+
+; Draws the text at Y:Z, but only the letters that start before column limit
+limited_text:
+  STORE2 text_from
+@next:
+  LOAD2 text_from
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @end
+  LOAD Y, type_col
+  LOAD Z, limit
+  SUI Z, 1
+  IFLESS Y, Z, @fits
+  IFSAME Y, Z, @last
+@end:
+  RTS
+@last: ; Does it end in the last column?
+  CALL type_width
+  LOAD Y, type_bit
+  ADD X, Y
+  IFLT X, 9, @fits
+  RTS
+@fits:
+  LOAD2 text_from
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL type_char
+  INC2 text_from
+  GOTO @next
+
+cursor_glyph: .DEF $80, $80, $80, $80, $80, $80, $80, $80, $80, $80
+box_glyph:    .DEF 0, $FE, $82, $82, $82, $82, $82, $FE, 0
+check_glyph:  .DEF 0, 0, $44, $28, $10, $28, $44, 0, 0
+
+is_digit: ; X is 0 if it is not a digit
+  IFLT X, '0', @no
+  IFLT X, '9' + 1, @yes
+@no:
+  LDI X, 0
+@yes:
+  RTS

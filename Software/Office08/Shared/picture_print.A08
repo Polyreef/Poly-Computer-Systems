@@ -1,0 +1,51 @@
+; Prints the picture at Y:Z in the middle of the page
+picture_print:
+  CALL picture_open
+  IFNZ X, @end
+  PUT picture_use + 1, @part >> 8
+  PUT picture_use + 3, @part & $FF
+  GOTO picture_parts
+@end:
+  RTS
+@part:
+  CALL print_count
+  STORE picture_row, X
+  LOAD X, print_on
+  IFEQ X, 0, @end
+@row:
+  LOAD X, print_viewing
+  IFNZ X, @view
+  CALL print_wait
+  CALL @margin
+  LDI X, PICTURE_ROW
+@byte:
+  STORE picture_end, X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE PRINT_DATA, X
+  LDI X, 1
+  CALL add2
+  DEC picture_end
+  IFNZ X, @byte
+  CALL @margin
+@next_row:
+  DEC picture_row
+  IFNZ X, @row
+  RTS
+@view:
+  STORE2 print_from
+  LDI X, PICTURE_ROW
+  CALL pages_add
+  LOAD2 print_from
+  GOTO @next_row
+@margin:
+  PSH Y
+  LDI X, 0
+  LDI Y, (48 - PICTURE_ROW) / 2
+@next:
+  STORE PRINT_DATA, X
+  SUI Y, 1
+  IFNZ Y, @next
+  POP Y
+  RTS

@@ -1,0 +1,16 @@
+= Functions
+SUM AVERAGE MIN MAX COUNT of areas and values
+|=IF(a, b, c)      b if a is true, or c
+|=AND(a, b)        Also OR(a, b), NOT(a)
+|=ROUND(x, 2)      Also ABS INT SQRT MOD(x, y)
+|=LEFT(t, 3)       Also RIGHT, MID(t, 2, 3)
+|=LEN(t)           Also UPPER(t)
+|=YEAR(d)          Also MONTH DAY WEEKDAY
+|=LOOKUP(x, A1:C9, 3)
+The third column of the row that starts with x
+|=COUNTIF(A1:A9, x)
+How many are the same as x
+|=SUMIF(A1:A9, x, B1:B9)
+The sum of B where A is x
+
+> Sheet

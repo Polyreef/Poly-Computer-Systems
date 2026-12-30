@@ -1,0 +1,484 @@
+; Cards - The mouse on a card, and its layout: where the fields are, and how big
+
+card_click: ; Y = column, Z = row
+  IFLT Z, TOOL_ROWS - 1, @tools
+  IFEQ Y, SCROLL_COL, @scroll
+  IFEQ Y, 0, loop
+  SUI Y, 1
+  STORE click_col, Y
+  CALL row_line
+  STORE click_row, Z
+  LOAD X, arranging
+  IFNZ X, layout_click
+  CALL field_here
+  IFEQ X, NOTHING, loop
+  LOAD Y, cur_column
+  IFSAME X, Y, @same
+  PSH X
+  CALL leave_field
+  POP Y
+  IFEQ X, 0, loop
+  PSH Y
+  CALL mark_current
+  POP X
+  STORE cur_column, X
+  CALL open_value
+  CALL mark_current
+  CALL @type
+  IFEQ X, IS_YES, toggle_yes
+  GOTO @cursor
+@same:
+  CALL @type
+  IFEQ X, IS_YES, toggle_yes
+  LDI Y, 1
+  IFEQ X, IS_CHOICE, next_choice
+@cursor: ; To the letter under the mouse
+  CALL cur_field
+  STORE field, X
+  LOAD Y, click_row
+  GET X, field_y, X
+  SUB Y, X
+  LDR X, Y
+  CALL field_parts
+  IFEQ Y, NOTHING, loop
+  LOAD X, edit_first
+  ADD Y, X
+  PUT2 text_from, edit
+@line:
+  PSH Y
+  CALL start_line
+  POP Y
+  IFEQ X, 0, @here
+  IFEQ Y, 0, @here
+  COPY2 text_from, text_next
+  SUI Y, 1
+  GOTO @line
+@here: ; text_left = pixels until the mouse
+  LOAD Z, click_col
+  LOAD X, value_col
+  LDI Y, 0
+  IFLESS Z, X, @found
+  SUB Z, X
+  CALL double
+  CALL double
+  CALL double
+  LDI X, 4
+  CALL add2
+  STORE2 text_left
+@letter:
+  LOAD2 text_from
+  LOAD X, text_end + 1
+  IFSAME X, Z, @found
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL type_width
+  LOAD2 text_left
+  CALL sub2
+  STORE2 text_left
+  IFLT Y, $80, @after
+@found:
+  LOAD X, text_from + 1
+  SUI X, edit & $FF
+  STORE edit_at, X
+  CALL mark_current
+  GOTO loop
+@after:
+  INC2 text_from
+  GOTO @letter
+@type:
+  CALL cur_field
+  GET X, types, X
+  RTS
+@tools:
+  CALL tools_click
+  IFEQ X, TOOL_END, loop
+  GOTO tool_used
+@scroll: ; The card before this one or after it
+  LOAD Y, scroll_shown
+  LDI X, SCROLL_UP
+  IFLESS Z, Y, other_card
+  LDI X, SCROLL_DOWN
+  GOTO other_card
+
+; Z = the line of the card at row Z of the window
+row_line:
+  LDI X, 0
+  IFLT Z, CARD_TOP, @end
+  SUI Z, CARD_TOP
+@next:
+  IFLT Z, ROW_HEIGHT, @end
+  SUI Z, ROW_HEIGHT
+  ADI X, 1
+  GOTO @next
+@end:
+  LDR Z, X
+  RTS
+
+; X = the place in columns of the field at click_col and click_row, the last one that is
+; there, or NOTHING
+field_here:
+  LOAD X, fields
+@next:
+  SUI X, 1
+  IFEQ X, NOTHING, @end
+  STORE column, X
+  GET Z, columns, X
+  LOAD X, click_col
+  GET Y, field_x, Z
+  IFLESS X, Y, @no
+  GET M, field_w, Z
+  ADD Y, M
+  IFLESS X, Y, @lines
+@no:
+  LOAD X, column
+  GOTO @next
+@lines:
+  LOAD X, click_row
+  GET Y, field_y, Z
+  IFLESS X, Y, @no
+  GET M, field_h, Z
+  ADD Y, M
+  IFLESS X, Y, @yes
+  GOTO @no
+@yes:
+  LOAD X, column
+@end:
+  RTS
+
+; new_x... = the box of the current field
+box_to_new:
+  CALL cur_field
+  GET Y, field_x, X
+  STORE new_x, Y
+  GET Y, field_y, X
+  STORE new_line, Y
+  GET Y, field_w, X
+  STORE new_w, Y
+  GET Y, field_h, X
+  STORE new_lines, Y
+  RTS
+
+layout_key:
+  LOAD Y, key_now
+  IFEQ Y, KEY_ESCAPE, @leave
+  IFEQ Y, KEY_TAB, @tab
+  IFEQ Y, KEY_ENTER, @next
+  CALL box_to_new
+  PUT grouped, 0
+  LOAD Y, key_now
+  LOAD X, shift
+  IFNZ X, @size
+  IFEQ Y, KEY_LEFT, @left
+  IFEQ Y, KEY_RIGHT, @right
+  IFEQ Y, KEY_UP, @up
+  IFEQ Y, KEY_DOWN, @down
+  GOTO loop
+@leave:
+  PUT arranging, 0
+  GOTO redraw_all
+@tab:
+  LOAD X, shift
+  IFNZ X, @last
+@next:
+  LOAD X, cur_column
+  LOAD Y, fields
+  ADI X, 1
+  IFLESS X, Y, go_to_column
+  LDI X, 0
+  GOTO go_to_column
+@last:
+  LOAD X, cur_column
+  IFNZ X, @before
+  LOAD X, fields
+@before:
+  SUI X, 1
+  GOTO go_to_column
+@left:
+  LOAD X, new_x
+  IFEQ X, 0, loop
+  SUI X, 1
+  GOTO @store_x
+@right:
+  LOAD X, new_x
+  ADI X, 1
+@store_x:
+  STORE new_x, X
+  GOTO @place
+@up:
+  LOAD X, new_line
+  IFEQ X, 0, loop
+  SUI X, 1
+  GOTO @store_line
+@down:
+  LOAD X, new_line
+  ADI X, 1
+@store_line:
+  STORE new_line, X
+@place:
+  CALL place_field
+  GOTO loop
+@size:
+  IFEQ Y, KEY_LEFT, @narrow
+  IFEQ Y, KEY_RIGHT, @wide
+  IFEQ Y, KEY_UP, @low
+  IFEQ Y, KEY_DOWN, @high
+  GOTO loop
+@narrow:
+  DEC new_w
+  GOTO @resize
+@wide:
+  INC new_w
+  GOTO @resize
+@low:
+  DEC new_lines
+  GOTO @resize
+@high:
+  INC new_lines
+@resize:
+  CALL size_field
+  GOTO loop
+
+; The box moves to new_x and new_line, but it stays on the card
+place_field:
+  LDI X, LINE_BYTES
+  LOAD Y, new_w
+  SUB X, Y
+  LOAD Y, new_x
+  IFLESS Y, X, @column
+  STORE new_x, X
+@column:
+  LDI X, CARD_LINES
+  LOAD Y, new_lines
+  SUB X, Y
+  LOAD Y, new_line
+  IFLESS Y, X, store_box
+  STORE new_line, X
+  GOTO store_box
+
+; Its size is new_w and new_lines, if they are possible
+size_field:
+  LOAD X, new_w
+  IFLT X, 4, @narrow
+  LDI Y, LINE_BYTES
+  LOAD Z, new_x
+  SUB Y, Z
+  IFLESS X, Y, @lines
+  STORE new_w, Y
+  GOTO @lines
+@narrow:
+  PUT new_w, 4
+@lines:
+  CALL cur_field
+  GET Y, labels, X
+  LDI X, 1
+  IFEQ Y, LABEL_ABOVE, @above
+  GOTO @least
+@above:
+  LDI X, 2
+@least:
+  LOAD Y, new_lines
+  IFLESS Y, X, @low
+  LDI X, CARD_LINES
+  LOAD Z, new_line
+  SUB X, Z
+  IFLESS Y, X, store_box
+@low:
+  STORE new_lines, X
+
+; The current field gets the box in new_x..., if it is another one
+store_box:
+  CALL cur_field
+  GET Y, field_x, X
+  LOAD Z, new_x
+  EOR Z, Y
+  IFNZ Z, @changed
+  GET Y, field_y, X
+  LOAD Z, new_line
+  EOR Z, Y
+  IFNZ Z, @changed
+  GET Y, field_w, X
+  LOAD Z, new_w
+  EOR Z, Y
+  IFNZ Z, @changed
+  GET Y, field_h, X
+  LOAD Z, new_lines
+  EOR Z, Y
+  IFNZ Z, @changed
+  RTS
+@changed:
+  LOAD X, grouped ; Only once while the mouse moves
+  IFNZ X, @logged
+  PUT grouped, 1
+  CALL undo_new_group
+  CALL cur_field
+  CALL log_box
+@logged:
+  CALL mark_current
+  CALL cur_field
+  LOAD Y, new_x
+  SET field_x, X, Y
+  LOAD Y, new_line
+  SET field_y, X, Y
+  LOAD Y, new_w
+  SET field_w, X, Y
+  LOAD Y, new_lines
+  SET field_h, X, Y
+  PUT modified, 1
+  GOTO mark_current
+
+; Moves the field under the mouse while the button is down, or its corner
+layout_click:
+  CALL field_here
+  IFEQ X, NOTHING, loop
+  LOAD Y, cur_column
+  IFSAME X, Y, @there
+  PSH X
+  CALL mark_current
+  POP X
+  STORE cur_column, X
+  CALL open_value
+  CALL mark_current
+@there:
+  CALL box_to_new
+  LDI X, 0
+  STORE grouped, X
+  STORE drag_size, X
+  LOAD X, new_x ; Is it the corner?
+  LOAD Y, new_w
+  ADD X, Y
+  SUI X, 1
+  LOAD Y, click_col
+  EOR X, Y
+  IFNZ X, @start
+  LOAD X, new_line
+  LOAD Y, new_lines
+  ADD X, Y
+  SUI X, 1
+  LOAD Y, click_row
+  EOR X, Y
+  IFNZ X, @start
+  PUT drag_size, 1
+@start: ; The distance to the mouse stays the same
+  LOAD X, new_x
+  LOAD Y, new_line
+  LOAD Z, drag_size
+  IFEQ Z, 0, @distance
+  LOAD X, new_w
+  LOAD Y, new_lines
+@distance:
+  LOAD Z, click_col
+  SUB Z, X
+  STORE drag_col, Z
+  LOAD Z, click_row
+  SUB Z, Y
+  STORE drag_line, Z
+@move:
+  CALL draw_changes
+  LOAD X, mouse_buttons
+  LDI Y, BUTTON_LEFT
+  AND X, Y
+  IFEQ X, 0, loop
+  LOAD X, mouse_col
+  IFEQ X, 0, @left
+  SUI X, 1
+@left:
+  LOAD Y, drag_col
+  SUB X, Y
+  IFLT X, $80, @column
+  LDI X, 0
+@column:
+  PSH X
+  LOAD Z, mouse_row
+  IFLT Z, WINDOW_INSIDE, @above
+  SUI Z, WINDOW_INSIDE
+  GOTO @inside
+@above:
+  LDI Z, 0
+@inside:
+  CALL row_line
+  LOAD Y, drag_line
+  SUB Z, Y
+  IFLT Z, $80, @line
+  LDI Z, 0
+@line:
+  POP X
+  LOAD Y, drag_size
+  IFNZ Y, @resize
+  STORE new_x, X
+  STORE new_line, Z
+  CALL place_field
+  GOTO @move
+@resize:
+  STORE new_w, X
+  STORE new_lines, Z
+  CALL size_field
+  GOTO @move
+
+; The frame around the box of field, in line box_line of it
+outline_field:
+  LOAD Z, field
+  GET X, field_x, Z
+  STORE type_col, X
+  GET Y, field_w, Z
+  ADD X, Y
+  SUI X, 1
+  STORE limit, X
+  LOAD X, box_line
+  IFNZ X, @no_top
+  LDI Z, 0
+  CALL @rule
+@no_top:
+  LOAD Z, field
+  GET X, field_h, Z
+  SUI X, 1
+  LOAD Y, box_line
+  EOR X, Y
+  IFNZ X, @sides
+  CALL @last_row
+  CALL @rule
+  LOAD X, column ; The corner of the current one
+  LOAD Y, cur_column
+  EOR X, Y
+  IFNZ X, @sides
+  LOAD X, limit
+  STORE type_col, X
+  PUT type_bit, 0
+  LDI X, FONT_ROWS + 1
+  TEXT corner_glyph
+  CALL type_blit
+  LOAD Z, field
+  GET X, field_x, Z
+  STORE type_col, X
+@sides:
+  PUT type_bit, 0
+  LDI X, FONT_ROWS + 2
+  TEXT left_glyph
+  CALL type_blit
+  COPY type_col, limit
+  LDI X, FONT_ROWS + 2
+  TEXT right_glyph
+  GOTO type_blit
+
+@rule: ; A line in the first row, or in the last one if Z is not 0
+  LOAD Y, type_col
+@byte:
+  LDI X, $FF
+  IFNZ Z, @low
+  SET line_bits, Y, X
+  GOTO @next
+@low:
+  SET line_bits + (ROW_HEIGHT - 1) * LINE_BYTES, Y, X
+@next:
+  ADI Y, 1
+  LOAD X, limit
+  IFLESS X, Y, @end
+  GOTO @byte
+@last_row:
+  LDI Z, 1
+@end:
+  RTS
+
+corner_glyph: .DEF 0, 0, 0, 0, $1F, $1F, $1F, $1F, $1F, $1F
+left_glyph:   .DEF $80, $80, $80, $80, $80, $80, $80, $80, $80, $80, $80
+right_glyph:  .DEF 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1

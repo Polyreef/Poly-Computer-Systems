@@ -1,0 +1,189 @@
+; Sheet, charts - Keeps the chart in the table, in part 7: it becomes a formula
+
+FIELD_BYTES = 26
+
+keep_chart:
+  LDI Y, 0 ; The titles that it has
+  LDI Z, 0
+@field:
+  PUT letter, FIELD_BYTES
+@letter:
+  GET X, chart_titles, Y
+  IFEQ X, 0, @store
+  ADI Y, 1
+@store:
+  SET keep_texts, Z, X
+  ADI Z, 1
+  DEC letter
+  IFNZ X, @letter
+  SET keep_texts - 1, Z, X
+@skip:
+  GET X, chart_titles, Y
+  ADI Y, 1
+  IFNZ X, @skip
+  IFLT Z, 3 * FIELD_BYTES, @field
+
+  LDI X, 3
+  TEXT keep_window
+  CALL dialog_ok
+  IFEQ X, 0, loop
+  LDI X, 0
+  STORE edit_length, X
+  STORE edit_at, X
+  STORE edit, X
+  LDI X, '='
+  CALL edit_insert
+  LOAD X, chart_kind
+  LDI Z, text_functions & $FF
+  SHL X
+  SHL X
+  SHL X
+  LDI Y, text_functions >> 8
+  CALL add2
+  CALL insert_text
+  LDI Z, 0
+  CALL @place
+  LDI X, ':'
+  CALL edit_insert
+  LDI Z, 2
+  CALL @place
+  LDI Z, 3 * FIELD_BYTES ; The titles until the last one that is not empty
+@last:
+  SUI Z, FIELD_BYTES
+  GET X, keep_texts, Z
+  IFNZ X, @titles
+  IFNZ Z, @last
+  GOTO @close
+@titles:
+  ADI Z, 1
+  STORE keep_end, Z
+  LDI Z, 0
+@title:
+  PSH Z
+  LDI X, ','
+  CALL edit_insert
+  LDI X, '"'
+  CALL edit_insert
+  POP X
+  PSH X
+  TEXT keep_texts
+  CALL add2
+  CALL insert_text
+  LDI X, '"'
+  CALL edit_insert
+  POP Z
+  ADI Z, FIELD_BYTES
+  LOAD X, keep_end
+  IFLESS Z, X, @title
+@close:
+  LDI X, ')'
+  CALL edit_insert
+  LOAD X, edit_length
+  IFEQ X, TEXT_MAX, @long
+
+  COPY at_row, cur_row ; Its cell
+  COPY at_col, cur_col
+  LOAD X, chart_kept
+  IFNZ X, @found
+  COPY at_row, chart_range + 2
+  COPY at_col, chart_range + 1
+@down: ; The first empty cell under the values
+  INC at_row
+  IFEQ X, ROWS, @full
+  CALL load_cell
+  IFNZ X, @down
+@found:
+  CALL edit_to_formula ; The window will be drawn, that needs edit
+  LOAD X, at_row
+  PSH X
+  LOAD X, at_col
+  PSH X
+  CALL dialog_close
+  CALL mark_selection
+  POP X
+  STORE at_col, X
+  STORE cur_col, X
+  STORE anchor_col, X
+  POP X
+  STORE at_row, X
+  STORE cur_row, X
+  STORE anchor_row, X
+  CALL undo_new_group
+  CALL load_cell
+  LDI Z, 0
+@text:
+  GET X, formula, Z
+  SET edit, Z, X
+  ADI Z, 1
+  IFNZ X, @text
+  CALL put_cell
+  CALL changed
+  GOTO update
+@long:
+  PUT2 message, text_long
+  GOTO @no
+@full:
+  PUT2 message, text_full
+@no:
+  CALL dialog_close
+  GOTO update
+@place: ; Row and column at chart_range + Z
+  PSH Z
+  GET X, chart_range + 1, Z
+  ADI X, 'A'
+  CALL edit_insert
+  POP Z
+  GET X, chart_range, Z
+  ADI X, 1
+  GOTO insert_number
+
+; Inserts the text at Y:Z, " would be its end
+insert_text:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @end
+  PSH Y
+  PSH Z
+  IFEQ X, '"', @quote
+@insert:
+  CALL edit_insert
+  POP Z
+  POP Y
+  LDI X, 1
+  CALL add2
+  GOTO insert_text
+@quote:
+  LDI X, $27
+  GOTO @insert
+@end:
+  RTS
+
+text_functions: .DEF "BARS(", 0, 0, 0, "LINES(", 0, 0, "PIE(", 0
+text_long: .DEF "The titles are too long.", 0
+
+keep_window: WINDOW 4, 40, 32, 116, FLAG_CLOSE, text_keep_chart, 0, keep_controls
+keep_controls:
+  CONTROL CONTROL_FIELD, 1, 13, 30, keep_title
+  CONTROL CONTROL_FIELD, 1, 39, 30, keep_under
+  CONTROL CONTROL_FIELD, 1, 65, 30, keep_beside
+  CONTROL CONTROL_BUTTON, 1, 84, 10, text_keep_ok
+  CONTROL CONTROL_BUTTON, 12, 84, 10, text_keep_cancel
+  CONTROL CONTROL_LABEL, 1, 2, 30, text_keep_title
+  CONTROL CONTROL_LABEL, 1, 28, 30, text_keep_under
+  CONTROL CONTROL_LABEL, 1, 54, 30, text_keep_beside
+  .DEF CONTROL_END
+
+keep_title:  FIELD_DATA FIELD_BYTES - 1, keep_texts
+keep_under:  FIELD_DATA FIELD_BYTES - 1, keep_texts + FIELD_BYTES
+keep_beside: FIELD_DATA FIELD_BYTES - 1, keep_texts + 2 * FIELD_BYTES
+
+text_keep_chart:  .DEF "Keep the chart in a cell", 0
+text_keep_title:  .DEF "Title, if not from the table", 0
+text_keep_under:  .DEF "Under the chart", 0
+text_keep_beside: .DEF "Beside it", 0
+text_keep_ok:     .DEF "Keep", 0
+text_keep_cancel: .DEF "Cancel", 0
+
+keep_texts: .RES 3 * FIELD_BYTES
+keep_end:   .RES 1

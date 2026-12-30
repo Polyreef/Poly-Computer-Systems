@@ -1,0 +1,165 @@
+; The bigger letters of Office08, for type.A08: LARGE, TALL and both of them
+;
+; Those with both have 27 rows, so they need two pictures: type_band = 0 draws the first
+; 18 rows, 1 the last 9.
+
+type_bigger: ; The letter in type_glyph, X = LARGE, TALL or both
+  IFEQ X, TALL, type_tall
+  IFEQ X, LARGE + TALL, type_huge
+
+type_large: ; Every pixel is 2x2, so it is two pictures: the left and the right half
+  LDI X, 0
+  CALL type_half
+  LDI X, FONT_ROWS * 2
+  TEXT type_big
+  CALL type_blit
+  LOAD X, type_letter
+  CALL type_width
+  PSH X
+  INC type_col
+  IFLT X, LINE_BYTES, @right
+  POP X
+  RTS
+@right:
+  LDI X, 1
+  CALL type_half
+  LDI X, FONT_ROWS * 2
+  TEXT type_big
+  CALL type_blit
+  DEC type_col
+  POP X
+  GOTO type_move
+
+type_tall: ; Every row twice
+  LDI Z, 0
+@double:
+  GET X, type_glyph, Z
+  PSH Z
+  SHL Z
+  SET type_big, Z, X
+  ADI Z, 1
+  SET type_big, Z, X
+  POP Z
+  ADI Z, 1
+  IFLT Z, FONT_ROWS, @double
+  LDI X, FONT_ROWS * 2
+  TEXT type_big
+  CALL type_blit
+  LOAD X, type_letter
+  CALL type_width
+  GOTO type_move
+
+type_huge: ; Every pixel is 3x3: three pictures
+  LOAD X, type_col
+  PSH X
+  LDI X, 0
+@third:
+  STORE type_side, X
+  CALL type_third
+  TEXT type_big
+  CALL type_blit
+  INC type_col
+  IFLT X, LINE_BYTES, @next_third
+  GOTO @huge_end
+@next_third:
+  LOAD X, type_side
+  ADI X, 1
+  IFLT X, 3, @third
+@huge_end:
+  POP X
+  STORE type_col, X
+  LOAD X, type_letter
+  CALL type_width
+  GOTO type_move
+
+; type_big = a third of type_glyph, three times as big: number type_side. X = its rows
+; in the band.
+type_third:
+  LDI Y, 0
+  LDI Z, 0
+  LOAD X, type_band
+  IFEQ X, 0, @row
+  LDI Z, FONT_ROWS * 2 / 3
+@row: ; Z = row of the letter, Y = row of the picture
+  PSH Y
+  PSH Z
+  GET X, type_glyph, Z
+  STORE type_mask, X
+  LOAD Z, type_side ; 4 pixels: their bits, and those in the picture
+  SHL Z
+  SHL Z
+  SHL Z
+  LDI Y, 4
+  STORE type_rest, Y
+  LDI Y, 0
+@pixel:
+  GET X, type_thirds, Z
+  LOAD M, type_mask
+  AND X, M
+  IFEQ X, 0, @white
+  ADI Z, 1
+  GET X, type_thirds, Z
+  SUI Z, 1
+  IOR Y, X
+@white:
+  ADI Z, 2
+  DEC type_rest
+  IFNZ X, @pixel
+  LDR X, Y
+  POP Z
+  POP Y
+  SET type_big, Y, X
+  ADI Y, 1
+  SET type_big, Y, X
+  ADI Y, 1
+  SET type_big, Y, X
+  ADI Y, 1
+  ADI Z, 1
+  LOAD X, type_band
+  IFNZ X, @last
+  IFLT Z, FONT_ROWS * 2 / 3, @row
+@last:
+  IFEQ Z, FONT_ROWS * 2 / 3, @end
+  IFLT Z, FONT_ROWS, @row
+@end:
+  LDR X, Y
+  RTS
+
+type_thirds:
+  .DEF $80, $E0, $40, $1C, $20, $03, 0, 0
+  .DEF $20, $80, $10, $70, $08, $0E, $04, $01
+  .DEF $04, $C0, $02, $38, $01, $07, 0, 0
+
+; type_big = the left (X = 0) or the right half of type_glyph
+type_half:
+  STORE type_side, X
+  LDI Z, 0
+@next:
+  GET X, type_glyph, Z
+  LOAD Y, type_side
+  IFNZ Y, @right
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+@right:
+  LDI Y, $0F
+  AND X, Y
+  GET X, type_doubles, X
+  PSH Z
+  SHL Z
+  SET type_big, Z, X
+  ADI Z, 1
+  SET type_big, Z, X
+  POP Z
+  ADI Z, 1
+  IFLT Z, FONT_ROWS, @next
+  RTS
+
+type_doubles: ; 4 pixels -> 8
+  .DEF $00, $03, $0C, $0F, $30, $33, $3C, $3F
+  .DEF $C0, $C3, $CC, $CF, $F0, $F3, $FC, $FF
+
+type_band: .RES 1
+type_side: .RES 1
+type_big:  .RES FONT_ROWS * 2

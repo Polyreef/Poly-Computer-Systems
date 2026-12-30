@@ -5,13 +5,16 @@
 ; typing does not move the text.
 ;
 ; Codes in the text:
-;   $01, $02   Bold or underlined text starts or ends. '\n' also ends them.
-;   $80 + ...  At the start of a paragraph: its style, see the names below
+;   $01, $02, $08   Bold, underlined or italic text starts or ends. '\n' also ends them.
+;   $80 + ...       At the start of a paragraph: its style, see the names below. If it has
+;                   EXTENDED, another $80 + ... follows.
 ; A picture is a paragraph with the name of the file.
 
 .INC "../../Library/Desk08/macros08.A08"
 
 pick_memory = $9C00 ; For pick.A08, see macros08.A08
+
+PARTS = 6 ; Files, printing, typing and drawing, commands, inserting, tools
 
 DOCUMENT_TYPE   = TYPE_DOCUMENT
 DOCUMENT_TYPE_2 = TYPE_TEXT
@@ -19,7 +22,11 @@ DOCUMENT_SAVE   = DOCUMENT_TYPE
 
 CODE_BOLD      = BOLD
 CODE_UNDERLINE = UNDERLINE
+CODE_ITALIC    = ITALIC
+CODE_LAST      = ITALIC ; The others are bigger
 CODE_STYLE     = $80
+
+LETTERS = BOLD + UNDERLINE + ITALIC
 
 ALIGN   = 3 ; 0: left, 1: centre, 2: right
 CENTRE  = 1
@@ -28,19 +35,35 @@ RIGHT   = 2
 LIST    = 8
 PICTURE = 16
 PAGE    = 32 ; The next page starts here
+HEADER  = PICTURE + PAGE ; Above every page, at the start of the text
+FOOTER  = HEADER + 1
+EXTENDED = 64 ; There is a second byte:
 
-FIRST = $08 ; In line_state: the start of a paragraph, the others are the style
-LAST  = $10 ; There are no more lines
+INDENT    = 3 ; Number of the steps to the right
+BIGGER    = 4 ; Tall letters, or huge ones with LARGE
+NUMBERED  = 8
+SPACING   = $30 ; Between the lines: 0, or
+HALF_MORE = $10
+DOUBLE    = $20
+TABLE     = 64 ; A row of a table, see table.A08
+
+FIRST = $20 ; In line_state: the start of a paragraph, the others are the style
+LAST  = $40 ; There are no more lines
 
 TEXT_TOP    = 15 ; In the window
 TEXT_BOTTOM = 175
 MAX_LINES   = 15
 LINE_ROWS   = 11
+SCROLL_ROW  = 13
+SCROLL_ROWS = 163
+SCROLL_LIMIT = 128
 LARGE_ROWS  = 20
+HUGE_ROWS   = 29
+TABLE_ROWS  = 13
+LABEL_BYTES = 31 ; For the text of a header, and 0
 CLIP_MAX    = 2048
 
 clip = STORE_SIZE - CLIP_MAX ; In the document memory
-
 
 length    = words     ; Of the text
 cursor    = words + 2
@@ -66,6 +89,10 @@ target    = words + 30
 edited    = words + 32
 clip_size = words + 34
 last_place = words + 36
+open_at   = words + 52 ; Of the change that is not in the log yet, see changes.A08
+open_next = words + 54
+lowest    = words + 56 ; The first place that Undo changed
+taken_back = words + 58 ; Bytes that Undo still has to remove
 delta     = words + 38
 
 ; Variables with 1 byte, they are not in the file
@@ -115,12 +142,13 @@ rendered      = bytes + 156
 line_ended    = bytes + 157
 name_index    = bytes + 158
 bar_state     = bytes + 159
-shown_bar     = bytes + 160
-bar_index     = bytes + 161
 loaded_type   = bytes + 162
 exporting     = bytes + 163 ; Type of the file, or 0
-found_name    = bytes + 164
-bar_was       = bytes + 185
+open_type     = bytes + 186
+typing        = bytes + 187 ; 1 while letters are typed
+last_typed    = bytes + 188
+rows_above    = bytes + 189
+place_bits    = bytes + 190
 
 line_pos_h = bytes      ; For every visible line, and the one after them
 line_pos_l = bytes + 16
@@ -156,6 +184,7 @@ line_dirty = bytes + 96
   LDI X, FONT_NARROW
   INT SET_FONT
 
+  CALL parts_start
   CALL store_start
   IFEQ X, 0, @start
   TEXT text_no_space
@@ -184,117 +213,218 @@ loop:
 @wait:
   INT WAIT_EVENT
 @event:
-  IFEQ X, EVENT_KEY, key
+  IFEQ X, EVENT_KEY, @key
   IFEQ X, EVENT_MENU, menu
-  IFEQ X, EVENT_CLICK, click
-  IFEQ X, EVENT_CLOSE, quit
+  IFEQ X, EVENT_CLICK, @click
+  IFEQ X, EVENT_CLOSE, @close
   GOTO loop
+@key:
+  NEED 2
+  GOTO key
+@click:
+  NEED 2
+  GOTO click
+@close:
+  NEED 0
+  GOTO quit
 
 menu: ; Y = menu, Z = item
-  IFEQ Y, 1, edit_menu
+  IFEQ Y, 0, @file
+  IFEQ Y, 1, @edit
+  IFEQ Y, 4, @insert
+  IFEQ Y, 5, @tools
+  NEED 3
   IFEQ Y, 2, style_menu
-  IFEQ Y, 3, insert_menu
-  IFEQ Z, 5, print
-  IFEQ Z, 6, @text
-  GOTO file_menu
+  GOTO format_menu
+@insert:
+  NEED 4
+  GOTO insert_menu
+@tools:
+  IFNZ Z, @count
+  NEED 5
+  GOTO check_spelling
+@count:
+  NEED 4
+  GOTO count_words
+@edit:
+  IFEQ Z, 7, @all
+  IFEQ Z, 9, @find
+  IFEQ Z, 10, @find
+  IFEQ Z, 11, @find
+  NEED 3
+  GOTO edit_menu
+@all:
+  NEED 2
+  GOTO select_all
+@find:
+  NEED 5
+  GOTO find_menu
+@file:
+  IFEQ Z, 6, @print
+  NEED 0
+  IFEQ Z, 7, @text
+  GOTO file_items
 @text:
   LDI X, TYPE_TEXT
   GOTO export
+@print:
+  NEED 1
+  GOTO print
 
-edit_menu:
-  IFEQ Z, 0, cut
-  IFEQ Z, 1, copy
-  IFEQ Z, 2, paste
-  IFEQ Z, 4, select_all
-  IFEQ Z, 6, find
-  GOTO find_next
-
-style_menu:
-  LDI X, CODE_BOLD
-  IFEQ Z, 0, change_letters
-  LDI X, CODE_UNDERLINE
-  IFEQ Z, 1, change_letters
-  SUI Z, 3
-  GET X, menu_styles, Z
+style_button: ; Number Y, for part 2. X = its style
+  NEED 3
+  IFLT Y, 3, change_letters
   GOTO change_paragraphs
-menu_styles: .DEF LARGE, 0, 0, CENTRE, RIGHT, 0, LIST
 
-insert_menu:
-  IFEQ Z, 0, insert_picture
-  LDI X, CODE_STYLE + PAGE
-  GOTO insert_object
+; The system draws the window: this can be while another part is there
+draw:
+  LOAD X, part_now
+  PSH X
+  NEED 2
+  CALL draw_window
+  POP X
+  GOTO need_part
 
-.INC "keys.A08"
+end_edit:
+  NEED 2
+  GOTO finish_edit
+
+show_lines:
+  NEED 2
+  GOTO show_all
+
+early_end:
+  .RES PART_AREA - early_end ; An error here means that it is too long
+  .ORG PART_AREA + PART_SIZE
+
+table_row: ; For part 2
+  NEED 3
+  GOTO table_row_now
+
+draw_object: ; For part 2
+  NEED 1
+  CALL draw_object_now
+  NEED 2
+  RTS
+
+choose_picture: ; For part 4: X is 0 if the answer is Cancel, input_text = its name
+  NEED 0
+  CALL pick_picture
+  PSH X
+  CALL pick_restore
+  POP X
+  NEED 4
+  RTS
+
+find_picture: ; For part 4: X is 0 if the picture input_text is there
+  NEED 1
+  TEXT input_text
+  CALL picture_open
+  NEED 4
+  RTS
+
 .INC "text.A08"
+.INC "changes.A08"
+.INC "formats.A08"
 .INC "selection.A08"
-.INC "clipboard.A08"
-.INC "../../Library/General/clipboard.A08"
-.INC "insert.A08"
-.INC "find.A08"
-.INC "mouse.A08"
 .INC "lines.A08"
-.INC "drawing.A08"
-.INC "files.A08"
-.INC "print.A08"
+.INC "table.A08"
+.INC "render.A08"
 
+.INC "../../Library/Desk08/parts.A08"
 .INC "../../Library/Desk08/store.A08"
+.INC "../../Library/Files/stream.A08"
 .INC "../Shared/type.A08"
-.INC "../Shared/print.A08"
-.INC "../Shared/picture.A08"
-.INC "../Shared/export.A08"
-.INC "../../Library/Desk08/filemenu.A08"
+.INC "../Shared/type_invert.A08"
+.INC "../Shared/type_sizes.A08"
+.INC "../Shared/undo.A08"
+.INC "../Shared/bars.A08"
+.INC "../Shared/dialog.A08"
 .INC "../../Library/Desk08/filedata.A08"
+.INC "../../Library/Files/chain.A08"
 
 ;------------------------------------ Texts -----------------------------------
 
 menus:
   .DEF "File", 0, "New", MENU_KEY, 'N', 0, "Open...", MENU_KEY, 'O', 0
+  .DEF "Recent...", 0
   .DEF "Save", MENU_KEY, 'S', 0, "Save as...", 0, "-", 0
   .DEF "Print", MENU_KEY, 'P', 0, "Save as text", 0, "-", 0
   .DEF "Quit", MENU_KEY, 'Q', 0, 0
-  .DEF "Edit", 0, "Cut", MENU_KEY, 'X', 0, "Copy", MENU_KEY, 'C', 0
+  .DEF "Edit", 0
+menu_undo: .DEF MENU_GREY, "Undo", MENU_KEY, 'Z', 0
+menu_redo: .DEF MENU_GREY, "Redo", MENU_KEY, 'Y', 0, "-", 0
+menu_cut:  .DEF MENU_GREY, "Cut", MENU_KEY, 'X', 0
+menu_copy: .DEF MENU_GREY, "Copy", MENU_KEY, 'C', 0
   .DEF "Paste", MENU_KEY, 'V', 0, "-", 0, "Select all", MENU_KEY, 'A', 0
-  .DEF "-", 0, "Find...", MENU_KEY, 'F', 0, "Find next", MENU_KEY, KEY_F1 + 2, 0, 0
-  .DEF "Style", 0, "Bold", MENU_KEY, 'B', 0, "Underline", MENU_KEY, 'U', 0
-  .DEF "-", 0, "Large", 0, "-", 0
-  .DEF "Left", 0, "Centre", 0, "Right", 0, "-", 0, "List", 0, 0
-  .DEF "Insert", 0, "Picture...", 0, "Page break", 0, 0
+  .DEF "-", 0, "Find...", MENU_KEY, 'F', 0, "Find next", MENU_KEY, KEY_F1 + 2, 0
+  .DEF "Replace...", MENU_KEY, 'R', 0, 0
+  .DEF "Style", 0
+menu_bold:      .DEF MENU_NORMAL, "Bold", MENU_KEY, 'B', 0
+menu_italic:    .DEF MENU_NORMAL, "Italic", MENU_KEY, 'T', 0
+menu_underline: .DEF MENU_NORMAL, "Underline", MENU_KEY, 'U', 0, "-", 0
+menu_normal:    .DEF MENU_NORMAL, "Normal", 0
+menu_tall:      .DEF MENU_NORMAL, "Tall", 0
+menu_large:     .DEF MENU_NORMAL, "Large", 0
+menu_huge:      .DEF MENU_NORMAL, "Huge", 0, 0
+  .DEF "Format", 0
+menu_left:      .DEF MENU_NORMAL, "Left", 0
+menu_centre:    .DEF MENU_NORMAL, "Centre", 0
+menu_right:     .DEF MENU_NORMAL, "Right", 0, "-", 0
+menu_list:      .DEF MENU_NORMAL, "List", 0
+menu_numbers:   .DEF MENU_NORMAL, "Numbers", 0, "-", 0
+  .DEF "Move to the right", 0, "Move to the left", 0, "-", 0
+menu_single:    .DEF MENU_NORMAL, "Single lines", 0
+menu_half:      .DEF MENU_NORMAL, "1.5 lines", 0
+menu_double:    .DEF MENU_NORMAL, "Double lines", 0, 0
+  .DEF "Insert", 0, "Picture...", 0, "Page break", 0
+  .DEF "Table...", 0, "Header, footer...", 0, 0
+  .DEF "Tools", 0, "Spelling...", MENU_KEY, KEY_F1 + 6, 0, "Count words", 0, 0
   .DEF 0
 
 window: WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_new, draw, 0
 
 text_b:      .DEF "B", 0
+text_i:      .DEF "I", 0
 text_u:      .DEF "U", 0
 text_large:  .DEF "Large", 0
 text_left:   .DEF "Left", 0
 text_centre: .DEF "Centre", 0
 text_right:  .DEF "Right", 0
 text_list:   .DEF "List", 0
+text_numbers: .DEF "1 2 3", 0
 
 text_new:      .DEF "New document", 0
-text_discard:  .DEF "The document is not saved.\nContinue without saving it?", 0
-text_find:     .DEF "Find this text:", 0
-text_nothing:  .DEF "It is not in the text.", 0
 text_full:     .DEF "The document is full.", 0
-text_too_long: .DEF "This file is too long.", 0
-text_wrong:    .DEF "This file is not a text.", 0
 text_no_space: .DEF "There is no space for the swap\nfile on drive C.", 0
-text_long:     .DEF "This is too long to copy.", 0
-text_folder:   .DEF "The picture has to be in the\nfolder of the document.", 0
-text_missing:  .DEF "Picture is missing: ", 0
-text_page:     .DEF "- - - Page break - - -", 0
-name_temporary: .DEF "Write new.W08", 0
-name_clipboard: .DEF "Clipboard.T08", 0
 
-find_text:  .DEF 0
-            .RES NAME_BYTES - 1
-
-;------------------------------------ Data ------------------------------------
-
-
+find_text:    .RES NAME_BYTES ; The other parts must not lose them
+replace_text: .RES NAME_BYTES
 
 program_end:
   .RES STORE_LIMIT - program_end ; An error here means that it is too long
   .ORG program_end
 
 .INC "../../Library/Desk08/store_start.A08"
+.INC "../../Library/Desk08/parts_start.A08"
+
+  .ORG PART_AREA
+.INC "files.A08"
+  PART 1
+.INC "print.A08"
+.INC "objects.A08"
+.INC "../Shared/print.A08"
+.INC "../Shared/picture.A08"
+.INC "../Shared/picture_print.A08"
+part_1_end:
+  .RES PART_AREA + PART_SIZE - part_1_end ; An error here means that it is too long
+  PART 2
+.INC "typing.A08"
+  PART 3
+.INC "commands.A08"
+  PART 4
+.INC "insert.A08"
+  PART 5
+.INC "tools.A08"
+  .ORG APP_END + (PARTS - 1) * PART_SIZE - 1
+  .DEF 0 ; The last part is complete in the file too

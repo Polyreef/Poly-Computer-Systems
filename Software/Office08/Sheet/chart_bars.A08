@@ -1,0 +1,127 @@
+; Sheet, charts - Bars
+
+draw_bar:
+  LOAD X, size
+  IFNZ X, @visible
+  RTS
+@visible:
+  CALL bar_place
+
+; The box x_1 - x_2, y_1 - y_2 with the pattern of the series
+draw_box:
+  LOAD X, one_series
+  LOAD Y, colours
+  IFEQ Y, 0, @pattern
+  ADI X, 4
+@pattern:
+  GET X, bar_patterns, X
+  CALL fill_area
+  LOAD X, x_1 ; Its edges
+  LOAD Y, x_2
+  PSH Y
+  STORE x_2, X
+  AREA SOLID
+  POP X
+  STORE x_2, X
+  LOAD Y, x_1
+  PSH Y
+  STORE x_1, X
+  AREA SOLID
+  POP X
+  STORE x_1, X
+  COPY y_2, y_1
+  AREA SOLID
+  RTS
+
+bar_patterns:
+  .DEF STRIPES, SOLID, CHECKS, WHITE
+  .DEF SOLID, SOLID, SOLID, WHITE ; Blue, grey, black
+
+; x_1 - x_2, y_1 - y_2 of the bar
+bar_place:
+  COPY y_2, baseline
+  LDR Y, X
+  LOAD Z, size
+  SUB Y, Z
+  STORE y_1, Y
+  LOAD X, value_x
+  ADI X, 2
+  LOAD Y, columns
+  SUB X, Y ; It is not 2 more if there are whole columns
+  LOAD Y, one_series
+  LOAD Z, bar_width
+@next:
+  IFEQ Y, 0, @found
+  ADD X, Z
+  SUI Y, 1
+  GOTO @next
+@found:
+  STORE x_1, X
+  ADD X, Z
+  SUI X, 1
+  STORE x_2, X
+  RTS
+
+; Black in the bars and the legend becomes blue or grey
+draw_colours:
+  STORE one_series, O
+@series:
+  LOAD X, one_series ; Its place in the legend
+  LDI Y, 16
+  IFEQ X, 0, @legend
+  LDI Y, 16 + 56
+@legend:
+  STORE x_1, Y
+  LOAD X, baseline
+  ADI X, 3 + BAND
+  STORE y_1, X
+  PUT box_h, 8
+  LDI Z, 1
+  LOAD X, series_count
+  IFEQ X, 1, @bars
+  CALL @tint
+@bars:
+  STORE value, O
+  COPY value_x, first_x
+@value:
+  LOAD X, value
+  LOAD Y, one_series
+  IFEQ Y, 0, @size
+  ADI X, MAX_VALUES
+@size:
+  GET X, sizes, X
+  STORE size, X
+  IFEQ X, 0, @next
+  CALL bar_place
+  COPY box_h, size
+  LOAD Z, bar_width
+  SHR Z
+  SHR Z
+  SHR Z
+  CALL @tint
+@next:
+  CALL next_value
+  IFLESS X, Y, @value
+  INC one_series
+  LOAD Y, series_count
+  IFLESS X, Y, @not_last
+  RTS
+@not_last:
+  IFLT X, 2, @series
+  RTS
+@tint: ; Z = columns
+  STORE box_w, Z
+  COPY box_row, y_1
+  LOAD X, x_1
+  SHR X
+  SHR X
+  SHR X
+  ADI X, CHART_LEFT + 1
+  STORE box_col, X
+  LDI X, $55
+  LOAD Y, one_series
+  IFEQ Y, 0, @colour
+  LDI X, $AA
+@colour:
+  INT DRAW_TINT
+  RTS

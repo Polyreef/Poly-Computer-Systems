@@ -1,21 +1,26 @@
 = Sheet
 Tables that calculate (.S08): 26 columns and 250
-rows. Write a number, a text, or a formula with
-= at the start.
+rows. Write a number, a text, a date such as
+2026-12-30, or a formula with = at the start.
 
 F2         Change the cell
 Delete     Empty it
 Shift      With the arrows: select more
 Ctrl X C V Cut, copy, paste
+Ctrl D, R  Fill down, fill right
+Ctrl Z, Y  Undo, and do it again
+Ctrl F, F3 Find, find the next one
+
+While you write a formula, a click on a cell
+adds its name.
 
 = Formulas
 |=A1 + B1 * 2
 |=SUM(A1:A9)
-|=IF(C2 > 100, 1, 0)
+|=IF(C2 > 100, "Much", "Little")
+|=A1 & " pieces"
 
 + - * / ( ) and < = > <= >= <>
-SUM AVERAGE MIN MAX COUNT of areas and values
-ABS(x) INT(x) ROUND(x, 2) IF(a, b, c)
 
 A1 follows when you copy the formula, $A$1 stays
 the same.
@@ -23,11 +28,30 @@ the same.
 Error      A mistake in the formula
 Loop       It needs its own result
 Div/0      Divided by nothing
+None       LOOKUP has not found it
 ###        Make the column wider
+
+> Functions
+
+= Formats
+The menu Format and the buttons are for the look
+of the selected cells: letters, sides, decimals,
+money, percent, dates and lines. The value stays
+the same.
+
+Cells has the rows, columns, their width and
+sorting. Fix headings: what is above and left of
+the cell stays when the table moves.
 
 = Charts
 Select the names and the values, then use the
-menu Chart. Save picture is for Write and
-Slides.
+menu Chart. More columns of values are possible.
 
+Keep       The chart is in a cell, and follows
+           the values. Open the chart shows it.
+Save       A picture for Write and Slides
+
+> Printing
+> Templates
+> Write
 > Open and save

@@ -1,16 +1,28 @@
 ; Write - Print
 
 print:
+  CALL print_ask
+  IFEQ X, 0, loop
+@copy:
   CALL print_start
   LDI X, 0
   STORE line_from, X
   STORE line_from + 1, X
   STORE style, X
+  STORE extra, X
+  STORE number, X
   STORE with_cursor, X
   PUT state, FIRST
 @line:
   CALL lay_line
+  LOAD X, next_state
+  LDI Y, FIRST + LAST
+  AND X, Y
+  STORE line_ended, X
   LOAD X, style
+  LDI Y, HEADER
+  AND Y, X
+  IFEQ Y, HEADER, @next ; These are on every page
   LDI Y, PAGE
   AND Y, X
   IFNZ Y, @page
@@ -19,23 +31,32 @@ print:
   IFNZ Y, @picture
   LOAD X, height
   CALL print_need
-  CALL type_clear
-  COPY type_col, left_col
-  COPY type_bit, left_bit
-  CALL render_text
-  CALL render_line
-  LOAD X, height
+  LDI X, 0
+  CALL @band
+  LOAD X, letter_rows
+  IFLT X, HUGE_ROWS, @last
+  LDI X, FONT_ROWS * 2 ; It needs two pictures
   CALL print_line
+  LDI X, 1
+  CALL @band
+  PUT type_band, 0
+  LDI X, HUGE_ROWS - FONT_ROWS * 2
+@last:
+  CALL print_line
+  LOAD Y, letter_rows ; The space after it
+  LOAD X, height
+  SUB X, Y
+  IFEQ X, 0, @next
+  CALL print_feed
 @next:
   LOAD X, next_state
   IFEQ X, LAST, @end
+  LOAD X, print_over
+  IFNZ X, @end
   CALL next_line
   GOTO @line
 @page:
-  CALL print_end_page
-  LDI X, 2
-  CALL print_command
-  CALL print_new_page
+  CALL print_next_page
   GOTO @next
 @picture:
   LOAD X, height
@@ -51,4 +72,63 @@ print:
   GOTO @next
 @end:
   CALL print_end ; Everything is drawn again
+  IFNZ X, @copy
   GOTO loop
+@band: ; Draws band X of the line
+  PSH X
+  CALL type_clear
+  COPY type_col, left_col
+  COPY type_bit, left_bit
+  CALL render_text
+  POP X
+  GOTO render_line
+
+; Above and under every page. "#" in their text is the number of the page.
+print_header:
+  LDI X, HEADER
+  CALL find_label
+  IFNZ X, print_label
+  RTS
+print_footer:
+  LDI X, FOOTER
+  CALL find_label
+  IFEQ X, 0, print_number
+print_label: ; In the centre
+  LDI Z, 0
+  STORE label_width, Z
+@measure:
+  GET X, found_name, Z
+  IFEQ X, 0, @known
+  PSH Z
+  CALL type_width
+  LOAD Y, label_width
+  ADD X, Y
+  STORE label_width, X
+  POP Z
+  ADI Z, 1
+  GOTO @measure
+@known: ; (304 - width) / 2
+  LOAD X, label_width
+  SHR X
+  LDI Y, LINE_BYTES * 4
+  SUB Y, X
+  LDR X, Y
+  CALL type_move
+  LDI Z, 0
+@next:
+  GET X, found_name, Z
+  IFEQ X, 0, @end
+  PSH Z
+  IFEQ X, '#', @page
+  CALL type_char
+  GOTO @more
+@page:
+  LOAD X, print_page
+  CALL type_number
+@more:
+  POP Z
+  ADI Z, 1
+  GOTO @next
+@end:
+  RTS
+label_width: .RES 1

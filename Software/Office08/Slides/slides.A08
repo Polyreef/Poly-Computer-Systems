@@ -1,53 +1,253 @@
 ; Slides - Presentations of Office08
 ;
-; A slide is 256 bytes of the document memory (store.A08):
+; A slide has up to 12 objects: texts, shapes and pictures. The current one is at slide in
+; the main memory, all of them are in the document memory (store.A08):
 ;
-;   0        Layout
-;   1        Effect when it appears
-;   2        Title, FIELD bytes with the 0 at the end
-;   32       6 lines, FIELD bytes each
-;   212      Name of the picture, it is in the folder of the document
+;   0        The slides, one after the other
+;   INDEX    2 bytes for each slide: where it starts, and the end of the last one
+;   LAYER    The pictures of the slide that is drawn, or a whole slide in the show
+;   CLIP     The object that was copied
+;
+; The logs of Undo are before INDEX, see deck.A08.
+;
+; A slide: effect, seconds until the next one or 0, number of the objects, the objects.
+; An object: OBJECT_HEAD bytes, see obj_size, then its text and a 0. For a picture that is
+; its name, it is in the folder of the document.
 
 .INC "../../Library/Desk08/macros08.A08"
 
 pick_memory = $9C00 ; For pick.A08, see macros08.A08
 
+PARTS = 8 ; Files, printing and pictures, the window, commands, formats, the show, overview,
+          ; drawing
+
 DOCUMENT_TYPE   = TYPE_SLIDES
 DOCUMENT_TYPE_2 = TYPE_SLIDES
 DOCUMENT_SAVE   = DOCUMENT_TYPE
 
-FILE_VERSION = 1
+FILE_VERSION = 2
 MAX_SLIDES   = 200
 
-SLIDE_LAYOUT  = 0
-SLIDE_EFFECT  = 1
-SLIDE_TITLE   = 2
-SLIDE_PICTURE = 212
-FIELD         = 30
-FIELDS        = 7
+SLIDE_ROWS  = 189 ; Its size is 304x189 pixels
+SLIDE_BYTES = 768
+SLIDE_EFFECT  = 0
+SLIDE_SECONDS = 1
+SLIDE_COUNT   = 2
+SLIDE_HEAD    = 3
+MAX_OBJECTS   = 12
+NO_OBJECT     = $FF
 
-LAYOUT_TITLE   = 0
-LAYOUT_LIST    = 1
-LAYOUT_TEXT    = 2
-LAYOUT_PICTURE = 3
+INDEX = $C100
+LAYER = $C300
+CLIP  = $DF10
 
-EFFECT_NONE    = 0
-EFFECT_WIPE    = 1
-EFFECT_CURTAIN = 2
-EFFECT_ZOOM    = 3
+OBJECT_HEAD = 8
+OBJECT_TYPE = 1
+OBJECT_MOST = 250 ; Bytes
 
-LINE_HEIGHT = 18
-CANVAS      = 162 ; Rows of a slide in the window
-PICTURE_TOP = 28
-SHOW_TOP    = 11  ; The slide is lower on the full screen
-STATUS_TOP  = 165
+IS_TEXT    = 0
+IS_BOX     = 1
+IS_CIRCLE  = 2
+IS_LINE    = 3
+IS_LINE_UP = 4
+IS_PICTURE = 5
+IS_NOTES   = 6 ; The last object, it is only in its own view
+
+; The style of a text is that of type.A08 and
+LIST    = $20
+CENTRE  = $40
+RIGHT   = $80
+LETTERS = $1F
+
+; That of a shape
+FILL        = 7 ; Nothing, white, black, stripes, dots,
+FILLED_BLUE = 5 ; blue
+FILLED_GREY = 6
+FILLS       = 7
+NO_FRAME    = $10
+
+ROLE       = 3 ; Bits of obj_flags
+ROLE_TITLE = 1
+ROLE_BODY  = 2
+WHITE_TEXT = $80
+
+THEME_PLAIN = 0
+THEME_DARK  = 1
+THEME_BLUE  = 2
+THEME_BAR   = 3
+THEME_LINES = 4
+THEME_FRAME = 5
+THEMES      = 6
+
+EFFECTS = 9
+
+MAX_LINES   = 32
+LIST_COLS   = 3
+HANDLE_ROWS = 8
+PICTURE_COLS  = 32 ; Of a picture, or half of it
+PICTURE_LINES = 160
+BAND        = 16 ; Rows that are drawn at once
+BAND_BYTES  = BAND * 38
+
+TOOL_ROWS   = 14
+CANVAS_ROWS = 161 ; Rows of the slide in the window
+VIEW_LOWER  = SLIDE_ROWS - CANVAS_ROWS
+SHOW_TOP    = 11
+SCROLL_ROW   = 13
+SCROLL_ROWS  = 163
+SCROLL_LIMIT = 128
+UNDO_PAGES  = 8 ; Of each log
+
+UNDO_CONTENT  = 1 ; Record: slide, its bytes
+UNDO_INSERTED = 2 ; Slide
+UNDO_DELETED  = 3 ; Slide, its bytes
+UNDO_MOVED    = 4 ; Slide, it changed places with the next one
+UNDO_THEME    = 5 ; Theme
 
 move_from = words
 move_to   = words + 2
 move_size = words + 4
 
-line_text  = bytes      ; The field that is drawn
-input_name = bytes + 32 ; Picture
+; There are free bytes between line_bits and swap_sectors, but pick.A08 needs the first ones
+; while its window is open
+old_length    = $9E00
+kept          = $9E20 ; 42 bytes
+object_places = $9EAA ; 2 bytes each
+
+; The object that is loaded
+obj_size  = bytes
+obj_type  = bytes + 1
+obj_style = bytes + 2
+obj_x     = bytes + 3 ; Columns of 8 pixels, from 0
+obj_y     = bytes + 4 ; Rows
+obj_w     = bytes + 5
+obj_h     = bytes + 6 ; Of a text: from its lines
+obj_flags = bytes + 7
+object    = bytes + 8 ; Its number
+object_at = bytes + 9
+text_at   = bytes + 11
+slide_end = bytes + 13
+
+count        = bytes + 15
+slides      = bytes + 16
+cur_slide   = bytes + 17
+cur_object  = bytes + 18 ; Or NO_OBJECT
+cur_at      = bytes + 19 ; Place of the cursor in the text
+editing     = bytes + 20 ; 1: the cursor is in the text
+theme       = bytes + 21
+notes_view  = bytes + 22
+showing     = bytes + 23
+printing    = bytes + 24
+colours     = bytes + 25
+view_top    = bytes + 26 ; First row of the slide in the window
+canvas_top  = bytes + 27 ; Row of the window for the first row of the slide
+dirty_top   = bytes + 28 ; Rows that have to be drawn
+dirty_end   = bytes + 29
+typing      = bytes + 30 ; 1: the next change belongs to the last command
+slide_changed = bytes + 31
+layer_ready = bytes + 32
+layer_there = bytes + 33 ; 0 if the slide has no pictures
+clip_used   = bytes + 34
+clip_plain  = bytes + 35
+gap_size    = bytes + 37
+gap_at      = bytes + 38
+gap_left    = bytes + 40
+gap_count   = bytes + 42
+new_object  = bytes + 43
+sized       = bytes + 44
+difference  = bytes + 45
+slide_size  = bytes + 47
+copy_saves  = bytes + 49
+copy_place  = bytes + 50
+copy_main   = bytes + 52
+copy_left   = bytes + 54
+
+line_total  = bytes + 56
+lay_from    = bytes + 57
+lay_top     = bytes + 58
+break_at    = bytes + 59
+break_col   = bytes + 60
+break_bit   = bytes + 61
+pitch       = bytes + 62
+letter_rows = bytes + 63
+
+band        = bytes + 64
+rows_end    = bytes + 66
+drawn_line  = bytes + 67
+cached      = bytes + 68
+cached_end  = bytes + 69
+merge_top   = bytes + 70
+merge_rows  = bytes + 71
+merge_at    = bytes + 72
+merge_from  = bytes + 73
+merge_to    = bytes + 74
+merge_white = bytes + 75
+
+area_top    = bytes + 76
+area_bottom = bytes + 77
+area_left   = bytes + 78
+area_right  = bytes + 79
+area_left_mask  = bytes + 80
+area_right_mask = bytes + 81
+area_new    = bytes + 82
+area_row    = bytes + 83
+area_bits   = bytes + 84
+pattern     = bytes + 85
+frame_pattern  = bytes + 86
+circle_pattern = bytes + 87
+circle_row  = bytes + 88
+half        = bytes + 89
+outer_half  = bytes + 90
+slope_x     = bytes + 91
+slope_from  = bytes + 93
+slope_rest  = bytes + 95
+slope_row   = bytes + 96
+
+tints       = bytes + 97
+tint_from   = bytes + 98
+tint_to     = bytes + 99
+tile_col    = bytes + 100
+tile_row    = bytes + 101
+tile_w      = bytes + 102
+tile_h      = bytes + 103
+
+letter      = bytes + 104
+key_now     = bytes + 105
+shift       = bytes + 106
+wanted_col  = bytes + 107
+wanted_bit  = bytes + 108
+old_total   = bytes + 109
+click_col   = bytes + 110
+click_row   = bytes + 111
+drag_col    = bytes + 112
+drag_row    = bytes + 113
+drag_size   = bytes + 114 ; 1 if the size changes
+drag_from   = bytes + 115
+new_x       = bytes + 116
+new_y       = bytes + 117
+new_w       = bytes + 118
+new_h       = bytes + 119
+moved       = bytes + 120
+change_mask = bytes + 121
+change_bits = bytes + 122
+chosen      = bytes + 123
+show_from   = bytes + 124
+show_ticks  = bytes + 125
+show_left   = bytes + 126
+show_step   = bytes + 127
+seed        = bytes + 128
+thumb       = bytes + 129
+thumb_col   = bytes + 131
+thumb_row   = bytes + 132
+thumb_part  = bytes + 133
+first_thumb = bytes + 134
+with_notes  = bytes + 135
+layout      = bytes + 136
+for_text    = bytes + 137 ; 1 if the buttons show a text
+composed    = bytes + 138 ; The slide in LAYER
+show_timed  = bytes + 139
+missing     = bytes + 140 ; For each object: 1 if the picture cannot be opened
+BYTES_USED  = 152
 
   APP KIND_OFFICE, TYPE_SLIDES
   .DEF $FF, $FF, $FF
@@ -75,6 +275,7 @@ input_name = bytes + 32 ; Picture
   LDI X, FONT_NARROW
   INT SET_FONT
 
+  CALL parts_start
   CALL store_start
   IFEQ X, 0, @start
   TEXT text_no_space
@@ -83,113 +284,403 @@ input_name = bytes + 32 ; Picture
   RTS
 @start:
   LDI X, 0
-  STORE showing, X
-  STORE printing, X
+  LDI Z, 0
+@clear:
+  SET bytes, Z, X
+  ADI Z, 1
+  IFLT Z, BYTES_USED, @clear
   CALL start_files
 
 loop:
+  LOAD X, message
+  IFEQ X, 0, @no_message
+  CALL show_message
+@no_message:
+  NEED 2
+  LOAD X, KEY_STATUS ; It is drawn with the next one
+  IFNZ X, @wait
+  CALL draw_dirty
+@wait:
   INT WAIT_EVENT
   IFEQ X, EVENT_KEY, key
   IFEQ X, EVENT_MENU, menu
   IFEQ X, EVENT_CLICK, click
-  IFEQ X, EVENT_CLOSE, quit
+  IFEQ X, EVENT_CLOSE, @close
   GOTO loop
+@close:
+  NEED 0
+  GOTO quit
 
 menu: ; Y = menu, Z = item
-  IFEQ Y, 1, slide_menu
-  IFEQ Y, 2, layout_menu
-  IFEQ Y, 3, show_menu
-  IFEQ Z, 5, print
-  GOTO file_menu
+  PUT typing, 0
+  IFEQ Y, 0, @file
+  IFEQ Y, 5, @show
+  IFEQ Y, 3, @insert
+  IFEQ Y, 4, @format
+  NEED 3
+  IFEQ Y, 1, edit_menu
+  GOTO slide_menu
+@insert:
+  NEED 4
+  GOTO insert_menu
+@format:
+  NEED 4
+  GOTO format_menu
+@show:
+  IFEQ Z, 3, @overview
+  IFLT Z, 7, @part_5
+  NEED 4
+  GOTO choose_menu
+@part_5:
+  NEED 5
+  GOTO show_menu
+@overview:
+  NEED 6
+  GOTO overview
+@file:
+  IFEQ Z, 6, @print
+  IFEQ Z, 7, @print
+  NEED 0
+  GOTO file_items
+@print:
+  NEED 1
+  GOTO print
 
-.INC "keys.A08"
+early_end:
+  .RES PART_AREA - early_end ; An error here means that it is too long
+  .ORG PART_AREA + PART_SIZE
+
+; The system draws the window: this can be while another part is there
+draw:
+  LOAD X, part_now
+  PSH X
+  NEED 2
+  CALL draw_window
+  POP X
+  GOTO need_part
+
+; The pictures of the slide have to be in LAYER
+prepare_layer:
+  LOAD X, layer_ready
+  IFNZ X, @end
+  LOAD X, part_now
+  PSH X
+  NEED 1
+  CALL build_layer
+  POP X
+  GOTO need_part
+@end:
+  RTS
+
+; Draws the rows X - Y - 1 of the slide
+draw_rows:
+  STORE band, X
+  STORE rows_end, Y
+  CALL prepare_layer
+  LOAD X, part_now
+  PSH X
+  NEED 7
+  CALL draw_bands
+  POP X
+  GOTO need_part
+
+; LAYER = the whole slide
+compose:
+  CALL prepare_layer
+  LOAD X, part_now
+  PSH X
+  NEED 7
+  CALL compose_bands
+  POP X
+  GOTO need_part
+
+choose_picture: ; For part 4: X is 0 if the answer is Cancel, input_text = its name
+  NEED 0
+  CALL pick_picture
+  PSH X
+  CALL pick_restore
+  POP X
+  NEED 4
+  RTS
+
+find_picture: ; For part 4: X is 0 if the picture input_text is there
+  NEED 1
+  TEXT input_text
+  CALL picture_open
+  NEED 4
+  RTS
+
+convert_old: ; For part 0
+  NEED 6
+  CALL convert_slide
+  NEED 0
+  RTS
+
+read_letters: ; For part 3: new_text = the start of the file that is open
+  NEED 0
+  CALL read_letters_now
+  NEED 3
+  RTS
+
+; Goes to Y:Z in part X, from another part
+go_part:
+  CALL need_part
+  LDR M, Y
+  LDR N, Z
+  JMP
+
+; The rows X - Y - 1 of the slide have to be drawn
+mark_rows:
+  LOAD Z, dirty_top
+  IFLESS Z, X, @end
+  STORE dirty_top, X
+@end:
+  LOAD Z, dirty_end
+  IFLESS Y, Z, @known
+  STORE dirty_end, Y
+@known:
+  RTS
+
+mark_all:
+  LDI X, 0
+  LDI Y, SLIDE_ROWS
+  GOTO mark_rows
+
+; The rows of the object that is loaded
+mark_object:
+  LOAD X, obj_y
+  LDR Y, X
+  LOAD Z, obj_h
+  ADD Y, Z
+  IFLT Z, HANDLE_ROWS, @low
+  GOTO mark_rows
+@low: ; The handle is bigger
+  LDI X, 0
+  IFLT Y, HANDLE_ROWS, mark_rows
+  LDR X, Y
+  SUI X, HANDLE_ROWS
+  GOTO mark_rows
+
+; The current slide is another one, or a lot has changed: lays it out, nothing is selected
+show_slide:
+  LDI X, 0
+  STORE editing, X
+  STORE typing, X
+  STORE cur_at, X
+  STORE view_top, X
+  PUT cur_object, NO_OBJECT
+show_again:
+  CALL lay_slide
+  GOTO mark_all
+
+; The same for slide X, the old one is kept if it changed
+go_to_slide:
+  PSH X
+  CALL flush_slide
+  POP X
+  STORE cur_slide, X
+  CALL read_slide
+  GOTO show_slide
+
+; Selects object X
+select_object:
+  PSH X
+  CALL mark_selected
+  POP X
+  STORE cur_object, X
+  LDI X, 0
+  STORE editing, X
+  STORE typing, X
+  STORE cur_at, X
+
+; The rows of the selected object, it is loaded then. X is 0 if there is none.
+mark_selected:
+  CALL load_selected
+  IFNZ X, @there
+  RTS
+@there:
+  CALL mark_object
+  LDI X, 1
+  RTS
+
+load_selected:
+  LOAD X, cur_object
+  IFEQ X, NO_OBJECT, @none
+  CALL load_object
+  LDI X, 1
+  RTS
+@none:
+  LDI X, 0
+  RTS
+
+; The cursor goes to the end of the selected text
+edit_text:
+  CALL load_selected
+  LOAD X, obj_size
+  SUI X, OBJECT_HEAD + 1
+  STORE cur_at, X
+edit_here:
+  LDI X, 0
+  STORE typing, X
+  PUT editing, 1
+  GOTO mark_selected
+
+; The next text after object X, X = NO_OBJECT if there is none
+next_text:
+  ADI X, 1
+  LOAD Y, slide + SLIDE_COUNT
+  IFSAME X, Y, @none
+  CALL load_object
+  LOAD X, obj_type
+  IFEQ X, IS_TEXT, @visible
+  IFEQ X, IS_NOTES, @visible
+@other:
+  LOAD X, object
+  GOTO next_text
+@visible:
+  CALL object_visible
+  IFEQ X, 0, @other
+  LOAD X, object
+  RTS
+@none:
+  LDI X, NO_OBJECT
+  RTS
+
+; The first text of the slide gets the cursor
+edit_first:
+  LDI X, NO_OBJECT
+  CALL next_text
+  IFEQ X, NO_OBJECT, @end
+  CALL select_object
+  GOTO edit_text
+@end:
+  RTS
+
 .INC "deck.A08"
-.INC "fields.A08"
-.INC "drawing.A08"
-.INC "show.A08"
-.INC "print.A08"
-.INC "files.A08"
+.INC "objects.A08"
+.INC "lines.A08"
+.INC "tints.A08"
+.INC "places.A08"
 
+.INC "../../Library/Desk08/parts.A08"
 .INC "../../Library/Desk08/store.A08"
+.INC "../../Library/Files/stream_write.A08"
 .INC "../Shared/type.A08"
-.INC "../Shared/picture.A08"
-.INC "../Shared/print.A08"
-.INC "../../Library/Desk08/filemenu.A08"
+.INC "../Shared/type_sizes.A08"
+.INC "../Shared/undo.A08"
+.INC "../Shared/toolbar.A08"
+.INC "../Shared/scroll.A08"
+.INC "../Shared/bars.A08"
 .INC "../../Library/Desk08/filedata.A08"
+.INC "../../Library/Files/chain.A08"
 
 ;------------------------------------ Texts -----------------------------------
 
+; The system can only keep what is under a menu of 1792 bytes: columns * rows. After a bigger
+; one the whole window is drawn again.
 menus:
   .DEF "File", 0, "New", MENU_KEY, 'N', 0, "Open...", MENU_KEY, 'O', 0
+  .DEF "Recent...", 0
   .DEF "Save", MENU_KEY, 'S', 0, "Save as...", 0, "-", 0
-  .DEF "Print", MENU_KEY, 'P', 0, "-", 0, "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF "Print", MENU_KEY, 'P', 0, "Print with notes", 0, "-", 0
+  .DEF "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF "Edit", 0
+menu_undo: .DEF MENU_GREY, "Undo", MENU_KEY, 'Z', 0
+menu_redo: .DEF MENU_GREY, "Redo", MENU_KEY, 'Y', 0, "-", 0
+menu_cut:  .DEF MENU_GREY, "Cut", MENU_KEY, 'X', 0
+menu_copy: .DEF MENU_GREY, "Copy", MENU_KEY, 'C', 0
+  .DEF "Paste", MENU_KEY, 'V', 0, "-", 0
+menu_delete: .DEF MENU_GREY, "Delete", 0
+menu_front:  .DEF MENU_GREY, "To the front", 0
+menu_back:   .DEF MENU_GREY, "To the back", 0, 0
   .DEF "Slide", 0, "New slide", MENU_KEY, 'M', 0
-  .DEF "Copy slide", MENU_KEY, 'D', 0, "Delete slide", 0, "-", 0, "Move up", 0
-  .DEF "Move down", 0, 0
-  .DEF "Layout", 0, "Title", 0, "List", 0, "Text", 0, "Picture...", 0, 0
+  .DEF "Copy slide", MENU_KEY, 'D', 0
+menu_delete_slide: .DEF MENU_NORMAL, "Delete slide", 0, "-", 0
+menu_up:   .DEF MENU_NORMAL, "Move up", 0
+menu_down: .DEF MENU_NORMAL, "Move down", 0, "-", 0
+  .DEF "Title", 0, "List", 0, "Text", 0, "Picture...", 0, 0
+  .DEF "Insert", 0, "Text", MENU_KEY, 'T', 0, "Box", 0, "Circle", 0
+  .DEF "Line down", 0, "Line up", 0, "Picture...", 0, 0
+  .DEF "Format", 0
+menu_bold:      .DEF MENU_NORMAL, "Bold", MENU_KEY, 'B', 0
+menu_italic:    .DEF MENU_NORMAL, "Italic", 0
+menu_underline: .DEF MENU_NORMAL, "Underline", MENU_KEY, 'U', 0
+menu_white:     .DEF MENU_NORMAL, "White", 0, "-", 0
+menu_normal:    .DEF MENU_NORMAL, "Normal", 0
+menu_tall:      .DEF MENU_NORMAL, "Tall", 0
+menu_large:     .DEF MENU_NORMAL, "Large", 0
+menu_huge:      .DEF MENU_NORMAL, "Huge", 0
+menu_left:      .DEF MENU_NORMAL, "Left", 0
+menu_centre:    .DEF MENU_NORMAL, "Centre", 0
+menu_right:     .DEF MENU_NORMAL, "Right", 0
+menu_list:      .DEF MENU_NORMAL, "List", 0
+menu_fill:      .DEF MENU_NORMAL, "Fill...", 0
+menu_frame:     .DEF MENU_NORMAL, "Frame", 0, 0
   .DEF "Show", 0, "From start", MENU_KEY, KEY_F1 + 4, 0
-  .DEF "From here", MENU_KEY, KEY_F1 + 6, 0, "-", 0, "No effect", 0, "Wipe", 0
-  .DEF "Curtain", 0, "Zoom", 0, "-", 0, "Dark/light", 0, 0
+  .DEF "From here", MENU_KEY, KEY_F1 + 6, 0, "-", 0
+  .DEF "Overview", MENU_KEY, KEY_F1 + 5, 0
+menu_notes: .DEF MENU_NORMAL, "Notes", MENU_KEY, KEY_F1 + 7, 0
+menu_lower: .DEF MENU_NORMAL, "Lower part", 0, "-", 0
+  .DEF "Theme...", 0, "Effect...", 0, "Time...", 0, 0
   .DEF 0
 
-window: WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_new, draw_canvas, 0
-
-layout_names:
-  WORD name_title
-  WORD name_list
-  WORD name_text
-  WORD name_picture
-effect_names:
-  WORD name_none
-  WORD name_wipe
-  WORD name_curtain
-  WORD name_zoom
-
-name_title:   .DEF "Title", 0
-name_list:    .DEF "List", 0
-name_text:    .DEF "Text", 0
-name_picture: .DEF "Picture", 0
-name_none:    .DEF "No effect", 0
-name_wipe:    .DEF "Wipe", 0
-name_curtain: .DEF "Curtain", 0
-name_zoom:    .DEF "Zoom", 0
+window: WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_new, draw, 0
 
 text_new:        .DEF "New slides", 0
-text_slide:      .DEF "Slide ", 0
-text_of:         .DEF " of ", 0
 text_hint_title: .DEF "Title", 0
 text_hint_line:  .DEF "Text", 0
-text_missing:    .DEF "The picture is missing", 0
-text_discard:    .DEF "The slides are not saved.\nContinue without saving them?", 0
-text_wrong:      .DEF "These are not slides.", 0
-text_many:       .DEF "There can be 200 slides.", 0
-text_folder:     .DEF "The picture has to be in the\nfolder of the slides.", 0
+text_missing:    .DEF "No picture: ", 0
+text_full:       .DEF "The document is full.", 0
+text_slide_full: .DEF "There is no more space on\nthis slide.", 0
 text_no_space:   .DEF "There is no space for the swap\nfile on drive C.", 0
-name_temporary:  .DEF "Slides new.W08", 0
 
 ;---------------------------------- Variables ---------------------------------
 
-slides:      .RES 1
-dark:        .RES 1
-cur_slide:   .RES 1
-cur_field:   .RES 1
-cur_at:      .RES 1 ; Place of the cursor in the field
-old_field:   .RES 1
-new_field:   .RES 1
-new_at:      .RES 1
-fields_here: .RES 1
-field:       .RES 1 ; The one in text
-layout:      .RES 1 ; Of the current slide
-showing:     .RES 1 ; 1 on the whole screen
-printing:    .RES 1
-part:        .RES 1
-letter:      .RES 1
-swapped:     .RES 1
-click_col:   .RES 1
-click_row:   .RES 1
+new_text:    .RES 256 ; Of an object, and 0
+line_owner:  .RES MAX_LINES
+line_from:   .RES MAX_LINES
+line_length: .RES MAX_LINES
+line_top:    .RES MAX_LINES
+line_col:    .RES MAX_LINES
+line_bit:    .RES MAX_LINES
+TINTS = MAX_OBJECTS + 1
+tint_colour: .RES TINTS
+tint_col:    .RES TINTS
+tint_right:  .RES TINTS
+tint_top:    .RES TINTS
+tint_bottom: .RES TINTS
+
+band_bits: .RES BAND_BYTES
+slide:     .RES SLIDE_BYTES
 
 program_end:
   .RES STORE_LIMIT - program_end ; An error here means that it is too long
-
   .ORG program_end
+
 .INC "../../Library/Desk08/store_start.A08"
+.INC "../../Library/Desk08/parts_start.A08"
+
+  .ORG PART_AREA
+.INC "files.A08"
+  PART 1
+.INC "print.A08"
+.INC "layer.A08"
+.INC "../Shared/print.A08"
+.INC "../Shared/picture.A08"
+part_1_end:
+  .RES PART_AREA + PART_SIZE - part_1_end ; An error here means that it is too long
+  PART 2
+.INC "window.A08"
+  PART 3
+.INC "commands.A08"
+  PART 4
+.INC "formats.A08"
+  PART 5
+.INC "show.A08"
+  PART 6
+.INC "overview.A08"
+  PART 7
+.INC "bands.A08"
+  .ORG APP_END + (PARTS - 1) * PART_SIZE - 1
+  .RUN PART_AREA
+  .DEF 0 ; The last part is complete in the file too

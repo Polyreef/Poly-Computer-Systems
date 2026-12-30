@@ -1,0 +1,338 @@
+; Slides - Mouse, in part 2
+
+click: ; Column Y, row Z
+  PUT typing, 0
+  IFLT Z, TOOL_ROWS - 1, @buttons
+  IFEQ Y, SCROLL_COL, @scroll
+  IFEQ Y, 0, loop
+  SUI Y, 1
+  STORE click_col, Y
+  SUI Z, TOOL_ROWS
+  LOAD X, view_top
+  ADD Z, X
+  STORE click_row, Z
+  COPY drag_col, mouse_col
+  COPY drag_row, mouse_row
+  LOAD X, click_x + 1
+  LDI Y, 7
+  AND X, Y
+  STORE wanted_bit, X
+  COPY wanted_col, click_col
+  PUT drag_size, 0
+
+  CALL load_selected ; Its corner
+  IFEQ X, 0, @find
+  LOAD X, editing
+  IFNZ X, @find
+  CALL @at_corner
+  IFNZ X, @size
+@find: ; The object there, from the last one
+  LOAD X, slide + SLIDE_COUNT
+@next:
+  IFEQ X, 0, @nothing
+  SUI X, 1
+  CALL load_object
+  CALL object_visible
+  IFEQ X, 0, @not
+  LOAD X, click_col
+  LOAD Y, obj_x
+  IFLESS X, Y, @not
+  SUB X, Y
+  LOAD Y, obj_w
+  IFLESS X, Y, @column
+  GOTO @not
+@column:
+  LOAD X, click_row
+  LOAD Y, obj_y
+  IFLESS X, Y, @not
+  SUB X, Y
+  LOAD Y, obj_h
+  IFLT Y, HANDLE_ROWS, @low
+@height:
+  IFLESS X, Y, @found
+@not:
+  LOAD X, object
+  GOTO @next
+@low: ; Lines are thin
+  LDI Y, HANDLE_ROWS
+  GOTO @height
+@nothing:
+  LDI X, NO_OBJECT
+  CALL select_object
+  GOTO loop
+@found:
+  LOAD X, object
+  LOAD Y, cur_object
+  IFSAME X, Y, @same
+@new:
+  CALL select_object
+  CALL drag
+  GOTO @dragged
+@same:
+  LOAD X, editing
+  IFNZ X, @cursor
+  CALL drag
+@dragged:
+  LOAD X, moved
+  IFNZ X, loop
+  CALL load_selected ; A click on a text: the cursor goes there
+  LOAD X, obj_type
+  IFEQ X, IS_TEXT, @cursor
+  IFEQ X, IS_NOTES, @cursor
+  GOTO loop
+@cursor:
+  CALL click_line
+  CALL letter_near
+  STORE cur_at, Z
+  CALL edit_here
+  GOTO loop
+@size:
+  PUT drag_size, 1
+  CALL drag
+  GOTO loop
+
+@at_corner: ; X is not 0 if it is on the handle
+  LOAD X, obj_x
+  LOAD Y, obj_w
+  ADD X, Y
+  SUI X, 1
+  LOAD Y, click_col
+  IFSAME X, Y, @corner_row
+@not_corner:
+  LDI X, 0
+  RTS
+@corner_row:
+  LOAD X, obj_y
+  LOAD Y, obj_h
+  ADD X, Y
+  LOAD Y, click_row
+  IFLESS Y, X, @above_end
+  GOTO @not_corner
+@above_end:
+  SUB X, Y
+  IFLT X, HANDLE_ROWS + 1, @yes
+  GOTO @not_corner
+@yes:
+  LDI X, 1
+  RTS
+
+@scroll:
+  CALL scroll_click
+  GOTO loop
+
+@buttons:
+  CALL tools_click
+  IFEQ X, TOOL_END, loop
+  GET Z, tool_items, X
+  STORE layout, Z
+  PUT typing, 0
+  LDI X, 4
+  TEXT format_button
+  GOTO go_part
+
+; X = the line of the selected text at click_row
+click_line:
+  LDI X, 0
+  STORE count, X
+@next:
+  LOAD Y, line_total
+  IFSAME X, Y, @end
+  GET Y, line_owner, X
+  LOAD Z, cur_object
+  IFSAME Y, Z, @mine
+  GOTO @other
+@mine:
+  GET Y, line_from, X
+  IFEQ Y, 0, @here ; The first one
+  GET Y, line_top, X
+  LOAD Z, click_row
+  IFLESS Z, Y, @end
+@here:
+  STORE count, X
+@other:
+  ADI X, 1
+  GOTO @next
+@end:
+  LOAD X, count
+  RTS
+
+; Moves the selected object while the button is down, moved is 0 if it stays. Until then
+; only a rectangle moves.
+drag:
+  LDI X, 0
+  STORE moved, X
+  STORE drag_from, X
+  CALL load_selected
+  CALL object_to_new
+@again:
+  CALL scroll_held
+  PSH X
+  CALL load_selected
+  COPY change_mask, new_x ; To see if it changes
+  COPY change_bits, new_y
+  LOAD X, new_w
+  LOAD Y, new_h
+  PSH X
+  PSH Y
+  CALL object_to_new
+  LOAD X, mouse_col
+  LOAD Y, drag_col
+  SUB X, Y
+  LOAD Y, mouse_row
+  LOAD Z, drag_row
+  SUB Y, Z
+  LOAD Z, drag_size
+  IFNZ Z, @size
+  LOAD Z, obj_x
+  ADD X, Z
+  IFLT X, 128, @x
+  LDI X, 0
+@x:
+  STORE new_x, X
+  LOAD Z, mouse_row ; Up or down
+  LOAD X, drag_row
+  IFLESS Z, X, @up
+  LOAD Z, obj_y
+  ADD Y, Z
+  IFLESS Y, Z, @lowest
+  GOTO @y
+@lowest:
+  LDI Y, SLIDE_ROWS
+  GOTO @y
+@up:
+  LOAD Z, obj_y
+  ADD Y, Z
+  IFLESS Y, Z, @y
+  LDI Y, 0
+@y:
+  STORE new_y, Y
+  GOTO @place
+@size:
+  LOAD Z, obj_w
+  ADD X, Z
+  IFLT X, 128, @w
+  LDI X, 1
+@w:
+  STORE new_w, X
+  LOAD Z, mouse_row
+  LOAD X, drag_row
+  IFLESS Z, X, @lower
+  LOAD Z, obj_h
+  ADD Y, Z
+  IFLESS Y, Z, @highest
+  GOTO @h
+@highest:
+  LDI Y, SLIDE_ROWS
+  GOTO @h
+@lower:
+  LOAD Z, obj_h
+  ADD Y, Z
+  IFLESS Y, Z, @h
+  LDI Y, 1
+@h:
+  STORE new_h, Y
+@place:
+  CALL limit_place
+  POP Y
+  POP X
+  LOAD Z, new_w
+  EOR X, Z
+  LOAD Z, new_h
+  EOR Y, Z
+  IOR X, Y
+  LOAD Y, new_x
+  LOAD Z, change_mask
+  EOR Y, Z
+  IOR X, Y
+  LOAD Y, new_y
+  LOAD Z, change_bits
+  EOR Y, Z
+  IOR X, Y
+  IFEQ X, 0, @same
+  CALL @clear ; The old rectangle disappears
+  CALL @show
+  PUT moved, 1
+@same:
+  POP X
+  IFNZ X, @again
+  LOAD X, moved
+  IFNZ X, @drop
+  RTS
+@drop:
+  CALL @clear
+  CALL load_selected
+  GOTO place_object
+
+@show: ; Inverts the visible rows of the new place
+  LOAD X, new_y
+  LOAD Y, new_h
+  ADD Y, X
+  LOAD Z, view_top
+  IFLESS Z, X, @first
+  LDR X, Z
+@first:
+  ADI Z, CANVAS_ROWS
+  IFLESS Y, Z, @last
+  LDR Y, Z
+@last:
+  LDI Z, 0
+  STORE drag_from, Z
+  IFLESS X, Y, @visible
+  RTS
+@visible:
+  SUB Y, X
+  STORE drag_box + 3, Y
+  STORE drag_from, Y
+  LOAD Y, canvas_top
+  ADD X, Y
+  STORE drag_box + 1, X
+  LOAD X, new_x
+  ADI X, 1
+  STORE drag_box, X
+  COPY drag_box + 2, new_w
+  GOTO @invert
+@clear: ; The last one again
+  LOAD X, drag_from
+  IFNZ X, @invert
+  RTS
+@invert:
+  COPY box_col, drag_box
+  COPY box_row, drag_box + 1
+  COPY box_w, drag_box + 2
+  COPY box_h, drag_box + 3
+  INT DRAW_INVERT
+  RTS
+
+drag_box: .RES 4
+
+; The scroll bar goes through the slides
+scroll_step: ; X = SCROLL_...
+  LDI Y, 1
+  AND X, Y
+  LOAD Y, cur_slide
+  IFNZ X, @down
+  IFEQ Y, 0, @end
+  SUI Y, 1
+  GOTO @go
+@down:
+  ADI Y, 1
+  LOAD X, slides
+  IFSAME X, Y, @end
+@go:
+  LDR X, Y
+  CALL go_to_slide
+  GOTO draw_dirty
+@end:
+  RTS
+
+scroll_to: ; X = 0 - SCROLL_LIMIT
+  LOAD Y, slides
+  SUI Y, 1
+  LDI Z, SCROLL_LIMIT
+  CALL scale
+  LOAD Y, cur_slide
+  IFSAME X, Y, @end
+  CALL go_to_slide
+  GOTO draw_dirty
+@end:
+  RTS

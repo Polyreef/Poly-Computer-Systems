@@ -1,0 +1,313 @@
+; Part 6 of Slides: nine slides at once, a quarter as big. It is a window of its own.
+; Old documents are also converted here.
+
+.INC "version_1.A08"
+
+THUMBS      = 9
+THUMB_BYTES = 10
+THUMB_ROWS  = 47
+THUMB_STEP  = 58 ; Rows from one to the next
+THUMB_TOP   = 4
+
+overview:
+  CALL flush_slide
+  LDI X, 0
+  STORE notes_view, X
+  STORE layer_ready, X
+  LOAD X, cur_slide
+  STORE show_from, X
+  PUT showing, 1 ; Without marks
+  TEXT overview_window
+  INT WINDOW_OPEN
+@page: ; Of the slide show_from
+  LOAD X, show_from
+  LDI Y, 0
+@first:
+  IFLT X, THUMBS, @known
+  SUI X, THUMBS
+  ADI Y, THUMBS
+  GOTO @first
+@known:
+  STORE first_thumb, Y
+  BOX 0, 0, 40, 176
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+  CALL draw_labels
+  LDI X, 0
+@thumb:
+  STORE thumb, X
+  LOAD Y, first_thumb
+  ADD X, Y
+  LOAD Y, slides
+  IFLESS X, Y, @there
+  GOTO @wait
+@there:
+  LOAD Y, KEY_STATUS ; The rest can wait
+  IFNZ Y, @event
+  CALL draw_thumb
+  LOAD X, thumb
+  ADI X, 1
+  IFLT X, THUMBS, @thumb
+@wait:
+  PUT thumb, THUMBS
+@event:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_CLOSE, @cancel
+  IFEQ X, EVENT_CLICK, @click
+  IFEQ X, EVENT_KEY, @key
+  GOTO @event
+@key:
+  LOAD X, show_from
+  IFEQ Y, KEY_ESCAPE, @cancel
+  IFEQ Y, KEY_ENTER, @open
+  IFEQ Y, KEY_LEFT, @left
+  IFEQ Y, KEY_RIGHT, @right
+  IFEQ Y, KEY_UP, @up
+  IFEQ Y, KEY_DOWN, @down
+  IFEQ Y, KEY_PAGE_UP, @page_up
+  IFEQ Y, KEY_PAGE_DOWN, @page_down
+  IFEQ Y, KEY_HOME, @home
+  IFEQ Y, KEY_END, @end_key
+  GOTO @go_on
+@home:
+  LDI X, 0
+  GOTO @select
+@end_key:
+  LOAD X, slides
+  SUI X, 1
+  GOTO @select
+@left:
+  LDI Y, 1
+  GOTO @minus
+@up:
+  LDI Y, 3
+  GOTO @minus
+@page_up:
+  LDI Y, THUMBS
+@minus:
+  IFLESS X, Y, @go_on
+  SUB X, Y
+  GOTO @select
+@right:
+  LDI Y, 1
+  GOTO @plus
+@down:
+  LDI Y, 3
+  GOTO @plus
+@page_down:
+  LDI Y, THUMBS
+@plus:
+  ADD X, Y
+  LOAD Y, slides
+  IFLESS X, Y, @select
+@go_on: ; Draws the rest
+  LOAD X, thumb
+  IFLT X, THUMBS, @thumb
+  GOTO @event
+@select: ; X
+  STORE show_from, X
+  LOAD Y, first_thumb
+  IFLESS X, Y, @page
+  SUB X, Y
+  IFLT X, THUMBS, @same_page
+  GOTO @page
+@same_page:
+  CALL draw_labels
+  GOTO @go_on
+@click:
+  LDI X, 0
+  STORE count, X
+@column:
+  IFLT Y, 14, @row
+  SUI Y, 13
+  INC count
+  GOTO @column
+@row:
+  IFLT Z, THUMB_STEP + 2, @clicked
+  SUI Z, THUMB_STEP
+  INC count
+  INC count
+  INC count
+  GOTO @row
+@clicked:
+  LOAD X, count
+  LOAD Y, first_thumb
+  ADD X, Y
+  LOAD Y, slides
+  IFLESS X, Y, @open
+  GOTO @go_on
+@cancel:
+  LOAD X, show_from
+@open:
+  STORE cur_slide, X
+  PUT showing, 0
+  TEXT overview_window
+  INT WINDOW_CLOSE
+  CALL read_slide
+  CALL show_slide
+  GOTO loop
+
+; The place of number X: box_col and box_row
+thumb_place:
+  LDI Y, THUMB_TOP
+@row:
+  IFLT X, 3, @column
+  SUI X, 3
+  ADI Y, THUMB_STEP
+  GOTO @row
+@column:
+  STORE box_row, Y
+  LDR Y, X
+  SHL Y
+  SHL Y
+  LDR Z, Y
+  SHL Y
+  ADD Y, Z
+  ADD Y, X ; * 13
+  ADI Y, 2
+  STORE box_col, Y
+  RTS
+
+; The numbers under the slides, that of the selected one is white on black
+draw_labels:
+  LDI X, 0
+@next:
+  STORE count, X
+  LOAD Y, first_thumb
+  ADD X, Y
+  LOAD Y, slides
+  IFLESS X, Y, @there
+  LDI X, STYLE_NORMAL
+  INT SET_STYLE
+  RTS
+@there:
+  LDI Z, STYLE_NORMAL
+  LOAD Y, show_from
+  IFSAME X, Y, @selected
+  GOTO @style
+@selected:
+  LDI Z, STYLE_INVERSE
+@style:
+  LDR X, Z
+  INT SET_STYLE
+  LOAD X, count
+  CALL thumb_place
+  LOAD X, box_col
+  ADI X, 4
+  LOAD Y, box_row
+  ADI Y, THUMB_ROWS
+  INT SET_CURSOR
+  LDI X, ' '
+  INT DRAW_CHAR
+  LDI Y, 0
+  LOAD Z, count
+  LOAD X, first_thumb
+  ADD Z, X
+  ADI Z, 1
+  INT DRAW_NUMBER
+  LDI X, ' '
+  INT DRAW_CHAR
+  LOAD X, count
+  ADI X, 1
+  IFLT X, THUMBS, @next
+  LDI X, STYLE_NORMAL
+  INT SET_STYLE
+  RTS
+
+; Slide X at the place thumb
+draw_thumb:
+  STORE cur_slide, X
+  CALL read_slide
+  CALL lay_slide
+  CALL compose
+  PUT2 thumb_to, band_bits
+  LDI X, 0
+@row: ; 4 rows are one, every second one of them is enough
+  STORE band, X
+  PUT2 block_at, line_bits
+  TEXT LAYER
+  LOAD X, band
+  CALL row_place
+  LDI X, LINE_BYTES
+  CALL store_load
+  LDI X, LINE_BYTES
+  CALL add2
+  PUT2 block_at, line_bits + LINE_BYTES
+  LDI X, LINE_BYTES
+  CALL store_load
+  CALL shrink_row
+  LOAD X, band
+  ADI X, 4
+  IFLT X, SLIDE_ROWS - 2, @row
+  CALL @box
+  TEXT band_bits
+  INT DRAW_PICTURE
+  LOAD X, tints
+  IFEQ X, 0, @frame
+  CALL @box
+  LDI X, $55 ; All of its colours are blue
+  INT DRAW_TINT
+@frame:
+  CALL @box
+  INT DRAW_FRAME
+  RTS
+@box:
+  LOAD X, thumb
+  CALL thumb_place
+  PUT box_w, THUMB_BYTES
+  PUT box_h, THUMB_ROWS
+  RTS
+
+; The two rows in line_bits -> the next one at thumb_to
+shrink_row:
+  LDI X, 0
+  STORE thumb_part, X
+@byte: ; 4 of them are one
+  LDI X, 4
+  STORE count, X
+  LDI Z, 0
+@pixels: ; Z = the pixels until here
+  LOAD Y, thumb_part
+  GET X, line_bits, Y
+  GET Y, line_bits + LINE_BYTES, Y
+  IOR X, Y
+  SHL Z
+  SHL Z
+  LDI Y, $F0
+  AND Y, X
+  IFEQ Y, 0, @right
+  ADI Z, 2
+@right:
+  LDI Y, $0F
+  AND Y, X
+  IFEQ Y, 0, @done
+  ADI Z, 1
+@done:
+  INC thumb_part
+  IFLT X, LINE_BYTES, @inside
+  SHL Z ; The last one is only half full
+  SHL Z
+  SHL Z
+  SHL Z
+  GOTO @store
+@inside:
+  DEC count
+  IFNZ X, @pixels
+@store:
+  LOAD X, thumb_to
+  LOAD N, thumb_to + 1
+  LDR M, X
+  STM Z
+  INC2 thumb_to
+  LOAD X, thumb_part
+  IFLT X, LINE_BYTES, @byte
+  RTS
+
+overview_window:
+  WINDOW 0, 12, 40, 188, FLAG_CLOSE + FLAG_MODAL, overview_title, 0, 0
+overview_title: .DEF "Overview", 0
+
+thumb_to: .RES 2
+
+overview_end:
+  .RES PART_AREA + PART_SIZE - overview_end ; An error here means that it is too long

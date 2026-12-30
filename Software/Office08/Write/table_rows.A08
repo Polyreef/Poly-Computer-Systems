@@ -1,0 +1,33 @@
+; Write - New rows of a table, in part 3
+
+; A new row under this one. An empty row becomes a normal paragraph.
+table_row_now:
+  CALL load_cursor
+  CALL paragraph_start
+  CALL count_tabs
+  LOAD X, with_letters
+  IFEQ X, 0, @leave
+  CALL go_to
+  CALL start_edit_here
+  LOAD X, tabs
+  PSH X
+  LDI X, '\n'
+  CALL insert
+  PUT found_extra, TABLE
+  LDI X, 0
+  CALL insert_style
+  POP X
+  CALL insert_tabs
+  GOTO end_edit
+@leave:
+  CALL load_cursor
+  CALL paragraph_start
+  CALL go_to
+  CALL start_edit_here
+@remove:
+  CALL load_cursor
+  CALL text_at
+  IFEQ X, 0, end_edit
+  IFEQ X, '\n', end_edit
+  CALL remove
+  GOTO @remove

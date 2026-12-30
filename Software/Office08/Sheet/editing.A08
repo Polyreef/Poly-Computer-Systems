@@ -1,0 +1,199 @@
+; Sheet - Changes of the cells, and what has to be drawn after them
+
+; Inserts the letter X
+edit_insert:
+  LOAD Y, edit_length
+  IFEQ Y, TEXT_MAX, @full
+  ADI Y, 1
+  STORE edit_length, Y
+  LOAD Z, edit_at
+@next:
+  GET Y, edit, Z ; Everything moves after it
+  SET edit, Z, X
+  LDR X, Y
+  ADI Z, 1
+  IFNZ X, @next
+  SET edit, Z, X
+  INC edit_at
+@full:
+  RTS
+
+; Inserts the number X
+insert_number:
+  LDI Y, 100
+  LDI Z, 0
+  CALL @digit
+  LDI Y, 10
+  CALL @digit
+  ADI X, '0'
+  GOTO edit_insert
+@digit: ; Z is not 0 if there was a digit
+  PSH Z
+  LDI Z, '0'
+@subtract:
+  IFLESS X, Y, @found
+  SUB X, Y
+  ADI Z, 1
+  GOTO @subtract
+@found:
+  POP Y
+  IFNZ Y, @insert
+  IFEQ Z, '0', @zero
+@insert:
+  PSH X
+  LDR X, Z
+  CALL edit_insert
+  POP X
+  LDI Z, 1
+  RTS
+@zero:
+  LDI Z, 0
+  RTS
+
+; The edited text gets into the cell
+finish_edit:
+  LOAD X, editing
+  IFNZ X, @editing
+  RTS
+@editing:
+  PUT editing, 0
+  CALL undo_new_group
+  COPY at_row, cur_row
+  COPY at_col, cur_col
+  CALL load_cell ; It keeps its format
+  CALL put_cell
+
+; After a change: calculates the formulas, draws the rows
+changed:
+  PUT modified, 1
+  LOAD X, cur_row
+  CALL mark_row
+  CALL recalculate
+  GOTO draw_marked
+
+; calculate calls this if the value of the formula in cell is different
+cell_changed:
+  LOAD X, cell + CELL_ROW
+
+; Row X has to be drawn
+mark_row:
+  CALL row_line
+  IFEQ X, $FF, @end
+  LDI Y, 1
+  SET marked, X, Y
+@end:
+  RTS
+
+; X = the line of the window where row X is, or $FF. The first fix_rows rows are always
+; there, the others scroll.
+row_line:
+  LOAD Y, fix_rows
+  IFLESS X, Y, @end
+  LOAD Y, view_row
+  IFLESS X, Y, @no
+  SUB X, Y
+  LOAD Y, fix_rows
+  IFLESS X, Y, @no
+  IFLT X, GRID_ROWS, @end
+@no:
+  LDI X, $FF
+@end:
+  RTS
+
+mark_all:
+  LDI Z, 0
+  LDI X, 1
+@next:
+  SET marked, Z, X
+  ADI Z, 1
+  IFLT Z, GRID_ROWS, @next
+  PUT header_marked, 1
+  RTS
+
+; The rows of the selection
+mark_selection:
+  CALL order_selection
+  LOAD X, row_1
+@next:
+  PSH X
+  CALL mark_row
+  POP X
+  LOAD Y, row_2
+  ADI X, 1
+  IFLESS Y, X, @end
+  GOTO @next
+@end:
+  RTS
+
+; row_1, col_1 - row_2, col_2 = the selection
+order_selection:
+  LOAD X, cur_row
+  LOAD Y, anchor_row
+  IFLESS X, Y, @rows
+  LSR X, Y
+@rows:
+  STORE row_1, X
+  STORE row_2, Y
+  LOAD X, cur_col
+  LOAD Y, anchor_col
+  IFLESS X, Y, @columns
+  LSR X, Y
+@columns:
+  STORE col_1, X
+  STORE col_2, Y
+  RTS
+
+; last_row and last_col = the last ones that are used
+used_cells:
+  LDI X, 0
+  STORE last_row, X
+  STORE last_col, X
+  CALL walk_start
+@next:
+  CALL walk_next
+  IFEQ X, 0, @end
+  LOAD X, cell + CELL_ROW
+  LOAD Y, last_row
+  IFLESS X, Y, @column
+  STORE last_row, X
+@column:
+  LOAD X, cell + CELL_COL
+  LOAD Y, last_col
+  IFLESS X, Y, @next
+  STORE last_col, X
+  GOTO @next
+@end:
+  RTS
+
+; Calls the routine Y:Z for every cell of the selection, with at_row and at_col
+for_selection:
+  PSH Y
+  PSH Z
+  CALL order_selection
+  POP Z
+  POP Y
+for_limited: ; The same with row_1 - row_2 and col_1 - col_2
+  STORE @call + 1, Y
+  STORE @call + 3, Z
+  COPY at_row, row_1
+@row:
+  COPY at_col, col_1
+@call:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  JSR
+  LOAD X, at_col
+  LOAD Y, col_2
+  ADI X, 1
+  STORE at_col, X
+  IFLESS Y, X, @next_row
+  GOTO @call
+@next_row:
+  LOAD X, at_row
+  LOAD Y, row_2
+  ADI X, 1
+  STORE at_row, X
+  IFLESS Y, X, @end
+  GOTO @row
+@end:
+  RTS

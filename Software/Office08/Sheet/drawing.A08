@@ -1,0 +1,354 @@
+; Sheet - Drawing the window, in part 2
+
+; Scrolls until the cursor is visible
+show_cursor:
+  LDI Z, 0 ; Does it move?
+  LOAD X, cur_row
+  CALL row_line
+  IFNZ X, @line
+  GOTO @columns
+@line:
+  IFLT X, GRID_ROWS, @columns
+  LOAD X, cur_row
+  LOAD Y, fix_rows
+  SUB X, Y
+  LOAD Y, view_row
+  IFLESS X, Y, @up ; More than what is needed, because it is not fast
+  LOAD X, cur_row
+  SUI X, GRID_ROWS - 4
+  IFLT X, ROWS - GRID_ROWS, @store_row
+  LDI X, ROWS - GRID_ROWS
+  GOTO @store_row
+@up:
+  IFLT X, 4, @first
+  SUI X, 3
+  GOTO @store_row
+@first:
+  LDI X, 0
+@store_row:
+  STORE view_row, X
+  LDI Z, 1
+@columns:
+  LOAD X, cur_col
+  LOAD Y, fix_cols
+  IFLESS X, Y, @done
+  LOAD Y, view_col
+  IFLESS X, Y, @left
+@right:
+  LOAD X, cur_col
+  LOAD Y, view_col
+  IFSAME X, Y, @done
+  LOAD Y, view_end
+  IFLESS X, Y, @partly
+@more:
+  INC view_col
+  PSH Z
+  CALL lay_columns
+  POP Z
+  LDI Z, 1
+  GOTO @right
+@partly:
+  GET X, col_ends, X
+  IFLT X, LINE_BYTES + 1, @done
+  GOTO @more
+@left:
+  STORE view_col, X
+  CALL lay_columns
+  LDI Z, 1
+@done:
+  IFNZ Z, mark_all
+  RTS
+
+; See draw in sheet.A08
+draw_window:
+  CALL scroll_draw
+  BOX 1, EDIT_TOP - 2, LINE_BYTES, 1
+  LDI X, FILL_BLACK
+  INT DRAW_FILL
+  CALL mark_all
+  CALL draw_rows
+  CALL tools_forget
+  GOTO draw_edit
+
+draw_rows:
+  LOAD X, view_row
+  CALL scroll_show
+  LOAD X, header_marked
+  IFEQ X, 0, @rows
+  PUT header_marked, 0
+  CALL draw_header
+@rows:
+  LDI X, 0
+@next:
+  STORE drawn, X
+  GET Y, marked, X
+  IFEQ Y, 0, @skip
+  LDI Y, 0
+  SET marked, X, Y
+  CALL line_row
+  STORE draw_row, X
+  CALL render_row
+  CALL select_cells
+  LOAD X, drawn
+  LDI Y, GRID_TOP
+@place:
+  IFEQ X, 0, @show
+  ADI Y, ROW_HEIGHT
+  SUI X, 1
+  GOTO @place
+@show:
+  LDI X, ROW_HEIGHT
+  CALL type_show
+@skip:
+  LOAD X, drawn
+  ADI X, 1
+  IFLT X, GRID_ROWS, @next
+  RTS
+
+; X = the row in line X of the window
+line_row:
+  LOAD Y, fix_rows
+  IFLESS X, Y, @end
+  LOAD Y, view_row
+  ADD X, Y
+@end:
+  RTS
+
+; The letters of the columns
+draw_header:
+  CALL type_clear
+  PUT type_style, BOLD
+  CALL first_column
+@next:
+  PSH X
+  GET Y, col_starts, X
+  GET Z, col_ends, X
+  ADD Z, Y ; The middle
+  SHR Z
+  STORE type_col, Z
+  LDI Y, 1
+  STORE type_bit, Y
+  ADI X, 'A'
+  CALL type_char
+  POP X
+  CALL next_column
+  LOAD Y, view_end
+  IFLESS X, Y, @next
+  LDI X, 0
+  STORE type_col, X
+  STORE type_bit, X
+  PUT type_height, ROW_HEIGHT
+  LDI Y, LINE_BYTES
+  LDI Z, 0
+  CALL type_invert
+  LDI X, ROW_HEIGHT
+  LDI Y, HEADER_TOP
+  CALL type_show
+  BOX 1, HEADER_TOP, LINE_BYTES, ROW_HEIGHT
+  LDI X, $55 ; Blue on model 2
+  INT DRAW_TINT
+  BOX 1, HEADER_TOP - 1, LINE_BYTES, 1
+  LDI X, FILL_BLACK
+  INT DRAW_FILL
+  RTS
+
+; The selected cells of draw_row are inverted
+select_cells:
+  CALL order_selection
+  LOAD X, draw_row
+  LOAD Y, row_1
+  IFLESS X, Y, @end
+  LOAD Y, row_2
+  IFLESS Y, X, @end
+  PUT type_height, ROW_HEIGHT - 1
+  CALL first_column
+@column:
+  LOAD Y, col_1
+  IFLESS X, Y, @next
+  LOAD Y, col_2
+  IFLESS Y, X, @next
+  PSH X
+  GET Y, col_starts, X
+  STORE type_col, Y
+  GET Y, col_ends, X
+  PUT type_bit, 1
+  LDI Z, 0
+  IFLT Y, LINE_BYTES + 1, @invert
+  LDI Y, LINE_BYTES
+@invert:
+  CALL type_invert
+  POP X
+@next:
+  CALL next_column
+  LOAD Y, view_end
+  IFLESS X, Y, @column
+@end:
+  RTS
+
+; The line at the top: the name of the cell and its text
+draw_edit:
+  LOAD X, editing
+  IFNZ X, @draw
+  CALL cell_to_edit
+  CALL draw_tools
+@draw:
+  CALL type_clear
+  PUT type_style, BOLD
+  PUT type_bit, 2
+  LOAD X, cur_col
+  ADI X, 'A'
+  CALL type_char
+  LOAD X, cur_row
+  ADI X, 1
+  CALL type_number
+  PUT type_style, 0
+  LDI Z, 0
+@from: ; The first letters are left out if the cursor would not be visible
+  STORE edit_from, Z
+  PUT type_col, 4
+  PUT type_bit, 0
+@measure:
+  LOAD X, edit_at
+  IFSAME X, Z, @fits
+  GET X, edit, Z
+  PSH Z
+  CALL type_width
+  CALL type_move
+  POP Z
+  ADI Z, 1
+  LOAD X, type_col
+  IFLT X, LINE_BYTES - 1, @measure
+  LOAD Z, edit_from
+  ADI Z, 8
+  GOTO @from
+@fits:
+  LOAD X, editing
+  IFEQ X, 0, @text
+  LDI X, FONT_ROWS + 1
+  TEXT cursor_glyph
+  CALL type_blit
+@text:
+  PUT type_col, 4
+  PUT type_bit, 0
+  LOAD Z, edit_from
+@next:
+  GET X, edit, Z
+  IFEQ X, 0, @show
+  PSH Z
+  CALL type_char
+  POP Z
+  ADI Z, 1
+  LOAD X, type_col
+  IFLT X, LINE_BYTES - 1, @next
+@show:
+  LDI X, ROW_HEIGHT
+  LDI Y, EDIT_TOP
+  GOTO type_show
+
+cursor_glyph: .DEF $80, $80, $80, $80, $80, $80, $80, $80, $80, $80
+
+; What can be selected in the menu Edit
+menu_state:
+  LDI X, 0
+  CALL undo_possible
+  LOAD Y, editing
+  IOR X, Y
+  CALL @state
+  STORE menu_undo, X
+  LOAD X, editing
+  IFNZ X, @no_redo
+  LDI X, 1
+  CALL undo_possible
+  GOTO @redo
+@no_redo:
+  LDI X, 0
+@redo:
+  CALL @state
+  STORE menu_redo, X
+  LOAD X, copied
+  CALL @state
+  STORE menu_paste, X
+  LOAD X, fix_rows
+  LOAD Y, fix_cols
+  IOR X, Y
+  LDI Y, MENU_NORMAL
+  IFEQ X, 0, @fixed
+  LDI Y, MENU_CHECKED
+@fixed:
+  STORE menu_fixed, Y
+  RTS
+@state:
+  IFNZ X, @possible
+  LDI X, MENU_GREY
+  RTS
+@possible:
+  LDI X, MENU_NORMAL
+  RTS
+
+; The buttons, and the ticks in the menu Format
+draw_tools:
+  LDI Z, 1
+@item: ; The number formats
+  LDR X, Z
+  SHL X
+  GET Y, number_items - 2, X
+  GET X, number_items - 1, X
+  STORE @store + 1, Y
+  STORE @store + 3, X
+  LOAD X, format
+  LDI Y, FORMAT_NUMBER
+  AND X, Y
+  LDI Y, MENU_NORMAL
+  IFSAME X, Z, @tick
+  GOTO @store
+@tick:
+  LDI Y, MENU_CHECKED
+@store:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  STM Y
+  ADI Z, 1
+  IFLT Z, NUMBER_DATE + 1, @item
+  LOAD X, format
+  GOTO tools_show
+
+toolbar:
+  TOOL_BUTTON 1, 2, FORMAT_BOLD, FORMAT_BOLD, tool_b
+  TOOL_BUTTON 3, 2, FORMAT_ITALIC, FORMAT_ITALIC, tool_i
+  TOOL_BUTTON 6, 4, FORMAT_ALIGN, ALIGN_LEFT, tool_left
+  TOOL_BUTTON 10, 6, FORMAT_ALIGN, ALIGN_CENTRE, tool_centre
+  TOOL_BUTTON 16, 5, FORMAT_ALIGN, ALIGN_RIGHT, tool_right
+  TOOL_BUTTON 22, 4, FORMAT_NUMBER, NUMBER_TWO, tool_two
+  TOOL_BUTTON 26, 5, FORMAT_NUMBER, NUMBER_MONEY, tool_money
+  TOOL_BUTTON 31, 2, FORMAT_NUMBER, NUMBER_PERCENT, tool_percent
+  TOOL_BUTTON 34, 4, $80, $80, tool_sum
+  .DEF TOOL_END
+tool_menus: ; draw_tools does the numbers
+  WORD menu_bold
+  WORD menu_italic
+  WORD menu_left
+  WORD menu_centre
+  WORD menu_right
+  WORD tick_other
+  WORD tick_other
+  WORD tick_other
+  WORD tick_other
+tool_b:       .DEF "B", 0
+tool_i:       .DEF "I", 0
+tool_left:    .DEF "Left", 0
+tool_centre:  .DEF "Centre", 0
+tool_right:   .DEF "Right", 0
+tool_two:     .DEF "0.00", 0
+tool_money:   .DEF "1,000", 0
+tool_percent: .DEF "%", 0
+tool_sum:     .DEF "Sum", 0
+
+number_items: ; In the order of NUMBER_...
+  WORD menu_all
+  WORD menu_whole
+  WORD menu_two
+  WORD menu_money
+  WORD menu_percent
+  WORD menu_date
+
+tick_other: .RES 1

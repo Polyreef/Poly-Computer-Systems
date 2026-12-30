@@ -1,0 +1,113 @@
+; The mouse on the scroll bar, see scroll.A08. The app contains these:
+;
+;   scroll_step   Scrolls: X = SCROLL_...
+;   scroll_to     The value will be X
+
+SCROLL_UP        = 0
+SCROLL_DOWN      = 1
+SCROLL_PAGE_UP   = 2
+SCROLL_PAGE_DOWN = 3
+
+WINDOW_INSIDE = 24 ; Row of the screen where the inside of the window starts
+
+; A click on the bar in row Z, it returns when the button is released
+scroll_click:
+  LDI X, SCROLL_UP
+  IFLT Z, SCROLL_START, @step
+  LDI X, SCROLL_DOWN
+  IFLT Z, SCROLL_ROW + SCROLL_ROWS - SCROLL_BUTTON, @track
+@step:
+  STORE scroll_action, X
+  PUT scroll_wait, 15 ; Frames until it goes on
+@again:
+  LOAD X, scroll_action
+  CALL scroll_step
+@wait:
+  CALL scroll_held
+  IFEQ X, 0, @end
+  LOAD X, ticks
+  LOAD Y, scroll_ticks
+  SUB X, Y
+  LOAD Y, scroll_wait
+  IFLESS X, Y, @wait
+  CALL scroll_now
+  PUT scroll_wait, 3
+  LOAD X, scroll_action
+  IFLT X, SCROLL_PAGE_UP, @again
+  CALL scroll_mouse ; Until the thumb is under the mouse
+  LOAD Y, scroll_shown
+  LOAD X, scroll_action
+  IFEQ X, SCROLL_PAGE_UP, @above
+  ADI Y, SCROLL_THUMB
+  IFLESS Z, Y, @wait
+  GOTO @again
+@above:
+  IFLESS Z, Y, @again
+  GOTO @wait
+
+@track:
+  LOAD Y, scroll_shown
+  LDI X, SCROLL_PAGE_UP
+  IFLESS Z, Y, @step
+  SUB Z, Y
+  LDI X, SCROLL_PAGE_DOWN
+  IFLT Z, SCROLL_THUMB, @drag
+  GOTO @step
+
+@drag: ; The mouse is Z rows under the start of the thumb
+  SUI Y, SCROLL_START
+  STORE scroll_last, Y
+  ADI Z, SCROLL_START
+  STORE scroll_grab, Z
+@move: ; The place where it was released counts too
+  CALL scroll_held
+  PSH X
+  CALL scroll_mouse
+  LOAD Y, scroll_grab
+  LDI X, 0
+  IFLESS Z, Y, @value
+  LDR X, Z
+  SUB X, Y
+  IFLT X, SCROLL_WAY, @value
+  LDI X, SCROLL_WAY
+@value:
+  LOAD Y, scroll_last
+  IFSAME X, Y, @same
+  STORE scroll_last, X
+  LDI Y, SCROLL_LIMIT
+  LDI Z, SCROLL_WAY
+  CALL scale
+  CALL scroll_to
+@same:
+  POP X
+  IFNZ X, @move
+@end:
+  RTS
+
+; X is not 0 while the button is down
+scroll_held:
+  LOAD X, mouse_buttons
+  LDI Y, BUTTON_LEFT
+  AND X, Y
+  RTS
+
+scroll_now:
+  LOAD X, ticks
+  STORE scroll_ticks, X
+  RTS
+
+; Z = row of the mouse in the window
+scroll_mouse:
+  LOAD Z, mouse_row
+  IFLT Z, WINDOW_INSIDE, @outside
+  SUI Z, WINDOW_INSIDE
+  RTS
+@outside:
+  LDI Z, 0
+  RTS
+
+scroll_action: .RES 1
+scroll_wait:   .RES 1
+scroll_ticks:  .RES 1
+scroll_grab:   .RES 1
+scroll_last:   .RES 1

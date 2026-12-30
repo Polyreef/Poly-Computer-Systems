@@ -96,6 +96,8 @@ insert:
   IFLT X, 16, @full
 @fits:
   POP X
+  CALL note_paragraph
+  CALL note_insert
   CALL load_cursor
   CALL store_put
   STOREW cursor
@@ -105,8 +107,24 @@ insert:
   PUT modified, 1
   RTS
 @full:
+  CALL use_logs
+  IFNZ X, @fits
   POP X
   PUT2 message, text_full
+  RTS
+
+; X was inserted or removed, no register changes
+note_paragraph:
+  IFEQ X, '\n', @yes
+  IFLT X, CODE_STYLE, @end
+@yes:
+  LDI M, paragraphs_changed >> 8
+  LDI N, paragraphs_changed & $FF
+  PSH X
+  LDI X, 1
+  STM X
+  POP X
+@end:
   RTS
 
 ; Removes the byte after the cursor, X = that byte
@@ -114,6 +132,8 @@ remove:
   CALL move_gap
   CALL load_cursor
   CALL text_at
+  CALL note_paragraph
+  CALL note_remove
   PSH X
   INC2 gap
   DEC2 length
@@ -130,8 +150,8 @@ before:
 before_visible:
   CALL previous
   CALL text_at
-  IFEQ X, '\n', @end
-  IFLT X, ' ', @code
+  IFLT X, CODE_LAST + 1, @code
+  IFLT X, ' ', @end ; A new line or a tab
   IFLT X, CODE_STYLE, @end
 @code:
   GOTO before
@@ -144,26 +164,26 @@ after:
   RTS
 @more:
   CALL text_next
-  IFEQ X, '\n', @line
-  IFLT X, ' ', after
+  IFEQ X, '\n', @style
+  IFLT X, CODE_LAST + 1, after
   IFLT X, CODE_STYLE, @end
   GOTO after
-@line: ; Also after the style of the paragraph
+@style: ; Also after the style of the paragraph
   CALL text_at
   IFLT X, CODE_STYLE, @end
-  GOTO next_place
+  CALL next_place
+  GOTO @style
 @end:
   RTS
 
 ; The cursor cannot be before the style of a paragraph
 skip_style:
   CALL load_cursor
+@next:
   CALL text_at
-  IFLT X, CODE_STYLE, @end
+  IFLT X, CODE_STYLE, go_to
   CALL next_place
-  GOTO go_to
-@end:
-  RTS
+  GOTO @next
 
 ; Y:Z = the start of the paragraph of Y:Z
 paragraph_start:
@@ -188,15 +208,47 @@ paragraph_end:
 @end:
   RTS
 
-; X = style of the paragraph of Y:Z
+; X = style of the paragraph of Y:Z, found_extra = the second byte of it
 paragraph_style:
   CALL paragraph_start
+
+; The same, Y:Z is the start of the paragraph and moves after the style
+read_style:
+  PUT found_extra, 0
   CALL text_at
   IFLT X, CODE_STYLE, @normal
+  CALL next_place
   SUI X, CODE_STYLE
+  IFLT X, EXTENDED, @end
+  SUI X, EXTENDED
+  PSH X
+  CALL text_at
+  IFLT X, CODE_STYLE, @one
+  SUI X, CODE_STYLE
+  STORE found_extra, X
+  CALL next_place
+@one:
+  POP X
+@end:
   RTS
 @normal:
   LDI X, 0
+  RTS
+
+; Inserts the style X and found_extra at the cursor
+insert_style:
+  LOAD Y, found_extra
+  IFNZ Y, @two
+  IFEQ X, 0, @end
+  ADI X, CODE_STYLE
+  GOTO insert
+@two:
+  ADI X, CODE_STYLE + EXTENDED
+  CALL insert
+  LOAD X, found_extra
+  ADI X, CODE_STYLE
+  GOTO insert
+@end:
   RTS
 
 ; X is not 0 if Y:Z is in a picture or a page break
@@ -219,7 +271,26 @@ leave_object:
 @end:
   RTS
 
-; X = style of the letters at Y:Z: bold, underlined
+; The cursor goes to an empty paragraph after that of the cursor
+new_paragraph:
+  CALL replace_selection
+  CALL load_cursor
+  CALL paragraph_end
+  CALL go_to
+  CALL start_edit_here
+  CALL load_cursor ; An empty paragraph is replaced
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @here
+  CALL previous
+  CALL text_at
+  IFEQ X, '\n', @here
+  LDI X, '\n'
+  CALL insert
+@here:
+  RTS
+
+; X = style of the letters at Y:Z: bold, underlined, italic
 letters_at:
   STOREW last_place
   CALL paragraph_start
@@ -231,7 +302,7 @@ letters_at:
 @more:
   CALL text_next
   IFEQ X, 0, @next
-  IFLT X, UNDERLINE + 1, @code
+  IFLT X, CODE_LAST + 1, @code
   GOTO @next
 @code:
   PSH Y

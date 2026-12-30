@@ -1,19 +1,41 @@
 = Slides
-Presentations (.P08) with up to 200 slides.
+Presentations (.P08) with up to 200 slides. On a
+slide there are texts, shapes and pictures.
 
-Up, Down   Another line of the slide
 Page down  The next slide
+Tab        The next object
+Enter      Write in it
+Esc        Back to the object, then the slide
+Arrows     Move the object, with Shift: its size
 Ctrl M     A new slide
 Ctrl D     A copy of this slide
-F5         Show from the start
-F7         Show from this slide
+Ctrl T     A new text
+Ctrl Z, Y  Undo, and do it again
+
+With the mouse: a click selects, move it with
+the button down, the corner is for the size.
+
+= Looks
+Format changes the selected object, Fill... is
+for shapes. Theme... in the menu Show is for all
+slides, their titles and texts follow it.
+
+Pictures have to be in the same folder. Cells of
+Sheet can be pasted, they become a table.
+
+= The show
+F5         From the start
+F7         From this slide
+F6         Overview: nine slides at once
+F8         Notes: only you see them, Print with
+           notes has them too
 
 In the show, Space, Enter or a click goes on,
-Left goes back, Esc ends it.
+Left goes back, Esc ends it. Effect is the start
+of a slide, and Time... goes on without a key.
 
-Layout is how a slide looks, and Show has the
-effect for its start. Pictures have to be in the
-same folder.
-
+> Printing
+> Templates
+> Sheet
 > Paint
 > Open and save

@@ -1,0 +1,243 @@
+; Write - Style
+
+; X = CODE_BOLD, CODE_ITALIC or CODE_UNDERLINE: changes the selected letters, or the next ones
+change_letters:
+  STORE changed, X
+  LOAD X, selecting
+  IFNZ X, @selection
+  CALL load_cursor
+  CALL object_here
+  IFNZ X, loop
+  CALL start_edit_here
+  CALL load_cursor
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @insert
+  CALL previous
+  CALL text_at ; Twice is nothing
+  LOAD Y, changed
+  IFSAME X, Y, @take_back
+@insert:
+  LOAD X, changed
+  CALL insert
+  GOTO end_edit
+@take_back:
+  CALL load_cursor
+  CALL previous
+  CALL go_to
+  CALL remove
+  GOTO end_edit
+
+@selection: ; The opposite of its first letter
+  CALL order_marks
+  LOADW mark_from
+  CALL start_edit
+  CALL change_start
+  CALL load_cursor
+@first:
+  CALL text_next
+  IFEQ X, 0, @known
+  IFLT X, CODE_LAST + 1, @code
+  GOTO @known
+@code:
+  PSH Y
+  LOAD Y, old_style
+  EOR X, Y
+  STORE old_style, X
+  POP Y
+  GOTO @first
+@known:
+  LOAD X, old_style
+  LOAD Y, changed
+  AND X, Y
+  EOR X, Y
+  STORE wanted_style, X
+  COPY old_style, new_style
+@next:
+  CALL marked_left
+  IFEQ X, 0, @done
+  CALL take_letter
+  IFLT X, CODE_LAST + 1, @next
+  STORE letter, X
+  IFEQ X, '\n', @line
+  IFLT X, CODE_STYLE, @letter
+  GOTO @write
+@line: ; It also ends the style
+  PUT new_style, 0
+  GOTO @write
+@letter:
+  LOAD X, changed
+  NOT X
+  LOAD Y, old_style
+  AND X, Y
+  LOAD Y, wanted_style
+  IOR X, Y
+  CALL write_style
+@write:
+  LOAD X, letter
+  CALL insert
+  GOTO @next
+@done:
+  CALL change_end
+  COPY2 marked, mark_from
+  GOTO end_edit
+
+; Changes the format of the selected paragraphs, or that of the cursor. X = number in
+; formats.
+change_paragraphs:
+  LDR Z, X
+  LOAD X, selecting
+  IFNZ X, @selection
+  COPY2 marked, cursor
+@selection:
+  PSH Z
+  CALL load_cursor ; Those of the cursor decide if it is turned on or off
+  CALL paragraph_style
+  STORE bar_style, X
+  COPY bar_extra, found_extra
+  POP Z
+  PSH Z
+  CALL has_format
+  STORE changed, X
+  POP Z
+  SHL Z
+  SHL Z
+  GET X, formats, Z
+  STORE style_mask, X
+  LDI Y, FORMAT_SWITCH
+  AND X, Y
+  IFEQ X, 0, @set
+  LOAD X, changed
+  IFEQ X, 0, @set
+  LDI X, 0
+  LDR Y, X
+  GOTO @values
+@set:
+  GET X, formats + 1, Z
+  GET Y, formats + 3, Z
+@values:
+  STORE style_value, X
+  STORE extra_value, Y
+  GET X, formats + 2, Z
+  STORE extra_mask, X
+
+  CALL order_marks
+  COPY2 edited, cursor
+  LOADW mark_from
+  CALL paragraph_start
+  CALL start_edit
+  LOADW mark_to
+@paragraph: ; From the last one, so the places before it do not change
+  CALL paragraph_start
+  STOREW place
+  CALL go_to
+  CALL @change
+  LOADW mark_from
+  IFLESS2 place, @more
+  LOADW edited
+  CALL go_to
+  CALL skip_style
+  LOAD X, selecting
+  IFEQ X, 0, @one
+  COPY2 marked, place ; Whole paragraphs are selected after it
+@one:
+  CALL text_growth
+  LOAD X, mark_to
+  ADD Y, X
+  LOAD X, mark_to + 1
+  CALL add2
+  STOREW change_to
+  LOAD X, selecting
+  IFEQ X, 0, end_edit
+  CALL go_to
+  CALL skip_style
+  GOTO end_edit
+@more:
+  CALL load_place
+  CALL previous
+  GOTO @paragraph
+
+@change:
+  CALL load_place
+  CALL read_style
+  STORE old_style, X
+  LDI Y, PICTURE + PAGE
+  AND X, Y
+  IFEQ X, 0, @text
+@same:
+  RTS
+@text:
+  LOAD X, style_mask
+  LDI Y, FORMAT_STEP
+  AND X, Y
+  LOAD Y, found_extra
+  IFNZ X, @step
+  LOAD X, extra_mask
+  NOT X
+  AND Y, X
+  LOAD X, extra_value
+  IOR Y, X
+  GOTO @extra
+@step: ; The indent + 1 or - 1
+  LDI X, INDENT
+  AND X, Y
+  LOAD Z, extra_value
+  ADD X, Z
+  IFLT X, INDENT + 1, @possible
+  RTS
+@possible:
+  LDI Z, $FF - INDENT
+  AND Y, Z
+  IOR Y, X
+@extra:
+  STORE new_extra, Y
+  LOAD X, style_mask
+  LDI Y, $3F
+  AND X, Y
+  NOT X
+  LOAD Y, old_style
+  AND X, Y
+  LOAD Y, style_value
+  IOR X, Y
+  STORE new_style, X
+  CALL @move ; The cursor at its start is after the old style
+  STORE style_after, X
+@remove:
+  CALL load_place
+  CALL text_at
+  IFLT X, CODE_STYLE, @removed
+  CALL remove
+  LOAD X, style_after
+  IFEQ X, 0, @remove
+  DEC2 edited
+  GOTO @remove
+@removed:
+  COPY found_extra, new_extra
+  LOAD X, new_style
+  CALL insert_style
+  LOAD X, style_after
+  IFEQ X, 0, @done
+  LOADW cursor ; edited += the bytes of the new style
+  LOAD X, place + 1
+  SUB Z, X
+  LDR X, Z
+  LOADW edited
+  CALL add2
+  STOREW edited
+@done:
+  RTS
+@move: ; X = 1 if the cursor was in this paragraph or after it
+  LOADW edited
+  IFLESS2 place, @before
+  LDI X, 1
+  RTS
+@before:
+  LDI X, 0
+  RTS
+
+style_mask:  .RES 1
+style_value: .RES 1
+extra_mask:  .RES 1
+extra_value: .RES 1
+new_extra:   .RES 1
+style_after: .RES 1

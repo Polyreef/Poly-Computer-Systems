@@ -1,29 +1,67 @@
-; Slides - Show
+; Part 5 of Slides: the show on the whole screen, and the other items of its menu
+;
+; A slide is made in LAYER first, then it appears in tiles of 2 columns and 21 rows. An
+; effect is only the order of the tiles.
 
-show_menu:
-  IFEQ Z, 0, show_start
-  IFEQ Z, 1, show
-  IFEQ Z, 8, @dark
-  SUI Z, 3 ; EFFECT_...
-  LDR X, Z
-  LOAD Y, cur_slide
-  LDI Z, SLIDE_EFFECT
-  CALL store_write
-  GOTO @changed
-@dark:
-  LOAD X, dark
+TILE_COLS = 19
+TILE_LINES = 9
+TILES     = TILE_COLS * TILE_LINES
+TILE_ROWS = 21
+STEPS     = 19
+
+show_menu: ; Z = item
+  IFEQ Z, 0, @start
+  IFEQ Z, 1, @here
+  IFEQ Z, 4, @notes
+  LOAD X, view_top ; The lower part
+  LDI Y, VIEW_LOWER
+  EOR X, Y
+  STORE view_top, X
+  LDI X, NO_OBJECT ; Or it would go back to the selected one
+  CALL select_object
+  CALL mark_all
+  GOTO loop
+@start:
+  LDI X, 0
+  CALL go_to_slide
+@here:
+  LOAD X, notes_view
+  IFEQ X, 0, show
+  LDI X, 0
+  STORE notes_view, X
+  STORE layer_ready, X
+  GOTO show
+@notes:
+  LOAD X, notes_view
   LDI Y, 1
   EOR X, Y
-  STORE dark, X
-@changed:
-  STORE modified, S ; Not 0
-  GOTO slide_changed
+  STORE notes_view, X
+  PUT layer_ready, 0
+  CALL show_slide
+  LOAD X, notes_view
+  IFEQ X, 0, loop
+  CALL edit_first
+  LOAD X, editing
+  IFNZ X, loop
+  CALL change_slide ; This slide has none until now
+  IFEQ X, 0, loop
+  LDI X, 0
+  STORE new_text, X
+  STORE obj_style, X
+  STORE obj_flags, X
+  STORE obj_x, X
+  PUT obj_type, IS_NOTES
+  PUT obj_y, 14
+  PUT obj_w, LINE_BYTES
+  PUT obj_h, FONT_ROWS + 3
+  CALL add_object
+  IFEQ X, 0, loop
+  CALL show_again
+  CALL edit_first
+  GOTO loop
 
-show_start:
-  PUT cur_slide, 0
-
-; Shows the slides on the whole screen from this one
 show:
+  CALL flush_slide
   PUT showing, 1
   LDI Y, 0
   LDI Z, 0
@@ -31,11 +69,46 @@ show:
   TEXT window
   INT WINDOW_CLOSE
   INT DRAW_BEGIN ; Without the pointer until the end
+  BOX 0, 0, 40, 200
+  LDI X, FILL_BLACK
+  LOAD Y, theme
+  IFEQ Y, THEME_DARK, @fill
+  LDI X, FILL_BLUE
+  IFEQ Y, THEME_BLUE, @fill
+  LDI X, FILL_WHITE
+@fill:
+  INT DRAW_FILL
+  PUT canvas_top, SHOW_TOP
+  LOAD X, cur_slide
+  CALL compose_slide
 @slide:
-  CALL show_effect
-  CALL draw_slide
+  CALL appear
+  LOAD X, slide + SLIDE_SECONDS
+  STORE show_left, X
+  STORE show_timed, X
+  COPY show_ticks, ticks
+  LOAD X, cur_slide ; The next one is made now, so it can appear at once
+  ADI X, 1
+  LOAD Y, slides
+  IFSAME X, Y, @event
+  CALL compose_slide
 @event:
+  LOAD X, show_timed
+  IFNZ X, @timed
   INT WAIT_EVENT
+  GOTO @known
+@timed:
+  LOAD X, ticks
+  LOAD Y, show_ticks
+  SUB X, Y
+  IFLT X, 60, @poll
+  ADI Y, 60
+  STORE show_ticks, Y
+  DEC show_left
+  IFEQ X, 0, @next
+@poll:
+  INT POLL_EVENT
+@known:
   IFEQ X, EVENT_DESKTOP, @next
   IFEQ X, EVENT_KEY, @key
   GOTO @event
@@ -68,8 +141,9 @@ show:
 @end:
   LDI X, 0
   STORE showing, X
-  STORE cur_field, X
-  STORE cur_at, X
+  STORE layer_ready, X
+  CALL read_slide
+  CALL show_slide
   INT DRAW_END
   TEXT menus
   INT SET_MENUS
@@ -78,99 +152,254 @@ show:
   GOTO loop
 @go:
   STORE cur_slide, X
+  LOAD Y, composed
+  IFSAME X, Y, @slide
+  CALL compose_slide
   GOTO @slide
 
-; Covers the old slide
-show_effect:
+; LAYER = slide X, it is also at slide. cur_slide does not change.
+compose_slide:
+  STORE composed, X
   LOAD Y, cur_slide
-  LDI Z, SLIDE_EFFECT
-  CALL store_read
-  IFEQ X, EFFECT_WIPE, @wipe
-  IFEQ X, EFFECT_CURTAIN, @curtain
-  IFEQ X, EFFECT_ZOOM, @zoom
-  BOX 0, 0, 40, 200
-  GOTO @fill
-@wipe:
+  PSH Y
+  STORE cur_slide, X
+  CALL read_slide
+  CALL lay_slide
+  CALL compose
+  POP X
+  STORE cur_slide, X
+  RTS
+
+; The slide in LAYER appears with its effect
+appear:
+  LOAD X, slide + SLIDE_EFFECT
+  IFNZ X, @effect
+  PUT tile_col, 0
+  PUT tile_w, LINE_BYTES
+  LDI X, 0
+@strip: ; Without an effect: from the top
+  STORE tile_row, X
+  LDI Y, SLIDE_ROWS
+  SUB Y, X
+  IFLT Y, 18, @strip_height
+  LDI Y, 18
+@strip_height:
+  STORE tile_h, Y
+  CALL show_tile
+  LOAD X, tile_row
+  ADI X, 18
+  IFLT X, SLIDE_ROWS, @strip
+  RTS
+@effect:
+  CALL find_order
+  PUT tile_w, 2
+  PUT tile_h, TILE_ROWS
+  LDI X, 0
+@step:
+  STORE show_step, X
   LDI Z, 0
-@column:
-  PSH Z
-  STORE box_col, Z
-  PUT box_row, 0
-  PUT box_w, 1
-  PUT box_h, 200
-  CALL @fill_wait
-  POP Z
+@tile:
+  GET X, tile_steps, Z
+  LOAD Y, show_step
+  IFSAME X, Y, @draw
+@next:
   ADI Z, 1
-  IFLT Z, 40, @column
-  RTS
-@curtain:
-  LDI Z, 0
-@row:
-  PSH Z
-  STORE box_row, Z
-  PUT box_col, 0
-  PUT box_w, 40
-  PUT box_h, 8
-  CALL @fill_wait
-  POP Z
-  ADI Z, 8
-  IFLT Z, 200, @row
-  RTS
-@zoom: ; From the edges to the middle: 20 rings of 1 column and 5 rows
-  LDI Z, 0
-  LDI Y, 0
-@ring:
-  PSH Z
-  PSH Y
-  CALL @wide
-  LDI X, 195
-  SUB X, Y
-  LDR Y, X
-  CALL @wide
-  POP Y
-  POP Z
-  PSH Z
-  PSH Y
-  CALL @high
-  LDI X, 39
-  SUB X, Z
-  LDR Z, X
-  CALL @high
-  CALL @wait
-  POP Y
-  POP Z
-  ADI Y, 5
-  ADI Z, 1
-  IFLT Z, 20, @ring
-  RTS
-@wide: ; The whole row Y
-  STORE box_row, Y
-  PUT box_col, 0
-  PUT box_w, 40
-  PUT box_h, 5
-  GOTO @fill_keep
-@high: ; The whole column Z
-  STORE box_col, Z
-  PUT box_row, 0
-  PUT box_w, 1
-  PUT box_h, 200
-@fill_keep:
-  PSH Y
-  PSH Z
-  CALL @fill
-  POP Z
-  POP Y
-  RTS
-@fill_wait:
-  CALL @fill
-@wait: ; Until the next frame
-  LOAD X, ticks
-@same:
+  IFLT Z, TILES, @tile
+  LOAD X, ticks ; At least a frame for each step
+@wait:
   LOAD Y, ticks
   EOR Y, X
-  IFEQ Y, 0, @same
+  IFEQ Y, 0, @wait
+  LOAD X, show_step
+  ADI X, 1
+  IFLT X, STEPS, @step
   RTS
-@fill:
-  CALL paper
-  INT DRAW_FILL
+@draw:
+  PSH Z
+  LDI X, 0 ; Z = row * 19 + column
+@row:
+  IFLT Z, TILE_COLS, @column
+  SUI Z, TILE_COLS
+  ADI X, TILE_ROWS
+  GOTO @row
+@column:
+  STORE tile_row, X
+  SHL Z
+  STORE tile_col, Z
+  CALL show_tile
+  POP Z
+  GOTO @next
+
+; Shows the part of LAYER from tile_col and tile_row, tile_w bytes and tile_h rows
+show_tile:
+  TEXT LAYER
+  LOAD X, tile_row
+  CALL row_place
+  LOAD X, tile_col
+  CALL add2
+  STORE2 copy_place
+  TEXT line_bits
+  STORE2 copy_main
+  LOAD X, tile_w
+  IFEQ X, 2, @tile
+  LOAD X, tile_h
+@row:
+  STORE count, X
+  COPY2 block_at, copy_main
+  LOAD2 copy_place
+  LOAD X, tile_w
+  CALL store_load
+  LOAD2 copy_place
+  LDI X, LINE_BYTES
+  CALL add2
+  STORE2 copy_place
+  LOAD2 copy_main
+  LOAD X, tile_w
+  CALL add2
+  STORE2 copy_main
+  DEC count
+  IFNZ X, @row
+  GOTO @draw
+@tile: ; The two bytes are always in the same page
+  LOAD2 copy_place
+  LDI X, 0
+@pair:
+  STORE count, X
+  CALL store_at
+  LDM X
+  LDI O, 1
+  LDM M
+  LDI O, 0
+  PSH M
+  LOAD M, count
+  LDR O, M
+  POINT line_bits
+  STM X
+  POP X
+  POINT line_bits + 1
+  STM X
+  LDI O, 0
+  LDI X, LINE_BYTES
+  CALL add2
+  LOAD X, count
+  ADI X, 2
+  IFLT X, TILE_ROWS * 2, @pair
+@draw:
+  LOAD X, tile_col
+  ADI X, 1
+  STORE box_col, X
+  LOAD X, tile_row
+  ADI X, SHOW_TOP
+  STORE box_row, X
+  COPY box_w, tile_w
+  COPY box_h, tile_h
+  TEXT line_bits
+  INT DRAW_PICTURE
+  GOTO draw_tints
+
+; tile_steps = when each tile appears, 0 - 18
+find_order:
+  LDI X, 0
+  STORE thumb_row, X
+  STORE thumb, X
+@row:
+  LDI X, 0
+@column:
+  STORE thumb_col, X
+  LOAD Z, thumb_row
+  LDI Y, TILE_COLS - 1 ; Y = the distance from the other side
+  SUB Y, X
+  CALL @order
+  LOAD Z, thumb
+  SET tile_steps, Z, X
+  INC thumb
+  LOAD X, thumb_col
+  ADI X, 1
+  IFLT X, TILE_COLS, @column
+  LOAD X, thumb_row
+  ADI X, 1
+  STORE thumb_row, X
+  IFLT X, TILE_LINES, @row
   RTS
+@order: ; X = column, Y = from the right, Z = row -> X
+  PSH X
+  LOAD X, slide + SLIDE_EFFECT
+  IFEQ X, 1, @wipe
+  IFEQ X, 2, @curtain
+  IFEQ X, 3, @zoom
+  IFEQ X, 4, @blinds
+  IFEQ X, 5, @rise
+  IFEQ X, 6, @fall
+  IFEQ X, 7, @dissolve
+  POP X ; Checks
+  ADD X, Z
+  LDI Y, 1
+  AND X, Y
+  SHL X
+  SHL X
+  SHL X
+  RTS
+@wipe:
+  POP X
+  RTS
+@curtain: ; From both sides
+  POP X
+  IFLESS X, Y, @near
+  LDR X, Y
+@near:
+  RTS
+@zoom: ; From the middle: the bigger distance
+  POP X
+  IFLESS X, Y, @left
+  LDR X, Y
+@left:
+  LDI Y, TILE_COLS / 2
+  SUB Y, X
+  LDI X, TILE_LINES / 2 ; Rows are half as wide
+  IFLESS Z, X, @above
+  SUB Z, X
+  LDR X, Z
+  GOTO @both
+@above:
+  SUB X, Z
+@both:
+  SHL X
+  IFLESS X, Y, @column_far
+  RTS
+@column_far:
+  LDR X, Y
+  RTS
+@blinds:
+  POP X
+  LDI Y, 3
+  AND X, Y
+  SHL X
+  RTS
+@rise:
+  POP X
+  LDI X, TILE_LINES - 1
+  SUB X, Z
+  RTS
+@fall:
+  POP X
+  LDR X, Z
+  RTS
+@dissolve:
+  POP X
+  LOAD X, seed ; seed * 5 + 83
+  LDR Y, X
+  SHL X
+  SHL X
+  ADD X, Y
+  ADI X, 83
+  STORE seed, X
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  RTS
+
+tile_steps: .RES TILES
+
+show_end:
+  .RES PART_AREA + PART_SIZE - show_end ; An error here means that it is too long

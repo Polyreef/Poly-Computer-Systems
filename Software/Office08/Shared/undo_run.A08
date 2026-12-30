@@ -1,0 +1,71 @@
+; Undo and Redo, see undo.A08: this is only needed for the commands
+
+; Takes back the last group of log X: 0 for Undo, 1 for Redo. X is 0 if there was
+; nothing.
+undo_run:
+  PSH X
+  CALL undo_new_group
+  POP X
+  PSH X
+  CALL undo_possible
+  POP Y
+  IFNZ X, @possible
+  RTS
+@possible:
+  STORE undo_source, Y
+  LDI X, 1
+  STORE undo_busy, X
+  SUB X, Y
+  STORE undo_now, X
+@record:
+  LOAD X, undo_source
+  CALL undo_end_of
+  LDI X, 3
+  CALL sub2
+  CALL store_next
+  STORE undo_left, X
+  CALL store_next
+  STORE undo_left + 1, X
+  CALL store_read
+  STORE undo_type, X
+  LDI X, 2
+  CALL sub2
+  LOAD X, undo_left + 1
+  CALL sub2
+  LOAD X, undo_left
+  SUB Y, X
+  STORE2 undo_from
+  LOAD X, undo_source
+  CALL undo_set_end_of
+  LOAD X, undo_type
+  PSH X
+  LDI Y, $7F
+  AND X, Y
+  CALL undo_apply
+  POP X
+  IFLT X, UNDO_FIRST, @record
+  CALL undo_flush
+  LDI X, 0
+  STORE undo_now, X
+  STORE undo_busy, X
+  STORE undo_lost, X
+  LDI X, 1
+  STORE undo_group, X
+  RTS
+
+; X = the next byte of the record. Y and Z do not change.
+undo_byte:
+  PSH Y
+  PSH Z
+  LOAD2 undo_from
+  CALL store_next
+  STORE2 undo_from
+  PSH X
+  LOAD2 undo_left
+  LDI X, 1
+  CALL sub2
+  STORE2 undo_left
+  POP X
+  POP Z
+  POP Y
+  RTS

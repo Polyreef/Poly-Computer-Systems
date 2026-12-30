@@ -1,130 +1,157 @@
-; Cards - Find
+; Cards - Finding: the list gets the cards that pass the test
 
-find_menu:
-  IFEQ Z, 0, find
-  CALL show_all
-  GOTO draw_and_loop
-
-find:
-  LDI Z, 0
-@old:
-  GET X, needle, Z
-  SET input_text, Z, X
-  ADI Z, 1
-  IFLT Z, NAME_BYTES, @old
-  TEXT text_find
-  INT INPUT
-  IFEQ X, 0, loop
-  LDI Z, 0
-@new:
-  GET X, input_text, Z
-  CALL capital
-  SET needle, Z, X
-  ADI Z, 1
-  IFLT Z, NAME_BYTES, @new
-  LDI X, 0
-  STORE open, X
-  STORE cur, X
-  CALL filter
-  GOTO draw_and_loop
-
-; All cards are in the list, the current one stays the same
-show_all:
-  LOAD X, cur
-  GET X, shown, X
-  PSH X
-  PUT needle, 0
-  CALL filter
-  POP X
-  LOAD Y, shown_count
-  IFLESS X, Y, @store
-  LDI X, 0
-@store:
-  STORE cur, X
-  GOTO show_cur
-
-; shown = the cards that contain needle
-filter:
-  LDI X, 0
-  STORE shown_count, X
-@card:
-  STORE card, X
-  LOAD Y, cards
-  IFSAME X, Y, @end
+; find_field, find_test and needle are what is searched. With find_here only the cards that
+; are in the list now.
+find_cards:
+  LOAD X, find_test
+  IFEQ X, FIND_EMPTY, @search
+  IFEQ X, FIND_FILLED, @search
   LOAD X, needle
-  IFEQ X, 0, @found
+  IFEQ X, 0, show_all ; Nothing is searched
+@search:
+  CALL flush_card
+  LOAD X, filtered ; Is there a list?
+  LOAD Y, find_here
+  AND X, Y
+  STORE find_here, X
+  IFNZ X, @start
+  COPY2 shown_count, cards
+@start:
+  LDI Y, 0
+  LDI Z, 0
+  STOREW steps ; How many were found
+@card:
+  STOREW row
+  IFLESS2 shown_count, @next
+  COPY2 shown_count, steps
+  PUT filtered, 1
+  PUT2 cur, 0
+  PUT2 top, 0
+  RTS
+@next:
+  LOAD X, find_here
+  IFEQ X, 0, @all
+  LDI X, SLOT_SHOWN
+  CALL read_slot
+@all:
+  STORE2 slot_value
+  CALL place_card
+  CALL read_card
+  CALL card_passes
+  IFEQ X, 0, @not
+  LOADW steps
+  LDI X, SLOT_SHOWN
+  CALL write_slot
+  INC2 steps
+@not:
+  LOADW row
+  LDI X, 1
+  CALL add2
+  GOTO @card
+
+; X is not 0 if the card passes the test
+card_passes:
+  LDI X, 0
+  STORE key_down, X
+  LOAD X, find_field
+  IFEQ X, NOTHING, @every
+  STORE field, X
+  CALL value_passes
+  GOTO @known
+@every: ; One of the values has to
   LDI X, 0
 @field:
   STORE field, X
+  CALL value_passes
+  IFNZ X, @known
+  LOAD X, field
+  ADI X, 1
   LOAD Y, fields
-  IFSAME X, Y, @next
-  LOAD X, card
-  GET Y, order, X
+  IFLESS X, Y, @field
+  LDI X, 0
+@known: ; These two are the opposite of others
+  LOAD Y, find_test
+  IFEQ Y, FIND_NOT, @opposite
+  IFEQ Y, FIND_EMPTY, @opposite
+  RTS
+@opposite:
+  IFEQ X, 0, @yes
+  LDI X, 0
+  RTS
+@yes:
+  LDI X, 1
+  RTS
+
+value_passes:
+  LOAD X, find_test
+  IFEQ X, FIND_EMPTY, @filled
+  IFEQ X, FIND_FILLED, @filled
+  IFLT X, FIND_IS, @text
+  LDI Z, 0 ; The key of needle
+@needle:
+  GET X, needle, Z
+  SET edit, Z, X
+  ADI Z, 1
+  IFNZ X, @needle
+  CALL make_key
+  LDI X, 0
+  CALL keep_key
   LOAD X, field
   CALL get_value
-  CALL has_needle
-  IFNZ X, @found
-  LOAD X, field
-  ADI X, 1
-  GOTO @field
-@found:
-  LOAD X, shown_count
-  LOAD Y, card
-  SET shown, X, Y
-  ADI X, 1
-  STORE shown_count, X
-@next:
-  LOAD X, card
-  ADI X, 1
-  GOTO @card
+  LOAD X, edit
+  IFEQ X, 0, @end
+  CALL make_key
+  LDI X, 0
+  CALL before_kept ; 0, 1: less, 2: the same
+  LOAD Y, find_test
+  IFEQ Y, FIND_LESS, @less
+  IFEQ Y, FIND_MORE, @more
+  IFEQ X, 2, @yes
+  GOTO @no
+@less:
+  IFEQ X, 1, @yes
+  GOTO @no
+@more:
+  IFEQ X, 0, @yes
+@no:
+  LDI X, 0
 @end:
-  LOAD X, cur ; It must be in the list
-  LOAD Y, shown_count
-  IFLESS X, Y, @cur_fits
-  LDR X, Y
-  IFEQ X, 0, @cur_fits
-  SUI X, 1
-@cur_fits:
-  STORE cur, X
-  PUT top, 0
-  GOTO show_cur
+  RTS
+@yes:
+  LDI X, 1
+  RTS
+@filled:
+  LOAD X, field
+  CALL find_value
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  RTS
 
-; X is not 0 if edit contains needle
-has_needle:
+@text:
+  LOAD X, field
+  CALL get_value
   LDI Y, 0
-@from:
+@from: ; Does needle start at letter Y?
   LDI Z, 0
-  PSH Y
+  STORE count, Y
 @letter:
   GET X, needle, Z
   IFEQ X, 0, @yes
-  STORE part, X
-  GET X, edit, Y
-  IFEQ X, 0, @no
   CALL capital
-  PSH Y
-  LOAD Y, part
-  EOR X, Y
-  POP Y
+  STORE letter, X
+  GET X, edit, Y
+  IFEQ X, 0, @end
+  CALL capital
+  LOAD M, letter
+  EOR X, M
   IFNZ X, @different
   ADI Y, 1
   ADI Z, 1
   GOTO @letter
 @different:
-  POP Y
+  LOAD X, find_test
+  IFEQ X, FIND_STARTS, @no
+  LOAD Y, count
   ADI Y, 1
   GOTO @from
-@yes:
-  LDI X, 1
-@no:
-  POP Y
-  RTS
-
-capital:
-  IFLT X, 'a', @end
-  IFLT X, 'z' + 1, @small
-@end:
-  RTS
-@small:
-  SUI X, 'a' - 'A'
-  RTS

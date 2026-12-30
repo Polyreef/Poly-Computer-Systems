@@ -1,0 +1,570 @@
+; Write - Checks the spelling
+;
+; English.Y08 is made by Tools/PolyWords, polywords.c describes it. The words that the
+; user has added are in Own words.Z08, as 3 bytes of their hash: one sector, the first
+; byte is their number, and they start at byte 2. Skipped words are after them, but only
+; in the memory.
+
+OWN_MAX     = 170
+SEEN_WORDS  = 64 ; Good words that were found before, a power of 2
+WORD_MAX    = 20 ; Longer ones are not checked
+HASH_BYTES  = 7
+DICTIONARY_BLOCKS = 33 ; Of 4 sectors
+
+dictionary_table  = line_bits + 512 ; Its first sector, without the end
+dictionary_sector = line_bits
+
+check_spelling:
+  INT DOS_HOME
+  TEXT dictionary_name
+  INT FILE_OPEN
+  IFNZ X, @missing
+  LOAD X, DISK_BLOCK
+  IFEQ X, 4, @opened
+  INT FILE_CLOSE
+@missing:
+  TEXT dictionary_missing
+  LDI X, 0
+  INT ASK
+  GOTO loop
+@opened:
+  CALL chain_start
+  LDI X, 0
+@block: ; Where its blocks are
+  STORE spell_index, X
+  CALL chain_sector
+  LOAD X, spell_index
+  SHL X
+  SET dictionary_blocks, X, Y
+  ADI X, 1
+  SET dictionary_blocks, X, Z
+  LOAD X, spell_index
+  ADI X, 1
+  IFEQ X, DICTIONARY_BLOCKS, @known
+  STORE spell_index, X
+  CALL chain_next
+  LOAD X, spell_index
+  GOTO @block
+@known:
+  INT FILE_CLOSE
+  PUT dictionary_loaded, $FF
+  LDI X, 0
+  CALL dictionary_read
+  LDI Z, 0
+@table:
+  GET X, dictionary_sector, Z
+  SET dictionary_table, Z, X
+  ADI Z, 1
+  IFNZ Z, @table
+  STORE own_words, Z
+  TEXT own_name
+  INT FILE_OPEN
+  IFNZ X, @no_own
+  CALL own_address
+  LDI X, 1
+  INT FILE_READ
+  INT FILE_CLOSE
+@no_own:
+  COPY own_used, own_words
+  LDI X, $FF
+  LDI Z, 0
+@forget:
+  SET seen, Z, X
+  ADI Z, 1
+  IFLT Z, SEEN_WORDS * 3, @forget
+
+  TEXT review_text_add
+  CALL review_start
+  LDI Y, 0
+  LDI Z, 0
+@paragraph:
+  CALL read_style
+  LDI M, PICTURE + PAGE
+  AND X, M
+  IFEQ X, 0, @next
+  CALL paragraph_end
+@next: ; Looks for a word from Y:Z
+  STOREW mark_from
+  CALL text_next
+  IFEQ X, 0, @end
+  IFEQ X, '\n', @paragraph
+  CALL is_letter
+  IFEQ X, 0, @next
+  CALL take_word
+  STOREW mark_to
+  CALL known_word
+  IFNZ X, @good
+  LDI Z, 0
+@field:
+  GET X, word, Z
+  SET review_field, Z, X
+  ADI Z, 1
+  IFLT Z, WORD_MAX + 1, @field
+  COPY review_length, word_length
+  CALL review_ask
+  IFEQ X, REVIEW_CHANGE, @change
+  IFEQ X, REVIEW_SKIP, @skip
+  IFEQ X, REVIEW_THIRD, @add
+  GOTO @end
+@change:
+  CALL review_change
+  LOADW cursor
+  GOTO @next
+@add:
+  CALL own_add
+  GOTO @good
+@skip:
+  CALL own_skip
+@good:
+  LOADW mark_to
+  GOTO @next
+@end:
+  LOADW mark_from
+  CALL go_to
+  CALL review_end
+  TEXT spell_ready
+  LDI X, 0
+  INT ASK
+  GOTO loop
+
+; X is not 0 if X is a letter, no other register changes
+is_letter:
+  IFEQ X, $27, @yes
+  IFLT X, 'A', @no
+  IFLT X, 'Z' + 1, @yes
+  IFLT X, 'a', @no
+  IFLT X, 'z' + 1, @yes
+@no:
+  LDI X, 0
+@yes:
+  RTS
+
+; word = the letters from mark_from, Y:Z = their end. word_length = their number,
+; word_capitals = the big ones, word_other is not 0 if there is a digit in it.
+take_word:
+  LDI X, 0
+  STORE word_length, X
+  STORE word_capitals, X
+  STORE word_other, X
+  LOADW mark_from
+@next:
+  CALL text_at
+  IFEQ X, 0, @end
+  IFLT X, CODE_LAST + 1, @code
+  PSH X
+  CALL is_letter
+  IFNZ X, @letter
+  POP X
+  IFLT X, '0', @end
+  IFLT X, '9' + 1, @digit
+  GOTO @end
+@digit:
+  STORE word_other, X
+  CALL next_place
+  STOREW target
+  GOTO @next
+@code:
+  CALL next_place
+  GOTO @next
+@letter:
+  POP X
+  PSH Y
+  LOAD Y, word_length
+  IFEQ Y, WORD_MAX, @long
+  SET word, Y, X
+  ADI Y, 1
+  STORE word_length, Y
+  IFEQ X, $27, @small
+  IFLT X, 'Z' + 1, @capital
+@small:
+  POP Y
+  CALL next_place
+  STOREW target ; Codes after the last letter do not belong to it
+  GOTO @next
+@capital:
+  INC word_capitals
+  GOTO @small
+@long:
+  STORE word_other, Y
+  GOTO @small
+@end:
+  LOAD X, word_length
+  PSH Y
+  LDI Y, 0
+  SET word, X, Y
+  POP Y
+  LOADW target
+  RTS
+
+; X is not 0 if the word is good
+known_word:
+  LOAD X, word_other
+  IFNZ X, @good
+  LOAD X, word_capitals ; Like P08 and BIOS
+  IFLT X, 2, @check
+@good:
+  LDI X, 1
+  RTS
+@check:
+  LDI Z, 0 ; Not the apostrophes around it
+  LOAD Y, word_length
+  LDI X, 0
+  STORE word_start, X
+@start:
+  LOAD Z, word_start
+  GET X, word, Z
+  IFEQ X, $27, @quote
+  GOTO @end
+@quote:
+  INC word_start
+  LOAD Y, word_length
+  IFSAME X, Y, @good
+  GOTO @start
+@end:
+  LOAD Z, word_length
+@from_end:
+  SUI Z, 1
+  GET X, word, Z
+  IFEQ X, $27, @from_end
+  ADI Z, 1
+  STORE word_end, Z
+  LOAD Y, word_start
+  SUB Z, Y
+  IFLT Z, 2, @good ; One letter
+  CALL hash_word
+  CALL find_hash
+  IFNZ X, @good
+  LOAD Z, word_end ; Without 's
+  IFLT Z, 4, @bad
+  SUI Z, 1
+  GET X, word, Z
+  IFEQ X, 's', @owner
+@bad:
+  LDI X, 0
+  RTS
+@owner:
+  SUI Z, 1
+  GET X, word, Z
+  IFEQ X, $27, @short
+  GOTO @bad
+@short:
+  LOAD X, word_end
+  PSH X
+  STORE word_end, Z
+  CALL hash_word
+  CALL find_hash
+  POP Y
+  IFNZ X, @end_good
+  STORE word_end, Y
+  CALL hash_word ; For Add and Skip
+  GOTO @bad
+@end_good:
+  RTS
+
+; hash = that of the letters between word_start and word_end
+hash_word:
+  LDI Y, 0
+@byte:
+  STORE spell_index, Y
+  LOAD Z, word_start
+@letter: ; Y = the byte
+  GET X, word, Z
+  IFLT X, 'Z' + 1, @maybe
+@small:
+  EOR Y, X
+  GET Y, dictionary_table, Y
+  ADI Z, 1
+  LOAD X, word_end
+  IFLESS Z, X, @letter
+  LOAD Z, spell_index
+  SET hash, Z, Y
+  ADI Z, 1
+  LDR Y, Z
+  IFLT Y, HASH_BYTES, @byte
+  RTS
+@maybe:
+  IFLT X, 'A', @small
+  ADI X, 'a' - 'A'
+  GOTO @small
+
+; X is not 0 if the word with this hash is known
+find_hash:
+  LOAD X, hash + 1 ; Was it found before?
+  LDI Y, SEEN_WORDS - 1
+  AND X, Y
+  LDR Z, X
+  SHL X
+  ADD Z, X
+  STORE seen_at, Z
+  GET X, seen, Z
+  LOAD Y, hash
+  EOR X, Y
+  IFNZ X, @look
+  GET X, seen + 1, Z
+  LOAD Y, hash + 2
+  EOR X, Y
+  IFNZ X, @look
+  GET X, seen + 2, Z
+  LOAD Y, hash + 3
+  EOR X, Y
+  IFNZ X, @look
+@yes:
+  LDI X, 1
+  RTS
+
+@look:
+  LOAD X, hash
+  LDI Y, $7F
+  AND X, Y
+  ADI X, 1
+  CALL dictionary_read
+  LDI Y, 0
+@bit: ; Y = 0 - 3
+  STORE spell_index, Y
+  LDR Z, Y
+  SHR Z
+  GET X, hash + 5, Z ; The high 4 bits
+  LDI Z, 1
+  AND Z, Y
+  IFEQ Z, 0, @low
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+@low:
+  LDI Z, 15
+  AND X, Z
+  GET Y, hash + 1, Y
+  LDI Z, 7
+  AND Z, Y ; The bit in the byte
+  PSH Z
+  SHR Y
+  SHR Y
+  SHR Y
+  LDR Z, X ; 3 of them belong to the place, the last one is the page
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  IOR Y, Z
+  SHR X
+  SHR X
+  SHR X
+  ADI X, dictionary_sector >> 8
+  LDR M, X
+  LDR N, Y
+  LDM X
+  POP Z
+@shift:
+  IFEQ Z, 0, @shifted
+  SHR X
+  SUI Z, 1
+  GOTO @shift
+@shifted:
+  LDI Y, 1
+  AND X, Y
+  IFEQ X, 0, find_own
+  LOAD Y, spell_index
+  ADI Y, 1
+  IFLT Y, 4, @bit
+  LOAD Z, seen_at
+  LOAD X, hash
+  SET seen, Z, X
+  LOAD X, hash + 2
+  SET seen + 1, Z, X
+  LOAD X, hash + 3
+  SET seen + 2, Z, X
+  GOTO @yes
+
+find_own:
+  PUT2 own_at, own_words + 2
+  LOAD X, own_used
+@next:
+  IFEQ X, 0, @end
+  STORE spell_index, X
+  LOAD2 own_at
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LOAD M, hash
+  EOR X, M
+  IFNZ X, @other
+  LDI X, 1
+  CALL add2
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LOAD M, hash + 2
+  EOR X, M
+  IFNZ X, @other
+  LDI X, 1
+  CALL add2
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LOAD M, hash + 3
+  EOR X, M
+  IFNZ X, @other
+  LDI X, 1
+@end:
+  RTS
+@other:
+  LOAD2 own_at
+  LDI X, 3
+  CALL add2
+  STORE2 own_at
+  LOAD X, spell_index
+  SUI X, 1
+  GOTO @next
+
+; M:N = entry X of own_words
+own_place:
+  LDI Y, (own_words + 2) >> 8
+  LDI Z, (own_words + 2) & $FF
+  CALL add2
+  CALL add2
+  CALL add2
+  LDR M, Y
+  LDR N, Z
+  RTS
+
+; The word is one of the skipped ones too, if there is still space
+own_skip:
+  LOAD X, own_used
+  IFEQ X, OWN_MAX, @end
+  CALL own_store
+  INC own_used
+@end:
+  RTS
+
+; Entry X = the hash
+own_store:
+  LDI Z, 0
+  CALL own_byte
+  LDI Z, 2
+  CALL own_byte
+  LDI Z, 3
+own_byte: ; X does not change
+  PSH X
+  PSH Z
+  CALL own_place
+  POP Z
+  GET Y, hash, Z
+  STORE own_value, Y
+  IFEQ Z, 0, @first
+  SUI Z, 1
+@first:
+  STORE own_offset, Z
+  CALL own_place
+  PSH M
+  PSH N
+  LOAD Y, own_value
+  LOAD X, own_offset
+  POP N
+  POP M
+  LDR O, X
+  STM Y
+  LDI O, 0
+  POP X
+  RTS
+
+; The word is always good from now on: the first skipped one moves to the end
+own_add:
+  LOAD X, own_words
+  IFEQ X, OWN_MAX, @end
+  LOAD Y, own_used
+  IFEQ Y, OWN_MAX, @replace
+  CALL own_place ; X = own_words
+  LDM Y
+  LDI O, 1
+  LDM Z
+  LDI O, 2
+  LDM X
+  LDI O, 0
+  PSH X
+  PSH Z
+  PSH Y
+  LOAD X, own_used
+  CALL own_place
+  POP X
+  STM X
+  LDI O, 1
+  POP X
+  STM X
+  LDI O, 2
+  POP X
+  STM X
+  LDI O, 0
+  INC own_used
+@replace:
+  LOAD X, own_words
+  CALL own_store
+  INC own_words
+  INT DOS_HOME
+  TEXT own_name
+  INT FILE_DELETE
+  TEXT own_name
+  INT FILE_CREATE
+  IFNZ X, @end
+  CALL own_address
+  LDI Y, 2
+  LDI Z, 0
+  INT FILE_WRITE
+  INT FILE_CLOSE
+@end:
+  RTS
+
+own_address:
+  PUT IO_ADDR_H, own_words >> 8
+  PUT IO_ADDR_L, own_words & $FF
+  RTS
+
+; dictionary_sector = sector X, 0 - 128
+dictionary_read:
+  LOAD Y, dictionary_loaded
+  IFSAME X, Y, @end
+  STORE dictionary_loaded, X
+  LDI Y, 3
+  AND Y, X
+  PSH Y
+  SHR X ; Its block * 2
+  LDI Y, $FE
+  AND X, Y
+  GET Y, dictionary_blocks, X
+  GET Z, dictionary_blocks + 1, X
+  POP X
+  CALL add2
+  STORE IO_SECTOR_H, Y
+  STORE IO_SECTOR_L, Z
+  COPY IO_DRIVE, chain_drive
+@again: ; The disk must be there
+  PUT IO_ADDR_H, dictionary_sector >> 8
+  PUT IO_ADDR_L, 0
+  INT READ_SECTOR
+  IFNZ X, @again
+@end:
+  RTS
+
+dictionary_name:    .DEF "English.Y08", 0
+dictionary_missing: .DEF "The dictionary English.Y08 is\nmissing. Setup can install it.", 0
+own_name:           .DEF "Own words.Z08", 0
+spell_ready:        .DEF "The spelling is checked.", 0
+
+dictionary_loaded: .RES 1
+dictionary_blocks: .RES DICTIONARY_BLOCKS * 2
+spell_index:   .RES 1
+seen_at:       .RES 1
+word_length:   .RES 1
+word_capitals: .RES 1
+word_other:    .RES 1
+word_start:    .RES 1
+word_end:      .RES 1
+word:          .RES WORD_MAX + 1
+hash:          .RES HASH_BYTES
+own_at:        .RES 2
+own_value:     .RES 1
+own_offset:    .RES 1
+own_used:      .RES 1 ; With the skipped ones
+seen:          .RES SEEN_WORDS * 3
+own_words:     .RES 512

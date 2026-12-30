@@ -1,0 +1,244 @@
+; Cards - Other files: the first version of Cards, and CSV texts
+
+load_old:
+  CALL read_byte
+  IFEQ X, 0, @failed
+  IFLT X, 9, @fields
+  GOTO @failed
+@fields:
+  STORE fields, X
+  CALL read_byte
+  STORE steps + 1, X
+  CALL first_layout
+  LDI X, 0
+@name:
+  STORE field, X
+  CALL read_text
+  IFNZ Y, @failed
+  CALL edit_to_name
+  LOAD X, field
+  ADI X, 1
+  LOAD Y, fields
+  IFLESS X, Y, @name
+@card:
+  LOADW cards
+  IFLESS2 steps, @next
+  LDI X, 1
+  RTS
+@next:
+  PUT2 card_end, card
+  LDI X, 0
+@value:
+  STORE field, X
+  CALL read_text
+  IFNZ Y, @failed
+  CALL add_value
+  LOAD X, field
+  ADI X, 1
+  LOAD Y, fields
+  IFLESS X, Y, @value
+  CALL append_card
+  IFEQ X, 0, @failed
+  GOTO @card
+@failed:
+  LDI X, 0
+  RTS
+
+; edit = the text until the next 0 of the file, Y is not 0 if it is not complete
+read_text:
+  LDI X, 0
+@next:
+  STORE edit_length, X
+  CALL read_byte
+  IFNZ Y, @end
+  LOAD Y, edit_length
+  SET edit, Y, X
+  IFEQ X, 0, @done
+  LDR X, Y
+  ADI X, 1
+  IFLT X, TEXT_MAX + 1, @next
+  LDI Y, 1 ; It is too long
+@end:
+  RTS
+@done:
+  LDI Y, 0
+  RTS
+
+; The values of card get one more: edit. X is 0 if there is no space.
+add_value:
+  LDI X, 0
+@next:
+  STORE count, X
+  GET X, edit, X
+  LOADW card_end
+  LDR M, Y
+  LDR N, Z
+  STM X
+  PSH X
+  LDI X, 1
+  CALL card_grows
+  POP Y
+  IFEQ X, 0, @full
+  IFEQ Y, 0, @end
+  LOAD X, count
+  ADI X, 1
+  GOTO @next
+@full: ; It ends here
+  LOADW card_end
+  LDI X, 1
+  CALL sub2
+  LDR M, Y
+  LDR N, Z
+  LDI X, 0
+  STM X
+@end:
+  RTS
+
+; The name of field = edit
+edit_to_name:
+  LOAD X, field
+  CALL name_offset
+  LDR Y, X
+  LDI Z, 0
+@next:
+  GET X, edit, Z
+  SET names, Y, X
+  IFEQ X, 0, @end
+  ADI Y, 1
+  ADI Z, 1
+  IFLT Z, FIELD_NAME - 1, @next
+  LDI X, 0
+  SET names, Y, X
+@end:
+  RTS
+
+load_csv: ; The first line contains the names
+  LDI X, 0
+@name:
+  STORE field, X
+  CALL csv_value
+  PSH X
+  LOAD X, field
+  IFLT X, MAX_FIELDS, @has_name
+  GOTO @named
+@has_name:
+  CALL edit_to_name
+  INC fields
+@named:
+  POP X
+  IFEQ X, 0, @end
+  IFEQ X, '\n', @cards
+  LOAD X, field
+  ADI X, 1
+  GOTO @name
+@cards:
+  CALL first_layout
+@card:
+  LOADW cards
+  IFLT Y, MAX_CARDS >> 8, @fits
+  IFLT Z, MAX_CARDS & $FF, @fits
+  LDI X, 1
+  GOTO @many
+@fits:
+  PUT2 card_end, card
+  LDI X, 0
+@value:
+  STORE field, X
+  CALL csv_value
+  STORE picked, X
+  LOAD Y, field
+  LOAD Z, edit
+  IOR Y, Z
+  IOR Y, X
+  IFEQ Y, 0, @end ; Nothing after the last line
+  LOAD X, field
+  LOAD Y, fields
+  IFLESS X, Y, @put
+  GOTO @next
+@put:
+  CALL add_value
+@next:
+  LOAD X, picked
+  IFEQ X, 0, @line
+  IFEQ X, '\n', @line
+  LOAD X, field
+  IFEQ X, $FE, @value
+  ADI X, 1
+  GOTO @value
+@line:
+  CALL append_card
+  IFEQ X, 0, @end
+  LOAD X, picked
+  IFNZ X, @card
+@end:
+  LDI X, 0
+@many:
+  STORE picked, X
+  CALL first_layout
+  LDI X, 1
+  RTS
+
+; The names, then the cards of the list
+write_csv:
+  LDI X, 0
+@csv_name:
+  STORE column, X
+  GET X, columns, X
+  CALL name_of
+  PUT count, 0
+@letter:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE letter, X
+  PSH Y
+  LOAD Y, count
+  SET edit, Y, X
+  LDR X, Y
+  POP Y
+  ADI X, 1
+  ADI Z, 1
+  IFNZ Z, @same_page
+  ADI Y, 1
+@same_page:
+  STORE count, X
+  LOAD X, letter
+  IFNZ X, @letter
+  CALL @quoted
+  IFNZ X, @csv_name
+  LDI Y, 0
+  LDI Z, 0
+@csv_card:
+  STOREW row
+  IFLESS2 shown_count, @csv_next
+  RTS
+@csv_next:
+  CALL row_card
+  CALL read_card
+  LDI X, 0
+@csv_value:
+  STORE column, X
+  GET X, columns, X
+  CALL get_value
+  CALL @quoted
+  IFNZ X, @csv_value
+  LOADW row
+  LDI X, 1
+  CALL add2
+  GOTO @csv_card
+@quoted: ; edit, X = the next column or 0
+  CALL write_quoted
+  LOAD X, column
+  ADI X, 1
+  LOAD Y, fields
+  IFSAME X, Y, @last
+  PSH X
+  LDI X, ','
+  CALL write_byte
+  POP X
+  RTS
+@last:
+  LDI X, '\n'
+  CALL write_byte
+  LDI X, 0
+  RTS

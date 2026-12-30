@@ -1,0 +1,132 @@
+; Sheet - The copied cells for the other apps: a text in the clipboard of the system, with
+; tabs between the columns. Write and Slides make a table of it.
+
+export_cells:
+  CALL open_clipboard
+  IFNZ X, @end
+  TEXT name_clipboard
+  INT FILE_DELETE
+  TEXT name_clipboard
+  INT FILE_CREATE
+  IFNZ X, @end
+  CALL write_start
+  CALL used_cells ; Nothing after these
+  LOAD X, from_row_2
+  LOAD Y, last_row
+  IFLESS Y, X, @rows
+  STORE last_row, X
+@rows:
+  LOAD X, from_col_2
+  LOAD Y, last_col
+  IFLESS Y, X, @columns
+  STORE last_col, X
+@columns:
+  LOAD X, from_row
+@row:
+  STORE at_row, X
+  LOAD Y, last_row
+  IFLESS Y, X, @close
+  LOAD X, from_col
+@column:
+  STORE at_col, X
+  LOAD Y, last_col
+  IFLESS Y, X, @row_end
+  CALL load_shown
+  IFEQ X, 0, @after
+  LOAD X, cell + CELL_KIND
+  LDI Z, 0
+  IFEQ X, KIND_TEXT, @letter
+  CALL value_text
+  LDI Z, 0
+@digit:
+  GET X, shown, Z
+  IFEQ X, 0, @after
+  CALL write_byte
+  ADI Z, 1
+  GOTO @digit
+@letter:
+  GET X, cell + CELL_TEXT, Z
+  IFEQ X, 0, @after
+  CALL write_byte
+  ADI Z, 1
+  GOTO @letter
+@after:
+  LOAD X, at_col
+  LOAD Y, last_col
+  IFSAME X, Y, @row_end
+  LDI X, KEY_TAB
+  CALL write_byte
+  LOAD X, at_col
+  ADI X, 1
+  GOTO @column
+@row_end:
+  LDI X, '\n'
+  CALL write_byte
+  LOAD X, at_row
+  ADI X, 1
+  GOTO @row
+@close:
+  CALL write_end
+  INT FILE_CLOSE
+@end:
+  RTS
+
+; Save as CSV: the values
+write_csv:
+  CALL write_start
+  CALL used_cells
+  LDI X, 0
+@row:
+  STORE at_row, X
+  LDI X, 0
+@column:
+  STORE at_col, X
+  CALL load_shown
+  IFEQ X, 0, @after
+  LOAD X, cell + CELL_KIND
+  IFEQ X, KIND_TEXT, @label
+  CALL value_text
+  LDI Z, 0
+@value:
+  GET X, shown, Z
+  IFEQ X, 0, @after
+  CALL write_byte
+  ADI Z, 1
+  GOTO @value
+@label:
+  LDI X, '"'
+  CALL write_byte
+  LDI Z, 0
+@letter:
+  GET X, cell + CELL_TEXT, Z
+  IFEQ X, 0, @label_end
+  CALL write_byte
+  IFEQ X, '"', @twice
+@letter_end:
+  ADI Z, 1
+  GOTO @letter
+@twice:
+  CALL write_byte
+  GOTO @letter_end
+@label_end:
+  LDI X, '"'
+  CALL write_byte
+@after:
+  LOAD X, at_col
+  LOAD Y, last_col
+  IFSAME X, Y, @row_end
+  LDI X, ','
+  CALL write_byte
+  LOAD X, at_col
+  ADI X, 1
+  GOTO @column
+@row_end:
+  LDI X, '\n'
+  CALL write_byte
+  LOAD X, at_row
+  LOAD Y, last_row
+  ADI X, 1
+  IFLESS Y, X, write_end
+  GOTO @row
+
+name_clipboard: .DEF "Clipboard.T08", 0

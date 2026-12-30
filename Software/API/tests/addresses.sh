@@ -5,7 +5,8 @@
 # If more products have a program with this name, it is studio08_help, for example.
 #
 # A program with its names after it is assembled for this, the addresses are the
-# last bytes. FOLDER is build/Tests.
+# last bytes. An app with parts can fill the memory until its end, so its names are
+# before it. FOLDER is build/Tests.
 set -e
 cd "$(dirname "$0")/../../.."
 folder=$1
@@ -27,14 +28,18 @@ wanted=$(cat Software/*/tests/*.[ch] | tr -d '\n' | grep -oE 'ADDRESS\([a-z0-9_]
       exit 1
     fi
     mapfile -t names < <(sed -n "s/^$program //p" <<< "$wanted")
+    from=tail
+    grep -q '^ *PART [0-9]' "$source" && from=head
     {
-      echo ".INC \"$PWD/$source\""
+      [ $from = head ] || echo ".INC \"$PWD/$source\""
+      [ $from = tail ] || echo "  .ORG \$5000"
       for name in "${names[@]}"; do
         echo "  .DEF $name >> 8, $name & \$FF"
       done
+      [ $from = tail ] || echo ".INC \"$PWD/$source\""
     } > "$folder/names_$program.A08"
     build/Release/Tools/polyasm "$folder/names_$program.A08" -o "$folder/names_$program.E08" > /dev/null
-    bytes=($(tail -c $((${#names[@]} * 2)) "$folder/names_$program.E08" | od -An -v -tx1))
+    bytes=($($from -c $((${#names[@]} * 2)) "$folder/names_$program.E08" | od -An -v -tx1))
     for i in "${!names[@]}"; do
       echo "  address_${program}__${names[$i]} = 0x${bytes[$((i * 2))]}${bytes[$((i * 2 + 1))]},"
     done

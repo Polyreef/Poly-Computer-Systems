@@ -1,0 +1,40 @@
+; Part 3 of Write: commands that change the text
+
+edit_menu:
+  LDR X, Z
+  IFLT X, 2, undo_command
+  IFEQ Z, 3, cut
+  IFEQ Z, 4, copy
+  GOTO paste
+
+style_menu:
+  IFLT Z, 3, @letters
+  SUI Z, 4
+  LDR X, Z
+  GOTO change_paragraphs
+@letters:
+  GET X, @codes, Z
+  GOTO change_letters
+@codes: .DEF CODE_BOLD, CODE_ITALIC, CODE_UNDERLINE
+
+format_menu:
+  GET X, @formats, Z
+  GOTO change_paragraphs
+@formats:
+  .DEF FORMAT_LEFT, FORMAT_LEFT + 1, FORMAT_LEFT + 2, 0
+  .DEF FORMAT_LIST, FORMAT_NUMBERS, 0
+  .DEF FORMAT_NUMBERS + 1, FORMAT_NUMBERS + 2, 0
+  .DEF FORMAT_SINGLE, FORMAT_SINGLE + 1, FORMAT_SINGLE + 2
+
+.INC "undo_commands.A08"
+.INC "../Shared/undo_run.A08"
+.INC "style.A08"
+.INC "table_rows.A08"
+.INC "clipboard.A08"
+.INC "../../Library/General/clipboard.A08"
+
+text_long:     .DEF "This is too long to copy.", 0
+name_clipboard: .DEF "Clipboard.T08", 0
+
+part_3_end:
+  .RES PART_AREA + PART_SIZE - part_3_end ; An error here means that it is too long

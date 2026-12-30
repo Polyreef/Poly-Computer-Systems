@@ -1,0 +1,56 @@
+; A window with questions, it is on the screen until something is chosen
+
+DIALOG_CANCEL = $FF
+
+; The window is at Y:Z, and X = number of its first button: OK, the other one is Cancel.
+; X is 0 if it was cancelled, then the window is closed.
+dialog_ok:
+  CALL dialog
+  IFEQ X, 0, @ok
+  CALL dialog_close
+  LDI X, 0
+  RTS
+@ok:
+  LDI X, 1
+  RTS
+
+; X = number of the button after the first one, Enter in a field is the first one.
+; DIALOG_CANCEL: the user wants to close it. The window is still open.
+dialog:
+  CALL dialog_open
+dialog_wait:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_CLOSE, @cancel
+  IFEQ X, EVENT_KEY, @key
+  IFEQ X, EVENT_CONTROL, @control
+  GOTO dialog_wait
+@key:
+  IFEQ Y, KEY_ESCAPE, @cancel
+  GOTO dialog_wait
+@control:
+  LOAD X, dialog_first
+  IFLESS Y, X, @field
+  SUB Y, X
+  LDR X, Y
+  RTS
+@field:
+  IFEQ Z, 0, dialog_wait
+  LDI X, 0
+  RTS
+@cancel:
+  LDI X, DIALOG_CANCEL
+  RTS
+
+dialog_open:
+  STORE dialog_first, X
+  STORE2 dialog_window
+  INT WINDOW_OPEN
+  RTS
+
+dialog_close:
+  LOAD2 dialog_window
+  INT WINDOW_CLOSE
+  RTS
+
+dialog_first:  .RES 1
+dialog_window: .RES 2

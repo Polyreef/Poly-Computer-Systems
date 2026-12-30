@@ -9,14 +9,13 @@ lay_line:
   AND X, Y
   LOADW line_from
   IFEQ X, 0, @inside
-  STORE style, O
-  CALL text_at
-  IFLT X, CODE_STYLE, @inside
-  SUI X, CODE_STYLE
+  CALL read_style
   STORE style, X
-  CALL next_place
+  STOREW place
+  COPY extra, found_extra
 @inside:
   STOREW place
+  CALL count_number
   LOAD X, style
   LDI Y, PICTURE + PAGE
   AND X, Y
@@ -27,27 +26,19 @@ lay_line:
   STORE has_break, X
   STORE width_col, X
   STORE width_bit, X
-  LOAD X, style
-  LDI Y, LIST
-  AND X, Y
-  IFEQ X, 0, @no_list
-  PUT type_col, 2
-@no_list:
+  CALL indent
   CALL set_letters
-  LDI X, LINE_ROWS
-  IFEQ Y, 0, @height
-  LDI X, LARGE_ROWS
-@height:
-  STORE height, X
+  CALL line_height
 
 @next:
   CALL load_place
   CALL text_next
   STOREW line_next
   IFEQ X, 0, @text_end
-  IFLT X, UNDERLINE + 1, @code
+  IFLT X, CODE_LAST + 1, @code
   IFEQ X, '\n', @line_end
   IFEQ X, ' ', @space
+  IFEQ X, KEY_TAB, @tab
   STORE letter, X
   CALL type_width
   CALL type_move
@@ -67,12 +58,18 @@ lay_line:
   STORE type_style, X
   COPY2 place, line_next
   GOTO @next
+@tab:
+  COPY width_col, type_col
+  COPY width_bit, type_bit
+  CALL type_tab
+  GOTO @break
 @space: ; The line can end here
   COPY width_col, type_col
   COPY width_bit, type_bit
   LDI X, ' '
   CALL type_width
   CALL type_move
+@break:
   COPY2 place, line_next
   COPY2 break_at, line_next
   PUT has_break, 1
@@ -82,7 +79,7 @@ lay_line:
   COPY2 line_next, break_at
   LOAD X, break_style
 @wrapped:
-  LDI Y, BOLD + UNDERLINE
+  LDI Y, LETTERS
   AND X, Y
   STORE next_state, X
   LOAD X, has_break
@@ -92,10 +89,13 @@ lay_line:
 @object:
   LDI X, LINE_ROWS
   STORE height, X
+  STORE letter_rows, X
   LOAD X, style
-  LDI Y, PICTURE
+  LDI Y, HEADER
   AND X, Y
-  IFEQ X, 0, @object_end
+  IFEQ X, PICTURE, @picture
+  GOTO @object_end
+@picture:
   PUT height, PICTURE_ROWS + 2
 @object_end:
   CALL load_place
@@ -116,11 +116,15 @@ lay_line:
 
 @align:
   COPY next_style, style
-  LDI Y, ALIGN
-  AND X, Y
+  COPY next_extra, extra
   LDI Z, 0
   STORE left_col, Z
   STORE left_bit, Z
+  CALL in_table
+  IFNZ X, @done
+  LOAD X, style
+  LDI Y, ALIGN
+  AND X, Y
   IFEQ X, 0, @done
   STORE changed_align, X
   LDI Y, LINE_BYTES ; The rest of the line
@@ -150,16 +154,193 @@ lay_line:
 @done:
   RTS
 
-; type_style = the style of the first letter, Y = LARGE or 0
+; X is not 0 if the paragraph is the row of a table
+in_table:
+  LOAD X, extra
+  LDI Y, TABLE
+  AND X, Y
+  RTS
+
+; type_style = the style of the first letter
 set_letters:
   LOAD X, state
-  LDI Y, BOLD + UNDERLINE
+  LDI Y, LETTERS
   AND X, Y
   LOAD Y, style
   LDI Z, LARGE
   AND Y, Z
   IOR X, Y
+  LOAD Y, extra
+  LDI Z, TABLE ; Always small letters
+  AND Z, Y
+  IFNZ Z, @small
+  LDI Z, BIGGER
+  AND Y, Z
+  IFEQ Y, 0, @store
+  ADI X, TALL
+@store:
   STORE type_style, X
+  RTS
+@small:
+  LDI Y, LETTERS
+  AND X, Y
+  GOTO @store
+
+; letter_rows = rows of the letters in the line, height = with the space after it
+line_height:
+  CALL in_table
+  LDI Y, TABLE_ROWS
+  IFNZ X, @table
+  LDI Y, LINE_ROWS
+  LOAD X, type_style
+  LDI Z, LARGE + TALL
+  AND X, Z
+  IFEQ X, 0, @rows
+  LDI Y, LARGE_ROWS
+  IFEQ X, LARGE + TALL, @huge
+  GOTO @rows
+@huge:
+  LDI Y, HUGE_ROWS
+@rows:
+  STORE letter_rows, Y
+  LDI X, SPACING
+  LOAD Z, extra
+  AND X, Z
+  LDI Z, 0
+  IFEQ X, 0, @store
+  LDR Z, Y
+  IFEQ X, DOUBLE, @store
+  SHR Z ; 1.5 lines
+@store:
+  ADD Y, Z
+@height:
+  STORE height, Y
+  RTS
+@table:
+  STORE letter_rows, Y
+  GOTO @height
+
+; The first letter is after the space for the list, or in the first cell
+indent:
+  CALL in_table
+  IFNZ X, table_start
+  LOAD X, type_col
+  LOAD Y, extra
+  LDI Z, INDENT
+  AND Z, Y
+  ADD X, Z
+  ADD X, Z
+  ADD X, Z
+  LDI Z, NUMBERED
+  AND Y, Z
+  IFEQ Y, 0, @no_number
+  ADI X, 3
+@no_number:
+  LOAD Y, style
+  LDI Z, LIST
+  AND Y, Z
+  IFEQ Y, 0, @no_list
+  ADI X, 2
+@no_list:
+  STORE type_col, X
+  RTS
+
+; To the next column for tabs, or 2 columns if the line is not at the left
+type_tab:
+  CALL in_table
+  IFNZ X, table_tab
+  LOAD Y, type_col
+  LOAD X, style
+  LDI Z, ALIGN
+  AND X, Z
+  IFNZ X, @aligned
+  LDI X, $FC
+  AND Y, X
+  STORE type_bit, O
+  ADI Y, 2
+@aligned:
+  ADI Y, 2
+  STORE type_col, Y
+  RTS
+
+; Numbered lists: number and number_indent belong to the last numbered paragraph before
+; the line, next_number and next_indent are the same after it. number = 0: it is not
+; known, or the list has ended.
+count_number:
+  COPY next_number, number
+  COPY next_indent, number_indent
+  LOAD X, state
+  LDI Y, FIRST
+  AND X, Y
+  IFEQ X, 0, @end
+  LOAD Y, extra
+  LDI Z, TABLE
+  AND Z, Y
+  IFNZ Z, @table
+  LDI Z, INDENT
+  AND Z, Y
+  LDI X, NUMBERED
+  AND Y, X
+  LOAD X, next_indent
+  IFEQ Y, 0, @no_number
+  STORE next_indent, Z
+  LOAD Y, next_number
+  IFEQ Y, 0, search_number
+  IFSAME X, Z, @continue
+  LDI Y, 0
+  IFLESS X, Z, @continue
+  GOTO search_number
+@continue:
+  ADI Y, 1
+  STORE next_number, Y
+  RTS
+@table: ; The row after it does not need its upper line
+  STORE next_indent, Z
+  PUT next_number, 0
+  RTS
+@no_number: ; Only a paragraph that is more to the right belongs to the list
+  IFLESS X, Z, @end
+  LDI X, 0
+  STORE next_number, X
+  STORE next_indent, X
+@end:
+  RTS
+
+; next_number = number of the paragraph at line_from, from those before it with the same
+; indent
+search_number:
+  PUT next_number, 1
+  LOADW line_from
+@next:
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @end
+  CALL previous
+  CALL paragraph_start
+  PSH Y
+  PSH Z
+  CALL read_style
+  LOAD X, found_extra
+  LDI Y, INDENT
+  AND Y, X
+  LDI Z, NUMBERED
+  AND X, Z
+  LOAD Z, next_indent
+  IFLESS Y, Z, @stop
+  IFSAME Y, Z, @same
+  PUT nested, 1
+@more:
+  POP Z
+  POP Y
+  GOTO @next
+@same:
+  IFEQ X, 0, @stop
+  INC next_number
+  GOTO @more
+@stop:
+  POP Z
+  POP Y
+@end:
   RTS
 
 ; Goes to the next line
@@ -167,6 +348,9 @@ next_line:
   COPY2 line_from, line_next
   COPY state, next_state
   COPY style, next_style
+  COPY extra, next_extra
+  COPY number, next_number
+  COPY number_indent, next_indent
   RTS
 
 ; Entry X = the line at line_from
@@ -182,6 +366,12 @@ store_line:
   SET line_style, Z, X
   LOAD X, line_now_y
   SET line_y, Z, X
+  LOAD X, extra
+  SET line_extra, Z, X
+  LOAD X, number
+  SET line_number, Z, X
+  LOAD X, number_indent
+  SET line_indent, Z, X
   RTS
 
 load_line:
@@ -196,6 +386,12 @@ load_line:
   STORE style, X
   GET X, line_y, Z
   STORE line_now_y, X
+  GET X, line_extra, Z
+  STORE extra, X
+  GET X, line_number, Z
+  STORE number, X
+  GET X, line_indent, Z
+  STORE number_indent, X
   RTS
 
 ; Y:Z = start of line X. X does not change.
@@ -217,6 +413,7 @@ line_end:
 ; Lays out every visible line from top
 lay_screen:
   LDI X, 0
+  STORE nested, X
   CALL load_line
   PUT line_now_y, TEXT_TOP
   LDI X, 0
@@ -256,6 +453,8 @@ lay_from:
   LOAD Z, lay_index
   LOAD X, style ; It is known now
   SET line_style, Z, X
+  LOAD X, extra
+  SET line_extra, Z, X
   LOAD X, left_col
   SHL X
   SHL X
@@ -358,11 +557,28 @@ same_line:
   LOAD Y, state
   EOR X, Y
   IFNZ X, @no
+  LOAD X, nested ; The numbers after a list in the list can change
+  LOAD Y, paragraphs_changed
+  AND X, Y
+  IFNZ X, @no
+  GET X, line_number, Z ; The same number, or the list changes
+  LOAD Y, number
+  EOR X, Y
+  IFNZ X, @no
+  GET X, line_indent, Z
+  LOAD Y, number_indent
+  EOR X, Y
+  IFNZ X, @no
   LDI X, FIRST ; The style of the next paragraph is not known yet
+  LOAD Y, state
   AND X, Y
   IFNZ X, @y
   GET X, line_style, Z
   LOAD Y, style
+  EOR X, Y
+  IFNZ X, @no
+  GET X, line_extra, Z
+  LOAD Y, extra
   EOR X, Y
   IFNZ X, @no
 @y:
@@ -383,6 +599,7 @@ start_edit_here: ; At the cursor
 start_edit:
   LOAD X, editing
   IFNZ X, @end
+  CALL note_command
   PUT editing, 1
   STOREW change_from
   COPY2 old_length, length
@@ -409,58 +626,6 @@ text_growth:
   SUB Y, X
   LOAD X, old_length + 1
   GOTO sub2
-
-; After the change: only the lines that changed are drawn
-end_edit:
-  LOAD Y, editing
-  PUT editing, 0
-  IFEQ Y, 2, @scroll
-  CALL load_cursor
-  IFLESS2 top, @scroll
-  LOADW change_to
-  IOR Y, Z
-  IFNZ Y, @known
-  COPY2 change_to, cursor
-@known:
-  CALL text_growth
-  STOREW delta
-  LDI Z, 0
-  LDI X, 0
-@clean:
-  SET line_dirty, Z, X
-  ADI Z, 1
-  IFLT Z, MAX_LINES + 1, @clean
-  STORE blank, X
-  LOAD X, edit_line
-  CALL load_line
-  PUT partial, 1
-  LOAD X, edit_line
-  CALL lay_from
-  PUT partial, 0
-  CALL find_cursor
-  IFNZ X, @all
-  LDI X, 0
-@next:
-  STORE first_line, X
-  GET Y, line_dirty, X
-  IFEQ Y, 0, @skip
-  CALL draw_line
-@skip:
-  LOAD X, first_line
-  ADI X, 1
-  LOAD Y, line_count
-  IFLESS X, Y, @next
-  LOAD X, blank
-  IFEQ X, 0, @bar
-  CALL draw_blank
-@bar:
-  CALL draw_bar
-  GOTO problem
-@scroll:
-  CALL scroll_to_cursor
-@all:
-  CALL draw_lines
-  GOTO @bar
 
 ; X = line of the cursor or of the place Y:Z, or line_count if it is not visible
 cursor_line:
@@ -509,8 +674,11 @@ find_cursor:
   RTS
 
 ; Scrolls until the cursor is visible, X is not 0
-scroll_to_cursor: ; From a paragraph before it
-  CALL load_cursor
+scroll_to_cursor:
+  LDI X, 90
+scroll_above: ; Less than X rows until the end of its line
+  STORE rows_above, X
+  CALL load_cursor ; From a paragraph before it
   STOREW place
   LDI X, $FE
   ADD Y, X ; 512 bytes before it
@@ -525,8 +693,10 @@ scroll_to_cursor: ; From a paragraph before it
   LDI Z, 0
 @from:
   STOREW line_from
+  LDI X, 0
+  STORE number, X
+  STORE style, X
   PUT state, FIRST
-  PUT style, 0
   LDI X, 0
 @line: ; The last 8 lines are kept in the entries 0 - 7
   STORE lay_index, X
@@ -549,7 +719,7 @@ scroll_to_cursor: ; From a paragraph before it
   IFLT X, 240, @line
   LDI X, 232
   GOTO @line
-@found: ; Lines above it, until about the half of the screen
+@found: ; Lines above it
   LDI Z, 0
   LOAD X, lay_index
 @above:
@@ -560,7 +730,8 @@ scroll_to_cursor: ; From a paragraph before it
   GET Y, line_dirty, Y
   ADD Z, Y
   POP X
-  IFLT Z, 90, @more
+  LOAD Y, rows_above
+  IFLESS Z, Y, @more
   LOAD Y, lay_index ; Too much, except for the line itself
   IFSAME X, Y, @top
   ADI X, 1
@@ -575,6 +746,7 @@ scroll_to_cursor: ; From a paragraph before it
 @top:
   LDI Y, 7
   AND X, Y
+top_line: ; The first one is line X
   CALL load_line
   LDI X, 0
   CALL store_line
@@ -601,7 +773,8 @@ find_x:
   CALL text_next
   IFEQ X, '\n', @end_line
   STOREW place
-  IFLT X, UNDERLINE + 1, @code
+  IFLT X, CODE_LAST + 1, @code
+  IFEQ X, KEY_TAB, @tab
   CALL type_width
   PSH X ; The middle of the letter counts
   SHR X
@@ -626,8 +799,15 @@ find_x:
   EOR X, Y
   STORE type_style, X
   GOTO @next
+@tab: ; Everything before the next column is this place
+  CALL type_tab
+  LOAD X, type_col
+  LOAD Y, wanted_col
+  IFLESS Y, X, @before_tab
+  GOTO @next
 @found:
   POP X
+@before_tab:
   CALL load_place
   GOTO previous
 @end_line:
@@ -667,16 +847,25 @@ render_text:
   AND X, Y
   IFEQ X, 0, @no_style
   CALL load_place
-  CALL text_at
-  IFLT X, CODE_STYLE, @no_style
-  INC2 place
+  CALL read_style
+  STOREW place
 @no_style:
-  LOAD X, style
-  LDI Y, LIST
-  AND X, Y
-  IFEQ X, 0, @no_list
-  LOAD X, type_col
-  ADI X, 2
-  STORE type_col, X
-@no_list:
-  GOTO set_letters
+  CALL count_number
+  CALL indent
+  CALL set_letters
+  GOTO line_height
+
+extra:         .RES 1 ; The second byte of the style, see write.A08
+found_extra:   .RES 1
+next_extra:    .RES 1
+number:        .RES 1
+number_indent: .RES 1
+next_number:   .RES 1
+next_indent:   .RES 1
+nested:        .RES 1 ; 1 if there is a list in a list on the screen
+paragraphs_changed: .RES 1 ; 1 if a style or the end of a paragraph has changed
+letter_rows:   .RES 1 ; Of the line, without the space after it
+
+line_extra:    .RES MAX_LINES + 1 ; For every visible line
+line_number:   .RES MAX_LINES + 1
+line_indent:   .RES MAX_LINES + 1

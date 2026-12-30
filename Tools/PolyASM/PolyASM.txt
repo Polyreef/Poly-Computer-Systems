@@ -66,7 +66,8 @@ Directives:
     .RUN address        The labels after this are as if the program continued
                         at the address, but the bytes stay where they are,
                         until the next .ORG. It is for a part that is copied
-                        somewhere before it runs.
+                        somewhere before it runs. The bytes can also be after
+                        the 64K of the memory, until 128K.
     .INC "file"         Include a file, relative to the current one
     .OPT                From here, "LDI M, value" is left out of the macros if
                         M already contains that value. It is known until the

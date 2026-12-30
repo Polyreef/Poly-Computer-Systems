@@ -27,6 +27,7 @@ mkdir -p $release/Disks/Examples $release/Tools $release/Documents $programs
 # Tools
 $CC $FLAGS -I Tools Tools/PolyASM/src/polyasm.c -o $release/Tools/polyasm
 $CC $FLAGS -I Tools Tools/PolyDisk/src/polydisk.c Tools/PolyDisk/src/fs08.c -o $release/Tools/polydisk
+$CC $FLAGS -I Tools Tools/PolyWords/src/polywords.c -o $release/Tools/polywords
 
 # Programs of the P08
 assemble() { # Folder in Software, then: program=source without .A08
@@ -55,6 +56,7 @@ assemble Desk08 Desk08.E08=System/kernel Setup.E08=Setup/setup Desktop.G08=Apps/
 
 assemble Office08 Write.G08=Write/write Sheet.G08=Sheet/sheet Slides.G08=Slides/slides \
   Cards.G08=Cards/cards Setup.E08=Setup/setup
+$release/Tools/polywords Software/Office08/Write/Dictionary/English.txt $programs/Office08/English.Y08
 
 assemble Studio08 Studio.G08=Studio/studio Builder.G08=Builder/builder \
   Debugger.G08=Debugger/debugger Designer.G08=Editors/designer \

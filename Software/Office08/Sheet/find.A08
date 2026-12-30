@@ -1,0 +1,142 @@
+; Sheet - Find: the next cell with this text in it, or in its value
+
+find_menu:
+  IFEQ Z, 12, find_next
+find:
+  LDI Z, 0
+@copy:
+  GET X, find_text, Z
+  SET input_text, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @copy
+  TEXT text_find
+  INT INPUT
+  IFEQ X, 0, loop
+  LDI Z, 0
+@keep:
+  GET X, input_text, Z
+  SET find_text, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @keep
+find_next:
+  LOAD X, find_text
+  IFEQ X, 0, find
+  CALL used_cells
+  COPY at_row, cur_row
+  COPY at_col, cur_col
+@next: ; Row by row, then from the start until the cursor
+  LOAD X, at_col
+  LOAD Y, last_col
+  IFLESS X, Y, @right
+  PUT at_col, 0
+  LOAD X, at_row
+  LOAD Y, last_row
+  IFLESS X, Y, @down
+  LDI X, $FF
+@down:
+  ADI X, 1
+  STORE at_row, X
+  GOTO @look
+@right:
+  ADI X, 1
+  STORE at_col, X
+@look:
+  CALL find_here
+  IFNZ X, @found
+  LOAD X, at_row
+  LOAD Y, cur_row
+  EOR X, Y
+  LOAD Y, at_col
+  LOAD Z, cur_col
+  EOR Y, Z
+  IOR X, Y
+  IFNZ X, @not_all
+  GOTO @nothing
+@not_all: ; The cursor can be outside of the used cells
+  LOAD X, at_row
+  LOAD Y, at_col
+  IOR X, Y
+  IFNZ X, @next
+  LOAD X, find_again
+  IFEQ X, 0, @first
+  PUT find_again, 0
+@nothing:
+  PUT find_again, 0
+  TEXT text_nothing
+  LDI X, 0
+  INT ASK
+  GOTO loop
+@first:
+  PUT find_again, 1
+  GOTO @next
+@found:
+  PUT find_again, 0
+  CALL mark_selection
+  LOAD X, at_row
+  STORE cur_row, X
+  STORE anchor_row, X
+  LOAD X, at_col
+  STORE cur_col, X
+  STORE anchor_col, X
+  CALL mark_selection
+  GOTO update
+
+; X is not 0 if find_text is in the cell at_row, at_col
+find_here:
+  CALL load_shown
+  IFEQ X, 0, @no
+  TEXT cell + CELL_TEXT
+  LOAD X, cell + CELL_KIND
+  IFEQ X, KIND_TEXT, @search
+  CALL value_text
+  TEXT shown
+@search:
+  STORE @letter + 1, Y
+  STORE @letter + 3, Z
+  LDI Y, 0
+@place: ; Y = place in the text, Z = in find_text
+  STORE find_place, Y
+  LDI Z, 0
+@compare:
+  GET X, find_text, Z
+  IFEQ X, 0, @yes
+  CALL @capital
+  STORE letter, X
+@letter:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Y
+  LDM X
+  LDI O, 0
+  IFEQ X, 0, @no
+  CALL @capital
+  PSH Y
+  LOAD Y, letter
+  EOR X, Y
+  POP Y
+  ADI Y, 1
+  ADI Z, 1
+  IFEQ X, 0, @compare
+  LOAD Y, find_place
+  ADI Y, 1
+  GOTO @place
+@yes:
+  LDI X, 1
+  RTS
+@no:
+  LDI X, 0
+  RTS
+@capital:
+  IFLT X, 'a', @end
+  IFLT X, 'z' + 1, @small
+@end:
+  RTS
+@small:
+  SUI X, 'a' - 'A'
+  RTS
+
+text_find:    .DEF "Find this text:", 0
+text_nothing: .DEF "It is not in the sheet.", 0
+
+find_place: .RES 1
+find_again: .RES 1

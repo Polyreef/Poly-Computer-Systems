@@ -1,0 +1,66 @@
+; Inverts the pixels in type_height rows, from type_col and type_bit until
+; column Y, bit Z
+type_invert:
+  STORE type_end_col, Y
+  LDI X, $FF
+@end_mask:
+  IFEQ Z, 0, @end_ready
+  SHR X
+  SUI Z, 1
+  GOTO @end_mask
+@end_ready:
+  NOT X
+  STORE type_end_mask, X
+  LDI X, $FF
+  LOAD Z, type_bit
+@start_mask:
+  IFEQ Z, 0, @column
+  SHR X
+  SUI Z, 1
+  GOTO @start_mask
+@column: ; X = pixels
+  LOAD Y, type_col
+  LOAD Z, type_end_col
+  IFLESS Z, Y, @end
+  IFLESS Y, Z, @whole
+  LOAD Z, type_end_mask
+  AND X, Z
+@whole:
+  IFEQ Y, LINE_BYTES, @end
+  STORE type_mask, X
+  LDI Z, 0
+  LDI X, line_bits >> 8
+@row:
+  PSH X
+  LDR M, X
+  LDR N, Y
+  LDM X
+  PSH Y
+  PSH M
+  PSH N
+  LOAD Y, type_mask
+  EOR X, Y
+  POP N
+  POP M
+  STM X
+  POP Y
+  POP X
+  ADI Y, LINE_BYTES
+  IFLT Y, LINE_BYTES, @page
+@same_page:
+  ADI Z, 1
+  PSH Y
+  LOAD Y, type_height
+  IFLESS Z, Y, @again
+  POP Y
+  INC type_col
+  LDI X, $FF
+  GOTO @column
+@again:
+  POP Y
+  GOTO @row
+@page:
+  ADI X, 1
+  GOTO @same_page
+@end:
+  RTS

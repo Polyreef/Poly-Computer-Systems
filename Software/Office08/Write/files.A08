@@ -1,4 +1,4 @@
-; Write - Files
+; Write - Files, part 0
 
 new_file:
   LDI X, 0
@@ -6,9 +6,42 @@ new_file:
   STORE length + 1, X
   STORE cursor, X
   STORE cursor + 1, X
-  STORE gap_at, X
-  STORE gap_at + 1, X
-  PUT2 gap, clip
+  CALL free_bytes
+
+  GOTO text_ready
+
+; Everything after the text is free, a part of it is for Undo and Redo
+free_bytes:
+  LDI X, 0
+  STORE open_type, X
+  STORE typing, X
+  COPY2 gap_at, length
+  LDI X, (clip >> 8) - 2 ; A quarter of the rest for each log, 8K at most
+  LOAD Y, length
+  POINT @small
+  JLR X, Y
+  SUB X, Y
+  SHR X
+  SHR X
+  IFLT X, 32, @pages
+  LDI X, 32
+  GOTO @pages
+@small:
+  LDI X, 0
+@pages:
+  LDI Y, clip >> 8
+  SUB Y, X
+  SUB Y, X
+  PSH Y
+  CALL undo_start
+  POP Y
+  LDI Z, 0
+  LOAD X, length
+  SUB Y, X
+  LOAD X, length + 1
+  CALL sub2
+  STOREW gap
+  RTS
 
 ; The cursor is at the start, and everything is laid out
 text_ready:
@@ -21,6 +54,8 @@ text_ready:
   STORE partial, X
   STORE editing, X
   STORE style, X
+  STORE extra, X
+  STORE number, X
   PUT state, FIRST
   LDI X, 0
   CALL store_line
@@ -48,22 +83,20 @@ load_data:
   LOAD X, file_left
   IFNZ X, @long
 @fits:
+  LOAD X, loaded_type
+  IFEQ X, TYPE_DOCUMENT, @document
   LDI Y, 0
   LDI Z, 0
 @next:
   STOREW cursor
   CALL read_byte
   IFNZ Y, @end
-  LOAD Y, loaded_type
-  IFEQ Y, TYPE_DOCUMENT, @write
   IFEQ X, '\n', @write ; Another text can have anything in it
-  IFEQ X, KEY_TAB, @space
+  IFEQ X, KEY_TAB, @write
   IFLT X, ' ', @skip
   IFLT X, $7F, @write
   LDI X, '?'
   GOTO @write
-@space:
-  LDI X, ' '
 @write:
   CALL load_cursor
   CALL store_put
@@ -71,16 +104,28 @@ load_data:
 @skip:
   CALL load_cursor
   GOTO @next
+@document: ; Whole sectors get to their place
+  PUT file_error, 0
+  COPY2 length, file_left
+  LDI Y, 0
+@sector:
+  LDI Z, 0
+  IFLESS2 length, @more_sectors
+  COPY2 cursor, length
+  GOTO @end
+@more_sectors:
+  PSH Y
+  CALL sector_place
+  LDI X, 1
+  INT FILE_READ
+  POP Y
+  ADI Y, 2
+  IFEQ X, 0, @sector
+  STORE file_error, X
+  PUT2 cursor, 0
 @end:
   COPY2 length, cursor
-  COPY2 gap_at, cursor
-  LDI Y, clip >> 8 ; The rest is free
-  LDI Z, clip & $FF
-  LOAD X, length
-  SUB Y, X
-  LOAD X, length + 1
-  CALL sub2
-  STOREW gap
+  CALL free_bytes
   LOAD X, file_error
   IFNZ X, set_message
   LDI Y, 0
@@ -95,7 +140,52 @@ load_data:
 @done:
   RTS
 
+; IO_ADDR = the place of Y:Z in the memory, its content changes or it is written
+sector_place:
+  CALL store_at
+  LDR X, M
+  STORE IO_ADDR_H, X
+  PUT IO_ADDR_L, 0
+  PUT store_dirty, 1
+  RTS
+
+; The text is moved together, then it is written from its place
+write_document:
+  LOADW cursor
+  PSH Y
+  PSH Z
+  COPY2 cursor, length
+  CALL move_gap
+  POP Z
+  POP Y
+  STOREW cursor
+  LDI Y, 0
+@sector:
+  LDI Z, 0
+  IFLESS2 length, @more
+  LDI X, 0
+@end:
+  STORE file_error, X
+  RTS
+@more:
+  PSH Y
+  CALL sector_place
+  LDR X, Y ; The last one is shorter
+  LOADW length
+  SUB Y, X
+  IFLT Y, 2, @write
+  LDI Y, 2
+  LDI Z, 0
+@write:
+  INT FILE_WRITE
+  POP Y
+  ADI Y, 2
+  IFEQ X, 0, @sector
+  GOTO @end
+
 write_data:
+  LOAD X, exporting
+  IFEQ X, 0, write_document
   CALL write_start
   LDI Y, 0
   LDI Z, 0
@@ -104,15 +194,27 @@ write_data:
   GOTO write_end
 @more:
   CALL text_next
-  PSH Y
-  LOAD Y, exporting
-  IFEQ Y, 0, @write
-  IFLT X, UNDERLINE + 1, @skip
+  IFLT X, CODE_LAST + 1, @next
+  IFEQ X, KEY_TAB, @tab
   IFLT X, CODE_STYLE, @write
-@skip:
-  POP Y
   GOTO @next
+@tab:
+  LDI X, ' '
+  CALL write_byte
+  LDI X, ' '
 @write:
-  POP Y
   CALL write_byte
   GOTO @next
+
+.INC "../Shared/export.A08"
+.INC "../Shared/recent.A08"
+.INC "../../Library/Desk08/filemenu.A08"
+
+text_discard:  .DEF "The document is not saved.\nContinue without saving it?", 0
+text_too_long: .DEF "This file is too long.", 0
+text_wrong:    .DEF "This file is not a text.", 0
+recent_file: .DEF "Last documents.Z08", 0
+name_temporary: .DEF "Write new.W08", 0
+
+part_0_end:
+  .RES PART_AREA + PART_SIZE - part_0_end ; An error here means that it is too long

@@ -1,0 +1,100 @@
+; Cards - A row with the columns of the list, for the window and the printer
+
+; field, value_col and limit = the first column that is visible
+first_column:
+  LDI X, 0
+  STORE limit, X
+  LOAD X, first_col
+  STORE column, X
+this_column:
+  GET X, columns, X
+  STORE field, X
+  GET X, widths, X
+  LOAD Y, limit
+  STORE value_col, Y
+  STORE type_col, Y
+  ADD X, Y
+  IFLT X, LINE_BYTES + 1, @fits
+  LDI X, LINE_BYTES
+@fits:
+  STORE limit, X
+  LDI X, 0
+  STORE type_bit, X
+  LDI X, 1
+  RTS
+
+; The next one, X is 0 if there is none
+next_column:
+  LOAD X, limit
+  IFLT X, LINE_BYTES, @space
+@none:
+  LDI X, 0
+  RTS
+@space:
+  INC column
+  LOAD Y, fields
+  IFSAME X, Y, @none
+  GOTO this_column
+
+; The values of card in their columns
+row_text:
+  CALL first_column
+@value:
+  LOAD X, field
+  CALL find_value
+  LOAD X, field
+  GET X, types, X
+  IFEQ X, IS_NUMBER, @number
+  CALL limited_text
+@next:
+  CALL next_column
+  IFNZ X, @value
+  RTS
+@number:
+  CALL right_text
+  GOTO @next
+
+; Draws the text at Y:Z at the right side of the column
+right_text:
+  STORE2 text_from
+  STORE2 text_end
+  LOAD X, limit
+  LOAD Y, value_col
+  SUB X, Y
+  LDR Z, X
+  LDI Y, 0
+  CALL double
+  CALL double
+  CALL double
+  LDI X, 4
+  CALL sub2
+  STORE2 text_left
+@measure:
+  LOAD2 text_end
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @measured
+  CALL type_width
+  LOAD2 text_left
+  CALL sub2
+  STORE2 text_left
+  INC2 text_end
+  GOTO @measure
+@measured:
+  LOAD2 text_left
+  IFLT Y, $80, @fits ; It is too long: from the left side
+  GOTO @no_space
+@fits:
+  LDI X, 7
+  AND X, Z
+  STORE type_bit, X
+  CALL half
+  CALL half
+  CALL half
+  LOAD X, type_col
+  ADD X, Z
+  STORE type_col, X
+@no_space:
+  LOAD2 text_from
+  GOTO limited_text

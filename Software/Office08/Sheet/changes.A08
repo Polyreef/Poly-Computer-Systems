@@ -1,0 +1,118 @@
+; Sheet - What Undo needs to know about the changes, see undo.A08 in Shared
+;
+; put_cell and free_cell call these. The logs are after the records, undo_place is
+; the end of the memory for the records.
+
+LOG_CELL     = 1 ; Record: row, column, then what was there: format, border, text
+LOG_INSERTED = 2 ; Row
+LOG_DELETED  = 3 ; Row
+LOG_COLUMN   = 4 ; Column, its width and digits before
+LOG_SORTED   = 5 ; First row, first and last column, then the rows that were there
+LOG_COLUMN_IN  = 6 ; Column
+LOG_COLUMN_OUT = 7 ; Column
+
+LOG_PAGES = 32 ; At most, for each of the logs
+
+; The records can have all of the memory
+no_logs:
+  LDI X, 0
+  LDI Y, STORE_SIZE >> 8
+  GOTO undo_start
+
+; A quarter of the free memory is for each log
+start_logs:
+  LDI X, STORE_SIZE >> 8
+  LOAD Y, heap_end
+  SUB X, Y
+  SHR X
+  SHR X
+  IFLT X, 2, no_logs
+  IFLT X, LOG_PAGES, @pages
+  LDI X, LOG_PAGES
+@pages:
+  LDI Y, STORE_SIZE >> 8
+  SUB Y, X
+  SUB Y, X
+  GOTO undo_start
+
+undo_flush: ; Every record is complete
+  RTS
+
+; The cell at_row, at_col will change. Only formula and record are used.
+note_cell:
+  LOAD X, undo_pages
+  IFNZ X, @note
+  RTS
+@note:
+  LOAD X, at_row
+  CALL undo_add
+  LOAD X, at_col
+  CALL undo_add
+  CALL find_cell
+  IFEQ X, 0, @end
+  PUT2 block_at, formula
+  LOADW record
+  LDI X, CELL_TEXT
+  CALL store_load
+  LOAD X, formula + CELL_FORMAT
+  CALL undo_add
+  LOAD X, formula + CELL_SIGN
+  LDI Y, $F0
+  AND X, Y
+  CALL undo_add
+  LOAD X, formula + CELL_SIZE
+  SUI X, CELL_TEXT
+  LOAD Y, formula + CELL_KIND
+  LDI Z, KIND_FORMULA
+  AND Y, Z
+  IFEQ Y, 0, @size
+  SUI X, AREA_BYTES
+  IFLT X, TEXT_MAX + 1, @size
+  LDI X, TEXT_MAX + 1 ; There is a result after the text
+@size:
+  STORE note_size, X
+  PUT2 block_at, formula
+  LOADW record
+  LDI X, CELL_TEXT
+  CALL add2
+  LOAD X, note_size
+  CALL store_load
+  LOAD Z, note_size
+  LDI X, 0
+  SET formula, Z, X
+  LDI Z, $FF
+@length:
+  ADI Z, 1
+  GET X, formula, Z
+  IFNZ X, @length
+  STORE note_size, Z
+  IFEQ Z, 0, @end
+  LOAD X, undo_lost
+  IFNZ X, @end
+  PUT2 block_at, formula ; undo_add leaves enough space for it
+  CALL undo_end
+  LOAD X, note_size
+  CALL store_save
+  CALL undo_set_end
+  LOAD X, note_size
+  ADI X, 4
+  STORE undo_length + 1, X
+@end:
+  LDI X, LOG_CELL
+  GOTO undo_record
+
+; Column Y will change. Y does not change.
+note_column:
+  PSH Y
+  LDR X, Y
+  CALL undo_add
+  GET X, col_widths, Y
+  CALL undo_add
+  GET X, col_digits, Y
+  CALL undo_add
+  LDI X, LOG_COLUMN
+  CALL undo_record
+  POP Y
+  RTS
+
+note_size: .RES 1

@@ -1,315 +1,95 @@
-; Cards - Files
+; Part 0 of Cards: files. The documents themselves are in document.A08.
 
 new_file:
+  CALL make_new
+; The document is complete
+start_document:
+  LOADW data_end ; Is there space for Undo?
+  LDI X, UNDO_PAGES
+  IFLT Y, UNDO_END - UNDO_PAGES * 2 - 8, @logs
   LDI X, 0
-  STORE cards, X
-  STORE cur, X
-  STORE cur_field, X
-  STORE first_field, X
-  STORE open, X
-  STORE needle, X
-  STORE printing, X
-  STORE drawn_open, X
-@page:
-  LDR Y, X
-  ADI Y, 1
-  SET order, X, Y
-  LDR X, Y
-  IFLT X, MAX_CARDS, @page
-  LDI Z, 0
-@name:
-  GET X, first_names, Z
-  SET names, Z, X
-  ADI Z, 1
-  IFLT Z, MAX_FIELDS * FIELD_NAME, @name
-  PUT fields, 4
-  GOTO filter
-
-first_names:
-  .DEF "Name", 0
-  .RES FIELD_NAME - 5
-  .DEF "Phone", 0
-  .RES FIELD_NAME - 6
-  .DEF "Address", 0
-  .RES FIELD_NAME - 8
-  .DEF "Notes", 0
-  .RES FIELD_NAME * 5 - 6
-
-; A file is: version, number of fields, number of cards, the names of the
-; fields, the values of every card. The texts have a 0 at their end.
-load_data:
-  LOAD X, FILE_ENTRY + ENTRY_TYPE
-  STORE loaded_type, X
-  CALL read_start
-  LOAD X, loaded_type
-  IFEQ X, TYPE_TABLE, @csv
-  IFEQ X, TYPE_CARDS, @cards
-@wrong:
-  PUT2 message, text_wrong
+@logs:
+  LDI Y, UNDO_END
+  SUB Y, X
+  SUB Y, X
+  CALL undo_start
+  COPY2 shown_count, cards
   RTS
-@cards:
-  CALL read_byte
-  IFEQ X, FILE_VERSION, @known
-  GOTO @wrong
-@known:
-  CALL read_byte
-  IFEQ X, 0, @wrong
-  IFLT X, MAX_FIELDS + 1, @fields
-  GOTO @wrong
-@fields:
-  STORE fields, X
-  CALL read_byte
-  IFLT X, MAX_CARDS + 1, @count
-  GOTO @wrong
-@count:
-  STORE cards, X
-  LDI X, 0
-@name:
-  STORE field, X
-  CALL read_text
-  CALL edit_to_name
-  LOAD X, field
-  ADI X, 1
-  LOAD Y, fields
-  IFLESS X, Y, @name
-  LDI X, 0
-@card:
-  STORE card, X
-  LOAD Y, cards
-  IFSAME X, Y, @end
-  LDI X, 0
-@value:
-  STORE field, X
-  CALL read_text
-  IFNZ Y, @wrong ; It is too short
-  LOAD X, card
-  GET Y, order, X
-  LOAD X, field
-  CALL put_value
-  LOAD X, field
-  ADI X, 1
-  LOAD Y, fields
-  IFLESS X, Y, @value
-  LOAD X, card
-  ADI X, 1
-  GOTO @card
 
-@csv: ; The first line contains the names
-  LDI X, 0
-  STORE fields, X
-@csv_name:
-  STORE field, X
-  CALL csv_value
-  PSH X
-  LOAD X, field
-  IFLT X, MAX_FIELDS, @csv_has_name
-  GOTO @csv_named
-@csv_has_name:
-  CALL edit_to_name
-  INC fields
-@csv_named:
-  POP X
-  IFEQ X, 0, @csv_end
-  IFEQ X, '\n', @csv_cards
-  LOAD X, field
-  ADI X, 1
-  GOTO @csv_name
-@csv_cards:
-  LDI X, 0
-@csv_card:
-  STORE card, X
-  IFEQ X, MAX_CARDS, @csv_full
-  LDI X, 0
-@csv_field:
-  STORE field, X
-  CALL csv_value
-  PSH X
-  LOAD X, field
-  LDR Y, X
-  LOAD Z, edit
-  IOR Y, Z
-  POP X
-  PSH X
-  IOR Y, X
-  IFEQ Y, 0, @csv_last ; Nothing after the last line
-  LOAD X, field
-  IFNZ X, @csv_store
-  CALL empty_card
-@csv_store:
-  LOAD X, field
-  LOAD Y, fields
-  IFLESS X, Y, @csv_put
-  GOTO @csv_next
-@csv_put:
-  LOAD X, card
-  GET Y, order, X
-  LOAD X, field
-  CALL put_value
-@csv_next:
-  POP X
-  IFEQ X, 0, @csv_end
-  IFEQ X, '\n', @csv_line
-  LOAD X, field
-  ADI X, 1
-  GOTO @csv_field
-@csv_line:
-  LOAD X, card
-  ADI X, 1
-  GOTO @csv_card
-@csv_full:
-  PUT2 message, text_many
-  GOTO @csv_end
-@csv_last:
-  POP X
-@csv_end:
-  TEXT no_name ; The text stays, this is a new file
+load_data:
+  CALL read_document
+  IFEQ X, 0, @failed
+  LOAD X, loaded_type
+  IFEQ X, TYPE_CARDS, start_document
+  TEXT no_name ; A text stays, this is a new file
   CALL set_name
   PUT modified, 1
+  CALL start_document
+  LOAD X, picked ; There are too many cards for one document
+  IFEQ X, 0, @end
+  TEXT text_many
+  LDI X, 0
+  INT ASK
 @end:
-  LOAD X, file_error
+  RTS
+@failed:
+  LOAD X, problem
   IFNZ X, set_message
-  GOTO filter
-
-empty_card: ; Card number card, it is also counted
-  LOAD X, card
-  GET Y, order, X
-  ADI X, 1
-  STORE cards, X
-  LDI X, 0
-  LDI Z, 0
-@next:
-  CALL store_write
-  ADI Z, 1
-  IFNZ Z, @next
+  PUT2 message, text_wrong
   RTS
 
-; edit = text until the next 0 of the file, Y is not 0 after its end
-read_text:
+write_data: ; X = FILE_...
   LDI X, 0
-@next:
-  STORE edit_length, X
-  CALL read_byte
-  IFNZ Y, @end
-  LOAD Y, edit_length
-  SET edit, Y, X
-  IFEQ X, 0, @done
-  LDR X, Y
-  ADI X, 1
-  IFLT X, TEXT_MAX + 1, @next
-  LDI Y, 1 ; It is too long
+  STORE letters_long, X
+  CALL write_document
+  LOAD X, letters_long
+  IFEQ X, 0, @end
+  PUT2 message, text_letters
 @end:
-  PUT edit, 0
-  RTS
-@done:
-  LDI Y, 0
+  LOAD X, problem
   RTS
 
-; The name of field = edit
-edit_to_name:
-  LDI Z, 0
-@next:
-  GET X, edit, Z
-  SET probe, Z, X
-  ADI Z, 1
-  IFLT Z, FIELD_NAME, @next
-  LOAD X, field
-  GOTO probe_to_name
-
-write_data:
-  CALL write_start
-  LOAD X, exporting
-  IFNZ X, write_csv
-  LDI X, FILE_VERSION
-  CALL write_byte
-  LOAD X, fields
-  CALL write_byte
-  LOAD X, cards
-  CALL write_byte
+; Letters...: a letter of Write with names of fields like <Name>. The new document has a
+; copy of it for every card of the list.
+letters:
+  LOAD X, shown_count
+  LOAD Y, shown_count + 1
+  IOR X, Y
+  IFEQ X, 0, loop
+  LDI X, TYPE_DOCUMENT
+  STORE pick_memory + PICK_TYPES, X
+  STORE pick_memory + PICK_TYPES + 1, X
   LDI X, 0
-@name:
-  STORE field, X
-  CALL name_to_edit
-  CALL write_edit
-  LOAD X, field
-  ADI X, 1
-  LOAD Y, fields
-  IFLESS X, Y, @name
-  LDI X, 0
-@card:
-  STORE card, X
-  LOAD Y, cards
-  IFSAME X, Y, write_done
-  LDI X, 0
-@value:
-  STORE field, X
-  LOAD X, card
-  GET Y, order, X
-  LOAD X, field
-  CALL get_value
-  CALL write_edit
-  LOAD X, field
-  ADI X, 1
-  LOAD Y, fields
-  IFLESS X, Y, @value
-  LOAD X, card
-  ADI X, 1
-  GOTO @card
-
-write_done:
-  CALL edit_again
-  GOTO write_end
-
-write_edit:
-  LDI Z, 0
-@next:
-  GET X, edit, Z
-  CALL write_byte
-  ADI Z, 1
-  IFNZ X, @next
-  RTS
-
-name_to_edit: ; Name X
-  CALL name_to_probe
-  LDI Z, 0
-@next:
-  GET X, probe, Z
-  SET edit, Z, X
-  ADI Z, 1
-  IFLT Z, FIELD_NAME, @next
-  RTS
-
-write_csv: ; The names, then the cards of the list
-  LDI X, NOTHING
-@line:
-  STORE card, X
-  LDI X, 0
-@field:
-  STORE field, X
-  LOAD Y, card
-  IFEQ Y, NOTHING, @name
-  LDR X, Y
-  CALL page_of
-  LOAD X, field
-  CALL get_value
-  GOTO @write
-@name:
-  CALL name_to_edit
-@write:
-  CALL write_quoted
-  LOAD X, field
-  ADI X, 1
-  LOAD Y, fields
-  IFSAME X, Y, @line_end
+  CALL pick_types
+  IFEQ X, 0, loop
+  CALL document_folder
+  IFNZ X, @problem
+  TEXT input_text
+  INT FILE_OPEN
+  IFNZ X, @problem
+  CALL load_letter
   PSH X
-  LDI X, ','
-  CALL write_byte
+  CALL pick_restore
   POP X
-  GOTO @field
-@line_end:
-  LDI X, '\n'
-  CALL write_byte
-  LOAD X, card
-  ADI X, 1 ; NOTHING + 1 = 0
-  LOAD Y, shown_count
-  IFLESS X, Y, @line
-  GOTO write_done
+  IFEQ X, 0, loop ; There is a message
+  LOAD X, problem
+  IFNZ X, @problem
+  LDI X, TYPE_DOCUMENT
+  GOTO export
+@problem:
+  CALL set_message
+  CALL pick_restore
+  GOTO loop
+
+text_discard: .DEF "The cards are not saved.\nContinue without saving them?", 0
+text_letters: .DEF "Only the first letters fit in one\ndocument. Find fewer cards.", 0
+text_wrong:   .DEF "These are not cards.", 0
+recent_file:  .DEF "Last cards.Z08", 0
+name_temporary: .DEF "Cards new.W08", 0
+
+.INC "../Shared/export.A08"
+.INC "../Shared/recent.A08"
+.INC "../../Library/Desk08/filemenu.A08"
+
+files_end:
+  .RES PART_AREA + PART_SIZE - files_end ; An error here means that it is too long

@@ -1,0 +1,275 @@
+; Write - The letters of a line, for the window and for printing
+
+; Draws the letters until line_next, with the bullet, the cursor and the
+; selection if with_cursor is 1. X = number of the band, see type.A08.
+render_line:
+  STORE type_band, X
+  CALL in_table
+  IFEQ X, 0, render_letters
+  PUT type_top, LINE_BYTES * 2
+  CALL render_letters
+  PUT type_top, 0
+  GOTO draw_grid
+
+render_letters:
+  LOAD X, type_band
+  LDI Y, LINE_ROWS
+  IFNZ X, @rows
+  LOAD Y, letter_rows
+  IFLT Y, LARGE_ROWS, @rows
+  LDI Y, LARGE_ROWS
+@rows:
+  STORE band_rows, Y
+  LOAD X, state
+  LDI Y, FIRST
+  AND X, Y
+  IFEQ X, 0, @start
+  LOAD X, style
+  LDI Y, LIST
+  AND X, Y
+  IFEQ X, 0, @no_bullet
+  CALL type_bullet
+@no_bullet:
+  LOAD X, extra
+  LDI Y, NUMBERED
+  AND X, Y
+  IFEQ X, 0, @start
+  CALL line_number_text
+@start:
+  LDI X, 0
+  STORE mark_state, X
+  STORE cursor_here, X
+  LOAD X, with_cursor
+  IFEQ X, 0, @next
+  LOAD X, selecting
+  IFEQ X, 0, @next
+  CALL order_marks
+@next:
+  LOAD X, with_cursor
+  IFEQ X, 0, @letter
+  CALL load_place ; Is the cursor here?
+  LOAD X, cursor
+  EOR X, Y
+  IFNZ X, @not_cursor
+  LOAD X, cursor + 1
+  EOR X, Z
+  IFNZ X, @not_cursor
+  COPY cursor_col, type_col
+  COPY cursor_bit, type_bit
+  LOAD X, line_ended ; It can also be the start of the next line
+  IFEQ X, LAST, @cursor
+  CALL load_place
+  IFLESS2 line_next, @cursor
+  GOTO @not_cursor
+@cursor:
+  PUT cursor_here, 1
+@not_cursor:
+  LOAD X, selecting
+  IFEQ X, 0, @letter
+  CALL load_place
+  LOAD X, mark_state
+  IFNZ X, @letter
+  IFLESS2 mark_from, @letter
+  IFLESS2 mark_to, @mark_start
+  GOTO @letter
+@mark_start:
+  PUT mark_state, 1
+  CALL pixel_before
+  STORE mark_col, Y
+  STORE mark_bit, Z
+@letter:
+  LOAD X, mark_state
+  IFEQ X, 1, @maybe_end
+@write:
+  CALL load_place
+  IFLESS2 line_next, @more
+  LOAD X, mark_state
+  IFNZ X, @mark
+@bar:
+  LOAD X, cursor_here
+  IFEQ X, 0, @done
+  PUT cursor_here, 0
+  COPY type_col, cursor_col
+  COPY type_bit, cursor_bit
+  LOAD X, type_col
+  IFLT X, LINE_BYTES, @bar_fits
+  PUT type_col, LINE_BYTES - 1
+  PUT type_bit, 7
+@bar_fits:
+  LOAD X, band_rows
+  SUI X, 2
+  TEXT cursor_glyph
+  GOTO type_blit
+@done:
+  RTS
+@more:
+  CALL text_next
+  STOREW place
+  IFEQ X, 0, @next
+  IFLT X, CODE_LAST + 1, @code
+  IFEQ X, KEY_TAB, @tab
+  IFEQ X, '\n', @next
+  IFLT X, CODE_STYLE, @visible
+  GOTO @next
+@visible:
+  CALL type_char
+  GOTO @next
+@tab:
+  CALL type_tab
+  GOTO @next
+@code:
+  LOAD Y, type_style
+  EOR X, Y
+  STORE type_style, X
+  GOTO @next
+@maybe_end:
+  CALL load_place
+  IFLESS2 mark_to, @write
+  CALL invert_mark
+  PUT mark_state, 2
+  GOTO @write
+@mark:
+  IFEQ X, 2, @bar
+  CALL invert_mark
+  GOTO @bar
+
+; Y and Z = byte and bit of the pixel before the next letter
+pixel_before:
+  LOAD Y, type_col
+  LOAD Z, type_bit
+  IFNZ Z, @bit
+  IFEQ Y, 0, @end
+  SUI Y, 1
+  LDI Z, 8
+@bit:
+  SUI Z, 1
+@end:
+  RTS
+
+; Inverts from mark_col and mark_bit to the place of the next letter
+invert_mark:
+  LOAD X, type_col
+  PSH X
+  LOAD X, type_bit
+  PSH X
+  CALL pixel_before
+  PSH Y
+  PSH Z
+  COPY type_col, mark_col
+  COPY type_bit, mark_bit
+  LOAD X, band_rows
+  SUI X, 1
+  STORE type_height, X
+  POP Z
+  POP Y
+  CALL type_invert
+  POP X
+  STORE type_bit, X
+  POP X
+  STORE type_col, X
+  RTS
+
+cursor_glyph: .DEF $80, $80, $80, $80, $80, $80, $80, $80, $80
+              .DEF $80, $80, $80, $80, $80, $80, $80, $80, $80
+
+; found_name = the text of the paragraph at place
+picture_name:
+  LDI Z, 0
+@next:
+  STORE name_index, Z
+  CALL load_place
+  CALL text_next
+  STOREW place
+  LOAD Z, name_index
+  IFEQ X, '\n', @end
+  IFEQ X, 0, @end
+  SET found_name, Z, X
+  ADI Z, 1
+  IFLT Z, LABEL_BYTES - 1, @next
+@end:
+  LDI X, 0
+  SET found_name, Z, X
+  RTS
+
+; The bullet before the first line of a list
+type_bullet:
+  LOAD X, type_band
+  IFNZ X, @end
+  LOAD X, type_col
+  SUI X, 1
+  STORE type_col, X
+  LDI X, FONT_ROWS
+  TEXT bullet
+  CALL type_blit
+  INC type_col
+@end:
+  RTS
+bullet: .DEF 0, 0, 0, $60, $F0, $F0, $60, 0, 0
+
+; The number before a paragraph, and a point after it
+line_number_text:
+  LOAD X, type_style
+  PSH X
+  LDI Y, LARGE + TALL ; Bigger ones are too wide
+  AND Y, X
+  LDI X, 0
+  IFEQ Y, 0, @size
+  LDI X, TALL
+@size:
+  STORE type_style, X
+  LOAD X, type_col
+  PSH X
+  LOAD X, type_bit
+  PSH X
+  DEC type_col
+  DEC type_col
+  DEC type_col
+  LOAD X, type_band
+  IFNZ X, @end ; Only in the first rows
+  LOAD X, next_number
+  CALL type_number
+  LDI X, '.'
+  CALL type_char
+@end:
+  POP X
+  STORE type_bit, X
+  POP X
+  STORE type_col, X
+  POP X
+  STORE type_style, X
+  RTS
+
+band_rows: .RES 1 ; Rows for the cursor and the selection
+
+; found_name = the header or the footer: X is its style. X is 0 if there is none. They are
+; at the start of the text.
+find_label:
+  STORE label_style, X
+  LDI Y, 0
+  LDI Z, 0
+@next:
+  CALL read_style
+  STOREW place
+  STORE found_style, X
+  LDI Y, HEADER
+  AND X, Y
+  IFEQ X, HEADER, @label
+@none:
+  LDI X, 0
+  RTS
+@label:
+  LOAD X, found_style
+  LOAD Y, label_style
+  IFSAME X, Y, @found
+  CALL load_place
+  CALL paragraph_end
+  IFEQ X, 0, @none
+  CALL next_place
+  GOTO @next
+@found:
+  CALL picture_name
+  LDI X, 1
+  RTS
+
+label_style: .RES 1
+found_name:  .RES LABEL_BYTES ; Of a picture, or a header

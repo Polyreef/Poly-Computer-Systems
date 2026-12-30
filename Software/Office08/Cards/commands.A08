@@ -1,0 +1,603 @@
+; Part 3 of Cards: the menus Edit, Card and Field, and what Undo takes back
+
+edit_menu: ; Z = item
+  IFEQ Z, 0, @undo
+  IFEQ Z, 1, @redo
+  LOAD X, shown_count
+  LOAD Y, shown_count + 1
+  IOR X, Y
+  IFEQ X, 0, loop
+  IFEQ Z, 3, @cut
+  IFEQ Z, 4, @copy
+  GOTO paste
+@cut:
+  CALL export_value
+  LDI X, 0
+  STORE pasted, X
+  STORE edit, X
+  STORE edit_length, X
+  STORE edit_at, X
+  LDI X, 6
+  TEXT replace_value
+  GOTO go_part
+@copy:
+  CALL export_value
+  GOTO loop
+@undo:
+  LDI X, 0
+  GOTO @run
+@redo:
+  LDI X, 1
+@run:
+  PSH X
+  CALL flush_card
+  CALL show_all
+  POP X
+  CALL undo_run
+  IFEQ X, 0, loop
+  PUT modified, 1
+after_change: ; The current card can be another one, or there is none
+  LOADW cards
+  STOREW shown_count
+  LDR X, Y
+  IOR X, Z
+  IFNZ X, @some
+  STORE open, X
+  STORE arranging, X
+@some:
+  LOADW cur
+  IFLESS2 cards, @row
+  CALL last_row
+  STOREW cur
+@row:
+  LOAD X, cur_column
+  LOAD Y, fields
+  IFLESS X, Y, @column
+  LDR X, Y
+  SUI X, 1
+  STORE cur_column, X
+@column:
+  LOAD Y, first_col
+  IFLESS Y, X, @first
+  STORE first_col, X
+@first:
+  LOADW cur
+show_row: ; Y:Z
+  CALL go_row
+  CALL see_row
+  GOTO redraw_all
+
+; Takes back one record, X = its type
+undo_apply:
+  IFEQ X, UNDO_CONTENT, @content
+  IFEQ X, UNDO_INSERTED, @inserted
+  IFEQ X, UNDO_DELETED, @deleted
+  IFEQ X, UNDO_ORDER, @order
+  IFEQ X, UNDO_TABLE, @table
+  CALL undo_byte
+  CALL log_box
+  LOAD Z, field
+  CALL undo_byte
+  SET field_x, Z, X
+  CALL undo_byte
+  SET field_y, Z, X
+  CALL undo_byte
+  SET field_w, Z, X
+  CALL undo_byte
+  SET field_h, Z, X
+  RTS
+@table:
+  CALL log_table_more
+  TEXT table
+@table_byte:
+  CALL undo_byte
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LDI X, 1
+  CALL add2
+  IFLT Z, (table + TABLE_BYTES) & $FF, @table_byte
+  IFLT Y, (table + TABLE_BYTES) >> 8, @table_byte
+  RTS
+@content:
+  CALL undo_word
+  STOREW record_at
+  CALL read_card
+  CALL log_card
+  LDI X, UNDO_CONTENT
+  CALL undo_record
+  LOADW record_at
+  CALL find_card
+  STOREW cur
+  GOTO @fill
+@inserted:
+  CALL undo_word
+  STOREW cur
+  CALL place_card
+  CALL read_card
+  CALL add_cur
+  CALL log_values
+  LDI X, UNDO_DELETED
+  CALL undo_record
+  LOADW cur
+  GOTO remove_card
+@deleted:
+  CALL undo_word
+  STOREW cur
+  CALL insert_card
+  CALL log_inserted
+@fill: ; The rest of the record are the values
+  TEXT card
+@byte:
+  LOAD X, undo_left
+  LOAD M, undo_left + 1
+  IOR X, M
+  IFEQ X, 0, @filled
+  CALL undo_byte
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LDI X, 1
+  CALL add2
+  GOTO @byte
+@filled:
+  STOREW card_end
+  CALL end_card
+  PUT card_changed, 1
+  CALL card_length
+  LDI X, RECORD_HEAD
+  CALL add2
+  CALL has_room
+  GOTO flush_card
+@order:
+  CALL log_order
+  PUT sort_field, NOTHING
+  LDI Y, 0
+  LDI Z, 0
+@card:
+  STOREW row
+  IFLESS2 cards, @next
+  RTS
+@next:
+  CALL undo_byte
+  STORE slot_value, X
+  CALL undo_byte
+  STORE slot_value + 1, X
+  LDI X, SLOT_ORDER
+  CALL write_slot
+  LOADW row
+  LDI X, 1
+  CALL add2
+  GOTO @card
+
+undo_word:
+  CALL undo_byte
+  PSH X
+  CALL undo_byte
+  LDR Z, X
+  POP Y
+  RTS
+
+add_cur:
+  LOAD X, cur
+  CALL undo_add
+  LOAD X, cur + 1
+  GOTO undo_add
+
+log_inserted:
+  CALL add_cur
+  LDI X, UNDO_INSERTED
+  GOTO undo_record
+
+; An empty card in place Y:Z of the order, card is that one now. There has to be space.
+insert_card:
+  STOREW row
+  CALL flush_card
+  LOADW cards
+  IFLESS2 slots, @old_number
+  STORE2 slot_value ; A new number
+  LDI X, SLOT_ORDER
+  CALL write_slot
+  INC2 slots
+@old_number:
+  LOADW cards
+  CALL place_card
+  STOREW card_slot
+  LOADW cards
+@move: ; Those after it
+  STOREW other
+  LOADW row
+  IFLESS2 other, @up
+  COPY2 slot_value, card_slot
+  LDI X, SLOT_ORDER
+  CALL write_slot
+  INC2 cards
+  PUT2 wanted, RECORD_HEAD
+  LOADW card_slot
+  CALL new_record
+  PUT2 card_end, card
+  PUT card_changed, 0
+  GOTO end_card
+@up:
+  LOADW other
+  LDI X, 1
+  CALL sub2
+  CALL place_card
+  STORE2 slot_value
+  LOADW other
+  LDI X, SLOT_ORDER
+  CALL write_slot
+  LOADW other
+  LDI X, 1
+  CALL sub2
+  GOTO @move
+
+; Removes the card in place Y:Z of the order
+remove_card:
+  STOREW row
+  CALL place_card
+  STOREW steps ; Its number
+  LDI X, SLOT_PLACE
+  CALL read_slot
+  STOREW record_at
+  CALL free_record
+  LDI X, 0
+  STORE card_changed, X
+  PUT2 card_slot, NO_CARD
+  DEC2 cards
+@next:
+  LOADW row
+  IFLESS2 cards, @down
+  COPY2 slot_value, steps
+  LDI X, SLOT_ORDER
+  GOTO write_slot
+@down:
+  LDI X, 1
+  CALL add2
+  CALL place_card
+  STORE2 slot_value
+  LOADW row
+  LDI X, SLOT_ORDER
+  CALL write_slot
+  INC2 row
+  GOTO @next
+
+; Y:Z = place in the order of card number Y:Z
+find_card:
+  STOREW other
+  LDI Y, 0
+  LDI Z, 0
+@next:
+  STOREW row
+  CALL place_card
+  LOAD X, other
+  EOR X, Y
+  LOAD M, other + 1
+  EOR M, Z
+  IOR X, M
+  LOADW row
+  IFEQ X, 0, @found
+  LDI X, 1
+  CALL add2
+  IFLESS2 cards, @next
+@found:
+  RTS
+
+show_every: ; For part 4
+  CALL show_all
+  LOADW cur
+  GOTO show_row
+
+card_menu: ; Z = item
+  IFEQ Z, 0, new_card
+  LOAD X, shown_count
+  LOAD Y, shown_count + 1
+  IOR X, Y
+  IFEQ X, 0, loop
+  IFEQ Z, 1, copy_card
+  IFEQ Z, 2, delete_card
+  LOAD X, open
+  IFEQ Z, 4, @list
+  IFEQ Z, 6, @layout
+  PUT arranging, 0
+@open:
+  IFNZ X, redraw_all
+  PUT open, 1
+  CALL open_value
+  GOTO redraw_all
+@list:
+  IFEQ X, 0, loop
+  LDI X, 6
+  TEXT close_card
+  GOTO go_part
+@layout:
+  LOAD Y, arranging
+  LDI Z, 1
+  EOR Y, Z
+  STORE arranging, Y
+  GOTO @open
+
+new_card:
+  LDI Y, 0
+  LDI Z, 0
+  CALL can_add
+  LDI X, 0
+  STORE cur_column, X
+  STORE first_col, X
+  CALL add_last
+open_new:
+  PUT open, 1
+  PUT modified, 1
+  LOADW cur
+  GOTO show_row
+
+copy_card:
+  CALL cur_card
+  CALL read_card
+  CALL card_length
+  CALL can_add
+  LOADW card_end
+  STOREW table_from
+  LOAD X, card
+  STORE letter, X
+  CALL add_last ; The values are still there
+  COPY card, letter
+  COPY2 card_end, table_from
+  CALL end_card
+  PUT card_changed, 1
+  GOTO open_new
+
+; Goes to loop if there cannot be another card with Y:Z bytes
+can_add:
+  PSH Y
+  PSH Z
+  LOADW cards
+  IFLT Y, MAX_CARDS >> 8, @not_all
+  IFLT Z, MAX_CARDS & $FF, @not_all
+  PUT2 message, text_many
+  GOTO @leave
+@not_all:
+  POP Z
+  POP Y
+  LDI X, RECORD_HEAD * 2
+  CALL add2
+  CALL has_room
+  IFEQ X, 0, @no
+  RTS
+@leave:
+  POP Z
+  POP Y
+@no:
+  POP X ; The address where it was called
+  POP X
+  GOTO loop
+
+; An empty card at the end
+add_last:
+  CALL flush_card
+  CALL show_all
+  COPY2 cur, cards
+  LOADW cards
+  CALL insert_card
+  COPY2 shown_count, cards
+  CALL undo_new_group
+  GOTO log_inserted
+
+delete_card:
+  CALL undo_new_group
+  CALL cur_card
+  CALL read_card
+  LOADW cur
+  PSH Y
+  PSH Z
+  CALL row_place
+  STOREW cur
+  CALL add_cur
+  CALL log_values
+  LDI X, UNDO_DELETED
+  CALL undo_record
+  LOAD X, filtered
+  IFEQ X, 0, @remove
+  POP Z
+  POP Y
+  PSH Y
+  PSH Z
+  CALL remove_row
+@remove:
+  LOADW cur
+  CALL remove_card
+  DEC2 shown_count
+  POP Z
+  POP Y
+  STOREW cur
+  PUT modified, 1
+  LOADW shown_count
+  LDR X, Y
+  IOR X, Z
+  IFNZ X, @some
+  LDI X, 0
+  STORE open, X
+  STORE arranging, X
+  STORE cur, X
+  STORE cur + 1, X
+  GOTO redraw_all
+@some:
+  LOADW cur
+  IFLESS2 shown_count, show_row
+  CALL last_row
+  GOTO show_row
+
+; Row Y:Z leaves the filtered list, the places after cur are one less
+remove_row:
+  STOREW other
+  LDI Y, 0
+  LDI Z, 0
+  STOREW row
+@next:
+  LOADW row
+  IFLESS2 shown_count, @row
+  RTS
+@row:
+  LOAD X, other + 1
+  EOR X, Z
+  IFNZ X, @keep
+  LOAD X, other
+  EOR X, Y
+  IFEQ X, 0, @skip
+@keep:
+  LDI X, SLOT_SHOWN
+  CALL read_slot
+  IFLESS2 cur, @same
+  LDI X, 1
+  CALL sub2
+@same:
+  STORE2 slot_value
+  LOADW row
+  IFLESS2 other, @write
+  LDI X, 1
+  CALL sub2
+@write:
+  LDI X, SLOT_SHOWN
+  CALL write_slot
+@skip:
+  INC2 row
+  GOTO @next
+
+; The current value goes to the clipboard of the system
+export_value:
+  CALL open_value
+  CALL open_clipboard
+  IFNZ X, @end
+  TEXT name_clipboard
+  INT FILE_DELETE
+  TEXT name_clipboard
+  INT FILE_CREATE
+  IFNZ X, @end
+  CALL write_letters
+@end:
+  RTS
+
+; The text of the clipboard goes to the cursor, or it is the new value in the list
+paste:
+  LOAD X, edit_at
+  PSH X
+  CALL open_value
+  POP X
+  STORE edit_at, X
+  CALL cur_field
+  GET X, types, X
+  IFEQ X, IS_YES, loop
+  IFEQ X, IS_CHOICE, loop
+  CALL open_clipboard
+  IFNZ X, loop
+  TEXT name_clipboard
+  INT FILE_OPEN
+  IFNZ X, loop
+  CALL read_letters
+  LOAD X, open
+  IFNZ X, @insert
+  STORE edit, X
+  STORE edit_at, X
+  STORE edit_length, X
+@insert:
+  LDI X, 6
+  TEXT paste_letters
+  GOTO go_part
+
+field_menu: ; Z = item
+  IFEQ Z, 0, @dialog
+  IFEQ Z, 1, @dialog
+  IFEQ Z, 2, @delete
+  IFEQ Z, 4, @left
+  IFEQ Z, 5, @right
+  IFEQ Z, 6, @wider
+  IFEQ Z, 7, @narrower
+  SUI Z, 9 ; LABEL_...
+  PSH Z
+  CALL log_table
+  POP Z
+  CALL cur_field
+  SET labels, X, Z
+  IFEQ Z, LABEL_ABOVE, @two
+  GOTO @changed
+@two: ; Its box has at least two lines then
+  GET Y, field_h, X
+  IFLT Y, 2, @higher
+  GOTO @changed
+@higher:
+  LDI Y, 2
+  SET field_h, X, Y
+  GET Y, field_y, X
+  IFLT Y, CARD_LINES - 1, @changed
+  LDI Y, CARD_LINES - 2
+  SET field_y, X, Y
+@changed:
+  LOAD X, open
+  IFEQ X, 0, redraw_all
+  CALL open_value
+  GOTO redraw_all
+@delete:
+  LDI X, 4
+  TEXT delete_field
+  GOTO go_part
+@dialog:
+  LDI X, 4
+  TEXT field_dialog
+  GOTO go_part
+@wider:
+@narrower:
+  CALL cur_field
+  LDR Z, X
+  LDI X, 1
+  LOAD Y, picked
+  IFEQ Y, 6, @more
+  LDI X, $FF
+@more:
+  GET Y, widths, Z
+  ADD Y, X
+  IFLT Y, 4, loop
+  IFLT Y, LINE_BYTES + 1, @set_width
+  GOTO loop
+@set_width:
+  PSH Y
+  PSH Z
+  CALL log_table
+  POP Z
+  POP Y
+  SET widths, Z, Y
+  GOTO redraw_all
+@left:
+  LOAD X, cur_column
+  IFEQ X, 0, loop
+  SUI X, 1
+  GOTO @swap
+@right:
+  LOAD X, cur_column
+  ADI X, 1
+  LOAD Y, fields
+  IFSAME X, Y, loop
+@swap: ; The current one and column X
+  PSH X
+  CALL log_table
+  POP X
+  LOAD Y, cur_column
+  GET Z, columns, X
+  GET M, columns, Y
+  PSH M
+  SET columns, Y, Z
+  POP Z
+  SET columns, X, Z
+  STORE cur_column, X
+  LOAD Y, first_col
+  IFLESS X, Y, @first
+  GOTO redraw_all
+@first:
+  STORE first_col, X
+  GOTO redraw_all
+
+name_clipboard:    .DEF "Clipboard.T08", 0
+.INC "../Shared/undo_run.A08"
+.INC "../../Library/General/clipboard.A08"
+
+commands_end:
+  .RES PART_AREA + PART_SIZE - commands_end ; An error here means that it is too long

@@ -24,21 +24,17 @@ draw_pie:
   LDI X, 0 ; Its frame
   CALL @frame
   LOAD X, value
+  TEXT names
   CALL label_place
-  LDI X, names & $FF
-  CALL add2
-  ADI Y, names >> 8
   PUT label_end, 215
   LDI X, 163
-  CALL draw_label_at
+  CALL label_text
   LOAD X, value
+  TEXT values
   CALL label_place
-  LDI X, values & $FF
-  CALL add2
-  ADI Y, values >> 8
   PUT label_end, 254
   LDI X, 218
-  CALL draw_label_at
+  CALL label_text
 
 @circle:
   LOAD X, band
@@ -104,6 +100,8 @@ pie_line:
   ADI X, 1
   LOAD Z, value_count
   IFSAME X, Z, @last
+  LOAD X, slice_from
+  IFSAME X, Y, @next ; The value is 0
   GOTO @to
 @last:
   LDI Y, 0 ; 256

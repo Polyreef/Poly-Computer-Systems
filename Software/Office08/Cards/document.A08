@@ -1,0 +1,454 @@
+; Part 7 of Cards: documents, reading and writing them
+
+make_new_now:
+  CALL no_cards
+  LDI Y, 0
+  LDI Z, 0
+@name:
+  GET X, first_names, Y
+  SET names, Z, X
+  ADI Y, 1
+  ADI Z, 1
+  IFNZ X, @name
+  ADI Z, FIELD_NAME - 1 ; To the place of the next one
+  LDI X, $FF - FIELD_NAME + 1
+  AND Z, X
+  IFLT Y, first_names_end - first_names, @name
+  PUT fields, FIRST_FIELDS
+  GOTO first_layout
+
+FIRST_FIELDS = 4
+first_names: .DEF "Name", 0, "Phone", 0, "Address", 0, "Notes", 0
+first_names_end:
+
+; There are no cards and no fields
+no_cards:
+  LDI X, 0
+  LDI Z, 0
+@clear:
+  SET bytes, Z, X
+  ADI Z, 1
+  IFLT Z, BYTES_USED, @clear
+  LDI Z, cards & $FF
+@words: ; Until steps
+  SET words, Z, X
+  ADI Z, 1
+  IFLT Z, (steps & $FF) + 2, @words
+  STORE needle, X
+  LDI Y, UNDO_END
+  CALL undo_start ; No logs until it is complete
+  PUT2 card_slot, NO_CARD
+  PUT dirty, 1
+  LDI X, NOTHING
+  STORE sort_field, X
+  STORE sort_then, X
+  STORE find_field, X
+  TEXT table
+@table:
+  LDR M, Y
+  LDR N, Z
+  LDI X, 0
+  STM X
+  LDI X, 1
+  CALL add2
+  IFLT Z, (table + TABLE_BYTES) & $FF, @table
+  IFLT Y, (table + TABLE_BYTES) >> 8, @table
+  LDI Z, 0
+@field:
+  LDR X, Z
+  SET columns, Z, X
+  LDI X, 13
+  SET widths, Z, X
+  LDI X, 1
+  SET field_h, Z, X
+  LDI X, LINE_BYTES
+  SET field_w, Z, X
+  ADI Z, 1
+  IFLT Z, MAX_FIELDS, @field
+  RTS
+
+; The fields are under each other
+first_layout:
+  LDI Z, 0
+  LDI Y, 0
+@next:
+  SET field_y, Z, Y
+  ADI Y, 1
+  LOAD X, fields
+  IFLT X, 7, @wide
+@step:
+  ADI Z, 1
+  IFLT Z, MAX_FIELDS, @next
+  RTS
+@wide:
+  ADI Y, 1
+  GOTO @step
+
+; A file is: version, table (see fields.A08), sort_field and the 3 after it, number of the
+; cards (2 bytes), then for each card the number of its bytes (2) and its values. The first
+; version: version, number of fields, number of cards, the names, the values of each card.
+; X is 0 if it is wrong or there was a problem. picked is not 0 if there were too many cards.
+read_document_now:
+  CALL no_cards
+  LOAD X, FILE_ENTRY + ENTRY_TYPE
+  STORE loaded_type, X
+  CALL read_start
+  LOAD X, loaded_type
+  IFEQ X, TYPE_TABLE, load_csv
+  IFEQ X, TYPE_CARDS, @cards
+  GOTO wrong_file
+@cards:
+  CALL read_byte
+  IFEQ X, 1, load_old
+  IFEQ X, FILE_VERSION, @known
+  GOTO wrong_file
+@known:
+  TEXT table
+@table:
+  STORE2 copy_main
+  CALL read_byte
+  IFNZ Y, wrong_file
+  LOAD2 copy_main
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LDI X, 1
+  CALL add2
+  IFLT Z, (table + TABLE_BYTES) & $FF, @table
+  IFLT Y, (table + TABLE_BYTES) >> 8, @table
+  CALL check_table
+  IFEQ X, 0, wrong_file
+  CALL read_byte
+  STORE sort_field, X
+  CALL read_byte
+  STORE sort_down, X
+  CALL read_byte
+  STORE sort_then, X
+  CALL read_byte
+  STORE then_down, X
+  LOAD X, sort_field
+  CALL @is_field
+  STORE sort_field, X
+  LOAD X, sort_then
+  CALL @is_field
+  STORE sort_then, X
+  CALL read_byte
+  PSH X
+  CALL read_byte
+  LDR Z, X
+  POP Y
+  STOREW steps ; How many there are
+  IFLT Y, MAX_CARDS >> 8, @card
+  IFLT Y, (MAX_CARDS >> 8) + 1, @last_page
+  GOTO wrong_file
+@last_page:
+  IFLT Z, (MAX_CARDS & $FF) + 1, @card
+  GOTO wrong_file
+@card:
+  LOADW cards
+  IFLESS2 steps, @next
+  LDI X, 1
+  RTS
+@next:
+  CALL read_byte
+  PSH X
+  CALL read_byte
+  IFNZ Y, @cut_off
+  LDR Z, X
+  POP Y
+  STORE2 copy_left
+  IFLT Y, (CARD_BYTES >> 8) + 1, @size
+  GOTO wrong_file
+@size:
+  PUT2 card_end, card
+  LDI X, 0
+  STORE field, X
+  STORE count, X
+@byte:
+  LOAD2 copy_left
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @complete
+  DEC2 copy_left
+  CALL read_byte
+  IFNZ Y, wrong_file
+  LOADW card_end
+  LDR M, Y
+  LDR N, Z
+  STM X
+  IFEQ X, 0, @value_end
+  INC count
+  IFLT X, TEXT_MAX + 1, @more
+  GOTO wrong_file
+@value_end:
+  STORE count, X
+  INC field
+@more:
+  LDI X, 1
+  CALL card_grows
+  IFEQ X, 0, wrong_file
+  GOTO @byte
+@complete:
+  LOAD X, count ; The last value has to be complete
+  IFNZ X, wrong_file
+  LOAD X, fields
+  LOAD Y, field
+  IFLESS X, Y, wrong_file
+  CALL append_card
+  IFEQ X, 0, wrong_file
+  GOTO @card
+@cut_off:
+  POP X
+  GOTO wrong_file
+@is_field: ; X, or NOTHING
+  LOAD Y, fields
+  IFLESS X, Y, @field
+  LDI X, NOTHING
+@field:
+  RTS
+
+wrong_file:
+  LDI X, 0
+  RTS
+
+; X is 0 if the table is damaged
+check_table:
+  LOAD X, fields
+  IFEQ X, 0, @no
+  IFLT X, MAX_FIELDS + 1, @count
+@no:
+  LDI X, 0
+  RTS
+@count:
+  LDI Z, 0
+@field:
+  GET X, types, Z
+  IFLT X, TYPES, @type
+  GOTO @no
+@type:
+  GET X, labels, Z
+  IFLT X, LABEL_NONE + 1, @label
+  GOTO @no
+@label:
+  GET X, widths, Z
+  IFLT X, 4, @no
+  IFLT X, LINE_BYTES + 1, @width
+  GOTO @no
+@width:
+  GET Y, field_x, Z
+  GET X, field_w, Z
+  IFLT X, 4, @no
+  IFLT Y, LINE_BYTES, @column
+  GOTO @no
+@column:
+  IFLT X, LINE_BYTES + 1, @width_known
+  GOTO @no
+@width_known:
+  ADD X, Y
+  IFLT X, LINE_BYTES + 1, @columns
+  GOTO @no
+@columns:
+  GET Y, field_y, Z
+  GET X, field_h, Z
+  IFEQ X, 0, @no
+  IFLT Y, CARD_LINES, @line
+  GOTO @no
+@line:
+  IFLT X, CARD_LINES + 1, @height
+  GOTO @no
+@height:
+  ADD X, Y
+  IFLT X, CARD_LINES + 1, @lines
+  GOTO @no
+@lines:
+  PSH Z ; The texts have an end
+  LDI X, 1
+  ADD X, Z
+  PSH X
+  CALL name_of
+  CALL @end_text
+  POP X
+  CALL choices_of
+  CALL @end_text
+  POP Z
+  GOTO @once_in
+@end_text: ; The byte before Y:Z is 0
+  LDI X, 1
+  CALL sub2
+  LDR M, Y
+  LDR N, Z
+  LDI X, 0
+  STM X
+  RTS
+@once_in:
+  LDI Y, 0 ; This field is once in columns
+  STORE count, Y
+@place:
+  LOAD X, fields
+  IFSAME X, Y, @places_end
+  GET X, columns, Y
+  ADI Y, 1
+  IFSAME X, Z, @here
+  GOTO @place
+@here:
+  INC count
+  GOTO @place
+@places_end:
+  LOAD X, count
+  IFEQ X, 1, @once
+  GOTO @no
+@once:
+  ADI Z, 1
+  LOAD X, fields
+  IFLESS Z, X, @field
+  LDI X, 1
+  RTS
+
+; card becomes the next one of the document. X is 0 if there is no space.
+append_card:
+  CALL card_length
+  LDI X, RECORD_HEAD
+  CALL add2
+  CALL has_room
+  IFNZ X, @fits
+  RTS
+@fits:
+  COPY2 slot_value, cards
+  LOADW cards
+  LDI X, SLOT_ORDER
+  CALL write_slot
+  LOADW cards
+  CALL new_record
+  CALL save_values
+  INC2 cards
+  COPY2 slots, cards
+  LDI X, 1
+  RTS
+
+write_document_now:
+  CALL flush_card
+  CALL write_start
+  LOAD X, exporting
+  IFNZ X, @csv
+  LDI X, FILE_VERSION
+  CALL write_byte
+  TEXT table
+@table:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL write_byte
+  LDI X, 1
+  CALL add2
+  IFLT Z, (table + TABLE_BYTES) & $FF, @table
+  IFLT Y, (table + TABLE_BYTES) >> 8, @table
+  LDI Z, 0
+@sorting:
+  GET X, sort_field, Z
+  CALL write_byte
+  ADI Z, 1
+  IFLT Z, 4, @sorting
+  LOAD X, cards
+  CALL write_byte
+  LOAD X, cards + 1
+  CALL write_byte
+  LDI Y, 0
+  LDI Z, 0
+@card:
+  STOREW row
+  IFLESS2 cards, @next
+  GOTO @done
+@csv:
+  IFEQ X, TYPE_DOCUMENT, @letters
+  CALL write_csv
+  GOTO @done
+@letters:
+  CALL merge_letters
+@done:
+  LOAD X, open
+  IFEQ X, 0, write_end
+  CALL open_value
+  GOTO write_end
+@next:
+  CALL place_card
+  CALL read_card
+  CALL card_length
+  LDR X, Y
+  CALL write_byte
+  LDR X, Z
+  CALL write_byte
+  LDI X, card & $FF
+  CALL add2
+  ADI Y, card >> 8
+  STOREW card_end
+  TEXT card
+@byte:
+  LOAD X, card_end + 1
+  EOR X, Z
+  IFNZ X, @write
+  LOAD X, card_end
+  EOR X, Y
+  IFEQ X, 0, @written
+@write:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL write_byte
+  LDI X, 1
+  CALL add2
+  GOTO @byte
+@written:
+  LOADW row
+  LDI X, 1
+  CALL add2
+  GOTO @card
+
+; pasted = the start of the file that is open, one line
+read_letters_now:
+  CALL read_start
+  LDI Z, 0
+@byte:
+  PSH Z
+  CALL read_byte
+  POP Z
+  IFNZ Y, @end
+  IFEQ X, '\n', @end_line
+  IFLT X, ' ', @byte
+  IFLT X, KEY_DELETE, @add
+  LDI X, '?'
+@add:
+  SET pasted, Z, X
+  ADI Z, 1
+  IFLT Z, TEXT_MAX, @byte
+@end:
+  LDI X, 0
+  SET pasted, Z, X
+  INT FILE_CLOSE
+  RTS
+@end_line:
+  LDI X, ' '
+  GOTO @add
+
+; The opposite: edit goes to the new file that is open
+write_letters_now:
+  CALL write_start
+  LDI Z, 0
+@next:
+  GET X, edit, Z
+  IFEQ X, 0, @close
+  CALL write_byte
+  ADI Z, 1
+  GOTO @next
+@close:
+  CALL write_end
+  INT FILE_CLOSE
+  RTS
+
+.INC "import.A08"
+.INC "letters.A08"
+.INC "../Shared/csv.A08"
+.INC "../../Library/Files/stream_read.A08"
+.INC "../../Library/Files/stream_write.A08"
+
+document_end:
+  .RES PART_AREA + PART_SIZE - document_end ; An error here means that it is too long

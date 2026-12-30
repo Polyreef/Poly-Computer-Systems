@@ -1,0 +1,432 @@
+; Part 4 of Cards: what is asked about fields, finding, sorting and the printed list
+
+; A window with its two lists of fields shows this one for item X
+field_item:
+  GET X, columns, X
+  CALL name_of
+  LDI X, 0
+  RTS
+; The same after a first item
+all_item:
+  IFEQ X, 0, @all
+  SUI X, 1
+  GOTO field_item
+@all:
+  TEXT text_all_fields
+  RTS
+then_item:
+  IFEQ X, 0, @none
+  SUI X, 1
+  GOTO field_item
+@none:
+  TEXT text_nothing
+  RTS
+
+; X = the item of field X in a list with a first item, 0 if it is NOTHING
+item_of:
+  IFEQ X, NOTHING, @none
+  LDI Z, 0
+@next:
+  GET Y, columns, Z
+  ADI Z, 1
+  IFSAME X, Y, @found
+  GOTO @next
+@found:
+  LDR X, Z
+  RTS
+@none:
+  LDI X, 0
+  RTS
+; The opposite
+field_of:
+  IFEQ X, 0, @none
+  IFEQ X, NO_ITEM, @none
+  SUI X, 1
+  GET X, columns, X
+  RTS
+@none:
+  LDI X, NOTHING
+  RTS
+
+; Name number X of those at Y:Z
+name_item:
+  IFEQ X, 0, @end
+  PSH X
+@letter:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  PSH X
+  LDI X, 1
+  CALL add2
+  POP X
+  IFNZ X, @letter
+  POP X
+  SUI X, 1
+  GOTO name_item
+@end:
+  LDI X, 0
+  RTS
+
+;------------------------------------ Fields ----------------------------------
+
+type_item:
+  TEXT type_names
+  GOTO name_item
+
+field_dialog: ; picked = 0: a new one, 1: the current one
+  LOAD X, picked
+  IFNZ X, @old
+  LOAD X, fields
+  IFLT X, MAX_FIELDS, @new
+  PUT2 message, text_fields
+  GOTO loop
+@new:
+  LDI X, 0
+  STORE field_name, X
+  STORE field_choices, X
+  STORE type_list + LISTBOX_SELECTED, X
+  STORE total_box + CONTROL_WIDTH, X
+  GOTO @open
+@old:
+  CALL cur_field
+  STORE field, X
+  GET Y, types, X
+  STORE type_list + LISTBOX_SELECTED, Y
+  GET Y, totals, X
+  STORE total_box + CONTROL_WIDTH, Y
+  CALL name_of
+  STORE2 copy_place
+  PUT2 copy_main, field_name
+  LDI X, FIELD_NAME
+  CALL copy_text
+  LOAD X, field
+  CALL choices_of
+  STORE2 copy_place
+  PUT2 copy_main, field_choices
+  LDI X, FIELD_CHOICE
+  CALL copy_text
+@open:
+  TEXT field_window
+  LDI X, 4
+  CALL dialog_ok
+  IFEQ X, 0, loop
+  LOAD X, field_name
+  IFEQ X, 0, @cancel
+  CALL log_table
+  LOAD X, picked
+  IFNZ X, @set
+  LOAD X, fields ; The new one is the last one
+  STORE field, X
+  CALL @clear
+  LOAD X, fields
+  STORE cur_column, X
+  IFLT X, 2, @one_more
+  SUI X, 2 ; The list shows some of the others too
+  STORE first_col, X
+@one_more:
+  INC fields
+@set:
+  LOAD Z, field
+  LOAD X, type_list + LISTBOX_SELECTED
+  IFLT X, TYPES, @type
+  LDI X, 0
+@type:
+  SET types, Z, X
+  LOAD X, total_box + CONTROL_WIDTH
+  SET totals, Z, X
+  LDR X, Z
+  CALL name_of
+  STORE2 copy_main
+  PUT2 copy_place, field_name
+  LDI X, FIELD_NAME
+  CALL copy_text
+  LOAD X, field
+  CALL choices_of
+  STORE2 copy_main
+  PUT2 copy_place, field_choices
+  LDI X, FIELD_CHOICE
+  CALL copy_text
+  CALL dialog_close
+  LOAD X, open
+  IFEQ X, 0, redraw_all
+  CALL open_value
+  GOTO redraw_all
+@cancel:
+  CALL dialog_close
+  GOTO loop
+@clear: ; The place of the new field: after the lowest one
+  LDI Z, 0
+  LDI Y, 0
+@lowest:
+  LOAD X, fields
+  IFSAME X, Z, @known
+  GET X, field_y, Z
+  GET M, field_h, Z
+  ADD X, M
+  ADI Z, 1
+  IFLESS X, Y, @lowest
+  LDR Y, X
+  GOTO @lowest
+@known:
+  IFLT Y, CARD_LINES, @fits
+  LDI Y, CARD_LINES - 1
+@fits:
+  SET field_y, Z, Y
+  LDI X, 0
+  SET field_x, Z, X
+  SET labels, Z, X
+  LDI X, 1
+  SET field_h, Z, X
+  LDI X, LINE_BYTES
+  SET field_w, Z, X
+  LDI X, 13
+  SET widths, Z, X
+  LOAD X, fields ; Its place in the list is the last one too
+  SET columns, X, X
+  RTS
+
+; Copies X bytes from copy_place to copy_main
+copy_text:
+  PSH X
+  LOAD2 copy_place
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LOAD2 copy_main
+  LDR M, Y
+  LDR N, Z
+  STM X
+  INC2 copy_place
+  INC2 copy_main
+  POP X
+  SUI X, 1
+  IFNZ X, copy_text
+  RTS
+
+field_window:
+  WINDOW 6, 26, 28, 140, FLAG_CLOSE + FLAG_MODAL, text_field, 0, field_controls
+field_controls:
+  CONTROL CONTROL_FIELD, 9, 5, 16, name_field
+  CONTROL CONTROL_LIST, 9, 20, 12, type_list
+  CONTROL CONTROL_FIELD, 9, 76, 17, choice_field
+total_box:
+  CONTROL CONTROL_CHECKBOX, 1, 94, 0, text_total
+  CONTROL CONTROL_BUTTON, 6, 108, 6, text_ok
+  CONTROL CONTROL_BUTTON, 14, 108, 8, text_cancel
+  CONTROL CONTROL_LABEL, 1, 8, 0, text_name
+  CONTROL CONTROL_LABEL, 1, 23, 0, text_type
+  CONTROL CONTROL_LABEL, 1, 79, 0, text_choices
+  .DEF CONTROL_END
+name_field:   FIELD_DATA FIELD_NAME - 1, field_name
+choice_field: FIELD_DATA FIELD_CHOICE - 1, field_choices
+type_list:    LIST_DATA 5, TYPES, type_item
+field_name:    .RES FIELD_NAME
+field_choices: .RES FIELD_CHOICE
+
+;------------------------------------- Find -----------------------------------
+
+test_item:
+  TEXT test_names
+  GOTO name_item
+
+find_menu: ; Z = item
+  IFEQ Z, 0, find
+  IFEQ Z, 3, sort_by_this
+  IFEQ Z, 4, sort_dialog
+  LOAD X, filtered
+  IFEQ X, 0, loop
+  LDI X, 3
+  TEXT show_every
+  GOTO go_part
+
+find:
+  LOAD X, fields
+  ADI X, 1
+  STORE where_list + LISTBOX_COUNT, X
+  LOAD X, find_field
+  CALL item_of
+  STORE where_list + LISTBOX_SELECTED, X
+  CALL first_item
+  STORE where_list + LISTBOX_TOP, X
+  LOAD X, find_test
+  STORE test_list + LISTBOX_SELECTED, X
+  CALL first_item
+  STORE test_list + LISTBOX_TOP, X
+  LDI X, 0
+  STORE here_box + CONTROL_WIDTH, X
+  PUT2 copy_place, needle
+  PUT2 copy_main, find_text
+  LDI X, 32
+  CALL copy_text
+  TEXT find_window
+  LDI X, 4
+  CALL dialog_ok
+  IFEQ X, 0, loop
+  LOAD X, where_list + LISTBOX_SELECTED
+  CALL field_of
+  STORE find_field, X
+  LOAD X, test_list + LISTBOX_SELECTED
+  IFLT X, FIND_TESTS, @test
+  LDI X, 0
+@test:
+  STORE find_test, X
+  COPY find_here, here_box + CONTROL_WIDTH
+  PUT2 copy_place, find_text
+  PUT2 copy_main, needle
+  LDI X, 32
+  CALL copy_text
+  CALL dialog_close
+  CALL filter
+  LDI X, 0
+  STORE open, X
+  STORE arranging, X
+  GOTO redraw_all
+
+; The first visible item of a list with 7, so that X is visible
+first_item:
+  IFLT X, 7, @first
+  SUI X, 6
+  RTS
+@first:
+  LDI X, 0
+  RTS
+
+find_window:
+  WINDOW 4, 24, 32, 148, FLAG_CLOSE + FLAG_MODAL, text_find_title, 0, find_controls
+find_controls:
+  CONTROL CONTROL_LIST, 1, 4, 14, where_list
+  CONTROL CONTROL_LIST, 16, 4, 14, test_list
+  CONTROL CONTROL_FIELD, 1, 82, 29, find_text_field
+here_box:
+  CONTROL CONTROL_CHECKBOX, 1, 100, 0, text_here
+  CONTROL CONTROL_BUTTON, 10, 116, 6, text_ok
+  CONTROL CONTROL_BUTTON, 18, 116, 8, text_cancel
+  .DEF CONTROL_END
+where_list: LIST_DATA 7, 0, all_item
+test_list:  LIST_DATA 7, FIND_TESTS, test_item
+find_text_field: FIELD_DATA 31, find_text
+find_text:  .RES 32
+
+;------------------------------------- Sort -----------------------------------
+
+sort_by_this: ; Again: in the other direction
+  CALL cur_field
+  LOAD Y, sort_field
+  IFSAME X, Y, @again
+  STORE sort_field, X
+  LDI X, 0
+  STORE sort_down, X
+  GOTO @once
+@again:
+  LOAD X, sort_down
+  LDI Y, 1
+  EOR X, Y
+  STORE sort_down, X
+@once:
+  PUT sort_then, NOTHING
+do_sort:
+  LDI X, 5
+  TEXT sort_cards
+  GOTO go_part
+
+sort_dialog:
+  LOAD X, fields
+  STORE first_list + LISTBOX_COUNT, X
+  ADI X, 1
+  STORE then_list + LISTBOX_COUNT, X
+  LOAD X, sort_field
+  CALL item_of
+  IFEQ X, 0, @first
+  SUI X, 1
+@first:
+  STORE first_list + LISTBOX_SELECTED, X
+  CALL first_item
+  STORE first_list + LISTBOX_TOP, X
+  LOAD X, sort_then
+  CALL item_of
+  STORE then_list + LISTBOX_SELECTED, X
+  CALL first_item
+  STORE then_list + LISTBOX_TOP, X
+  COPY first_box + CONTROL_WIDTH, sort_down
+  COPY then_box + CONTROL_WIDTH, then_down
+  TEXT sort_window
+  LDI X, 4
+  CALL dialog_ok
+  IFEQ X, 0, loop
+  LOAD X, first_list + LISTBOX_SELECTED
+  IFEQ X, NO_ITEM, @cancel
+  GET X, columns, X
+  STORE sort_field, X
+  LOAD X, then_list + LISTBOX_SELECTED
+  CALL field_of
+  STORE sort_then, X
+  COPY sort_down, first_box + CONTROL_WIDTH
+  COPY then_down, then_box + CONTROL_WIDTH
+  CALL dialog_close
+  GOTO do_sort
+@cancel:
+  CALL dialog_close
+  GOTO loop
+
+sort_window:
+  WINDOW 4, 24, 32, 146, FLAG_CLOSE + FLAG_MODAL, text_sort, 0, sort_controls
+sort_controls:
+  CONTROL CONTROL_LIST, 1, 16, 14, first_list
+  CONTROL CONTROL_LIST, 16, 16, 14, then_list
+first_box:
+  CONTROL CONTROL_CHECKBOX, 1, 94, 0, text_down
+then_box:
+  CONTROL CONTROL_CHECKBOX, 16, 94, 0, text_down
+  CONTROL CONTROL_BUTTON, 10, 114, 6, text_ok
+  CONTROL CONTROL_BUTTON, 18, 114, 8, text_cancel
+  CONTROL CONTROL_LABEL, 1, 4, 0, text_by
+  CONTROL CONTROL_LABEL, 16, 4, 0, text_then
+  .DEF CONTROL_END
+first_list: LIST_DATA 7, 0, field_item
+then_list:  LIST_DATA 7, 0, then_item
+
+;------------------------------------ Report ----------------------------------
+
+ask_report: ; If the cards are sorted, there can be groups
+  LDI X, 0
+  STORE grouped, X
+  LOAD X, sort_field
+  IFEQ X, NOTHING, @print
+  TEXT text_groups
+  LDI X, 1
+  INT ASK
+  STORE grouped, X
+@print:
+  LDI X, 1
+  TEXT print_list
+  GOTO go_part
+
+text_ok:       .DEF "OK", 0
+text_cancel:   .DEF "Cancel", 0
+text_field:    .DEF "Field", 0
+text_name:     .DEF "Name", 0
+text_type:     .DEF "Type", 0
+text_choices:  .DEF "Choices", 0
+text_total:    .DEF "Total in the printed list", 0
+text_fields:   .DEF "There can be 12 fields.", 0
+text_find_title: .DEF "Find", 0
+text_here:     .DEF "Only in this list", 0
+text_all_fields: .DEF "All fields", 0
+text_nothing:  .DEF "Nothing", 0
+text_sort:     .DEF "Sort", 0
+text_by:       .DEF "Sort by", 0
+text_then:     .DEF "Then by", 0
+text_down:     .DEF "From Z to A", 0
+text_groups:   .DEF "Make a group with totals for\neach value of the sorted field?", 0
+
+type_names: .DEF "Text", 0, "Number", 0, "Date", 0, "Yes or no", 0, "Choice", 0
+test_names:
+  .DEF "contains", 0, "starts with", 0, "is", 0, "is not", 0, "is less than", 0
+  .DEF "is more than", 0, "is empty", 0, "is not empty", 0
+
+.INC "keeping.A08"
+.INC "../Shared/dialog.A08"
+
+dialogs_end:
+  .RES PART_AREA + PART_SIZE - dialogs_end ; An error here means that it is too long

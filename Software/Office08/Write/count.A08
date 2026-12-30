@@ -1,0 +1,132 @@
+; Write - Count words
+
+count_words:
+  LDI X, 0
+  LDI Z, 5
+@clear:
+  SET count_all, Z, X
+  SUI Z, 1
+  IFLT Z, 6, @clear
+  LDI Y, 0
+  LDI Z, 0
+@paragraph: ; The names of pictures do not count
+  PUT count_inside, 0
+  CALL read_style
+  LDI M, PICTURE + PAGE
+  AND X, M
+  PSH X
+  INC2 count_all + 4
+  POP X
+  IFEQ X, 0, @next
+  CALL paragraph_end
+@next:
+  CALL text_next
+  IFEQ X, 0, @end
+  IFEQ X, '\n', @paragraph
+  IFLT X, CODE_LAST + 1, @next
+  IFLT X, ' ' + 1, @space
+  IFLT X, CODE_STYLE, @letter
+  GOTO @next
+@letter:
+  INC2 count_all + 2
+  LOAD X, count_inside
+  IFNZ X, @next
+  PUT count_inside, 1
+  INC2 count_all
+  GOTO @next
+@space:
+  PUT count_inside, 0
+  GOTO @next
+@end:
+  LOAD2 count_all
+  PUT2 number_at, count_number_1
+  CALL put_number
+  LOAD2 count_all + 2
+  PUT2 number_at, count_number_2
+  CALL put_number
+  LOAD2 count_all + 4
+  PUT2 number_at, count_number_3
+  CALL put_number
+  TEXT count_text
+  LDI X, 0
+  INT ASK
+  GOTO loop
+
+; Writes Y:Z as 5 digits to number_at, with spaces instead of the first zeros
+put_number:
+  STORE2 number_left
+  LDI X, 0
+  STORE number_started, X
+@digit:
+  STORE number_index, X
+  LDI Z, '0'
+@subtract: ; X = place in the table
+  LOAD X, number_index
+  SHL X
+  GET Y, @powers, X
+  ADI X, 1
+  GET M, @powers, X
+  PSH Z
+  LDR Z, M
+  LOAD X, number_left
+  IFLESS X, Y, @less
+  IFSAME X, Y, @low
+@more:
+  SUB X, Y
+  LDR Y, X
+  LOAD X, number_left + 1
+  IFLESS X, Z, @borrow
+@no_borrow:
+  SUB X, Z
+  LDR Z, X
+  STORE2 number_left
+  POP Z
+  ADI Z, 1
+  GOTO @subtract
+@borrow:
+  SUI Y, 1
+  GOTO @no_borrow
+@low:
+  LOAD M, number_left + 1
+  LDR X, M
+  IFLESS X, Z, @less
+  LDR X, Y
+  GOTO @more
+@less:
+  POP X
+  LOAD Y, number_index
+  IFEQ Y, 4, @write
+  IFEQ X, '0', @zero
+@write:
+  PSH X
+  PUT number_started, 1
+  POP X
+@store:
+  LDR Y, X
+  LOAD X, number_at
+  LOAD N, number_at + 1
+  LDR M, X
+  STM Y
+  INC2 number_at
+  LOAD X, number_index
+  ADI X, 1
+  IFLT X, 5, @digit
+  RTS
+@zero:
+  LOAD Y, number_started
+  IFNZ Y, @store
+  LDI X, ' '
+  GOTO @store
+@powers: .DEF $27, $10, $03, $E8, 0, 100, 0, 10, 0, 1
+
+count_all:      .RES 6 ; Words, letters, paragraphs
+count_inside:   .RES 1 ; 1 in a word
+number_at:      .RES 2
+number_left:    .RES 2
+number_index:   .RES 1
+number_started: .RES 1
+
+count_text: .DEF "Words:      "
+count_number_1: .DEF "00000", '\n', "Letters:    "
+count_number_2: .DEF "00000", '\n', "Paragraphs: "
+count_number_3: .DEF "00000", 0

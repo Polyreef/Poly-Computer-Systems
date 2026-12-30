@@ -1,0 +1,132 @@
+; Part 6 of Sheet: formats, the width of the columns, finding, sorting, and which formulas
+; have to be calculated
+
+cells_menu:
+  IFEQ Z, 5, wider
+  IFEQ Z, 6, narrower
+  IFEQ Z, 7, fit_width
+  GOTO fix_headings
+
+wider:
+  LOAD Y, cur_col
+  GET X, col_widths, Y
+  IFEQ X, MAX_WIDTH, loop
+  ADI X, 1
+  GOTO set_width
+narrower:
+  LOAD Y, cur_col
+  GET X, col_widths, Y
+  IFEQ X, MIN_WIDTH, loop
+  SUI X, 1
+set_width: ; X = width of column Y
+  PSH X
+  CALL undo_new_group
+  CALL note_column
+  POP X
+  SET col_widths, Y, X
+columns_changed:
+  PUT modified, 1
+  CALL lay_columns
+  CALL mark_all
+  GOTO update
+
+; As wide as the widest cell of the column
+fit_width:
+  CALL used_cells
+  LDI X, 0
+  STORE type_style, X
+  LDI Y, MIN_WIDTH
+@row: ; Y = the width that is needed
+  STORE at_row, X
+  PSH Y
+  COPY at_col, cur_col
+  CALL load_shown
+  IFEQ X, 0, @known
+  LOAD X, cell + CELL_FORMAT
+  LDI Y, FORMAT_BOLD
+  AND X, Y
+  IFEQ X, 0, @thin
+  LDI X, BOLD
+@thin:
+  STORE type_style, X
+  LOAD X, cell + CELL_KIND
+  IFEQ X, KIND_TEXT, @text
+  CALL value_text
+  TEXT shown
+  GOTO @measure
+@text:
+  CALL label_start
+@measure:
+  CALL text_pixels
+@known:
+  POP Y
+  IFLT X, (MAX_WIDTH - 1) * 8, @fits
+  LDI X, (MAX_WIDTH - 1) * 8
+@fits:
+  ADI X, 4 + 7
+  SHR X
+  SHR X
+  SHR X
+  IFLESS X, Y, @smaller
+  LDR Y, X
+@smaller:
+  LOAD X, at_row
+  LOAD Z, last_row
+  ADI X, 1
+  IFLESS Z, X, @end
+  GOTO @row
+@end:
+  LDR X, Y
+  LOAD Y, cur_col
+  GOTO set_width
+
+; The rows above the cursor and the columns on its left are always visible, or none
+fix_headings:
+  LOAD X, fix_rows
+  LOAD Y, fix_cols
+  IOR X, Y
+  IFNZ X, @none
+  LOAD X, cur_row
+  LOAD Y, cur_col
+  LDR Z, X
+  IOR Z, Y
+  IFEQ Z, 0, @first_row
+  IFLT X, FIX_ROWS + 1, @rows
+@too_many:
+  PUT2 message, text_fixed
+  GOTO update
+@first_row: ; There is nothing before the cursor
+  LDI X, 1
+@rows:
+  PSH X
+  LDI X, 0 ; The columns can fill half of the window
+  LDI Z, 0
+@column:
+  IFSAME X, Y, @columns
+  GET M, col_widths, X
+  ADD Z, M
+  ADI X, 1
+  IFLT Z, LINE_BYTES / 2, @column
+  POP X
+  GOTO @too_many
+@columns:
+  STORE fix_cols, Y
+  POP X
+  STORE fix_rows, X
+  STORE view_row, O
+  STORE view_col, Y
+  GOTO columns_changed
+@none:
+  STORE fix_rows, O
+  STORE fix_cols, O
+  GOTO columns_changed
+
+text_fixed: .DEF "Too much would be fixed. Move the\ncursor to the left or up.", 0
+
+.INC "format_commands.A08"
+.INC "find.A08"
+.INC "sort.A08"
+.INC "changed.A08"
+
+styles_end:
+  .RES PART_AREA + PART_SIZE - styles_end ; An error here means that it is too long

@@ -24,6 +24,7 @@
 #include <string.h>
 
 #define MEMORY_SIZE 0x10000
+#define FILE_SIZE 0x20000 /* Parts with .RUN can be after the memory */
 #define MAX_DEPTH 32
 #define MAX_ARGS 16
 #define MAX_ERRORS 20
@@ -94,13 +95,14 @@ static Macro *macros;
 static int macro_count;
 static int expansion_count;
 
-static uint8_t memory[MEMORY_SIZE];
-static bool used[MEMORY_SIZE];
+static uint8_t memory[FILE_SIZE];
+static bool used[FILE_SIZE];
 
 /* 1: Finding the addresses, 2: Assembling */
 static int pass;
 static int run; // Pass 1 can run more than once
 static long address;
+static bool full;   // The program is too long, this is only reported once
 static long moved; // .RUN: add this to get the address of a label
 static int errors;
 static bool changed; // A name got another value, or a line was left out
@@ -833,10 +835,11 @@ static void define(const char *name, size_t length, long value) {
 }
 
 static void emit(uint8_t value) {
-  if (address >= MEMORY_SIZE) {
-    if (address == MEMORY_SIZE) {
+  if (address + moved >= MEMORY_SIZE || address >= FILE_SIZE) {
+    if (!full) {
       error("the program does not fit in the memory");
     }
+    full = true;
   } else if (pass == 2) {
     if (used[address]) {
       error("address is already used: $%04lX", address);
@@ -1020,7 +1023,8 @@ static void assemble_directive(const char *name, const char *text) {
     moved = 0;
   }
   long target = origin ? value : address + value;
-  if (value < 0 || target > MEMORY_SIZE) {
+  if (value < 0 || target > FILE_SIZE ||
+      (!origin && target + moved > MEMORY_SIZE)) {
     if (pass == 2) { // .OPT can still make the program shorter in pass 1
       error("address is out of range");
     }
@@ -1078,6 +1082,7 @@ static void assemble(int new_pass) {
   run++;
   address = 0;
   moved = 0;
+  full = false;
   optimize = false;
   for (int i = 0; i < line_count; i++) {
     assemble_line(&lines[i]);
@@ -1088,7 +1093,7 @@ static void assemble(int new_pass) {
 
 static bool write_binary(const char *path) {
   long start = 0;
-  long end = MEMORY_SIZE;
+  long end = FILE_SIZE;
   while (start < end && !used[start]) {
     start++;
   }
@@ -1121,7 +1126,7 @@ static bool write_binary(const char *path) {
    else is a module */
 static const char *output_extension(void) {
   long start = 0;
-  while (start < MEMORY_SIZE - 1 && !used[start]) {
+  while (start < FILE_SIZE - 1 && !used[start]) {
     start++;
   }
   return memory[start] == 'G' ? ".G08" : memory[start] == 'E' ? ".E08" : ".M08";

@@ -1,0 +1,413 @@
+; Sheet - A row of cells as a picture, for the window and the printer
+;
+; The first fix_rows rows and fix_cols columns are always visible, the others scroll.
+
+; X = the first visible column, and the one after X. view_end is the one after the last.
+first_column:
+  LOAD X, fix_cols
+  IFEQ X, 0, scrolled_column
+  LDI X, 0
+  RTS
+next_column:
+  ADI X, 1
+  LOAD Y, fix_cols
+  IFSAME X, Y, scrolled_column
+  RTS
+scrolled_column:
+  LOAD X, view_col
+  RTS
+
+; col_starts and col_ends = place of the visible columns. The last one can be cut.
+lay_columns:
+  CALL first_column
+  LDI Z, GRID_LEFT
+@next:
+  SET col_starts, X, Z
+  GET Y, col_widths, X
+  ADD Z, Y
+  SET col_ends, X, Z
+  CALL next_column
+  IFEQ X, COLUMNS, @end
+  IFLT Z, LINE_BYTES, @next
+@end:
+  STORE view_end, X
+  RTS
+
+; Draws draw_row in line_bits, printing is not 0 if it is without the numbers
+; and the lines
+render_row:
+  CALL type_clear
+  LDI X, 0
+  STORE type_style, X
+  STORE covered, X
+  LOAD X, printing
+  IFNZ X, @cells
+  LDI Z, 0 ; Under the row
+  LDI X, $11
+@under:
+  SET line_bits + (ROW_HEIGHT - 1) * LINE_BYTES, Z, X
+  ADI Z, 1
+  IFLT Z, LINE_BYTES, @under
+  PUT type_bit, 2
+  LOAD X, draw_row
+  ADI X, 1
+  CALL type_number
+@cells:
+  CALL first_column
+@cell:
+  STORE draw_col, X
+  STORE at_col, X
+  COPY at_row, draw_row
+  CALL load_shown
+  STORE there, X
+  IFEQ X, 0, @line
+  CALL draw_cell
+@line:
+  LOAD X, printing
+  IFNZ X, @border
+  LOAD X, draw_col
+  LOAD Y, covered ; A long text continues here
+  IFLESS X, Y, @border
+  GET X, col_starts, X
+  CALL draw_dots
+@border:
+  LOAD X, there
+  IFEQ X, 0, @next
+  LOAD X, cell + CELL_BORDER
+  IFEQ X, 0, @next
+  CALL draw_borders
+@next:
+  LOAD X, draw_col
+  CALL next_column
+  LOAD Y, view_end
+  IFLESS X, Y, @cell
+
+  LOAD X, printing ; Lines around what is fixed
+  IFNZ X, @end
+  LOAD X, fix_cols
+  IFEQ X, 0, @no_side
+  GET X, col_ends - 1, X
+  SUI X, 1
+  LDI Y, $01
+  CALL draw_side
+@no_side:
+  LOAD X, fix_rows
+  LOAD Y, draw_row
+  ADI Y, 1
+  IFSAME X, Y, @bottom
+@end:
+  RTS
+@bottom:
+  LDI Z, 0
+  LDI Y, LINE_BYTES
+  GOTO draw_bottom
+
+; Dots on the left side of byte X
+draw_dots:
+  LDR Z, X
+  LDI Y, line_bits >> 8
+@next:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LDI O, $80
+  IOR X, O
+  LDI O, 0
+  STM X
+  ADI Z, LINE_BYTES * 2
+  IFLT Z, LINE_BYTES * 2, @page
+  GOTO @next
+@page:
+  ADI Y, 1
+  IFEQ Y, (line_bits >> 8) + 2, @end
+  GOTO @next
+@end:
+  RTS
+
+; A line through byte X of every row, Y = its bit
+draw_side:
+  STORE side_bit, Y
+  LDR Z, X
+  LDI Y, line_bits >> 8
+  LDI X, ROW_HEIGHT
+@next:
+  STORE side_rows, X
+  LOAD X, side_bit
+  LDR M, Y
+  LDR N, Z
+  LDM O
+  IOR X, O
+  LDI O, 0
+  STM X
+  LDI X, LINE_BYTES
+  CALL add2
+  LOAD X, side_rows
+  SUI X, 1
+  IFNZ X, @next
+  RTS
+
+; A line from byte Z to byte Y in the first or the last row
+draw_top:
+  LDI X, $FF
+@next:
+  SET line_bits, Z, X
+  ADI Z, 1
+  IFLESS Z, Y, @next
+  RTS
+draw_bottom:
+  LDI X, $FF
+@next:
+  SET line_bits + (ROW_HEIGHT - 1) * LINE_BYTES, Z, X
+  ADI Z, 1
+  IFLESS Z, Y, @next
+  RTS
+
+; The borders X around the cell at draw_col
+draw_borders:
+  STORE side_borders, X
+  LDI Y, BORDER_TOP
+  AND X, Y
+  IFEQ X, 0, @no_top
+  CALL @place
+  CALL draw_top
+@no_top:
+  LOAD X, side_borders
+  LDI Y, BORDER_BOTTOM
+  AND X, Y
+  IFEQ X, 0, @no_bottom
+  CALL @place
+  CALL draw_bottom
+@no_bottom:
+  LOAD X, side_borders
+  LDI Y, BORDER_LEFT
+  AND X, Y
+  IFEQ X, 0, @no_left
+  CALL @place
+  LDR X, Z
+  LDI Y, $80
+  CALL draw_side
+@no_left:
+  LOAD X, side_borders
+  LDI Y, BORDER_RIGHT
+  AND X, Y
+  IFEQ X, 0, @end
+  LOAD X, draw_col
+  GET X, col_ends, X
+  IFLT X, LINE_BYTES + 1, @right
+@end:
+  RTS
+@right:
+  SUI X, 1
+  LDI Y, $01
+  GOTO draw_side
+@place: ; The bytes from Z to Y
+  LOAD X, draw_col
+  GET Z, col_starts, X
+  GET Y, col_ends, X
+  IFLT Y, LINE_BYTES, @end
+  LDI Y, LINE_BYTES
+  RTS
+
+; Draws the cell in cell at draw_col
+draw_cell:
+  LOAD X, cell + CELL_FORMAT
+  LDI Y, 0
+  LDI Z, FORMAT_BOLD
+  AND Z, X
+  IFEQ Z, 0, @thin
+  LDI Y, BOLD
+@thin:
+  LDI Z, FORMAT_ITALIC
+  AND Z, X
+  IFEQ Z, 0, @upright
+  ADI Y, ITALIC
+@upright:
+  STORE type_style, Y
+  LDI Y, FORMAT_ALIGN
+  AND X, Y
+  STORE align, X
+  LOAD X, cell + CELL_KIND
+  IFEQ X, KIND_TEXT, @text
+  CALL value_text
+  LOAD X, align
+  IFNZ X, @aligned
+  PUT align, ALIGN_RIGHT
+@aligned:
+  TEXT shown
+  CALL place_text
+  IFEQ X, 0, @too_wide
+  TEXT shown
+  GOTO @draw
+@text:
+  LOAD X, align
+  IFLT X, ALIGN_CENTRE, @label
+  CALL label_start
+  CALL place_text
+  IFEQ X, 0, @label
+  CALL label_start
+@draw:
+  CALL type_text
+  GOTO @end
+@label:
+  CALL draw_label
+@end:
+  PUT type_style, 0
+  RTS
+@too_wide:
+  STORE type_style, X
+  LOAD X, draw_col
+  GET Y, col_starts, X
+  STORE type_col, Y
+  PUT type_bit, 2
+  LOAD X, draw_col
+  GET Y, col_widths, X
+@mark:
+  PSH Y
+  LDI X, '#'
+  CALL type_char
+  POP Y
+  SUI Y, 1
+  IFNZ Y, @mark
+  RTS
+
+; Y:Z = the text in cell, a ' at its start only shows that it is a text
+label_start:
+  TEXT cell + CELL_TEXT
+  LOAD X, cell + CELL_TEXT
+  IFEQ X, $27, @quote
+  RTS
+@quote:
+  ADI Z, 1
+  RTS
+
+; Finds the place for the text at Y:Z in the column draw_col, for align. X is 0 if it is
+; too wide.
+place_text:
+  CALL text_pixels
+  IFLT X, 254, @measured
+@no:
+  LDI X, 0
+  RTS
+@measured:
+  ADI X, 2
+  LDR Y, X
+  LOAD X, draw_col
+  GET X, col_widths, X
+  SHL X
+  SHL X
+  SHL X
+  IFLESS X, Y, @no
+  SUB X, Y ; What is left
+  LOAD Y, align
+  IFEQ Y, ALIGN_RIGHT, @known
+  IFEQ Y, ALIGN_CENTRE, @centre
+  IFLT X, 3, @known
+  LDI X, 3
+  GOTO @known
+@centre:
+  SHR X
+  ADI X, 1
+@known:
+  LOAD Z, draw_col
+  GET Z, col_starts, Z
+  STORE type_col, Z
+  LDI Y, 0
+  STORE type_bit, Y
+  CALL type_move
+  LDI X, 1
+  RTS
+
+; X = the width of the text at Y:Z, 255 if it is more
+text_pixels:
+  STORE @letter + 1, Y
+  STORE @letter + 3, Z
+  LDI Y, 0
+  LDI Z, 0
+@letter:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  IFEQ X, 0, @end
+  PSH Y
+  PSH Z
+  CALL type_width
+  POP Z
+  POP Y
+  ADD X, Y
+  IFLESS X, Y, @wide
+  LDR Y, X
+  ADI Z, 1
+  GOTO @letter
+@wide:
+  LDI Y, 255
+@end:
+  LDR X, Y
+  RTS
+
+; The text of cell, it continues in the empty cells after it
+draw_label:
+  LOAD X, draw_col
+  GET Y, col_starts, X
+  STORE type_col, Y
+  PUT type_bit, 3
+  LOAD X, draw_col
+@more:
+  GET Y, col_ends, X
+  IFLT Y, LINE_BYTES, @inside
+  LDI Y, LINE_BYTES
+@inside:
+  STORE text_limit, Y
+  CALL next_column
+  STORE covered, X
+  LOAD Y, view_end
+  IFSAME X, Y, @draw
+  STORE at_col, X
+  CALL find_cell
+  IFEQ X, 0, @free
+  LOADW record ; A cell with only a format is free too
+  CALL store_read
+  IFEQ X, CELL_TEXT, @free
+  GOTO @draw
+@free:
+  LOAD X, at_col
+  GOTO @more
+@draw:
+  LDI Z, 0
+  LOAD X, cell + CELL_TEXT
+  IFEQ X, $27, @skip ; ' only shows that it is a text
+@next:
+  GET X, cell + CELL_TEXT, Z
+  IFEQ X, 0, @end
+  PSH Z
+  STORE letter, X
+  CALL type_width
+  LOAD Y, type_bit ; Is there enough space for it?
+  ADD X, Y
+  LOAD Y, type_col
+@byte:
+  IFLT X, 9, @last
+  SUI X, 8
+  ADI Y, 1
+  GOTO @byte
+@last:
+  POP Z
+  LOAD X, text_limit
+  IFLESS Y, X, @fits
+@end:
+  RTS
+@fits:
+  PSH Z
+  LOAD X, letter
+  CALL type_char
+  POP Z
+@skip:
+  ADI Z, 1
+  GOTO @next
+
+there:        .RES 1
+align:        .RES 1
+side_bit:     .RES 1
+side_rows:    .RES 1
+side_borders: .RES 1

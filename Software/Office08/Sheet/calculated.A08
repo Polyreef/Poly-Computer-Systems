@@ -1,0 +1,253 @@
+; Sheet - The values while a formula is calculated, for calculate.A08 and functions.A08.
+; Those two are in different parts.
+;
+; A value is in total or in entry. If it is a text, total_type or entry_type is its place in
+; texts, and the number is 0. Else they are 0. push_total keeps total for later.
+
+ERROR_SYNTAX = 1
+ERROR_BIG    = 2
+ERROR_DIVIDE = 3
+ERROR_LOOP   = 4
+ERROR_NONE   = 5
+NOT_READY    = $FF ; It needs a cell that is not calculated yet
+
+NUMBERS     = 8 ; Partial results at the same time
+VALUE_BYTES = NUMBER + 1 ; The type is after the number
+
+texts   = line_bits ; Nothing else needs it now. The first byte is not used.
+numbers = line_bits + 256
+
+bad_formula:
+  LDI X, ERROR_SYNTAX
+
+; Returns from evaluate with the error X
+fail:
+  LOAD S, stack_s
+  LOAD T, stack_t
+  NEED 4
+  RTS
+
+; For part 4: a function of functions.A08, its values were pushed
+function_there:
+  NEED 1
+  CALL call_function
+  NEED 4
+  GOTO function_end
+
+too_big_to_add:
+  LDI X, ERROR_BIG
+  GOTO fail
+
+; total = X
+small_total:
+  LDI Y, 0
+  LDR Z, X
+word_total: ; Y:Z
+  PUT total_type, 0
+  GOTO word_to_total
+
+; X = 1 if total < entry, 2 if they are the same, 4 if total > entry. Texts are after
+; numbers, small letters are the same as capitals.
+compare_values:
+  LOAD Y, total_type
+  LOAD Z, entry_type
+  IFEQ Y, 0, @number
+  IFEQ Z, 0, @more
+@letter:
+  GET X, texts, Y
+  CALL @capital
+  PSH X
+  GET X, texts, Z
+  CALL @capital
+  LDR M, X
+  POP X
+  PSH Y
+  LDR Y, M
+  PSH X
+  EOR X, Y
+  IFEQ X, 0, @same
+  POP X
+  IFLESS X, Y, @less
+  POP Y
+@more:
+  LDI X, 4
+  RTS
+@less:
+  POP Y
+@before:
+  LDI X, 1
+  RTS
+@same:
+  POP X
+  POP Y
+  ADI Y, 1
+  ADI Z, 1
+  IFNZ X, @letter
+  LDI X, 2
+  RTS
+@number:
+  IFNZ Z, @before
+  GOTO compare_numbers
+@capital:
+  IFLT X, 'a', @end
+  IFLT X, 'z' + 1, @small
+@end:
+  RTS
+@small:
+  SUI X, 'a' - 'A'
+  RTS
+
+; total is a text after this
+to_text:
+  LOAD X, total_type
+  IFEQ X, 0, @number
+  RTS
+@number:
+  LDI X, NUMBER_ALL
+  CALL total_text
+  TEXT total
+  CALL set_zero
+  COPY total_type, text_free
+  LDI Z, 0
+@next:
+  GET X, shown, Z
+  CALL add_letter
+  ADI Z, 1
+  IFNZ X, @next
+  RTS
+
+; Adds X to the end of texts, only Y changes
+add_letter:
+  LOAD Y, text_free
+  IFEQ Y, $FF, too_big_to_add
+  SET texts, Y, X
+  ADI Y, 1
+  STORE text_free, Y
+  RTS
+
+; total = the value of the cell at_row, at_col
+total_from_cell:
+  CALL any_value
+  COPY total_type, entry_type
+  GOTO entry_to_total
+
+; The same for entry
+any_value:
+  CALL cell_value
+  IFEQ X, 2, @text
+  PUT entry_type, 0
+  RTS
+@text:
+  CALL load_shown
+
+; entry_type = place of a copy of the text in cell
+copy_text:
+  COPY entry_type, text_free
+  LDI Z, 0
+  LOAD X, cell + CELL_TEXT
+  IFEQ X, $27, @skip ; ' only shows that it is a text
+@next:
+  GET X, cell + CELL_TEXT, Z
+  CALL add_letter
+@skip:
+  ADI Z, 1
+  IFNZ X, @next
+  RTS
+
+; entry = value of the cell at_row, at_col. X is 0 if it is empty, 2 if it is a text.
+cell_value:
+  CALL load_value
+  IFEQ X, 0, @zero
+  LOAD X, cell + CELL_KIND
+  IFEQ X, KIND_TEXT, @text
+  IFEQ X, KIND_FORMULA, @not_ready
+  LOAD X, cell + CELL_ERROR
+  IFEQ X, RESULT_TEXT, @text
+  IFNZ X, fail
+  CALL unpack
+  LDI X, 1
+  RTS
+@text:
+  LDI X, 2
+@zero:
+  PSH X
+  TEXT entry
+  CALL set_zero
+  POP X
+  RTS
+@not_ready:
+  LDI X, NOT_READY
+  GOTO fail
+
+;------------------------------- Partial results ------------------------------
+push_total:
+  LOAD Z, numbers_used
+  IFEQ Z, NUMBERS * VALUE_BYTES, bad_formula
+  LDI Y, 0
+@next:
+  LDI M, total >> 8 ; This is GET and SET, but O is only cleared once
+  LDI N, total & $FF
+  LDR O, Y
+  LDM X
+  LDI M, numbers >> 8
+  LDI N, numbers & $FF
+  LDR O, Z
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  ADI Y, 1
+  IFLT Y, NUMBER, @next
+  LOAD X, total_type
+  SET numbers, Z, X
+  ADI Z, 1
+  STORE numbers_used, Z
+  RTS
+
+pop_total:
+  LOAD Z, numbers_used
+  SUI Z, VALUE_BYTES
+  STORE numbers_used, Z
+total_from:
+  LDI Y, 0
+@next:
+  GET X, numbers, Z
+  SET total, Y, X
+  ADI Z, 1
+  ADI Y, 1
+  IFLT Y, NUMBER, @next
+  GET X, numbers, Z
+  STORE total_type, X
+  RTS
+
+; total = the value that starts X bytes before the end, all of them stay
+peek_total:
+  LOAD Z, numbers_used
+  SUB Z, X
+  GOTO total_from
+
+; The last one is not needed any more
+drop_number:
+  LOAD X, numbers_used
+  SUI X, VALUE_BYTES
+  STORE numbers_used, X
+  RTS
+
+total_to_entry:
+  COPY entry_type, total_type
+  LDI Z, 0
+@next:
+  POINT total
+  LDR O, Z
+  LDM X
+  POINT entry
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, NUMBER, @next
+  RTS
+
+total_type: .RES 1
+entry_type: .RES 1
+text_free:  .RES 1 ; The first free byte of texts
+arguments:  .RES 1 ; Values of the function
+function_kind: .RES 1

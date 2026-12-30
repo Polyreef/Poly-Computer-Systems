@@ -1,0 +1,503 @@
+; Part 7 of Slides: draws a slide. It is made in bands of 16 rows at band_bits, so
+; everything can be over something else:
+;
+;   the pictures (layer.A08), the theme, then the objects, from the first one
+;
+; The bands are drawn in the window, or they are written to LAYER for the show, the overview
+; and the printer.
+
+; The rows from band to rows_end
+draw_bands:
+  PUT cached, $FF
+  CALL find_tints
+@next:
+  LOAD X, band
+  LOAD Y, rows_end
+  IFLESS X, Y, @draw
+  RTS
+@draw:
+  SUB Y, X
+  IFLT Y, BAND, @height
+  LDI Y, BAND
+@height:
+  STORE tile_h, Y
+  STORE tile_row, X
+  CALL make_band
+  COPY box_h, tile_h
+  LOAD X, band
+  LOAD Y, canvas_top
+  ADD X, Y
+  STORE box_row, X
+  PUT box_col, 1
+  PUT box_w, LINE_BYTES
+  TEXT band_bits
+  INT DRAW_PICTURE
+  PUT tile_col, 0
+  PUT tile_w, LINE_BYTES
+  CALL draw_tints
+  LOAD X, band
+  ADI X, BAND
+  STORE band, X
+  GOTO @next
+
+; All of them -> LAYER
+compose_bands:
+  CALL find_tints
+  PUT cached, $FF
+  LDI X, 0
+@band:
+  STORE band, X
+  CALL make_band
+  PUT2 copy_main, band_bits
+  TEXT LAYER
+  LOAD X, band
+  CALL row_place
+  STORE2 copy_place
+  LDI X, SLIDE_ROWS
+  LOAD Y, band
+  SUB X, Y
+  IFLT X, BAND, @row
+  LDI X, BAND
+@row:
+  STORE count, X
+  COPY2 block_at, copy_main
+  LOAD2 copy_place
+  LDI X, LINE_BYTES
+  CALL store_save
+  STORE2 copy_place
+  LOAD2 copy_main
+  LDI X, LINE_BYTES
+  CALL add2
+  STORE2 copy_main
+  DEC count
+  IFNZ X, @row
+  LOAD X, band
+  ADI X, BAND
+  IFLT X, SLIDE_ROWS, @band
+  PUT layer_ready, 0
+  RTS
+
+; band_bits = the 16 rows from band
+make_band:
+  CALL layer_band
+  CALL theme_band
+  LDI X, 0
+@object:
+  LOAD Y, slide + SLIDE_COUNT
+  IFSAME X, Y, @objects_end
+  CALL load_object
+  CALL object_visible
+  IFEQ X, 0, @next
+  LOAD X, obj_type
+  IFEQ X, IS_PICTURE, @picture
+  IFEQ X, IS_TEXT, @text
+  IFEQ X, IS_NOTES, @text
+  CALL draw_shape
+  GOTO @next
+@picture:
+  CALL draw_missing
+  GOTO @next
+@text:
+  CALL draw_text
+@next:
+  LOAD X, object
+  ADI X, 1
+  GOTO @object
+@objects_end:
+  LOAD X, showing
+  LOAD Y, printing
+  IOR X, Y
+  IFNZ X, @no_marks
+  CALL draw_marks
+@no_marks:
+  LOAD X, theme
+  IFEQ X, THEME_DARK, invert_band
+  IFEQ X, THEME_BLUE, invert_band
+  RTS
+
+invert_band:
+  LOAD X, printing
+  IFNZ X, @end
+  LDI Z, 0
+@next:
+  GET X, band_bits, Z
+  NOT X
+  SET band_bits, Z, X
+  GET X, band_bits + 256, Z
+  NOT X
+  SET band_bits + 256, Z, X
+  ADI Z, 1
+  IFNZ Z, @next
+@last:
+  GET X, band_bits + 512, Z
+  NOT X
+  SET band_bits + 512, Z, X
+  ADI Z, 1
+  IFLT Z, BAND_BYTES - 512, @last
+@end:
+  RTS
+
+; A picture that cannot be opened
+draw_missing:
+  LOAD X, object
+  GET X, missing, X
+  LOAD Y, showing
+  LOAD Z, printing
+  IOR Y, Z
+  IFNZ Y, @end
+  IFNZ X, @missing
+@end:
+  RTS
+@missing:
+  CALL frame_solid
+  LOAD X, obj_y
+  ADI X, 4
+  LOAD Y, band
+  STORE merge_top, X
+  ADI X, FONT_ROWS
+  IFLESS Y, X, @not_before
+  RTS
+@not_before:
+  SUI X, FONT_ROWS
+  ADI Y, BAND
+  IFLESS X, Y, @visible
+  RTS
+@visible:
+  CALL type_clear
+  PUT cached, $FF
+  PUT type_style, 0
+  LOAD X, obj_x
+  ADI X, 1
+  STORE type_col, X
+  STORE merge_from, X
+  TEXT text_missing
+  CALL type_text
+  LOAD2 text_at
+  CALL type_text
+  PUT merge_to, LINE_BYTES
+  PUT merge_rows, FONT_ROWS
+  PUT merge_white, 0
+  GOTO merge
+
+; The lines of the text that is loaded
+draw_text:
+  CALL text_pitch
+  LDI X, 0
+@line:
+  LOAD Y, line_total
+  IFSAME X, Y, @end
+  STORE drawn_line, X
+  GET Y, line_owner, X
+  LOAD Z, object
+  IFSAME Y, Z, @mine
+@next:
+  LOAD X, drawn_line
+  ADI X, 1
+  GOTO @line
+@end:
+  RTS
+@mine:
+  GET X, line_top, X
+  LOAD Y, letter_rows
+  IFLT Y, FONT_ROWS * 2 + 1, @last
+  LDI Y, FONT_ROWS * 2 ; Two pictures
+  PSH X
+  LDI Z, 0
+  CALL @part
+  POP X
+  ADI X, FONT_ROWS * 2
+  LDI Y, FONT_ROWS
+  LDI Z, 1
+  CALL @part
+  GOTO @next
+@last:
+  LDI Z, 0
+  CALL @part
+  GOTO @next
+
+@part: ; Y rows from row X, Z = part of the letters
+  STORE merge_top, X
+  STORE merge_rows, Y
+  STORE type_band, Z
+  LOAD Z, band ; Is it in the band?
+  ADI Z, BAND
+  IFLESS X, Z, @not_after
+  RTS
+@not_after:
+  ADD X, Y
+  LOAD Z, band
+  IFLESS Z, X, @visible
+  RTS
+@visible:
+  LOAD X, drawn_line ; It can be in line_bits from the last band
+  SHL X
+  LOAD Y, type_band
+  ADD X, Y
+  LOAD Y, cached
+  IFSAME X, Y, @ready
+  STORE cached, X
+  CALL render_line
+@ready:
+  LOAD X, drawn_line
+  GET Y, line_col, X
+  LOAD X, obj_style
+  LDI Z, LIST
+  AND X, Z
+  IFEQ X, 0, @from
+  LOAD Y, obj_x
+@from:
+  STORE merge_from, Y
+  LOAD X, cached_end
+  STORE merge_to, X
+  CALL text_white
+  STORE merge_white, X
+  GOTO merge
+
+; X is not 0 if the text is white: the title is on a black bar in one of the themes
+text_white:
+  LOAD X, obj_flags
+  LDI Y, ROLE
+  AND Y, X
+  IFEQ Y, ROLE_TITLE, @title
+@flag:
+  LDI Y, WHITE_TEXT
+  AND X, Y
+  RTS
+@title:
+  LOAD Y, theme
+  IFEQ Y, THEME_BAR, @white
+  GOTO @flag
+@white:
+  LDI X, 1
+  RTS
+
+; Draws the line drawn_line in line_bits, cached_end = its last byte
+render_line:
+  CALL type_clear
+  LOAD X, obj_style
+  LDI Y, LETTERS
+  AND X, Y
+  STORE type_style, X
+  LOAD X, drawn_line
+  GET Y, line_bit, X
+  STORE type_bit, Y
+  GET Y, line_col, X
+  STORE type_col, Y
+  STORE line_left, Y
+  GET Z, line_from, X
+  GET Y, line_length, X
+  ADD Y, Z
+  STORE count, Y
+  CALL text_letter
+  IFEQ X, 0, @hint
+@letter:
+  LOAD X, count
+  IFSAME X, Z, @end
+  CALL text_letter
+  IFEQ X, KEY_TAB, @tab
+  PSH Z
+  CALL type_char
+  POP Z
+@next:
+  ADI Z, 1
+  GOTO @letter
+@tab:
+  CALL move_letter
+  GOTO @next
+@hint: ; What an empty text is for, if it is the first line
+  IFNZ Z, @end
+  LOAD X, showing
+  LOAD Y, printing
+  IOR X, Y
+  IFNZ X, @end
+  LOAD X, obj_flags
+  LDI Y, ROLE
+  AND X, Y
+  IFEQ X, 0, @end
+  LDI Y, 0
+  STORE type_style, Y
+  TEXT text_hint_title
+  IFEQ X, ROLE_TITLE, @hint_text
+  TEXT text_hint_line
+@hint_text:
+  INC type_col
+  CALL type_text
+@end:
+  LOAD X, type_col
+  IFLT X, LINE_BYTES, @store_end
+  LDI X, LINE_BYTES - 1
+@store_end:
+  STORE cached_end, X
+
+  LOAD X, obj_style ; The point of a list, before the first line of a paragraph
+  LDI Y, LIST
+  AND X, Y
+  LOAD Y, type_band
+  IFNZ Y, @no_point
+  IFNZ X, @list
+@no_point:
+  RTS
+@list:
+  LOAD X, drawn_line
+  GET Z, line_from, X
+  IFEQ Z, 0, @point
+  SUI Z, 1
+  CALL text_letter
+  IFEQ X, $0A, @point
+  RTS
+@point:
+  LOAD X, obj_x
+  ADI X, 1
+  STORE type_col, X
+  PUT type_bit, 0
+  LOAD X, letter_rows
+  IFLT X, FONT_ROWS + 1, @small
+  LDI X, 14
+  TEXT point_glyph
+  GOTO type_blit
+@small:
+  LDI X, 7
+  TEXT small_point
+  GOTO type_blit
+
+point_glyph: .DEF 0, 0, 0, 0, 0, 0, $3C, $7E, $7E, $7E, $7E, $3C, 0, 0
+small_point: .DEF 0, 0, 0, $18, $3C, $3C, $18
+
+; Adds merge_rows rows of line_bits to band_bits, the first one is row merge_top of the
+; slide. Only the bytes merge_from - merge_to. White ones are removed from it.
+merge:
+  LOAD X, merge_top
+  LOAD Y, band
+  IFLESS X, Y, @before
+  SUB X, Y ; Starts in row X of the band
+  LDI Z, 0
+  GOTO @start
+@before:
+  SUB Y, X
+  LDR Z, Y ; Its first Z rows are above it
+  LDI X, 0
+@start:
+  STORE merge_at, X
+  LOAD Y, merge_rows
+  SUB Y, Z
+  STORE merge_rows, Y
+  PSH Z
+  TEXT band_bits
+  CALL row_place
+  STORE merge_target + 1, Y
+  STORE merge_target + 3, Z
+  POP X
+  TEXT line_bits
+  CALL row_place
+  STORE merge_source + 1, Y
+  STORE merge_source + 3, Z
+  LDI Y, 0 ; How the pixels are added
+  LOAD X, merge_white
+  IFEQ X, 0, @mix
+  LDI Y, mix_white - mix_black
+@mix:
+  LDI Z, 0
+@copy:
+  GET X, mix_black, Y
+  SET merge_mix, Z, X
+  ADI Y, 1
+  ADI Z, 1
+  IFLT Z, mix_white - mix_black, @copy
+merge_row:
+  LOAD Z, merge_from
+merge_byte:
+  LDR O, Z
+merge_source:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDM X
+  LDI O, 0
+  IFEQ X, 0, merge_empty
+merge_target:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Z
+  LDM Y
+merge_mix:
+  NOT X ; One of the two below
+  AND Y, X
+  STM Y
+  LDI O, 0
+merge_empty:
+  LDR X, Z
+  ADI Z, 1
+  LOAD Y, merge_to
+  IFLESS X, Y, merge_byte
+  INC merge_at
+  IFEQ X, BAND, @end
+  DEC merge_rows
+  IFEQ X, 0, @end
+  LOAD X, merge_source + 3
+  ADI X, LINE_BYTES
+  STORE merge_source + 3, X
+  IFLT X, LINE_BYTES, @source_page
+@target:
+  LOAD X, merge_target + 3
+  ADI X, LINE_BYTES
+  STORE merge_target + 3, X
+  IFLT X, LINE_BYTES, @target_page
+  GOTO merge_row
+@source_page:
+  INC merge_source + 1
+  GOTO @target
+@target_page:
+  INC merge_target + 1
+  GOTO merge_row
+@end:
+  RTS
+
+mix_black:
+  IOR Y, X
+  NOT X
+mix_white:
+  NOT X
+  AND Y, X
+
+; band_bits = the pictures in the band
+layer_band:
+  LOAD X, layer_there
+  IFNZ X, @read
+  LDI Z, 0
+@clear:
+  SET band_bits, Z, X
+  SET band_bits + 256, Z, X
+  ADI Z, 1
+  IFNZ Z, @clear
+@rest:
+  SET band_bits + 512, Z, X
+  ADI Z, 1
+  IFLT Z, BAND_BYTES - 512, @rest
+  RTS
+@read:
+  TEXT LAYER
+  LOAD X, band
+  CALL row_place
+  PUT2 copy_main, band_bits
+  LDI X, 4
+@part:
+  STORE count, X
+  COPY2 block_at, copy_main
+  LDI X, BAND_BYTES / 4
+  CALL store_load
+  PSH Y
+  PSH Z
+  LOAD2 copy_main
+  LDI X, BAND_BYTES / 4
+  CALL add2
+  STORE2 copy_main
+  POP Z
+  POP Y
+  DEC count
+  IFNZ X, @part
+  RTS
+
+.INC "shapes.A08"
+.INC "theme.A08"
+
+bands_end:
+  .RES PART_AREA + PART_SIZE - bands_end ; An error here means that it is too long

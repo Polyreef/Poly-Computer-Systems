@@ -94,7 +94,7 @@ for model in 1 2; do
     run test_system_${model}_$part "Software/Desk08/tests/test_system.c $DISK $MACHINE" "build $model $part"
     run test_dos08_${model}_$part "Software/DOS08/tests/test_dos08.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build $model $part"
   done
-  for part in 1 2 3 4 5 6; do
+  for part in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22; do
     run test_office_${model}_$part "Software/Office08/tests/test_office.c $DISK $MACHINE" "build $model $part"
   done
   for part in 1 2 3 4 5 6 7; do
@@ -130,6 +130,7 @@ run test_a040 "$A040/tests/test_a040.c $A040/src/a040.c -I $A040/src"
 start test_api Software/API/tests/test_api.sh
 start test_disks Software/API/tests/test_disks.sh
 start test_modules Software/Desk08/tests/test_modules.sh
+start test_parts Software/Library/tests/test_parts.sh
 start test_help Software/Desk08/tests/test_help.sh
 start test_manual Software/Studio08/tests/test_manual.sh
 start test_polyasm Tools/PolyASM/tests/test_polyasm.sh build/Release/Tools/polyasm

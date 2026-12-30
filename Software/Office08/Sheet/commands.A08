@@ -1,0 +1,608 @@
+; Part 5 of Sheet: the commands that change more cells
+
+edit_menu:
+  LDR X, Z
+  IFLT X, 2, undo_command
+  IFEQ Z, 8, fill_down
+  IFEQ Z, 9, fill_right
+  IFEQ Z, 3, cut
+  IFEQ Z, 4, copy
+  IFEQ Z, 5, paste
+  GOTO clear
+
+lines_menu:
+  IFEQ Z, 0, insert_row
+  IFEQ Z, 1, delete_row
+  IFEQ Z, 2, insert_column
+  GOTO delete_column
+
+; The chart of the cell with the cursor
+open_chart:
+  COPY at_row, cur_row
+  COPY at_col, cur_col
+  CALL load_cell
+  IFEQ X, 0, @none
+  CALL cell_to_formula
+  LOAD X, formula
+  IFEQ X, '=', @formula
+@none:
+  PUT2 message, text_no_chart
+  GOTO update
+@formula:
+  STORE chart_request, X ; There can be another function
+  LDI X, 4
+  TEXT evaluate
+  CALL call_part
+  LOAD X, chart_request
+  IFLT X, CHART_PIE + 1, @chart
+  GOTO @none
+@chart:
+  STORE chart_kind, X
+  LDI Z, 0
+@range:
+  GET X, chart_request + 1, Z
+  SET chart_range, Z, X
+  ADI Z, 1
+  IFLT Z, 4, @range
+  PUT chart_kept, 1
+  LDI Y, 0 ; Place in chart_titles
+@title:
+  PSH Z
+  GET Z, chart_request + 1, Z
+  IFEQ Z, 0, @end
+@letter:
+  GET X, texts, Z
+  IFEQ X, 0, @end
+  IFEQ Y, TITLES_BYTES - 3, @end
+  SET chart_titles, Y, X
+  ADI Y, 1
+  ADI Z, 1
+  GOTO @letter
+@end:
+  LDI X, 0
+  SET chart_titles, Y, X
+  ADI Y, 1
+  POP Z
+  ADI Z, 1
+  IFLT Z, 7, @title
+  LDI X, 7
+  TEXT show_chart
+  GOTO go_part
+
+text_no_chart: .DEF "There is no chart in this cell. Select\nvalues, choose Bars, Lines or Pie,\nthen Keep.", 0
+
+clear:
+  CALL undo_new_group
+  TEXT free_cell
+  CALL for_selection
+  CALL mark_selection
+  CALL changed
+  GOTO update
+
+; The cells are only copied when they are pasted
+cut:
+  PUT copied, 2
+  GOTO remember
+copy:
+  PUT copied, 1
+remember:
+  CALL order_selection
+  COPY from_row, row_1
+  COPY from_col, col_1
+  COPY from_row_2, row_2
+  COPY from_col_2, col_2
+  LDI X, 7
+  TEXT export_cells
+  CALL call_part
+  GOTO loop
+
+paste:
+  LOAD X, copied
+  IFEQ X, 0, loop
+  CALL paste_now
+  GOTO update
+
+; The first row of the selection into the others, or the one above it if there is only one
+fill_down:
+  CALL order_selection
+  COPY from_col, col_1
+  COPY from_col_2, col_2
+  LOAD X, row_1
+  LOAD Y, row_2
+  CALL fill_source
+  STORE from_row, X
+  STORE from_row_2, X
+  GOTO fill
+fill_right:
+  CALL order_selection
+  COPY from_row, row_1
+  COPY from_row_2, row_2
+  LOAD X, col_1
+  LOAD Y, col_2
+  CALL fill_source
+  STORE from_col, X
+  STORE from_col_2, X
+fill:
+  PUT copied, 1
+  CALL paste_now
+  PUT copied, 0
+  GOTO update
+fill_source: ; X is the first, or the one before it
+  IFSAME X, Y, @before
+  RTS
+@before:
+  IFEQ X, 0, @none
+  SUI X, 1
+  RTS
+@none:
+  POP X
+  POP X
+  GOTO loop
+
+paste_now:
+  CALL undo_new_group
+  CALL order_selection
+  CALL mark_selection
+  LOAD X, from_row_2 ; Size of what was copied
+  LOAD Y, from_row
+  SUB X, Y
+  STORE height, X
+  LOAD X, from_col_2
+  LOAD Y, from_col
+  SUB X, Y
+  STORE width, X
+  LOAD X, copied
+  IFEQ X, 2, @once
+  LOAD X, row_2 ; A bigger selection is filled with it
+  LOAD Y, row_1
+  SUB X, Y
+  LOAD Y, height
+  IFLESS X, Y, @rows
+  STORE height, X
+@rows:
+  LOAD X, col_2
+  LOAD Y, col_1
+  SUB X, Y
+  LOAD Y, width
+  IFLESS X, Y, @once
+  STORE width, X
+@once: ; From the end if the cells move down or right, they can overlap
+  LOAD X, row_1
+  LOAD Y, from_row
+  LDI Z, 0
+  IFLESS Y, X, @back
+  IFLESS X, Y, @direction
+  LOAD X, col_1
+  LOAD Y, from_col
+  IFLESS Y, X, @back
+  GOTO @direction
+@back:
+  LDI Z, 1
+@direction:
+  STORE backwards, Z
+  LDI X, 0
+@row:
+  STORE row_step, X
+  LDI X, 0
+@column:
+  STORE col_step, X
+  CALL paste_cell
+  LOAD X, col_step
+  LOAD Y, width
+  ADI X, 1
+  IFLESS Y, X, @next_row
+  GOTO @column
+@next_row:
+  LOAD X, row_step
+  LOAD Y, height
+  ADI X, 1
+  IFLESS Y, X, @end
+  GOTO @row
+@end:
+  LOAD X, row_1 ; The new cells are selected
+  STORE anchor_row, X
+  LOAD Y, height
+  ADD X, Y
+  IFLT X, ROWS, @row_fits
+  LDI X, ROWS - 1
+@row_fits:
+  STORE cur_row, X
+  LOAD X, col_1
+  STORE anchor_col, X
+  LOAD Y, width
+  ADD X, Y
+  IFLT X, COLUMNS, @col_fits
+  LDI X, COLUMNS - 1
+@col_fits:
+  STORE cur_col, X
+  LOAD X, copied
+  IFEQ X, 1, @done
+  PUT copied, 0 ; Everything can be different now
+  CALL mark_all
+@done:
+  CALL mark_selection
+  GOTO changed
+
+; Copies the cell with the numbers row_step and col_step
+paste_cell:
+  LOAD X, row_step
+  LOAD Y, height
+  CALL @step
+  STORE to_row, X
+  LOAD Y, from_row
+  LOAD Z, from_row_2
+  CALL @source
+  STORE at_row, X
+  LOAD X, col_step
+  LOAD Y, width
+  CALL @step
+  STORE to_col, X
+  LOAD Y, from_col
+  LOAD Z, from_col_2
+  CALL @source
+  STORE at_col, X
+  CALL load_cell
+  IFNZ X, @loaded
+  STORE cell + CELL_TEXT, X
+@loaded:
+  LOAD X, copied
+  IFEQ X, 1, @keep
+  CALL free_cell
+@keep:
+  LOAD X, to_row ; Outside?
+  LOAD Y, row_1
+  ADD X, Y
+  IFLESS X, Y, @end
+  IFLT X, ROWS, @row_fits
+@end:
+  RTS
+@row_fits:
+  LOAD Y, at_row
+  STORE at_row, X
+  SUB X, Y
+  STORE shift_rows, X
+  LOAD X, to_col
+  LOAD Y, col_1
+  ADD X, Y
+  IFLT X, COLUMNS, @fits
+  RTS
+@fits:
+  LOAD Y, at_col
+  STORE at_col, X
+  SUB X, Y
+  STORE shift_cols, X
+  LDI X, 0
+  STORE shift_from, X
+  STORE shift_from_col, X
+  STORE shift_all, X
+  LOAD X, copied
+  IFEQ X, 1, @adjust
+  LDI X, 0 ; A formula that was moved stays the same
+  STORE shift_rows, X
+  STORE shift_cols, X
+@adjust:
+  CALL adjust
+  GOTO put_cell
+@step: ; X = Y - X if it goes backwards
+  LOAD Z, backwards
+  IFEQ Z, 0, @forwards
+  SUB Y, X
+  LDR X, Y
+@forwards:
+  RTS
+@source: ; X = Y + X % (Z - Y + 1)
+  SUB Z, Y
+  ADI Z, 1
+@again:
+  IFLESS X, Z, @inside
+  SUB X, Z
+  GOTO @again
+@inside:
+  ADD X, Y
+  RTS
+
+; edit = the text of cell. The rows in a formula move by shift_rows if they are not less
+; than shift_from, the columns by shift_cols if they are not less than shift_from_col.
+; Those with $ only move if shift_all is not 0.
+adjust:
+  CALL cell_to_formula
+  LDI X, 0
+  STORE at, X
+  STORE edit_at, X
+  STORE edit_length, X
+  STORE edit, X
+  LOAD X, formula
+  STORE adjusting, X
+@next:
+  LOAD X, adjusting
+  IFEQ X, '=', @formula
+@character:
+  LOAD Y, at
+  GET X, formula, Y
+  IFNZ X, @copy
+  RTS
+@copy:
+  PSH X
+  CALL edit_insert
+  CALL next_char
+  POP X
+  CALL @is_letter ; The rest of a name is not a reference
+  IFEQ X, 0, @next
+  LOAD X, adjusting
+  IFEQ X, '=', @name
+  GOTO @next
+@name:
+  CALL capital
+  CALL @is_letter
+  IFNZ X, @character
+  GOTO @next
+@is_letter:
+  LDR Y, X
+  LDI X, $DF
+  AND Y, X
+  LDI X, 0
+  IFLT Y, 'A', @no_letter
+  IFLT Y, 'Z' + 1, @letter
+@no_letter:
+  RTS
+@letter:
+  LDI X, 1
+  RTS
+
+@formula:
+  CALL read_reference
+  IFEQ X, 0, @character
+  LOAD X, ref_fixed
+  LDI Y, 1
+  AND Y, X
+  IFEQ Y, 0, @column
+  LDI X, '$'
+  CALL edit_insert
+  LOAD X, shift_all
+  IFEQ X, 0, @same_column
+@column:
+  LOAD X, ref_col
+  LOAD Y, shift_from_col
+  IFLESS X, Y, @same_column
+  LOAD Y, shift_cols
+  ADD X, Y
+  STORE ref_col, X
+  IFLT X, COLUMNS, @same_column
+  PUT keep_value, 0
+  LDI X, '?' ; Outside of the sheet, this makes it an error
+  CALL edit_insert
+  GOTO @row
+@same_column:
+  LOAD X, ref_col
+  ADI X, 'A'
+  CALL edit_insert
+@row:
+  LOAD X, ref_fixed
+  IFLT X, 2, @move_row
+  LDI X, '$'
+  CALL edit_insert
+  LOAD X, shift_all
+  IFEQ X, 0, @same_row
+@move_row:
+  LOAD X, ref_row
+  LOAD Y, shift_from
+  IFLESS X, Y, @same_row
+  LOAD Y, shift_rows
+  ADD X, Y
+  STORE ref_row, X
+  IFLT X, ROWS, @same_row
+  PUT keep_value, 0
+  LDI X, '?'
+  CALL edit_insert
+  GOTO @next
+@same_row:
+  LOAD X, ref_row
+  ADI X, 1
+  CALL insert_number
+  GOTO @next
+
+ROW_BYTES = COLUMNS * 2
+
+insert_row:
+  CALL undo_new_group
+  CALL move_down
+  LDI X, ROWS - 1
+  LOAD Y, cur_row
+  LDI Z, 1
+  GOTO shift_formulas
+
+delete_row:
+  CALL undo_new_group
+  CALL move_up
+  LOAD X, cur_row
+  LDR Y, X
+  ADI Y, 1
+  LDI Z, $FF
+  GOTO shift_formulas
+
+; A new row at the cursor, the formulas are not changed
+move_down:
+  PUT at_row, ROWS - 1 ; The last one disappears
+  CALL free_row
+  LOAD X, cur_row
+  CALL row_place
+  STOREW move_from
+  LDI X, ROW_BYTES
+  CALL add2
+  STOREW move_to
+  LDI Y, 1
+  CALL shift_records
+  LDI Y, LOG_INSERTED
+  GOTO note_row
+
+; The row at the cursor disappears
+move_up:
+  COPY at_row, cur_row
+  CALL free_row
+  LOAD X, cur_row
+  CALL row_place
+  STOREW move_to
+  LDI X, ROW_BYTES
+  CALL add2
+  STOREW move_from
+  LDI Y, $FF
+  CALL shift_records
+  LDI Y, LOG_DELETED
+note_row:
+  LOAD X, cur_row
+  CALL undo_add
+  LDR X, Y
+  GOTO undo_record
+
+; After that: the references to row Y and those after it move by Z. The formulas
+; keep their values, only those that need row X have to be calculated.
+shift_formulas:
+  PSH X
+  STORE shift_rows, Z
+  STORE shift_from, Y
+  LDI X, 0
+  STORE shift_cols, X
+  STORE shift_from_col, X
+  CALL adjust_formulas
+  POP X
+  STORE changed_area, X
+  STORE changed_area + 1, X
+  PUT changed_area + 2, 0
+  PUT changed_area + 3, COLUMNS - 1
+  GOTO formulas_shifted
+
+; The same with columns
+shift_columns:
+  PSH X
+  STORE shift_cols, Z
+  STORE shift_from_col, Y
+  LDI X, 0
+  STORE shift_rows, X
+  STORE shift_from, X
+  CALL adjust_formulas
+  POP X
+  STORE changed_area + 2, X
+  STORE changed_area + 3, X
+  PUT changed_area, 0
+  PUT changed_area + 1, ROWS - 1
+formulas_shifted:
+  CALL lay_columns
+  CALL mark_all
+  CALL changed
+  GOTO update
+
+adjust_formulas:
+  PUT shift_all, 1
+  CALL used_cells
+  LDI X, 0
+@row:
+  STORE at_row, X
+  LDI X, 0
+@column:
+  STORE at_col, X
+  CALL find_cell
+  IFEQ X, 0, @next
+  LDI X, CELL_KIND
+  LOADW record
+  CALL add2
+  CALL store_read
+  LDI Y, KIND_FORMULA
+  AND X, Y
+  IFEQ X, 0, @next
+  CALL load_record ; Is there anything to change in it?
+  CALL load_area
+  LOAD X, area + 1
+  LOAD Y, shift_from
+  IFLESS X, Y, @next
+  LOAD X, area + 3
+  LOAD Y, shift_from_col
+  IFLESS X, Y, @next
+  LDI X, 1
+  STORE keep_value, X
+  CALL adjust
+  CALL put_cell
+  PUT keep_value, 0
+@next:
+  LOAD X, at_col
+  LOAD Y, last_col
+  ADI X, 1
+  IFLESS Y, X, @next_row
+  GOTO @column
+@next_row:
+  LOAD X, at_row
+  LOAD Y, last_row
+  ADI X, 1
+  IFLESS Y, X, @end
+  GOTO @row
+@end:
+  PUT copied, 0
+  GOTO no_change
+
+; Y:Z = place of row X in the index
+row_place:
+  STORE at_row, X
+  PUT at_col, 0
+  GOTO index_at
+
+; Deletes the cells in at_row
+free_row:
+  LDI X, 0
+@next:
+  STORE at_col, X
+  CALL free_cell
+  LOAD X, at_col
+  ADI X, 1
+  IFLT X, COLUMNS, @next
+  RTS
+
+; Moves the rest of the index, then the records after the cursor belong to
+; another row: + Y
+shift_records:
+  STORE shift_rows, Y
+  LDI X, ROWS - 1 ; The rows after the cursor
+  LOAD Y, cur_row
+  SUB X, Y
+  CALL row_place ; Their size
+  STOREW move_size
+  CALL store_move
+  LOAD X, shift_rows ; The new or the last row is empty
+  LDI Y, ROWS - 1
+  IFEQ X, $FF, @empty
+  LOAD Y, cur_row
+@empty:
+  LDR X, Y
+  CALL row_place
+  LDI X, ROW_BYTES
+@clear:
+  PSH X
+  LDI X, 0
+  CALL store_put
+  POP X
+  SUI X, 1
+  IFNZ X, @clear
+
+  CALL walk_start
+@next:
+  CALL walk_next
+  IFEQ X, 0, @end
+  LOAD X, cell + CELL_ROW
+  LOAD Y, cur_row
+  IFLESS X, Y, @next
+  LOAD Y, shift_rows
+  ADD X, Y
+  PSH X
+  LOADW record
+  CALL store_step
+  POP X
+  CALL store_write
+  GOTO @next
+@end:
+  RTS
+
+.INC "columns.A08"
+.INC "permute.A08"
+.INC "undo_commands.A08"
+.INC "../Shared/undo_run.A08"
+
+commands_end:
+  .RES PART_AREA + PART_SIZE - commands_end ; An error here means that it is too long

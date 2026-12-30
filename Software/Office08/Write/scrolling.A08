@@ -1,0 +1,132 @@
+; Write - The scroll bar
+
+; scroll.A08 calls this: X = SCROLL_...
+scroll_step:
+  PSH X
+  COPY2 target, cursor
+  LOADW top
+  CALL go_to
+  POP X
+  IFEQ X, SCROLL_DOWN, @down
+  IFEQ X, SCROLL_PAGE_DOWN, @page_down
+  LOADW top
+
+  IOR Y, Z
+  IFEQ Y, 0, @keep
+  IFEQ X, SCROLL_PAGE_UP, @page_up
+  LDI X, LINE_ROWS * 2 + 1 ; The line before it, but it can be higher
+  CALL @up
+  IFNZ X, @moved
+  LDI X, LINE_ROWS * 3
+  CALL @up
+  IFNZ X, @moved
+@page_up:
+  LDI X, TEXT_BOTTOM - TEXT_TOP
+  CALL @up
+  GOTO @moved
+@up: ; X is 0 if the first line is the same
+  CALL scroll_above
+  LOADW top
+  LOAD X, cursor
+  EOR Y, X
+  LOAD X, cursor + 1
+  EOR Z, X
+  LDR X, Y
+  IOR X, Z
+  RTS
+
+@down:
+  LDI X, 1
+  GOTO @line
+@page_down: ; The last one that is completely visible
+  LOAD X, line_count
+@next:
+  SUI X, 1
+  IFEQ X, 0, @one
+  GET Y, line_y + 1, X
+  IFLT Y, TEXT_BOTTOM + 1, @line
+  GOTO @next
+@one:
+  LDI X, 1
+@line:
+  LOAD Y, line_count
+  IFLESS X, Y, @possible
+@keep:
+  LOADW target
+  GOTO go_to
+@possible:
+  CALL top_line
+@moved: ; The cursor stays if it is still visible
+  LOADW target
+  CALL go_to
+  IFLESS2 top, @first
+  CALL cursor_line
+  LOAD Y, line_count
+  IFLESS X, Y, @visible
+  SUI X, 1
+@back:
+  GET Y, line_y + 1, X
+  IFLT Y, TEXT_BOTTOM + 1, @start
+  IFEQ X, 0, @start
+  SUI X, 1
+  GOTO @back
+@visible:
+  GET Y, line_y + 1, X
+  IFLT Y, TEXT_BOTTOM + 1, scrolled
+  IFNZ X, @back
+  GOTO scrolled
+@first:
+  LDI X, 0
+@start:
+  CALL line_start
+  CALL go_to
+  CALL skip_style
+  PUT selecting, 0
+scrolled:
+  CALL draw_lines
+  GOTO draw_bar
+
+; To length * X / SCROLL_LIMIT
+scroll_to:
+  PSH X
+  PUT selecting, 0
+  POP X
+  LOADW length
+  IFEQ X, SCROLL_LIMIT, @ready
+  STORE scroll_bits, X
+  LDI Y, 0
+  LDI Z, 0
+  LDI X, 7
+@bit:
+  PSH X
+  CALL halve
+  LOAD X, scroll_bits
+  PSH X
+  SHR X
+  STORE scroll_bits, X
+  POP X
+  LDI M, 1
+  AND X, M
+  IFEQ X, 0, @zero
+  PSH Y
+  PSH Z
+  LOADW length
+  CALL halve
+  STOREW place
+  POP Z
+  POP Y
+  LOAD X, place
+  ADD Y, X
+  LOAD X, place + 1
+  CALL add2
+@zero:
+  POP X
+  SUI X, 1
+  IFNZ X, @bit
+@ready:
+  CALL go_to
+  CALL skip_style
+  CALL scroll_to_cursor
+  GOTO scrolled
+
+scroll_bits: .RES 1

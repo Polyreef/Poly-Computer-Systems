@@ -128,7 +128,7 @@ filemenu.A08 in the library does all of it.
 ! TYPE_SLIDES TYPE_SHEET TYPE_TEXT TYPE_TABLE
 ! TYPE_WORK TYPE_INDEX TYPE_SETTINGS
 ! TYPE_DISK TYPE_LIST TYPE_SYSTEM TYPE_ROM
-! TYPE_MEMORY TYPE_TUNE
+! TYPE_MEMORY TYPE_TUNE TYPE_DICTIONARY
 = Types
 Every file has an extension: a letter and 08.
 ENTRY_TYPE is this letter, or TYPE_FOLDER.
@@ -150,8 +150,9 @@ T08  TYPE_TEXT      Text
 V08  TYPE_TABLE     Table, as CSV
 W08  TYPE_WORK      Work file of a program
 X08  TYPE_INDEX     Index of this help
+Y08  TYPE_DICTIONARY  For checking spelling
 Z08  TYPE_SETTINGS  Settings
-F and Y are free. These are only on a PC:
+F is free. These are only on a PC:
 K08  TYPE_DISK      Image of a disk
 L08  TYPE_LIST      What is on a disk
 O08  TYPE_SYSTEM    Start of a system disk

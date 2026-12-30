@@ -1,5 +1,6 @@
 ; Prepares the document memory of store.A08. This is after the end of the app, so
-; the document replaces it: it can only be used once.
+; the document replaces it: it can only be used once. The app has to include
+; ../Files/chain.A08 too, after it or in its own memory.
 
 ; Must be the first one, X is not 0 if there is no space for the swap file
 store_start:
@@ -100,7 +101,9 @@ swap_start:
   STORE store_dirty, X
   STORE swap_now, X
   STORE swap_frame, X
+  LDI X, 1 ; The first one is used now, so it is not the oldest
   STORE swap_clock, X
+  STORE swap_ages, X
   PUT swap_base, store_main >> 8
   LDI X, 0
   RTS
@@ -109,5 +112,3 @@ swap_name: .DEF "Swap 1.W08", 0
 SWAP_NUMBER = 5
 
 swap_count: .RES 1
-
-.INC "../Files/chain.A08"

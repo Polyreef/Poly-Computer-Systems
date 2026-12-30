@@ -1,0 +1,4 @@
+; What scroll.A08 and toolbar.A08 have drawn. These always stay in the memory.
+
+scroll_shown: .RES 1 ; Row of the thumb
+tool_shown:   .RES 1 ; State of the buttons

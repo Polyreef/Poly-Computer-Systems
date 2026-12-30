@@ -1,0 +1,221 @@
+; Cards - A letter for each card, a document of Write
+;
+; The letter is in the free memory after the cards. <Name> is the value of that field, the
+; size of its letters does not matter. The paragraph PAGE_BREAK is between the copies, and
+; only the first one has the header and the footer.
+
+LETTERS_MAX = $C000 ; Write needs memory for Undo too
+LETTER_PAGES = 64 ; 16K at most
+PAGE_BREAK  = $A0
+HEAD_LINE   = $B0 ; At the start of its paragraph, or the one after it: the footer
+
+load_letter_now:
+  LOAD2 FILE_SIZE + 1
+  STORE2 letter_size
+  LOAD X, FILE_SIZE
+  IFNZ X, @long
+  IFLT Y, LETTER_PAGES, @small
+@long:
+  PUT2 message, text_long_letter
+  LDI X, 0
+  GOTO @no
+@small:
+  CALL has_room
+  IFNZ X, @fits
+@no:
+  STORE file_error, X
+  RTS
+@fits:
+  CALL read_start
+  LOADW data_end
+  STOREW out_at
+@next:
+  CALL read_byte
+  IFNZ Y, @end
+  LOADW out_at
+  CALL store_put
+  STOREW out_at
+  GOTO @next
+@end:
+  LDI X, 1
+  RTS
+
+merge_letters:
+  PUT2 steps, 0 ; Bytes until here
+  LDI Y, 0
+  LDI Z, 0
+@card:
+  STOREW row
+  IFLESS2 shown_count, @next
+  RTS
+@next:
+  LOADW steps ; Is there space for another one, with long values?
+  LOAD X, letter_size + 1
+  CALL add2
+  LOAD X, letter_size
+  ADD Y, X
+  LOAD X, steps
+  IFLESS Y, X, @too_long ; More than 64K
+  IFLT Y, (LETTERS_MAX - CARD_BYTES) >> 8, @fits
+@too_long:
+  PUT letters_long, 1
+  RTS
+@fits:
+  LOADW row
+  CALL row_card
+  CALL read_card
+  LOADW data_end
+  STOREW left_at
+  LOAD X, letter_size + 1
+  CALL add2
+  LOAD X, letter_size
+  ADD Y, X
+  STOREW left_end
+  LDI X, '\n'
+  STORE letter, X
+  LOADW row
+  IOR Y, Z
+  STORE count, Y ; 0: the first letter
+  IFEQ Y, 0, @byte
+  LDI X, PAGE_BREAK
+  CALL @write
+  LDI X, '\n'
+  CALL @write
+@byte:
+  CALL @left
+  IFEQ X, 0, @end
+  CALL store_next
+  STOREW left_at
+  LOAD Y, letter
+  IFEQ Y, '\n', @start
+@known:
+  IFEQ X, '<', @field
+@letter:
+  CALL @write
+  GOTO @byte
+@start:
+  LOAD Y, count
+  IFEQ Y, 0, @known
+  IFEQ X, HEAD_LINE, @skip
+  IFEQ X, HEAD_LINE + 1, @skip
+  GOTO @known
+@skip: ; This paragraph is only needed once
+  CALL @left
+  IFEQ X, 0, @end
+  CALL store_next
+  STOREW left_at
+  IFEQ X, '\n', @byte
+  GOTO @skip
+@end:
+  LOAD X, letter
+  IFEQ X, '\n', @complete
+  LDI X, '\n'
+  CALL @write
+@complete:
+  LOADW row
+  LDI X, 1
+  CALL add2
+  GOTO @card
+
+@field:
+  CALL read_name
+  IFNZ X, @value
+  LDI X, '<' ; It is only this letter
+  GOTO @letter
+@value:
+  LOAD X, field
+  CALL find_value
+@value_byte:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @byte
+  PSH Y
+  PSH Z
+  CALL @write
+  POP Z
+  POP Y
+  LDI X, 1
+  CALL add2
+  GOTO @value_byte
+
+@left: ; Y:Z = left_at, X is 0 at the end of the letter
+  LOADW left_at
+  IFLESS2 left_end, @more
+  LDI X, 0
+  RTS
+@more:
+  LDI X, 1
+  RTS
+@write:
+  STORE letter, X
+  CALL write_byte
+  INC2 steps
+  RTS
+
+; field = the one with the name from left_at until >, left_at is after it then. X is 0 if
+; there is none.
+read_name:
+  LDI X, 0
+  LOADW left_at
+@next:
+  STORE column, X
+  CALL store_next
+  CALL big
+  PSH Y
+  LOAD Y, column
+  IFEQ X, '>', @name
+  SET edit, Y, X
+  LDR X, Y
+  POP Y
+  ADI X, 1
+  IFLT X, FIELD_NAME, @next
+@none:
+  LDI X, 0
+  RTS
+@name:
+  LDI X, 0
+  SET edit, Y, X
+  POP Y
+  STOREW right_at
+@field:
+  STORE field, X
+  CALL name_of
+  LDI X, 0
+@compare:
+  STORE column, X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL big
+  PSH Y
+  LOAD Y, column
+  GET Y, edit, Y
+  IFSAME X, Y, @same
+  POP Y
+  LOAD X, field
+  ADI X, 1
+  LOAD Y, fields
+  IFLESS X, Y, @field
+  GOTO @none
+@same:
+  POP Y
+  IFEQ X, 0, @found
+  LDI X, 1
+  CALL add2
+  LOAD X, column
+  ADI X, 1
+  GOTO @compare
+@found:
+  COPY2 left_at, right_at
+  LDI X, 1
+  RTS
+
+big: ; X = its capital
+  IFLT X, 'a', @end
+  IFLT X, 'z' + 1, @small
+@end:
+  RTS
+@small:
+  SUI X, 'a' - 'A'
+  RTS

@@ -1,0 +1,425 @@
+; Sheet - The functions of the formulas
+;
+;   SUM AVERAGE MIN MAX COUNT    Any number of ranges and values, only numbers count
+;   IF(A1>5, 1, 2)               The second value, or the third one if the first is 0
+;   AND OR NOT                   The result is 1 or 0
+;   ABS INT SQRT                 ROUND(x, digits), MOD(x, y): the rest of x/y
+;   LEN UPPER                    Of a text
+;   LEFT(t, 3) RIGHT(t, 3)       Letters of a text, MID(t, 2, 3): 3 from the second one
+;   YEAR MONTH DAY WEEKDAY       Of a date, Monday is 1
+;   LOOKUP(x, A1:C9, 3)          The third column of the row that starts with x
+;   COUNTIF(A1:A9, x)            How many are the same as x
+;   SUMIF(A1:A9, x, B1:B9)       The sum of B where A is x
+;   BARS LINES PIE               A chart: the range, then its title, what is under it and
+;                                beside it. The value is the title.
+;
+; SUM - MOD are in basic_functions.A08, the others are here, in part 1. Their values were
+; pushed before, peek_total finds them.
+
+TYPE_RANGE = $FF ; total is: first row, first column, last row, last column
+
+VALUE_1 = VALUE_BYTES ; From the end
+VALUE_2 = VALUE_BYTES * 2
+VALUE_3 = VALUE_BYTES * 3
+
+function_table: ; The routine, and the number of values
+  WORD function_len
+  .DEF 1
+  WORD function_upper
+  .DEF 1
+  WORD function_left
+  .DEF 2
+  WORD function_right
+  .DEF 2
+  WORD function_mid
+  .DEF 3
+  WORD function_year
+  .DEF 1
+  WORD function_month
+  .DEF 1
+  WORD function_day
+  .DEF 1
+  WORD function_weekday
+  .DEF 1
+  WORD function_lookup
+  .DEF 3
+  WORD function_countif
+  .DEF 2
+  WORD function_sumif
+  .DEF 3
+  WORD function_chart ; It counts them itself
+  .DEF 0
+  WORD function_chart
+  .DEF 0
+  WORD function_chart
+  .DEF 0
+
+; total = the result of the function
+call_function:
+  LOAD X, function_kind
+  SUI X, FUNCTIONS_HERE
+  LDR Y, X
+  SHL X
+  ADD Y, X
+  GET X, function_table + 2, Y
+  IFEQ X, 0, @known
+  LOAD Z, arguments
+  EOR X, Z
+  IFNZ X, bad_formula
+@known:
+  GET X, function_table, Y
+  GET Z, function_table + 1, Y
+  LDR M, X
+  LDR N, Z
+  JSR
+@drop:
+  CALL drop_number
+  DEC arguments
+  IFNZ X, @drop
+  RTS
+
+; total = the value X bytes from the end, it cannot be a range
+get_value:
+  CALL peek_total
+  LOAD X, total_type
+  IFEQ X, TYPE_RANGE, bad_formula
+  RTS
+
+; The same as a text, Z = its place
+get_text:
+  CALL get_value
+  CALL to_text
+  LOAD Z, total_type
+  RTS
+
+; Z = the same as a number, 255 at most
+get_small:
+  CALL get_value
+  CALL total_to_word
+  IFEQ X, 0, @big
+  IFEQ Y, 0, @end
+@big:
+  LDI Z, 255
+@end:
+  RTS
+
+; The value X has to be a range: range_row, range_col - ref_row
+get_range:
+  CALL peek_total
+  LOAD X, total_type
+  IFEQ X, TYPE_RANGE, @range
+  GOTO bad_formula
+@range:
+  COPY range_row, total
+  COPY range_col, total + 1
+  COPY ref_row, total + 2
+  RTS
+
+;------------------------------------ Texts -----------------------------------
+
+function_len:
+  LDI X, VALUE_1
+  CALL get_text
+  CALL text_length
+  GOTO small_total
+
+; X = the letters of the text in total
+text_length:
+  LOAD Z, total_type
+@next:
+  GET X, texts, Z
+  ADI Z, 1
+  IFNZ X, @next
+  SUI Z, 1
+  LOAD X, total_type
+  SUB Z, X
+  LDR X, Z
+  RTS
+
+function_upper:
+  LDI X, VALUE_1
+  CALL get_text
+@next:
+  GET X, texts, Z
+  IFEQ X, 0, @end
+  IFLT X, 'a', @store
+  IFLT X, 'z' + 1, @small
+  GOTO @store
+@small:
+  SUI X, 'a' - 'A'
+@store:
+  SET texts, Z, X
+  ADI Z, 1
+  GOTO @next
+@end:
+  RTS
+
+function_left:
+  LDI X, VALUE_1
+  CALL get_small
+  PSH Z
+  LDI X, VALUE_2
+  CALL get_text
+  POP Z
+
+; The text in total gets shorter: Z letters
+cut_text:
+  PSH Z
+  CALL text_length
+  POP Z
+  IFLESS Z, X, @cut
+  RTS
+@cut:
+  LOAD X, total_type
+  ADD Z, X
+  LDI X, 0
+  SET texts, Z, X
+  RTS
+
+function_right:
+  LDI X, VALUE_1
+  CALL get_small
+  PSH Z
+  LDI X, VALUE_2
+  CALL get_text
+  CALL text_length
+  POP Z
+  IFLESS Z, X, @cut
+  RTS
+@cut:
+  SUB X, Z
+  LDR Z, X
+
+; The text in total loses its first Z letters
+skip_text:
+  LOAD X, total_type
+  ADD X, Z
+  STORE total_type, X
+  RTS
+
+function_mid:
+  LDI X, VALUE_1
+  CALL get_small
+  PSH Z
+  LDI X, VALUE_2
+  CALL get_small
+  IFEQ Z, 0, bad_formula
+  SUI Z, 1
+  PSH Z
+  LDI X, VALUE_3
+  CALL get_text
+  CALL text_length
+  POP Z
+  IFLESS Z, X, @start
+  LDR Z, X
+@start:
+  CALL skip_text
+  POP Z
+  GOTO cut_text
+
+;------------------------------------ Dates -----------------------------------
+
+function_year:
+  CALL get_date
+  LOAD Z, date_year
+  LDI Y, 1900 >> 8
+  LDI X, 1900 & $FF
+  CALL add2
+  GOTO word_total
+function_month:
+  CALL get_date
+  LOAD X, date_month
+  GOTO date_part
+function_day:
+  CALL get_date
+  LOAD X, date_day
+date_part:
+  ADI X, 1
+  GOTO small_total
+function_weekday: ; 1900-01-01 was a Monday
+  CALL get_date
+  LOADW power
+  LDI X, 1
+  CALL sub2
+@week:
+  IFNZ Y, @more
+  IFLT Z, 7, @day
+@more:
+  LDI X, 7
+  CALL sub2
+  GOTO @week
+@day:
+  LDR X, Z
+  GOTO date_part
+
+get_date: ; power = the day too
+  LDI X, VALUE_1
+  CALL get_value
+  CALL total_to_word
+  IFEQ X, 0, bad_formula
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, bad_formula
+  STOREW power
+  GOTO date_split
+
+;------------------------------------ Ranges ----------------------------------
+
+function_lookup:
+  LDI X, VALUE_2
+  CALL get_range
+  LDI X, VALUE_1
+  CALL get_small
+  SUI Z, 1
+  LOAD X, range_col
+  ADD Z, X
+  STORE found_col, Z
+  IFLT Z, COLUMNS, @column
+  GOTO bad_formula
+@column:
+  LDI X, VALUE_3
+  CALL get_value
+@row:
+  CALL same_value
+  IFNZ X, @found
+  CALL next_row
+  IFNZ X, @row
+  LDI X, ERROR_NONE
+  GOTO fail
+@found:
+  COPY at_col, found_col
+  GOTO total_from_cell
+
+; X is not 0 if the cell range_row, range_col is the same as total
+same_value:
+  COPY at_row, range_row
+  COPY at_col, range_col
+  LOAD X, text_free ; Its text is not needed after this
+  PSH X
+  CALL any_value
+  CALL compare_values
+  LDI Y, 2
+  AND X, Y
+  POP Y
+  STORE text_free, Y
+  RTS
+
+; The next row of the range, X is 0 if there are no more
+next_row:
+  LOAD X, range_row
+  LOAD Y, ref_row
+  IFSAME X, Y, @end
+  ADI X, 1
+  STORE range_row, X
+  LDI X, 1
+  RTS
+@end:
+  LDI X, 0
+  RTS
+
+function_countif:
+  LDI X, VALUE_2
+  CALL get_range
+  PUT every_sum, 0
+  LDI X, VALUE_1
+  GOTO every_same
+function_sumif:
+  LDI X, VALUE_1
+  CALL get_range
+  COPY sum_row, range_row
+  COPY sum_col, range_col
+  PUT every_sum, 1
+  LDI X, VALUE_3
+  CALL get_range
+  LDI X, VALUE_2
+every_same: ; X = the value that is looked for
+  CALL get_value
+  CALL push_total ; This and the result are over the values
+  LDI X, 0
+  CALL small_total
+  CALL push_total
+@row:
+  LDI X, VALUE_2
+  CALL peek_total
+  CALL same_value
+  IFEQ X, 0, @next
+  TEXT entry
+  CALL set_zero
+  PUT entry + WHOLE - 1, 1
+  LOAD X, every_sum
+  IFEQ X, 0, @add
+  COPY at_row, sum_row
+  COPY at_col, sum_col
+  CALL cell_value
+@add:
+  CALL pop_total
+  LOAD X, error
+  IFNZ X, too_big_to_add
+  CALL add
+  CALL no_minus_zero
+  CALL push_total
+@next:
+  INC sum_row
+  CALL next_row
+  IFNZ X, @row
+  CALL pop_total
+  GOTO drop_number
+
+;----------------------------------- Charts -----------------------------------
+
+function_chart:
+  LOAD X, arguments
+  IFLT X, 5, @start
+  GOTO bad_formula
+@start:
+  LDI X, 0
+  STORE chart_request + 5, X
+  STORE chart_request + 6, X
+  STORE chart_request + 7, X
+@title: ; From the last one
+  LOAD X, arguments
+  IFEQ X, 1, @range
+  LDI X, VALUE_1
+  CALL get_text
+  LOAD X, arguments
+  SET chart_request + 3, X, Z
+  CALL drop_number
+  DEC arguments
+  GOTO @title
+@range:
+  LDI X, VALUE_1
+  CALL get_range
+  LDI Z, 0
+@copy:
+  GET X, total, Z
+  SET chart_request + 1, Z, X
+  ADI Z, 1
+  IFLT Z, 4, @copy
+  TEXT total
+  CALL set_zero
+  LOAD X, function_kind
+  SUI X, FUNCTION_BARS
+  STORE chart_request, X
+  LOAD Z, chart_request + 5
+  GET X, texts, Z
+  IFEQ Z, 0, @no_title
+  IFNZ X, @end
+@no_title:
+  COPY total_type, text_free
+  LDI Z, 0
+@letter:
+  GET X, text_a_chart, Z
+  CALL add_letter
+  ADI Z, 1
+  IFNZ X, @letter
+  RTS
+@end:
+  STORE total_type, Z
+  RTS
+
+text_a_chart: .DEF "Chart", 0
+
+found_col: .RES 1
+every_sum: .RES 1
+sum_row:   .RES 1
+sum_col:   .RES 1

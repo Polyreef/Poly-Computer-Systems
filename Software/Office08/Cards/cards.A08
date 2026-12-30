@@ -1,45 +1,168 @@
 ; Cards - Database of Office08
 ;
-; A card is a page (256 bytes) of the document memory (store.A08): 8 values,
-; VALUE bytes each. order contains the page of every card, then the free pages,
-; so sorting and deleting do not move the cards. shown contains the places in
-; order that are in the list: all of them, or only those that were found.
+; The cards are in the document memory (store.A08), the one that is used is at card in the
+; main memory. See records.A08 for how they are kept there, and fields.A08 for the fields.
 
 .INC "../../Library/Desk08/macros08.A08"
 
 pick_memory = $9C00 ; For pick.A08, see macros08.A08
 
+PARTS = 8 ; Files, printing, the list, commands, dialogs, sorting and finding, the card,
+          ; documents
+
 DOCUMENT_TYPE   = TYPE_CARDS
 DOCUMENT_TYPE_2 = TYPE_TABLE
 DOCUMENT_SAVE   = DOCUMENT_TYPE
 
-FILE_VERSION = 1
-MAX_CARDS    = 220
-MAX_FIELDS   = 8
-FIELD_NAME   = 13 ; Bytes of a name, with the 0
-VALUE        = 31 ; Bytes of a value, with the 0
-TEXT_MAX     = VALUE - 1
+FILE_VERSION = 2
+MAX_CARDS    = 1000
+MAX_FIELDS   = 12
+FIELD_NAME   = 16  ; Bytes of a name, with the 0
+FIELD_CHOICE = 40  ; The choices of a field, with , between them
+TEXT_MAX     = 200 ; Letters of a value
+CARD_BYTES   = 1000 ; Of all values
+NOTHING      = $FF
 
-ROW_HEIGHT  = 11
-HEADER_TOP  = 1
-LIST_TOP    = 13
-LIST_ROWS   = 13
-LIST_FIELDS = 3  ; Columns of the list
-LIST_WIDTH  = 13 ; Bytes for each
-STATUS_TOP  = 164
+IS_TEXT   = 0 ; Types of the fields
+IS_NUMBER = 1
+IS_DATE   = 2
+IS_YES    = 3
+IS_CHOICE = 4
+TYPES     = 5
 
-CARD_TOP    = 3
-CARD_HEIGHT = 20 ; For each value
-CARD_COL    = 12 ; Where the values start
+LABEL_LEFT  = 0 ; Where the name of a field is on the card
+LABEL_ABOVE = 1
+LABEL_NONE  = 2
+LABEL_COLS  = 12
 
-NOTHING = $FF
+TOOL_ROWS  = 14
+ROW_HEIGHT = 11
+HEADER_TOP = 15
+LIST_TOP   = 26
+LIST_ROWS  = 12
+CARD_TOP   = 16
+CARD_LINES = 13
+STATUS_TOP = 164
 
-move_from = words
-move_to   = words + 2
-move_size = words + 4
+SCROLL_ROW   = 13
+SCROLL_ROWS  = 163
+SCROLL_LIMIT = 128
+UNDO_PAGES   = 16 ; Of each log
 
-edit  = bytes      ; The value that is edited
-probe = bytes + 32 ; Another one, for comparing
+UNDO_CONTENT  = 1 ; Record: card (2 bytes), its values
+UNDO_INSERTED = 2 ; Place in the order (2 bytes)
+UNDO_DELETED  = 3 ; Place (2 bytes), values
+UNDO_ORDER    = 4 ; The cards in their order, 2 bytes each
+UNDO_TABLE    = 5 ; The fields
+UNDO_BOX      = 6 ; Field, its place and size on the card
+
+FIND_CONTAINS = 0
+FIND_STARTS   = 1
+FIND_IS       = 2
+FIND_NOT      = 3
+FIND_LESS     = 4
+FIND_MORE     = 5
+FIND_EMPTY    = 6
+FIND_FILLED   = 7
+FIND_TESTS    = 8
+
+move_from   = words
+move_to     = words + 2
+move_size   = words + 4
+cards       = words + 6
+shown_count = words + 8  ; Cards in the list
+cur         = words + 10 ; Place of the current card in the list
+top         = words + 12 ; The first one in the window
+slots       = words + 14 ; See records.A08
+data_end    = words + 16
+card_slot   = words + 18 ; The card at card, NO_CARD if there is none
+row         = words + 20
+card_end    = words + 22 ; The end of its values
+record_at       = words + 24
+wanted      = words + 26
+other       = words + 28
+drawn_top   = words + 30
+drawn_cur   = words + 32
+run         = words + 34 ; For sorting
+left_at     = words + 36
+left_end    = words + 38
+right_at    = words + 40
+right_end   = words + 42
+table_from  = words + 44
+table_to    = words + 46
+out_at      = words + 48
+steps       = words + 50
+
+NO_CARD = $FFFF
+
+pasted = line_bits + 512 ; A text from the clipboard, reading a file does not need this
+
+cur_column  = bytes      ; Place of the current field in columns
+first_col   = bytes + 1  ; The first one in the list
+open        = bytes + 2  ; 1 if the card is in the window, not the list
+arranging   = bytes + 3  ; 1 if its layout is changed
+filtered    = bytes + 4  ; 1 if the list has only the cards that were found
+dirty       = bytes + 5  ; 1 if the whole window has to be drawn
+dirty_from  = bytes + 6  ; Lines of the card that have to be drawn
+dirty_to    = bytes + 7
+card_changed = bytes + 8
+edit_changed = bytes + 9
+edit_at     = bytes + 10 ; The cursor
+edit_length = bytes + 11
+edit_first  = bytes + 12 ; The first line of the value that is visible
+garbage     = bytes + 13 ; 1 if there is free memory between the cards
+printing    = bytes + 14
+quoted      = bytes + 15
+exporting   = bytes + 16 ; Type of the file, or 0
+sort_field  = bytes + 17 ; Or NOTHING
+sort_down   = bytes + 18
+sort_then   = bytes + 19
+then_down   = bytes + 20
+find_field  = bytes + 21 ; Or NOTHING: all of them
+find_test   = bytes + 22
+find_here   = bytes + 23 ; 1: only the cards in the list
+field       = bytes + 24
+column      = bytes + 25
+line        = bytes + 26 ; Of the card
+slot_value = bytes + 27
+copy_place  = bytes + 29
+copy_main   = bytes + 31
+copy_left   = bytes + 33
+copy_saves  = bytes + 35
+count       = bytes + 36
+text_from   = bytes + 37 ; For drawing a value
+text_end    = bytes + 39
+text_next   = bytes + 41
+text_space  = bytes + 43
+text_left   = bytes + 45
+box_line    = bytes + 47 ; Of the field
+value_col   = bytes + 48
+value_width = bytes + 49
+label_width = bytes + 50
+letter      = bytes + 51
+is_current  = bytes + 52
+limit       = bytes + 53
+key_now     = bytes + 54
+shift       = bytes + 55
+click_col   = bytes + 56
+click_row   = bytes + 57
+picked      = bytes + 58
+loaded_type = bytes + 59
+new_x       = bytes + 60
+new_line    = bytes + 61
+new_w       = bytes + 62
+new_lines   = bytes + 63
+drag_col    = bytes + 64
+drag_line   = bytes + 65
+drag_size   = bytes + 66
+grouped     = bytes + 67
+key_down    = bytes + 68
+digits_from = bytes + 69
+reporting   = bytes + 71 ; 1 if the list is printed, not the cards
+letter_size = bytes + 72 ; Bytes of a letter, it is after data_end, see letters.A08
+letters_long = bytes + 74 ; 1 if there were too many
+problem     = bytes + 70 ; FILE_... after a document was read or written
+BYTES_USED  = 80
 
   APP KIND_OFFICE, TYPE_CARDS
   .DEF $07, $FF, $FF
@@ -67,6 +190,7 @@ probe = bytes + 32 ; Another one, for comparing
   LDI X, FONT_NARROW
   INT SET_FONT
 
+  CALL parts_start
   CALL store_start
   IFEQ X, 0, @start
   TEXT text_no_space
@@ -74,117 +198,287 @@ probe = bytes + 32 ; Another one, for comparing
   INT ASK
   RTS
 @start:
-  PUT exporting, 0
+  LDI X, 0
+  LDI Z, 0
+@clear:
+  SET bytes, Z, X
+  ADI Z, 1
+  IFLT Z, BYTES_USED, @clear
   CALL start_files
 
 loop:
+  LOAD X, message
+  IFEQ X, 0, @no_message
+  CALL show_message
+@no_message:
+  CALL need_view
+  LOAD X, KEY_STATUS ; It is drawn with the next one
+  IFNZ X, @wait
+  CALL draw_changes
+@wait:
   INT WAIT_EVENT
-  IFEQ X, EVENT_KEY, key
+  IFEQ X, EVENT_KEY, @key
   IFEQ X, EVENT_MENU, menu
-  IFEQ X, EVENT_CLICK, click
-  IFEQ X, EVENT_CLOSE, quit
+  IFEQ X, EVENT_CLICK, @click
+  IFEQ X, EVENT_CLOSE, @close
   GOTO loop
+@key:
+  STORE key_now, Y
+  LOAD X, KEY_LAST
+  LDI Z, 1
+  AND X, Z
+  STORE shift, X
+  LOAD X, open
+  IFNZ X, card_key
+  GOTO list_key
+@click:
+  LOAD X, open
+  IFNZ X, card_click
+  GOTO list_click
+@close:
+  CALL leave_field
+  IFEQ X, 0, loop
+  NEED 0
+  GOTO quit
 
 menu: ; Y = menu, Z = item
-  IFEQ Y, 1, card_menu
-  IFEQ Y, 2, find_menu
-  IFEQ Y, 3, field_menu
-  IFEQ Z, 5, print
-  IFEQ Z, 6, @csv
-  GOTO file_menu
+  STORE picked, Z
+  PSH Y
+  CALL leave_field
+  POP Y
+  LOAD Z, picked
+  IFEQ X, 0, loop
+  IFEQ Y, 0, @file
+  IFEQ Y, 4, @find
+  NEED 3
+  IFEQ Y, 1, edit_menu
+  IFEQ Y, 2, card_menu
+  GOTO field_menu
+@find:
+  NEED 4
+  GOTO find_menu
+@file:
+  IFEQ Z, 6, @print
+  IFEQ Z, 7, @list
+  NEED 0
+  IFEQ Z, 8, @csv
+  IFEQ Z, 9, letters
+  GOTO file_items
 @csv:
   LDI X, TYPE_TABLE
   GOTO export
+@list:
+  NEED 4
+  GOTO ask_report
+@print:
+  NEED 1
+  GOTO print
 
-.INC "keys.A08"
-.INC "card.A08"
-.INC "mouse.A08"
+early_end:
+  .RES PART_AREA - early_end ; An error here means that it is too long
+  .ORG PART_AREA + PART_SIZE
+
+; The part of the list, or of the card
+need_view:
+  LOAD X, open
+  IFEQ X, 0, @list
+  LDI X, 6
+  GOTO need_part
+@list:
+  LDI X, 2
+  GOTO need_part
+
+draw_changes:
+  LOAD X, open
+  IFNZ X, draw_card
+  GOTO draw_list
+
+; The system draws the window: this can be while another part is there
+draw:
+  PUT dirty, 1
+  LOAD X, part_now
+  PSH X
+  CALL need_view
+  CALL draw_changes
+  POP X
+  GOTO need_part
+
+; Keeps the value that is edited. X is 0 if it cannot be like that.
+leave_field:
+  LOAD X, edit_changed
+  IFNZ X, @changed
+  LDI X, 1
+  RTS
+@changed:
+  LOAD X, part_now
+  PSH X
+  NEED 4
+  CALL keep_value
+  POP Y
+  PSH X
+  LDR X, Y
+  CALL need_part
+  POP X
+  RTS
+
+; Finds the cards again, for the other parts
+filter:
+  LOAD X, part_now
+  PSH X
+  NEED 5
+  CALL find_cards
+  POP X
+  GOTO need_part
+
+; Documents, for part 0
+make_new:
+  NEED 7
+  CALL make_new_now
+  NEED 0
+  RTS
+read_document:
+  NEED 7
+  CALL read_document_now
+  GOTO document_back
+write_document:
+  NEED 7
+  CALL write_document_now
+document_back:
+  PSH X
+  COPY problem, file_error
+  POP X
+  NEED 0
+  RTS
+
+load_letter: ; X is 0 if there is no space
+  NEED 7
+  CALL load_letter_now
+  GOTO document_back
+
+; The clipboard, for part 3
+read_letters: ; pasted = the start of the file that is open
+  NEED 7
+  CALL read_letters_now
+  NEED 3
+  RTS
+write_letters: ; The file that is open = edit
+  NEED 7
+  CALL write_letters_now
+  NEED 3
+  RTS
+
+; Goes to Y:Z in part X, from another part
+go_part:
+  CALL need_part
+  LDR M, Y
+  LDR N, Z
+  JMP
+
+; The window will be drawn
+redraw_all:
+  PUT dirty, 1
+  GOTO loop
+
 .INC "records.A08"
-.INC "find.A08"
-.INC "sort.A08"
 .INC "fields.A08"
-.INC "drawing.A08"
-.INC "print.A08"
-.INC "files.A08"
+.INC "values.A08"
+.INC "rows.A08"
 
+.INC "../../Library/Desk08/parts.A08"
 .INC "../../Library/Desk08/store.A08"
+type_bigger = type_char ; There are only small letters
 .INC "../Shared/type.A08"
-.INC "../Shared/print.A08"
-.INC "../Shared/csv.A08"
-.INC "../Shared/export.A08"
-.INC "../../Library/Desk08/filemenu.A08"
+.INC "../Shared/undo.A08"
+.INC "../Shared/toolbar.A08"
+.INC "../Shared/scroll.A08"
+.INC "../Shared/bars.A08"
+.INC "view.A08"
 .INC "../../Library/Desk08/filedata.A08"
+.INC "../../Library/Files/chain.A08"
 
 ;------------------------------------ Texts -----------------------------------
 
+; The system can only keep what is under a menu of 1792 bytes, see slides.A08
 menus:
   .DEF "File", 0, "New", MENU_KEY, 'N', 0, "Open...", MENU_KEY, 'O', 0
+  .DEF "Recent...", 0
   .DEF "Save", MENU_KEY, 'S', 0, "Save as...", 0, "-", 0
-  .DEF "Print", MENU_KEY, 'P', 0, "Save as CSV", 0, "-", 0
+  .DEF "Print cards", MENU_KEY, 'P', 0, "Print list...", 0
+  .DEF "Save as CSV", 0, "Letters...", 0, "-", 0
   .DEF "Quit", MENU_KEY, 'Q', 0, 0
-  .DEF "Card", 0, "New card", MENU_KEY, 'M', 0, "Copy card", MENU_KEY, 'D', 0
-  .DEF "Delete card", 0, "-", 0, "Card/list", MENU_KEY, 'L', 0, 0
-  .DEF "Find", 0, "Find...", MENU_KEY, 'F', 0, "Show all", 0, 0
-  .DEF "Field", 0, "Sort by it", 0, "-", 0, "New...", 0, "Rename...", 0
-  .DEF "Delete", 0, 0
+  .DEF "Edit", 0
+menu_undo:  .DEF MENU_GREY, "Undo", MENU_KEY, 'Z', 0
+menu_redo:  .DEF MENU_GREY, "Redo", MENU_KEY, 'Y', 0, "-", 0
+menu_cut:   .DEF MENU_GREY, "Cut", MENU_KEY, 'X', 0
+menu_copy:  .DEF MENU_GREY, "Copy", MENU_KEY, 'C', 0
+menu_paste: .DEF MENU_GREY, "Paste", MENU_KEY, 'V', 0, 0
+  .DEF "Card", 0
+menu_new:    .DEF MENU_NORMAL, "New card", MENU_KEY, 'M', 0
+menu_again:  .DEF MENU_NORMAL, "Copy card", MENU_KEY, 'D', 0
+menu_delete: .DEF MENU_NORMAL, "Delete card", 0, "-", 0
+menu_list:   .DEF MENU_NORMAL, "List", MENU_KEY, 'L', 0
+menu_card:   .DEF MENU_NORMAL, "Card", MENU_KEY, 'K', 0
+menu_layout: .DEF MENU_NORMAL, "Layout", 0, 0
+  .DEF "Field", 0, "New...", 0, "Change...", 0
+menu_remove: .DEF MENU_NORMAL, "Delete", 0, "-", 0
+menu_left:   .DEF MENU_NORMAL, "Move left", 0
+menu_right:  .DEF MENU_NORMAL, "Move right", 0
+  .DEF "Wider", 0, "Narrower", 0, "-", 0
+menu_beside: .DEF MENU_NORMAL, "Name left", 0
+menu_above:  .DEF MENU_NORMAL, "Name above", 0
+menu_none:   .DEF MENU_NORMAL, "No name", 0, 0
+  .DEF "Find", 0
+menu_find:   .DEF MENU_NORMAL, "Find...", MENU_KEY, 'F', 0
+menu_all:    .DEF MENU_NORMAL, "Show all", 0, "-", 0
+  .DEF "Sort by this", 0, "Sort...", 0, 0
   .DEF 0
 
 window: WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_new, draw, 0
 
 text_new:       .DEF "New cards", 0
-text_card:      .DEF "Card ", 0
-text_of:        .DEF " of ", 0
-text_none:      .DEF "No cards", 0
-text_found:     .DEF "Found: ", 0
-text_find:      .DEF "Show the cards that contain:", 0
-text_name:      .DEF "Name of the field:", 0
-text_delete:    .DEF "Delete this card?", 0
-text_delete_field: .DEF "Delete the selected field\nfrom every card?", 0
-text_fields:    .DEF "There can be 8 fields.", 0
-text_many:      .DEF "There can be 220 cards.", 0
-text_discard:   .DEF "The cards are not saved.\nContinue without saving them?", 0
-text_wrong:     .DEF "These are not cards.", 0
+text_full:      .DEF "The document is full.", 0
+text_card_full: .DEF "There is no more space on\nthis card.", 0
+text_number: .DEF "This is not a number. Esc\ntakes the old value back.", 0
+text_date:   .DEF "This is not a date like\n2026-12-30. Esc takes the\nold value back.", 0
+text_long_letter: .DEF "This letter is too long.", 0
+text_many:      .DEF "There can be 1000 cards.", 0
 text_no_space:  .DEF "There is no space for the swap\nfile on drive C.", 0
-name_temporary: .DEF "Cards new.W08", 0
 
 ;---------------------------------- Variables ---------------------------------
 
-order:  .RES MAX_CARDS
-shown:  .RES MAX_CARDS
-names:  .RES MAX_FIELDS * FIELD_NAME
-needle: .RES NAME_BYTES ; Capitals, or empty
-
-cards:       .RES 1
-fields:      .RES 1
-shown_count: .RES 1
-cur:         .RES 1 ; Place of the current card in the list
-top:         .RES 1 ; The first one in the window
-cur_field:   .RES 1
-first_field: .RES 1
-open:        .RES 1 ; 1 if the card is in the window, not the list
-drawn_open:  .RES 1 ; open when the window was drawn
-edit_at:     .RES 1
-edit_length: .RES 1
-quoted:      .RES 1
-old_cur:     .RES 1
-old_top:     .RES 1
-card:        .RES 1
-field:       .RES 1
-column:      .RES 1
-row:         .RES 1
-limit:       .RES 1
-part:        .RES 1
-low:         .RES 1
-high:        .RES 1
-middle:      .RES 1
-new_page:    .RES 1
-copied_page: .RES 1
-printing:    .RES 1
-loaded_type: .RES 1
-exporting:   .RES 1 ; Type of the file, or 0
+edit:   .RES TEXT_MAX + 1 ; The value that is edited
+needle: .RES 32           ; What was found last
+card:   .RES CARD_BYTES + 24
 
 program_end:
   .RES STORE_LIMIT - program_end ; An error here means that it is too long
-
   .ORG program_end
+
 .INC "../../Library/Desk08/store_start.A08"
+.INC "../../Library/Desk08/parts_start.A08"
+
+  .ORG PART_AREA
+.INC "files.A08"
+  PART 1
+.INC "print.A08"
+  PART 2
+.INC "list.A08"
+  PART 3
+.INC "commands.A08"
+  PART 4
+.INC "dialogs.A08"
+  PART 5
+.INC "sort.A08"
+.INC "find.A08"
+find_end:
+  .RES PART_AREA + PART_SIZE - find_end ; An error here means that it is too long
+  PART 6
+.INC "card.A08"
+.INC "layout.A08"
+card_part_end:
+  .RES PART_AREA + PART_SIZE - card_part_end ; An error here means that it is too long
+  PART 7
+.INC "document.A08"
+  .ORG APP_END + (PARTS - 1) * PART_SIZE - 1
+  .RUN PART_AREA
+  .DEF 0 ; The last part is complete in the file too

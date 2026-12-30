@@ -1,0 +1,11 @@
+= Printing
+Print asks for the number of copies and the
+pages. View shows them on the screen first.
+
+The printer has A4 pages. The emulator saves
+them as a PDF file.
+
+> Write
+> Sheet
+> Slides
+> Cards

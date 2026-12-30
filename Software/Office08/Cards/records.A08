@@ -1,143 +1,481 @@
-; Cards - Cards
+; Cards - The cards in the document memory (store.A08)
+;
+; From 0 there is a record for each card: its bytes (2), number of the card (2, NO_CARD if
+; it is free), then the values, each with a 0 at its end. Empty ones at the end can be
+; missing. A card that gets longer moves to the end, and what was free is only used again
+; when there is no more space.
+;
+; At the end of the memory there are SLOT_BYTES for each number, going down:
+;
+;   SLOT_PLACE   Where the record of the card with this number is
+;   SLOT_ORDER   The number of the card that has this place in the order
+;   SLOT_SHOWN   The place in the order of the card in this row, if the list is filtered
+;
+; Numbers that are not used are in the order after the others. The logs of Undo are before
+; the entries.
 
-card_menu:
-  IFEQ Z, 0, new_card
-  IFEQ Z, 4, @switch
-  LOAD X, shown_count
-  IFEQ X, 0, loop
-  IFEQ Z, 1, copy_card
-  GOTO delete_card
-@switch:
-  LOAD X, open
-  IFNZ X, close_card
-  LOAD X, shown_count
-  IFEQ X, 0, loop
-  GOTO open_card
+SLOT_BYTES = 6
+SLOT_PLACE = 0
+SLOT_ORDER = 2
+SLOT_SHOWN = 4
+RECORD_HEAD = 4
+UNDO_END    = (STORE_SIZE - (MAX_CARDS + 1) * SLOT_BYTES) >> 8
 
-new_card:
-  CALL add_card
-  IFEQ X, 0, loop
-  GOTO open_card
-
-copy_card:
-  LOAD X, cur
-  CALL page_of
-  STORE copied_page, Y
-  CALL add_card
-  IFEQ X, 0, loop
-  LDI Z, 0
-@next:
-  LOAD Y, copied_page
-  CALL store_read
-  LOAD Y, new_page
-  CALL store_write
-  ADI Z, 1
-  IFNZ Z, @next
-  GOTO open_card
-
-; Adds an empty card at the end, cur = its place. X is 0 if there are too many.
-add_card:
-  LOAD X, cards
-  IFLT X, MAX_CARDS, @fits
-  TEXT text_many
-  LDI X, 0
-  INT ASK
-  LDI X, 0
-  RTS
-@fits:
-  CALL show_all
-  LOAD X, cards
-  STORE cur, X
-  SET shown, X, X
-  GET Y, order, X
-  STORE new_page, Y
-  ADI X, 1
-  STORE cards, X
-  STORE shown_count, X
-  LDI X, 0
-  LDI Z, 0
-@clear:
-  CALL store_write
-  ADI Z, 1
-  IFNZ Z, @clear
-  PUT modified, 1
+; Y:Z = Y:Z * 2
+double:
+  LDR X, Z
+  SHL Y
+  SHL Z
+  IFLT X, 128, @end
+  ADI Y, 1
+@end:
   RTS
 
-delete_card:
-  TEXT text_delete
-  LDI X, 1
-  INT ASK
-  IFEQ X, 0, loop
-  LOAD X, cur
-  GET X, shown, X
-  GET Y, order, X
+; Y:Z = place of the entry number Y:Z
+slot_place:
+  CALL double
   PSH Y
-  LOAD Y, cards
-  SUI Y, 1
-  STORE cards, Y
-@next: ; The others move over it, its page is free
-  IFSAME X, Y, @last
+  PSH Z
+  CALL double
+  POP X
+  CALL add2
+  POP X
+  ADD Y, X
+  NOT Y ; $FFFF - it
+  NOT Z
+  LDI X, ($FFFF - STORE_SIZE + SLOT_BYTES) & $FF
+  CALL sub2
+  SUI Y, ($FFFF - STORE_SIZE + SLOT_BYTES) >> 8
+  RTS
+
+; Y:Z = ENTRY_... X of entry Y:Z
+read_slot:
+  PSH X
+  CALL slot_place
+  POP X
+  CALL add2
+read_word: ; At Y:Z
+  CALL store_next
+  PSH X
+  CALL store_read
   LDR Z, X
-  ADI Z, 1
-  GET Z, order, Z
-  SET order, X, Z
-  ADI X, 1
+  POP Y
+  RTS
+
+; ENTRY_... X of entry Y:Z = slot_value
+write_slot:
+  PSH X
+  CALL slot_place
+  POP X
+  CALL add2
+  LOAD X, slot_value
+  CALL store_put
+  LOAD X, slot_value + 1
+  GOTO store_write
+
+; Y:Z = place in the order of row Y:Z of the list
+row_place:
+  LOAD X, filtered
+  IFNZ X, @filtered
+  RTS
+@filtered:
+  LDI X, SLOT_SHOWN
+  GOTO read_slot
+
+; Y:Z = number of the card in row Y:Z
+row_card:
+  CALL row_place
+place_card: ; In this place of the order
+  LDI X, SLOT_ORDER
+  GOTO read_slot
+
+; Y:Z = number of the current card
+cur_card:
+  LOADW cur
+  GOTO row_card
+
+; Copies copy_left bytes between copy_place in the document and copy_main: X = 0 to the
+; main memory, 1 to the document
+copy_bytes:
+  STORE copy_saves, X
+@next:
+  LOAD2 copy_left
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @end
+  LDI X, 128
+  IFNZ Y, @part
+  IFLT Z, 128, @rest
+  GOTO @part
+@rest:
+  LDR X, Z
+@part:
+  PSH X
+  CALL sub2
+  STORE2 copy_left
+  COPY2 block_at, copy_main
+  LOAD X, copy_saves
+  LOAD2 copy_place
+  IFEQ X, 0, @load
+  POP X
+  PSH X
+  CALL store_save
+  GOTO @copied
+@load:
+  POP X
+  PSH X
+  CALL store_load
+@copied:
+  STORE2 copy_place
+  POP X
+  LOAD2 copy_main
+  CALL add2
+  STORE2 copy_main
+  GOTO @next
+@end:
+  RTS
+
+; card = the values of card number Y:Z
+read_card:
+  LOAD X, card_slot
+  EOR X, Y
+  IFNZ X, @other
+  LOAD X, card_slot + 1
+  EOR X, Z
+  IFNZ X, @other
+  RTS
+@other:
+  PSH Y
+  PSH Z
+  CALL flush_card
+  POP Z
+  POP Y
+  STOREW card_slot
+  LDI X, SLOT_PLACE
+  CALL read_slot
+  PSH Y
+  PSH Z
+  CALL read_word
+  LDI X, RECORD_HEAD
+  CALL sub2
+  STORE2 copy_left
+  LDI X, card & $FF
+  CALL add2
+  ADI Y, card >> 8
+  STOREW card_end
+  POP Z
+  POP Y
+  LDI X, RECORD_HEAD
+  CALL add2
+  STORE2 copy_place
+  PUT2 copy_main, card
+  LDI X, 0
+  CALL copy_bytes
+end_card: ; The value after the last one is empty
+  LOADW card_end
+  LDR M, Y
+  LDR N, Z
+  LDI X, 0
+  STM X
+  RTS
+
+; Y:Z = bytes of the values at card, without the empty ones at the end
+card_length:
+  LOADW card_end
+@next:
+  LDI X, card & $FF
+  CALL sub2
+  SUI Y, card >> 8
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @end
+  LOADW card_end ; Is the last one empty?
+  LDI X, 1
+  CALL sub2
+  STORE2 copy_main
+  LDI X, card & $FF
+  EOR X, Z
+  LDI M, card >> 8
+  EOR M, Y
+  IOR X, M
+  IFEQ X, 0, @empty
+  LDI X, 1
+  CALL sub2
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFNZ X, @last
+@empty:
+  LOAD2 copy_main
+  STOREW card_end
   GOTO @next
 @last:
-  POP Y
-  SET order, X, Y
-  LDI X, 0
-  STORE open, X
-  PUT modified, 1
-  CALL filter
-  GOTO draw_and_loop
-
-; Y = page of the card at place X of the list
-page_of:
-  GET X, shown, X
-  GET Y, order, X
+  LOADW card_end
+  LDI X, card & $FF
+  CALL sub2
+  SUI Y, card >> 8
+@end:
   RTS
 
-; Z = place of value X in the page
-value_at:
-  LDR Z, X
-  SHL Z
-  SHL Z
-  SHL Z
-  SHL Z
-  SHL Z
-  SUB Z, X
+; Writes card back if it was changed. There has to be space, see has_room.
+flush_card:
+  LOAD X, card_changed
+  IFNZ X, write_card
   RTS
-
-; edit = value X of the card in page Y, and edit_length
-get_value:
-  CALL value_at
-  LDI X, 0
-@next:
-  STORE edit_length, X
-  CALL store_next
+write_card:
+  PUT card_changed, 0
+  CALL card_length
+  LDI X, RECORD_HEAD
+  CALL add2
+  STOREW wanted
+  LOADW card_slot
+  LDI X, SLOT_PLACE
+  CALL read_slot
+  STOREW record_at
+  CALL read_word ; Its old size
+  LDI X, 1
+  CALL sub2
+  IFLESS2 wanted, @grow
+@write: ; What is left of the record is 0
+  LDI X, 1
+  CALL add2
+  LOAD X, wanted + 1
+  CALL sub2
+  LOAD X, wanted
+  SUB Y, X
+  STOREW other
+  CALL save_values
+  LOAD2 copy_place
+@clear:
   PSH Y
-  LOAD Y, edit_length
-  SET edit, Y, X
+  PSH Z
+  LOADW other
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @cleared
+  LDI X, 1
+  CALL sub2
+  STOREW other
+  POP Z
   POP Y
-  IFEQ X, 0, @end
-  LOAD X, edit_length
-  ADI X, 1
-  IFLT X, TEXT_MAX + 1, @next
-@end:
+  LDI X, 0
+  CALL store_put
+  GOTO @clear
+@cleared:
+  POP Z
+  POP Y
+  RTS
+@grow: ; To the end
+  CALL free_record
+  LOADW card_slot
+  CALL new_record
+
+; Writes the values to the record at place, it has wanted bytes
+save_values:
+  LOADW wanted
+  LDI X, RECORD_HEAD
+  CALL sub2
+  STORE2 copy_left
+  LOADW record_at
+  LDI X, RECORD_HEAD
+  CALL add2
+  STORE2 copy_place
+  PUT2 copy_main, card
+  LDI X, 1
+  GOTO copy_bytes
+
+; The record at place is not used any more
+free_record:
+  LOADW record_at
+  LDI X, 2
+  CALL add2
+  LDI X, NO_CARD & $FF
+  CALL store_put
+  CALL store_write
+  PUT garbage, 1
   RTS
 
-; The same in the other direction
-put_value:
-  CALL value_at
-  LDI X, 0
-@next:
-  STORE part, X
-  GET X, edit, X
+; A record with wanted bytes at the end, for card number Y:Z. record_at = where it is.
+new_record:
+  STOREW other
+  COPY2 slot_value, data_end
+  COPY2 record_at, data_end
+  LDI X, SLOT_PLACE
+  CALL write_slot
+  LOADW record_at
+  LOAD X, wanted
   CALL store_put
-  IFEQ X, 0, @end
-  LOAD X, part
-  ADI X, 1
-  GOTO @next
+  LOAD X, wanted + 1
+  CALL store_put
+  LOAD X, other
+  CALL store_put
+  LOAD X, other + 1
+  CALL store_put
+  LOADW record_at
+  LOAD X, wanted + 1
+  CALL add2
+  LOAD X, wanted
+  ADD Y, X
+  STOREW data_end
+  RTS
+
+; X is 0 if there is no space for a record with Y:Z bytes. Then there is no Undo any more,
+; and message says it.
+has_room:
+  STOREW wanted
+@again:
+  CALL room_end
+  STOREW other
+  LOADW data_end
+  LOAD X, wanted + 1
+  CALL add2
+  LOAD X, wanted
+  ADD Y, X
+  IFLESS2 other, @yes
+  LOAD X, garbage
+  IFEQ X, 0, @no_garbage
+  LOADW wanted
+  PSH Y
+  PSH Z
+  CALL compact
+  POP Z
+  POP Y
+  GOTO has_room
+@no_garbage:
+  LOAD X, undo_pages
+  IFEQ X, 0, @full
+  LDI X, 0
+  LDI Y, UNDO_END
+  CALL undo_start
+  GOTO @again
+@full:
+  PUT2 message, text_full
+  LDI X, 0
+  RTS
+@yes:
+  LDI X, 1
+  RTS
+
+; Y:Z = the end of the space for the records
+room_end:
+  LOAD X, undo_pages
+  IFEQ X, 0, @entries
+  LOAD Y, undo_place
+  LDI Z, 0
+  LOAD X, undo_busy ; Undo always needs enough space for a card, so this keeps some
+  IFNZ X, @end
+  SUI Y, 5
 @end:
+  RTS
+@entries: ; There has to be space for a new one
+  LOADW slots
+  GOTO slot_place
+
+; Moves the records together. Uses the variables of store_move.
+compact:
+  LDI X, 0
+  STORE garbage, X
+  STORE record_at, X
+  STORE record_at + 1, X
+  STORE row, X
+  STORE row + 1, X
+@next: ; The record at place goes to row
+  LOADW record_at
+  IFLESS2 data_end, @record
+  LOADW row
+  STOREW data_end
+  RTS
+@record:
+  CALL read_word
+  STOREW wanted
+  LOADW record_at
+  LDI X, 2
+  CALL add2
+  CALL read_word
+  LDR X, Y
+  AND X, Z
+  IFEQ X, $FF, @free
+  COPY2 slot_value, row
+  LDI X, SLOT_PLACE
+  CALL write_slot
+  LOADW row
+  LOAD X, record_at
+  EOR X, Y
+  LOAD M, record_at + 1
+  EOR M, Z
+  IOR X, M
+  IFEQ X, 0, @there
+  STOREW move_to
+  COPY2 move_from, record_at
+  COPY2 move_size, wanted
+  CALL store_move
+@there:
+  LOADW row
+  CALL @add
+  STOREW row
+@free:
+  LOADW record_at
+  CALL @add
+  STOREW record_at
+  GOTO @next
+@add:
+  LOAD X, wanted + 1
+  CALL add2
+  LOAD X, wanted
+  ADD Y, X
+  RTS
+
+; Adds the number and the values of card to the log
+log_card:
+  LOAD X, card_slot
+  CALL undo_add
+  LOAD X, card_slot + 1
+  CALL undo_add
+log_values:
+  CALL card_length
+  LDI X, card & $FF
+  CALL add2
+  ADI Y, card >> 8
+  STOREW card_end
+  CALL end_card
+  LDI Y, card >> 8
+  LDI Z, card & $FF
+@byte:
+  LOAD X, card_end + 1
+  EOR X, Z
+  IFNZ X, @add
+  LOAD X, card_end
+  EOR X, Y
+  IFNZ X, @add
+  RTS
+@add:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL undo_add
+  LDI X, 1
+  CALL add2
+  GOTO @byte
+
+; Adds the order of the cards to the log
+log_order:
+  LDI Y, 0
+  LDI Z, 0
+@next:
+  STOREW row
+  IFLESS2 cards, @card
+  LDI X, UNDO_ORDER
+  GOTO undo_record
+@card:
+  CALL place_card
+  LDR X, Y
+  CALL undo_add
+  LDR X, Z
+  CALL undo_add
+  LOADW row
+  LDI X, 1
+  CALL add2
+  GOTO @next
+
+undo_flush: ; Every record is complete
   RTS

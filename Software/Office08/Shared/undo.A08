@@ -1,0 +1,189 @@
+; Undo and Redo. There are two logs in the document memory (store.A08), one after
+; the other: log 0 is for Undo, log 1 for Redo. Both have undo_pages pages from
+; undo_place. A log contains records, the last one is at its end:
+;
+;   The bytes of the record, their number (2 bytes), type + UNDO_FIRST
+;
+; Everything that belongs to one command is a group, its first record has
+; UNDO_FIRST. While a group is taken back, the same routines of the app write what
+; they do to the other log. If a log is full, its old records are lost.
+;
+; The app contains these:
+;
+;   undo_flush   Adds a record that is not complete yet
+;   undo_apply   Takes back the record: X = its type, undo_byte reads its bytes
+
+UNDO_FIRST = $80
+
+; Both logs are empty. X = pages of each, Y = the first page
+undo_start:
+  STORE undo_pages, X
+  STORE undo_place, Y
+undo_forget:
+  LDI X, 0
+  STORE undo_now, X
+  STORE undo_lost, X
+  STORE undo_from + 1, X
+  CALL undo_empty
+  LDI X, 1
+  STORE undo_group, X
+
+; Log X is empty
+undo_empty:
+  PSH X
+  LOAD Y, undo_place
+  IFEQ X, 0, @store
+  LOAD X, undo_pages
+  ADD Y, X
+@store:
+  POP X
+  SHL X
+  SET undo_ends, X, Y
+  ADI X, 1
+  LDI Y, 0
+  SET undo_ends, X, Y
+  LDI X, 0
+  STORE undo_length, X
+  STORE undo_length + 1, X
+  RTS
+
+; The next record starts a new group
+undo_new_group:
+  CALL undo_flush
+  LDI X, 1
+  STORE undo_group, X
+  PUT undo_lost, 0
+  RTS
+
+; Adds the byte X to the record. No other register changes.
+undo_add:
+  PSH Y
+  PSH Z
+  PSH X
+  LOAD X, undo_lost
+  IFNZ X, @no
+  CALL undo_end
+  LOAD X, undo_place ; There has to be space for the end of the record too
+  LOAD M, undo_pages
+  ADD X, M
+  PSH X
+  LOAD X, undo_now
+  IFEQ X, 0, @limit
+  POP X
+  LOAD M, undo_pages
+  ADD X, M
+  PSH X
+@limit:
+  POP X
+  SUI X, 1
+  POINT @full
+  JLR X, Y
+  POINT @last_page
+  JER X, Y
+@fits:
+  POP X
+  PSH X
+  CALL store_put
+  CALL undo_set_end
+  INC undo_length + 1
+  IFNZ X, @added
+  INC undo_length
+@added:
+  POP X
+  POP Z
+  POP Y
+  RTS
+@last_page:
+  IFLT Z, 180, @fits ; The app can add 60 bytes itself after one of these
+@full:
+  LOAD X, undo_now
+  CALL undo_empty
+  LOAD X, undo_busy
+  IFNZ X, @lost
+  LDI X, 1
+  CALL undo_empty
+@lost:
+  PUT undo_lost, 1
+@no:
+  POP X
+  POP Z
+  POP Y
+  RTS
+
+; Y:Z = the end of the log that is written
+undo_end:
+  LOAD X, undo_now
+undo_end_of: ; Of log X
+  SHL X
+  GET Y, undo_ends, X
+  ADI X, 1
+  GET Z, undo_ends, X
+  RTS
+
+undo_set_end:
+  LOAD X, undo_now
+undo_set_end_of:
+  SHL X
+  SET undo_ends, X, Y
+  ADI X, 1
+  SET undo_ends, X, Z
+  RTS
+
+; Ends the record, X = its type. A new change makes Redo impossible.
+undo_record:
+  STORE undo_type, X
+  LOAD X, undo_lost
+  IFNZ X, @end
+  LOAD X, undo_pages
+  IFEQ X, 0, @end
+  CALL undo_end
+  LOAD X, undo_length
+  CALL store_put
+  LOAD X, undo_length + 1
+  CALL store_put
+  LOAD X, undo_group
+  IFEQ X, 0, @type
+  LDI X, UNDO_FIRST
+@type:
+  LOAD M, undo_type
+  ADD X, M
+  CALL store_put
+  CALL undo_set_end
+  LDI X, 0
+  STORE undo_length, X
+  STORE undo_length + 1, X
+  STORE undo_group, X
+  LOAD X, undo_busy
+  IFNZ X, @end
+  LDI X, 1
+  GOTO undo_empty
+@end:
+  RTS
+
+; X is not 0 if there is something in log X
+undo_possible:
+  PSH X
+  CALL undo_end_of
+  POP X
+  LOAD M, undo_place
+  SUB Y, M
+  IFEQ X, 0, @known
+  LOAD M, undo_pages
+  SUB Y, M
+@known:
+  LDR X, Y
+  IOR X, Z
+  RTS
+
+undo_pages:  .RES 1
+undo_place:  .RES 1
+undo_ends:   .RES 4
+undo_length: .RES 2 ; Of the record that is written
+undo_left:   .RES 2 ; Bytes of the one that is taken back
+undo_from:   .RES 2
+undo_type:   .RES 1
+undo_now:    .RES 1 ; Number of the log that is written
+undo_source: .RES 1
+undo_busy:   .RES 1
+undo_group:  .RES 1
+undo_lost:   .RES 1 ; 1 if the record did not fit

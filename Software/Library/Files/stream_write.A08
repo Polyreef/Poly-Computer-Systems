@@ -1,0 +1,57 @@
+; Writing for stream.A08, and the variables of both
+
+write_start:
+  LDI X, 0
+  STORE file_error, X
+  STORE file_place, X
+  STORE file_place + 1, X
+  RTS
+
+; Adds the byte X to the new file. No register changes.
+write_byte:
+  PSH Y
+  PSH Z
+  PSH X
+  LOAD2 file_place
+  ADI Y, line_bits >> 8
+  POP X
+  PSH X
+  LDR M, Y
+  LDR N, Z
+  STM X
+  INC2 file_place
+  LOAD X, file_place
+  IFLT X, 2, @end
+  CALL write_part
+@end:
+  POP X
+  POP Z
+  POP Y
+  RTS
+
+; The end of the file, X = FILE_...
+write_end:
+  LOAD X, file_place
+  LOAD Y, file_place + 1
+  IOR X, Y
+  IFEQ X, 0, @end
+  CALL write_part
+@end:
+  LOAD X, file_error
+  RTS
+
+write_part:
+  LOAD X, file_error
+  IFNZ X, @end ; The rest cannot help
+  PUT IO_ADDR_H, line_bits >> 8
+  PUT IO_ADDR_L, 0
+  LOAD2 file_place
+  INT FILE_WRITE
+  STORE file_error, X
+@end:
+  PUT2 file_place, 0
+  RTS
+
+file_place: .RES 2
+file_left:  .RES 2
+file_error: .RES 1

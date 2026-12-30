@@ -1,0 +1,41 @@
+; Sheet - What the parts give to each other about a chart
+;
+; Part 7 reads the values, part 3 draws them. A chart that is kept is a formula in a cell,
+; such as =BARS(A1:C9,"Sales","Month","Money").
+
+CHART_BARS  = 0
+CHART_LINES = 1
+CHART_PIE   = 2
+
+MAX_VALUES = 24 ; Rows
+MAX_SLICES = 9
+MAX_SERIES = 4  ; Columns
+MAX_LABELS = 12 ; If there are more values, only every second one has a name
+LABEL       = 9 ; Letters, with the 0
+SCALE_BYTES = 16
+
+; What has to be drawn. While it is here, it stays the same when other parts are loaded.
+chart_range  = formula ; First row, first column, last row, last column
+chart_kept   = formula + 4 ; Not 0: it is the chart of the cell with the cursor
+chart_titles = formula + 5 ; Title, under the chart, beside it. Each has a 0 at the end.
+TITLES_BYTES = TEXT_MAX + 4 - 5
+
+; The functions BARS, LINES and PIE store this: CHART_..., the range, places in texts
+chart_request = line_bits + 512
+
+; Part 7 gives this to part 3, which copies it
+chart_new = line_bits + 256
+CHART_COUNT  = 0
+CHART_SERIES = 1
+CHART_HEIGHT = 2
+CHART_STEP   = 3   ; 2: only every second row has a name
+CHART_SCALE  = 4   ; The biggest value as a text
+CHART_TITLE  = 20
+CHART_VALUES = 52
+CHART_NAMES  = 160 ; Of the rows
+CHART_BYTES  = 268
+TITLE_BYTES = 32
+
+; These stay where they are
+legends = shared + 68  ; Names of the columns
+sizes   = shared + 104 ; Height of a bar, or the angle where a slice ends

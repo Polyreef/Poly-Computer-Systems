@@ -1,99 +1,354 @@
-; Slides - Files
+; Part 0 of Slides: files
 
-new_file: ; One slide for the title
+; One slide for the title
+new_file:
   LDI X, 0
-  STORE dark, X
+  STORE theme, X
   STORE cur_slide, X
-  STORE cur_field, X
-  STORE cur_at, X
-  PUT slides, 1
-  LDI Y, 0
-  CALL empty_slide
-  LDI X, LAYOUT_TITLE
-  GOTO store_write
+  STORE notes_view, X
+  CALL start_deck
+  LDI X, 0
+  LDI Z, 0
+@empty: ; An empty one of version 1 has what we need
+  SET old, Z, X
+  ADI Z, 1
+  IFNZ Z, @empty
+  CALL convert_old
+  CALL append_slide
+; The document is complete
+start_document:
+  LOAD X, slides ; Is there space for Undo?
+  CALL slide_place
+  LDI X, UNDO_PAGES
+  IFLT Y, (INDEX >> 8) - UNDO_PAGES * 2 - SLIDE_BYTES / 256 - 1, @logs
+  LDI X, 0
+@logs:
+  LDI Y, INDEX >> 8
+  SUB Y, X
+  SUB Y, X
+  CALL undo_start
+  LDI X, 0
+  STORE cur_slide, X
+  STORE slide_changed, X
+  CALL read_slide
+  CALL show_slide
+  GOTO edit_first
 
-; A presentation is: version, number of slides, 1 if it is dark, the slides
+; There are no slides, the next one starts at 0
+start_deck:
+  LDI X, 0
+  STORE slides, X
+  LDI Y, 0
+  LDI Z, 0
+  GOTO write_index
+
+; slide becomes the next one
+append_slide:
+  LOAD2 slide_end
+  LDI X, slide & $FF
+  CALL sub2
+  SUI Y, slide >> 8
+  STORE2 slide_size
+  LOAD X, slides
+  CALL slide_place
+  LDI X, 1
+  CALL copy_slide
+  LOAD2 copy_place
+  INC slides
+  GOTO write_index
+
+; A presentation is: version, number of slides, theme, then for each slide the number of
+; its bytes (2 bytes, the first one is the higher) and the slide. The first version is
+; at load_old.
 load_data:
   LOAD X, FILE_ENTRY + ENTRY_TYPE
   IFEQ X, TYPE_SLIDES, @known
-@wrong:
-  PUT2 message, text_wrong
-  RTS
+  GOTO wrong_file
 @known:
   CALL read_start
   CALL read_byte
-  IFEQ X, FILE_VERSION, @version
-  GOTO @wrong
+  STORE layout, X ; Its version
+  IFEQ X, 0, wrong_file
+  IFLT X, FILE_VERSION + 1, @version
+  GOTO wrong_file
 @version:
   CALL read_byte
-  IFEQ X, 0, @wrong
+  IFEQ X, 0, wrong_file
   IFLT X, MAX_SLIDES + 1, @count
-  GOTO @wrong
+  GOTO wrong_file
 @count:
-  STORE slides, X
+  STORE chosen, X ; How many are left
   CALL read_byte
-  STORE dark, X
-  LDI Y, 0
+  IFLT X, THEMES, @theme
+  LDI X, 0
+@theme:
+  STORE theme, X
+  CALL start_deck
 @slide:
-  LDI Z, 0
-@byte:
-  PSH Y
-  PSH Z
-  CALL read_byte
-  STORE part, Y ; Not 0 after the end of the file
-  POP Z
-  POP Y
-  CALL store_write
-  ADI Z, 1
-  IFNZ Z, @byte
-  LOAD X, part
-  IFNZ X, @end
-  LDI Z, SLIDE_LAYOUT
-  CALL @check
-  LDI Z, SLIDE_EFFECT
-  CALL @check
-  LDI X, 0 ; Every text has an end
-  LDI Z, SLIDE_TITLE + FIELD - 1
-@field:
-  CALL store_write
-  ADI Z, FIELD
-  IFLT Z, SLIDE_PICTURE, @field
-  LDI Z, SLIDE_PICTURE + NAME_BYTES - 1
-  CALL store_write
-  ADI Y, 1
-  LOAD X, slides
-  IFLESS Y, X, @slide
-@end:
+  CALL @more
+  IFEQ X, 0, @problem
+  LOAD X, layout
+  IFEQ X, 1, @old
+  CALL load_slide
+  GOTO @loaded
+@old:
+  CALL load_old
+@loaded:
+  IFEQ X, 0, @problem
+  CALL append_slide
+  DEC chosen
+  IFNZ X, @slide
+  GOTO start_document
+@problem:
   LOAD X, file_error
   IFNZ X, set_message
-  LOAD X, part
-  IFNZ X, @wrong
+  GOTO wrong_file
+@more: ; X is 0 if there is no space for the next one
+  LOAD X, slides
+  CALL slide_place
+  LDI X, 0
+  IFLT Y, (INDEX - SLIDE_BYTES) >> 8, @space
   RTS
-@check: ; It must be 0 - 3
-  CALL store_read
-  LDI M, 3
-  AND X, M
-  GOTO store_write
+@space:
+  LDI X, 1
+  RTS
+
+wrong_file:
+  PUT2 message, text_wrong
+  RTS
+
+; slide = the next one in the file. X is 0 if it is damaged.
+load_slide:
+  CALL read_byte
+  STORE slide_size, X
+  CALL read_byte
+  STORE slide_size + 1, X
+  IFNZ Y, @bad
+  LOAD Y, slide_size
+  IFLT Y, SLIDE_BYTES >> 8, @size
+@bad:
+  LDI X, 0
+  RTS
+@size:
+  LDR Z, X
+  LDI X, (slide) & $FF ; Its end
+  CALL add2
+  ADI Y, slide >> 8
+  STORE2 copy_left
+  PUT2 copy_main, slide
+@byte:
+  CALL read_byte
+  IFNZ Y, @bad
+  LOAD2 copy_main
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LDI X, 1
+  CALL add2
+  STORE2 copy_main
+  LOAD X, copy_left + 1
+  EOR X, Z
+  IFNZ X, @byte
+  LOAD X, copy_left
+  EOR X, Y
+  IFNZ X, @byte
+
+  LOAD X, slide + SLIDE_EFFECT
+  IFLT X, EFFECTS, @effect
+  GOTO @bad
+@effect:
+  LOAD X, slide + SLIDE_COUNT
+  IFLT X, MAX_OBJECTS + 1, @objects
+  GOTO @bad
+@objects: ; Their sizes are complete, and every text has an end
+  TEXT slide + SLIDE_HEAD
+  STORE2 slide_end
+  LDI X, 0
+@object:
+  STORE new_object, X
+  LOAD Y, slide + SLIDE_COUNT
+  IFSAME X, Y, @last
+  LOAD2 slide_end
+  STORE2 object_at
+  LOAD X, copy_left ; There are bytes left
+  IFLESS X, Y, @bad
+  IFLESS Y, X, @inside
+  LOAD X, copy_left + 1
+  IFLESS Z, X, @inside
+  GOTO @bad
+@inside:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFLT X, OBJECT_HEAD + 1, @bad
+  CALL add2
+  STORE2 slide_end
+  LDI X, 1
+  CALL sub2
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFNZ X, @bad
+  CALL @place
+  IFEQ X, 0, @bad
+  LOAD X, new_object
+  ADI X, 1
+  GOTO @object
+@last:
+  LOAD2 slide_end
+  LOAD X, copy_left
+  EOR X, Y
+  IFNZ X, @bad
+  LOAD X, copy_left + 1
+  EOR X, Z
+  IFNZ X, @bad
+  CALL find_objects
+  LDI X, 1
+  RTS
+@place: ; X is 0 if the place of the object at object_at is wrong
+  LOAD2 object_at
+  LDI X, OBJECT_TYPE
+  CALL add2
+  CALL @get
+  IFLT X, IS_NOTES + 1, @type
+  GOTO @wrong
+@type:
+  CALL @get ; Style
+  CALL @get
+  STORE obj_x, X
+  CALL @get
+  STORE obj_y, X
+  CALL @get
+  IFEQ X, 0, @wrong
+  STORE obj_w, X
+  CALL @get
+  STORE obj_h, X
+  LOAD Y, obj_x
+  IFLT Y, LINE_BYTES, @column
+  GOTO @wrong
+@column:
+  LOAD X, obj_w
+  IFLT X, LINE_BYTES + 1, @width
+  GOTO @wrong
+@width:
+  ADD X, Y
+  IFLT X, LINE_BYTES + 1, @columns
+@wrong:
+  LDI X, 0
+  RTS
+@columns:
+  LOAD Y, obj_y
+  IFLT Y, SLIDE_ROWS, @row
+  GOTO @wrong
+@row:
+  LOAD X, obj_h
+  IFEQ X, 0, @wrong
+  IFLT X, SLIDE_ROWS + 1, @height
+  GOTO @wrong
+@height:
+  LDI Z, SLIDE_ROWS + 1
+  SUB Z, Y
+  IFLESS X, Z, @right
+  GOTO @wrong
+@right:
+  LDI X, 1
+  RTS
+@get:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  PSH X
+  LDI X, 1
+  CALL add2
+  POP X
+  RTS
 
 write_data:
+  CALL flush_slide
   CALL write_start
   LDI X, FILE_VERSION
   CALL write_byte
   LOAD X, slides
   CALL write_byte
-  LOAD X, dark
+  LOAD X, theme
   CALL write_byte
-  LDI Y, 0
+  LDI X, 0
 @slide:
+  STORE sized, X
+  CALL slide_length
+  LOAD X, slide_size
+  CALL write_byte
+  LOAD X, slide_size + 1
+  CALL write_byte
+  LOAD X, sized
+  ADI X, 1
+  CALL slide_place
+  STORE2 copy_left
+  LOAD X, sized
+  CALL slide_place
+@byte:
+  CALL store_next
+  CALL write_byte
+  LOAD X, copy_left + 1
+  EOR X, Z
+  IFNZ X, @byte
+  LOAD X, copy_left
+  EOR X, Y
+  IFNZ X, @byte
+  LOAD X, sized
+  ADI X, 1
+  LOAD Y, slides
+  IFLESS X, Y, @slide
+  GOTO write_end
+
+; The same for version 1: 256 bytes for each slide, see version_1.A08
+load_old:
   LDI Z, 0
 @byte:
-  PSH Y
-  CALL store_read
-  CALL write_byte
-  POP Y
+  PSH Z
+  CALL read_byte
+  POP Z
+  IFNZ Y, @bad
+  SET old, Z, X
   ADI Z, 1
   IFNZ Z, @byte
-  ADI Y, 1
-  LOAD X, slides
-  IFLESS Y, X, @slide
-  GOTO write_end
+  GOTO convert_old
+@bad:
+  LDI X, 0
+  RTS
+
+; new_text = the start of the file that is open
+read_letters_now:
+  CALL read_start
+  LDI Z, 0
+@byte:
+  PSH Z
+  CALL read_byte
+  POP Z
+  IFNZ Y, @end
+  IFEQ X, $0A, @add_byte
+  IFEQ X, KEY_TAB, @add_byte
+  IFLT X, ' ', @byte
+  IFLT X, KEY_DELETE, @add_byte
+  LDI X, '?'
+@add_byte:
+  SET new_text, Z, X
+  ADI Z, 1
+  IFLT Z, OBJECT_MOST - OBJECT_HEAD - 1, @byte
+@end:
+  LDI X, 0
+  SET new_text, Z, X
+  INT FILE_CLOSE
+  RTS
+
+text_discard:    .DEF "The slides are not saved.\nContinue without saving them?", 0
+text_wrong:      .DEF "These are not slides.", 0
+recent_file:     .DEF "Last slides.Z08", 0
+name_temporary:  .DEF "Slides new.W08", 0
+
+.INC "../Shared/recent.A08"
+.INC "../../Library/Desk08/filemenu.A08"
+.INC "../../Library/Files/stream_read.A08"
+
+files_end:
+  .RES PART_AREA + PART_SIZE - files_end ; An error here means that it is too long

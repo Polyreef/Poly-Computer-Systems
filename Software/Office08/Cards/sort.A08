@@ -1,147 +1,494 @@
-; Cards - Sort
+; Part 5 of Cards: sorting, and finding (find.A08)
+;
+; The cards are sorted with two tables in the free memory of the document. An item is the
+; start of the key of a card and its number. Sorted runs are merged from one table to the
+; other until there is only one run. The whole keys are only needed if the starts are the same.
 
-; Sorts all cards by the current field. Every card gets to its place between
-; those before it, the ones with the same value keep their order.
-sort:
-  LOAD X, cards
-  IFLT X, 2, loop
-  LOAD X, cur ; It stays selected
-  CALL page_of
-  STORE copied_page, Y
-  PUT needle, 0
-  LDI X, 1
-@card:
-  STORE card, X
-  GET Y, order, X
-  LOAD X, cur_field
-  CALL get_value
-  LDI X, 0
-  STORE low, X
-  COPY high, card
-@half: ; Between low and high
-  LOAD X, low
-  LOAD Y, high
-  IFSAME X, Y, @place
-  LSR Y, X ; (Y - X) / 2 + X
-  SUB X, Y
-  SHR X
-  ADD X, Y
-  STORE middle, X
-  GET Y, order, X
-  CALL get_probe
-  CALL is_before
-  IFNZ X, @before
-  LOAD X, middle
-  ADI X, 1
-  STORE low, X
-  GOTO @half
-@before:
-  COPY high, middle
-  GOTO @half
-@place:
-  LOAD Y, card
-  GET Z, order, Y
-  STORE new_page, Z
-@move:
-  LOAD X, low
-  IFSAME X, Y, @put
-  LDR X, Y
-  SUI X, 1
-  GET Z, order, X
-  SET order, Y, Z
-  LDR Y, X
-  GOTO @move
-@put:
-  LOAD Z, new_page
-  SET order, Y, Z
-  LOAD X, card
-  ADI X, 1
-  LOAD Y, cards
-  IFLESS X, Y, @card
-  PUT modified, 1
-  CALL filter
-  LDI X, 0
-  LOAD Y, copied_page
-@find:
-  GET Z, order, X
-  IFSAME Z, Y, @found
-  ADI X, 1
-  GOTO @find
-@found:
-  STORE cur, X
-  PUT open, 0
-  CALL show_cur
-  GOTO draw_and_loop
+KEY_BYTES  = 48
+ITEM_KEY   = 6
+ITEM_BYTES = 8
 
-; probe = the current field of the card in page Y
-get_probe:
-  LOAD X, cur_field
-  CALL value_at
-  LDI X, 0
-@next:
-  STORE part, X
-  CALL store_next
+sort_cards:
+  CALL show_all
+  LOADW cards
+  LDI X, 2
+  IFNZ Y, @enough
+  IFLESS Z, X, @end
+@enough:
+  CALL flush_card
+  LOADW cards
+  CALL double
+  CALL double
+  CALL double
   PSH Y
-  LOAD Y, part
-  SET probe, Y, X
+  PSH Z
+  CALL double
+  CALL has_room ; For both
+  POP Z
   POP Y
-  IFEQ X, 0, @end
-  LOAD X, part
-  ADI X, 1
-  IFLT X, VALUE, @next
+  IFEQ X, 0, loop
+  STOREW steps ; Bytes of a table
+  CALL undo_new_group
+  CALL log_order
+  CALL cur_card ; It stays selected
+  STOREW wanted
+  COPY2 table_from, data_end
+  LOADW table_from
+  STOREW out_at
+  LOAD X, steps + 1
+  CALL add2
+  LOAD X, steps
+  ADD Y, X
+  STOREW table_to
+
+  LDI Y, 0
+  LDI Z, 0
+@card:
+  STOREW row
+  IFLESS2 cards, @item
+  GOTO @merge
+@item:
+  CALL place_card
+  CALL read_card
+  CALL first_key
+  LOADW out_at
+  PUT2 block_at, key
+  LDI X, ITEM_KEY
+  CALL store_save
+  PUT2 block_at, card_slot
+  LDI X, 2
+  CALL store_save
+  STOREW out_at
+  LOADW row
+  LDI X, 1
+  CALL add2
+  GOTO @card
+
+@merge:
+  PUT2 run, ITEM_BYTES
+@pass:
+  LOADW run
+  IFLESS2 steps, @again
+  GOTO @sorted
+@again:
+  CALL merge_runs
+  LOADW table_from ; The other one now
+  STOREW other
+  COPY2 table_from, table_to
+  COPY2 table_to, other
+  LOADW run
+  CALL double
+  STOREW run
+  GOTO @pass
+
+@sorted: ; The numbers of the cards in their new order
+  LDI Y, 0
+  LDI Z, 0
+@number:
+  STOREW row
+  IFLESS2 cards, @put
+  GOTO @done
+@put:
+  LOADW table_from
+  LDI X, ITEM_KEY
+  CALL add2
+  PUT2 block_at, slot_value
+  LDI X, 2
+  CALL store_load
+  STOREW table_from
+  LOADW row
+  LDI X, SLOT_ORDER
+  CALL write_slot
+  LOAD2 slot_value
+  LOAD X, wanted
+  EOR X, Y
+  LOAD M, wanted + 1
+  EOR M, Z
+  IOR X, M
+  IFNZ X, @other
+  COPY2 cur, row
+@other:
+  LOADW row
+  LDI X, 1
+  CALL add2
+  GOTO @number
+@done:
+  PUT modified, 1
+  LOADW cur
+  CALL go_row
+  CALL see_row
 @end:
+  LOAD X, open
+  IFEQ X, 0, redraw_all
+  CALL open_value
+  GOTO redraw_all
+
+; Merges every two runs of run bytes from table_from to table_to
+merge_runs:
+  COPY2 out_at, table_to
+  COPY2 left_at, table_from
+@two:
+  LOADW left_at
+  CALL @run_end
+  STOREW left_end
+  STOREW right_at
+  CALL @run_end
+  STOREW right_end
+  LDI X, 0
+  CALL load_head
+  LDI X, 1
+  CALL load_head
+@next:
+  LOADW left_at
+  IFLESS2 left_end, @left_there
+  LOADW right_at
+  IFLESS2 right_end, @right
+  STOREW left_at ; Both are empty: the next two
+  CALL @table_end
+  STOREW other
+  LOADW left_at
+  IFLESS2 other, @two
+  RTS
+@left_there:
+  LOADW right_at
+  IFLESS2 right_end, @compare
+@left:
+  LDI X, 0
+  GOTO @take
+@compare:
+  CALL right_first
+  IFEQ X, 0, @left
+@right:
+  LDI X, 1
+@take: ; The first item of this run
+  STORE picked, X
+  PUT2 block_at, head_left
+  LOAD X, picked
+  IFEQ X, 0, @save
+  PUT2 block_at, head_right
+@save:
+  LOADW out_at
+  LDI X, ITEM_BYTES
+  CALL store_save
+  STOREW out_at
+  LOAD X, picked
+  IFEQ X, 0, @move_left
+  LOADW right_at
+  LDI X, ITEM_BYTES
+  CALL add2
+  STOREW right_at
+  GOTO @moved
+@move_left:
+  LOADW left_at
+  LDI X, ITEM_BYTES
+  CALL add2
+  STOREW left_at
+@moved:
+  LOAD X, picked
+  CALL load_head
+  GOTO @next
+@run_end: ; Y:Z + run, but not after the end of the table
+  LOAD X, run + 1
+  CALL add2
+  LOAD X, run
+  ADD Y, X
+  PSH Y
+  PSH Z
+  CALL @table_end
+  STOREW other
+  POP Z
+  POP Y
+  IFLESS2 other, @inside
+  LOADW other
+@inside:
+  RTS
+@table_end:
+  LOADW table_from
+  LOAD X, steps + 1
+  CALL add2
+  LOAD X, steps
+  ADD Y, X
   RTS
 
-; X is not 0 if edit is before probe. Empty ones are at the end, and 9 is before
-; 10.
-is_before:
-  LOAD X, edit
-  IFEQ X, 0, @no
-  LOAD X, probe
-  IFEQ X, 0, @yes
+; head_left (X = 0) or head_right = the first item of its run, if there is one
+load_head:
+  IFNZ X, @right
+  PUT2 block_at, head_left
+  LOADW left_at
+  IFLESS2 left_end, @load
+  RTS
+@right:
+  PUT2 block_at, head_right
+  LOADW right_at
+  IFLESS2 right_end, @load
+  RTS
+@load:
+  LDI X, ITEM_BYTES
+  GOTO store_load
+
+; X is not 0 if head_right is before head_left
+right_first:
   LDI Z, 0
-@digits: ; Which number is longer?
-  GET X, probe, Z
-  CALL is_digit
-  STORE part, X
-  GET X, edit, Z
-  CALL is_digit
-  LOAD Y, part
-  EOR Y, X
-  IFNZ Y, @lengths
-  ADI Z, 1
-  IFNZ X, @digits
-  GOTO @letters
-@lengths:
-  IFEQ Z, 0, @letters ; One of them is not a number
-  IFNZ X, @no ; edit is longer
-  GOTO @yes
-@letters:
-  LDI Z, 0
-@letter:
-  GET X, probe, Z
-  CALL capital
-  STORE part, X
-  GET X, edit, Z
-  CALL capital
-  LOAD Y, part
+@byte:
+  GET X, head_right, Z
+  GET Y, head_left, Z
   IFLESS X, Y, @yes
   IFLESS Y, X, @no
   ADI Z, 1
-  IFNZ X, @letter
+  IFLT Z, ITEM_KEY, @byte
+  GOTO @whole
+@yes:
+  LDI X, 1
+  RTS
 @no:
   LDI X, 0
   RTS
-@yes:
-  LDI X, 1
+@whole: ; The whole keys
+  LOAD2 head_left + ITEM_KEY
+  CALL read_card
+  CALL first_key
+  LDI X, 0
+  CALL keep_key
+  CALL then_key
+  LDI X, KEY_BYTES
+  CALL keep_key
+  LOAD2 head_right + ITEM_KEY
+  CALL read_card
+  CALL first_key
+  LDI X, 0
+  CALL before_kept
+  IFEQ X, 2, @then
+  RTS
+@then:
+  CALL then_key
+  LDI X, KEY_BYTES
+  CALL before_kept
+  IFEQ X, 2, @no
   RTS
 
-is_digit: ; X = 1 if it is a digit
-  IFLT X, '0', @no
-  IFLT X, '9' + 1, @yes
-@no:
-  LDI X, 0
+; kept + X = key
+keep_key:
+  LDI Z, 0
+@next:
+  GET Y, key, Z
+  SET kept, X, Y
+  ADI X, 1
+  ADI Z, 1
+  IFLT Z, KEY_BYTES, @next
+  RTS
+
+; X = 1 if key is before kept + X, 2 if they are the same, or 0
+before_kept:
+  STORE count, X
+  LDI Z, 0
+@next:
+  LOAD X, count
+  GET Y, kept, X
+  ADI X, 1
+  STORE count, X
+  GET X, key, Z
+  IFLESS X, Y, @yes
+  IFLESS Y, X, @no
+  ADI Z, 1
+  IFLT Z, KEY_BYTES, @next
+  LDI X, 2
   RTS
 @yes:
   LDI X, 1
   RTS
+@no:
+  LDI X, 0
+  RTS
+
+; key = the one of the card for sort_field, or sort_then
+first_key:
+  LOAD X, sort_field
+  LOAD Y, sort_down
+  GOTO card_key_of
+then_key:
+  LOAD X, sort_then
+  LOAD Y, then_down
+card_key_of:
+  STORE key_down, Y
+  IFEQ X, NOTHING, @none
+  STORE field, X
+  CALL get_value
+  GOTO make_key
+@none:
+  PUT edit, 0
+
+; key = edit as a value of field, so that keys can be compared byte by byte:
+;
+;   $FF               An empty value, it is always the last one
+;   $80 + n, digits   A number with n digits before the point. All bits are the other way
+;                     round if it is negative.
+;   $20 + n, digits   A text that starts with one, so 9 is before 10
+;   letters           Capitals
+;   n                 Number of the choice
+;
+; With key_down the bits are the other way round too.
+make_key:
+  LDI X, 0
+  LDI Z, 0
+@clear:
+  SET key, Z, X
+  ADI Z, 1
+  IFLT Z, KEY_BYTES, @clear
+  LOAD X, edit
+  IFNZ X, @some
+  PUT key, $FF
+  RTS
+@some:
+  LOAD Z, field
+  GET X, types, Z
+  IFEQ X, IS_NUMBER, @number
+  IFEQ X, IS_YES, @yes
+  IFEQ X, IS_CHOICE, @choice
+@text:
+  LDI Y, 0 ; Letters of edit, Z = bytes of key
+  LDI Z, 0
+  LOAD X, edit
+  CALL is_digit
+  IFEQ X, 0, @letters
+  LDI X, $20
+  GOTO @digits
+@letters:
+  GET X, edit, Y
+  IFEQ X, 0, @ready
+  CALL capital
+  SET key, Z, X
+  ADI Y, 1
+  ADI Z, 1
+  IFLT Z, KEY_BYTES - 1, @letters
+@ready:
+  LOAD X, key_down
+  IFNZ X, @turn
+  RTS
+@turn:
+  LDI Z, 0
+@bits:
+  GET X, key, Z
+  NOT X
+  SET key, Z, X
+  ADI Z, 1
+  IFLT Z, KEY_BYTES, @bits
+  RTS
+
+@yes:
+  LDI Y, 1
+  LOAD X, edit
+  IFEQ X, 'Y', @one_byte
+  LDI Y, 2
+@one_byte:
+  STORE key, Y
+  GOTO @ready
+
+@number:
+  LDI Y, 0
+  LOAD X, edit
+  IFEQ X, '-', @negative
+  CALL is_digit
+  IFNZ X, @positive
+  PUT key, $F0 ; It is not a number
+  LDI Z, 1
+  GOTO @letters
+@positive:
+  LDI X, $80
+  GOTO @digits
+@negative:
+  LDI Y, 1
+  LDI X, $80
+  CALL @digits
+  GOTO @turn ; Once more
+
+@digits: ; X = the first byte without their number, they start at letter Y
+  STORE letter, X
+@zeros:
+  GET X, edit, Y
+  IFEQ X, '0', @zero
+  GOTO @count
+@zero:
+  ADI Y, 1
+  GOTO @zeros
+@count:
+  STORE digits_from, Y
+  LDI Z, 0
+@digit:
+  GET X, edit, Y
+  CALL is_digit
+  IFEQ X, 0, @counted
+  ADI Y, 1
+  ADI Z, 1
+  GOTO @digit
+@counted:
+  IFLT Z, 16, @few
+  LDI Z, 15
+@few:
+  LOAD X, letter
+  ADD X, Z
+  STORE key, X
+  LDI Z, 1
+  LOAD Y, digits_from
+  GOTO @letters
+
+@choice:
+  LDR X, Z
+  CALL choices_of
+  LDI X, 1
+@compare: ; Is it choice X?
+  STORE key, X
+  LDI X, 0
+@same:
+  STORE count, X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE letter, X
+  IFEQ X, ',', @end
+  IFEQ X, 0, @end
+  LDI X, 1
+  CALL add2
+  LOAD X, count
+  GET X, edit, X
+  LOAD M, letter
+  EOR X, M
+  IFNZ X, @skip
+  LOAD X, count
+  ADI X, 1
+  GOTO @same
+@end:
+  LOAD X, count
+  GET X, edit, X
+  IFEQ X, 0, @ready
+@skip: ; Until the next one
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @none
+  STORE letter, X
+  LDI X, 1
+  CALL add2
+  LOAD X, letter
+  IFEQ X, ',', @next_choice
+  GOTO @skip
+@next_choice:
+  LOAD X, key
+  ADI X, 1
+  GOTO @compare
+@none: ; Another text
+  PUT key, $FE
+  GOTO @ready
+
+capital:
+  IFLT X, 'a', @end
+  IFLT X, 'z' + 1, @small
+@end:
+  RTS
+@small:
+  SUI X, 'a' - 'A'
+  RTS
+
+key:        .RES KEY_BYTES
+kept:       .RES KEY_BYTES * 2
+head_left:  .RES ITEM_BYTES
+head_right: .RES ITEM_BYTES

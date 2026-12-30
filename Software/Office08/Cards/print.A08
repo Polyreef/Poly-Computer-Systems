@@ -1,46 +1,484 @@
-; Cards - Print
+; Part 1 of Cards: printing the cards of the list, or the list with totals
 
-; The cards in the list, only the values that are not empty
+print_header = report_header
+print_footer = print_number
+
 print:
-  LOAD X, cur
-  PSH X
-  PUT printing, 1
-  CALL print_start
   LDI X, 0
+  GOTO start_printing
+print_list:
+  LDI X, 1
+start_printing:
+  STORE reporting, X
+  CALL print_ask
+  IFEQ X, 0, loop
+  CALL flush_card
+  LOAD X, first_col
+  PSH X
+  CALL card_height
+@copy:
+  LDI X, 0
+  STORE first_col, X
+  PUT printing, 1
+  LDI X, 1
+  CALL clear_sums
+  LDI X, 0
+  CALL clear_sums
+  CALL print_start
+  LDI Y, 0
+  LDI Z, 0
 @card:
-  STORE cur, X
-  LOAD Y, shown_count
-  IFSAME X, Y, @end
+  STOREW row
+  IFLESS2 shown_count, @next
+  LOAD X, reporting
+  IFEQ X, 0, @end
+  LOAD X, grouped
+  IFEQ X, 0, @no_group
+  LDI X, 1
+  CALL print_sums
+@no_group:
+  LDI X, 0
+  CALL print_sums
+@end:
+  PUT printing, 0
+  CALL print_end
+  IFNZ X, @copy
+  POP X
+  STORE first_col, X
+  LOAD X, open
+  IFEQ X, 0, redraw_all
+  CALL open_value
+  GOTO redraw_all
+@next:
+  LOAD X, print_over
+  IFNZ X, @end
+  CALL row_card
+  CALL read_card
+  LOAD X, reporting
+  IFNZ X, @row
+  CALL print_card
+  GOTO @printed
+@row:
+  CALL print_row_of
+@printed:
+  LOADW row
+  LDI X, 1
+  CALL add2
+  GOTO @card
+
+; height = the lines of a card
+card_height:
+  LDI Y, 0
+  LDI Z, 0
+@field:
+  GET X, field_y, Z
+  GET M, field_h, Z
+  ADD X, M
+  IFLESS X, Y, @lower
+  LDR Y, X
+@lower:
+  ADI Z, 1
+  LOAD X, fields
+  IFLESS Z, X, @field
+  STORE height, Y
+  RTS
+
+print_card:
   CALL type_clear
-  LOAD Y, fields
-  LDI X, 8
-@height:
-  ADI X, ROW_HEIGHT
-  SUI Y, 1
-  IFNZ Y, @height
+  LOAD X, height ; Its rows * 2
+  LDI Y, 20
+@rows:
+  ADI Y, ROW_HEIGHT
+  SUI X, 1
+  IFNZ X, @rows
+  LDR X, Y
+  CALL need_rows
+  LDI X, 0
+@line:
+  PSH X
+  CALL render_line
+  LDI X, ROW_HEIGHT
+  CALL print_line
+  POP X
+  ADI X, 1
+  LOAD Y, height
+  IFLESS X, Y, @line
+  CALL print_clear
+  CALL full_line
+  LDI X, 4
+  CALL print_feed
+  LDI X, 1
+  CALL print_line
+  LDI X, 6
+  GOTO print_feed
+
+; print_need, but X can be more than 127
+need_rows:
+  LOAD2 print_row
+  CALL add2
+  CALL add2
+  IFLT Y, PRINT_LIMIT >> 8, @fits
+  IFLT Z, PRINT_LIMIT & $FF, @fits
+  GOTO print_next_page
+@fits:
+  RTS
+
+; The first row of line_bits is a line
+full_line:
+  LDI Z, 0
+  LDI X, $FF
+@byte:
+  SET line_bits, Z, X
+  ADI Z, 1
+  IFLT Z, LINE_BYTES, @byte
+  RTS
+
+; The names of the fields at the start of each page
+report_header:
+  LOAD X, reporting
+  IFNZ X, @names
+  RTS
+@names:
+  PUT type_style, BOLD
+  CALL first_column
+@name:
+  LOAD X, field
+  CALL name_of
+  CALL limited_text
+  CALL next_column
+  IFNZ X, @name
+  PUT type_style, 0
+  RTS
+
+; A row of the list, before it a new group if there is one
+print_row_of:
+  LOAD X, grouped
+  IFEQ X, 0, @row
+  CALL same_group
+  IFNZ X, @row
+  LOADW row
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @first
+  LDI X, 1
+  CALL print_sums
+  LDI X, 1
+  CALL clear_sums
+@first:
+  LOAD X, sort_field ; Its value is the title
+  CALL get_value
+  LDI Z, 0
+@keep:
+  GET X, edit, Z
+  SET group_text, Z, X
+  ADI Z, 1
+  IFLT Z, GROUP_BYTES, @keep
+  CALL print_clear
+  LDI X, ROW_HEIGHT * 3
   CALL print_need
+  PUT type_style, BOLD
+  PUT limit, LINE_BYTES
+  TEXT edit
+  LOAD X, edit
+  IFNZ X, @title
+  TEXT text_no_value
+@title:
+  CALL limited_text
+  PUT type_style, 0
+  LDI X, ROW_HEIGHT
+  CALL print_line
+@row:
+  CALL print_clear
+  LDI X, ROW_HEIGHT
+  CALL print_need
+  CALL row_text
+  LDI X, ROW_HEIGHT
+  CALL print_line
+
+  INC2 counts
+  INC2 counts + 2
   LDI X, 0
 @field:
   STORE field, X
-  CALL render_card_field
-  LOAD X, edit
-  IFEQ X, 0, @empty
-  LDI X, ROW_HEIGHT
-  CALL print_line
-@empty:
+  GET X, totals, X
+  IFEQ X, 0, @not
+  LOAD X, field
+  CALL get_value
+  CALL edit_to_entry
+  IFEQ X, 0, @not
+  LDI X, 0
+  CALL add_entry
+  LDI X, 1
+  CALL add_entry
+@not:
   LOAD X, field
   ADI X, 1
   LOAD Y, fields
   IFLESS X, Y, @field
-  LDI X, 8
-  CALL print_feed
-  LOAD X, cur
-  ADI X, 1
-  GOTO @card
-@end:
-  PUT printing, 0
+  RTS
+
+; X is not 0 if the value is the one of the group
+same_group:
+  LOADW row
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @no
+  LOAD X, sort_field
+  CALL get_value
+  LDI Z, 0
+@letter:
+  GET X, edit, Z
+  GET Y, group_text, Z
+  IFSAME X, Y, @next
+@no:
+  LDI X, 0
+  RTS
+@next:
+  IFEQ X, 0, @yes
+  ADI Z, 1
+  IFLT Z, GROUP_BYTES, @letter
+@yes:
+  LDI X, 1
+  RTS
+
+; Y:Z = the sum of field, X = 1 for the group or 0 for all
+sum_at:
+  TEXT sums
+  IFEQ X, 0, @known
+  TEXT group_sums
+@known:
+  LOAD X, field
+@next:
+  IFEQ X, 0, @end
+  SUI X, 1
+  PSH X
+  LDI X, NUMBER
+  CALL add2
   POP X
-  STORE cur, X
-  CALL edit_again
-  CALL print_end
-  GOTO loop
+  GOTO @next
+@end:
+  RTS
+
+clear_sums: ; X = 1: of the group, 0: all
+  PSH X
+  SHL X
+  LDI Y, 0
+  SET counts, X, Y
+  ADI X, 1
+  SET counts, X, Y
+  LDI X, 0
+@field:
+  STORE field, X
+  POP X
+  PSH X
+  CALL sum_at
+  CALL set_zero
+  LOAD X, field
+  ADI X, 1
+  IFLT X, MAX_FIELDS, @field
+  POP X
+  RTS
+
+add_entry: ; To the sum X
+  CALL sum_at
+  STORE2 copy_place
+  LDI X, 0
+@load:
+  STORE count, X
+  LOAD2 copy_place
+  CALL add2
+  LDR M, Y
+  LDR N, Z
+  LDM Y
+  LOAD X, count
+  SET total, X, Y
+  ADI X, 1
+  IFLT X, NUMBER, @load
+  CALL add
+  LDI X, 0
+@store:
+  STORE count, X
+  GET X, total, X
+  PSH X
+  LOAD X, count
+  LOAD2 copy_place
+  CALL add2
+  POP X
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LOAD X, count
+  ADI X, 1
+  IFLT X, NUMBER, @store
+  RTS
+
+; entry = the number in edit, X is 0 if it is not one
+edit_to_entry:
+  TEXT entry
+  CALL set_zero
+  LDI Z, 0
+  LOAD X, edit
+  IFEQ X, '-', @minus
+  GOTO @from
+@minus:
+  STORE entry + SIGN, X
+  PUT entry + SIGN, 1
+  LDI Z, 1
+@from:
+  STORE digits_from, Z
+@digit: ; How many before the point?
+  GET X, edit, Z
+  CALL is_digit
+  IFEQ X, 0, @counted
+  ADI Z, 1
+  GOTO @digit
+@counted:
+  LDR X, Z
+  LOAD Y, digits_from
+  SUB X, Y
+  IFEQ X, 0, @no
+  IFLT X, WHOLE + 1, @fits
+@no:
+  LDI X, 0
+  RTS
+@fits:
+  LDI Z, WHOLE
+  SUB Z, X
+@copy: ; Y = letter, Z = digit
+  GET X, edit, Y
+  ADI Y, 1
+  IFEQ X, '.', @copy
+  CALL is_digit
+  IFEQ X, 0, @end
+  SUI X, '0'
+  SET entry, Z, X
+  ADI Z, 1
+  IFLT Z, DIGITS, @copy
+@end:
+  LDI X, 1
+  RTS
+
+; edit = total without zeros that are not needed
+total_to_edit:
+  LDI Y, 0
+  LOAD X, total + SIGN
+  IFEQ X, 0, @plus
+  LDI X, '-'
+  STORE edit, X
+  LDI Y, 1
+@plus:
+  STORE digits_from, Y
+  LDI Z, 0
+@digit:
+  IFEQ Z, WHOLE, @point
+@number:
+  GET X, total, Z
+  IFNZ X, @store
+  IFEQ Z, WHOLE - 1, @store ; This one is always there
+  LOAD X, digits_from
+  IFSAME X, Y, @skip
+  LDI X, 0
+@store:
+  ADI X, '0'
+  SET edit, Y, X
+  ADI Y, 1
+@skip:
+  ADI Z, 1
+  IFLT Z, DIGITS, @digit
+@shorter: ; Without the zeros after the point
+  SUI Y, 1
+  GET X, edit, Y
+  IFEQ X, '0', @shorter
+  IFEQ X, '.', @last
+  ADI Y, 1
+@last:
+  LDI X, 0
+  SET edit, Y, X
+  RTS
+@point:
+  LDI X, '.'
+  SET edit, Y, X
+  ADI Y, 1
+  GOTO @number
+
+; The totals, X = 1: of the group, 0: all of them
+print_sums:
+  STORE which, X
+  CALL print_clear
+  LDI X, ROW_HEIGHT * 2
+  CALL print_need
+  CALL full_line
+  LDI X, 2
+  CALL print_line
+  CALL print_clear
+  PUT type_style, BOLD
+  CALL first_column
+@column:
+  LOAD X, field
+  GET X, totals, X
+  IFNZ X, @total
+  LOAD X, column
+  IFEQ X, 0, @cards
+@next:
+  CALL next_column
+  IFNZ X, @column
+  PUT type_style, 0
+  LDI X, ROW_HEIGHT
+  CALL print_line
+  LDI X, ROW_HEIGHT - 3
+  GOTO print_feed
+@cards: ; How many there are, in the first column
+  LOAD X, limit
+  PSH X
+  TEXT text_cards
+  CALL type_text
+  LOAD X, which
+  SHL X
+  GET Y, counts, X
+  ADI X, 1
+  GET Z, counts, X
+  CALL type_word
+  POP X
+  STORE limit, X
+  GOTO @next
+@total:
+  LOAD X, which
+  CALL sum_at
+  LDI X, 0
+@copy:
+  PSH X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE letter, X
+  LDI X, 1
+  CALL add2
+  POP X
+  PSH Y
+  LOAD Y, letter
+  SET total, X, Y
+  POP Y
+  ADI X, 1
+  IFLT X, NUMBER, @copy
+  CALL total_to_edit
+  TEXT edit
+  CALL right_text
+  GOTO @next
+
+GROUP_BYTES = 40
+group_text  = $9E00 ; There are 200 free bytes
+group_sums  = group_text + GROUP_BYTES
+
+text_no_value: .DEF "(empty)", 0
+text_cards:    .DEF "Cards: ", 0
+
+which:      .RES 1
+height:     .RES 1
+counts:     .RES 4 ; Cards: all, in the group
+sums:       .RES MAX_FIELDS * NUMBER ; Of all cards
+
+.INC "../../Library/General/decimal.A08"
+.INC "../Shared/print.A08"
+
+print_part_end:
+  .RES PART_AREA + PART_SIZE - print_part_end ; An error here means that it is too long

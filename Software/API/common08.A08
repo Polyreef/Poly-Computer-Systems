@@ -164,6 +164,7 @@ TYPE_MEMORY   = 'U' ; The battery-backed memory
 TYPE_TABLE    = 'V' ; CSV
 TYPE_WORK     = 'W' ; Only needed while a program is running
 TYPE_INDEX    = 'X' ; Of the help
+TYPE_DICTIONARY = 'Y' ; For checking the spelling
 TYPE_SETTINGS = 'Z'
 
 ; The results of the file routines

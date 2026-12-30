@@ -1,0 +1,301 @@
+; Part 2 of Slides: the keys, the mouse, and drawing the window
+
+.INC "keys.A08"
+.INC "mouse.A08"
+.INC "../Shared/scroll_use.A08"
+
+; The whole window
+draw_window:
+  CALL tools_forget
+  CALL scroll_draw
+  CALL mark_all
+  BOX 0, TOOL_ROWS - 1, 40, 1
+  LDI X, FILL_BLACK
+  INT DRAW_FILL
+
+; What has changed: the rows from dirty_top to dirty_end, the buttons, the scroll bar
+draw_dirty:
+  CALL see_selected
+  LOAD X, dirty_top
+  LOAD Y, dirty_end
+  LOAD Z, view_top
+  IFLESS Z, X, @top
+  LDR X, Z
+@top:
+  ADI Z, CANVAS_ROWS
+  IFLESS Y, Z, @end_known
+  LDR Y, Z
+@end_known:
+  PSH X
+  PUT dirty_top, SLIDE_ROWS
+  PUT dirty_end, 0
+  POP X
+  IFLESS X, Y, @draw
+  GOTO @bars
+@draw:
+  PSH X
+  LDI X, TOOL_ROWS
+  LOAD Z, view_top
+  SUB X, Z
+  STORE canvas_top, X
+  PSH Y
+  INT DRAW_BEGIN
+  POP Y
+  POP X
+  CALL draw_rows
+  INT DRAW_END
+@bars:
+  CALL menu_state
+  CALL load_selected
+  IFEQ X, 0, @no_text
+  LOAD X, obj_type
+  IFEQ X, IS_TEXT, @text
+  IFEQ X, IS_NOTES, @text
+@no_text:
+  LDI X, 0
+  STORE for_text, X
+  CALL tools_show
+  CALL grey_tools
+  GOTO @tools_ready
+@text:
+  LOAD X, for_text
+  IFNZ X, @same
+  PUT for_text, 1
+  CALL tools_forget ; Every item was grey
+@same:
+  LOAD X, obj_style
+  CALL tools_show
+@tools_ready:
+  CALL draw_number
+  LOAD X, cur_slide ; Of slides - 1
+  LOAD Z, slides
+  SUI Z, 1
+  IFEQ Z, 0, @scroll
+  LDI Y, SCROLL_LIMIT
+  CALL scale
+@scroll:
+  GOTO scroll_show
+
+; The items of the buttons cannot be chosen without a text
+grey_tools:
+  LDI Z, 0
+@next:
+  GET Y, tool_menus, Z
+  ADI Z, 1
+  GET X, tool_menus, Z
+  ADI Z, 1
+  LDR M, Y
+  LDR N, X
+  LDI X, MENU_GREY
+  STM X
+  IFLT Z, TOOLS * 2, @next
+  RTS
+
+; The number of the slide next to the buttons
+draw_number:
+  LDI X, 33
+  LDI Y, 2
+  INT SET_CURSOR
+  LDI Y, 0
+  LOAD Z, cur_slide
+  ADI Z, 1
+  INT DRAW_NUMBER
+  LDI X, '/'
+  INT DRAW_CHAR
+  LDI Y, 0
+  LOAD Z, slides
+  INT DRAW_NUMBER
+  LDI X, ' '
+  INT DRAW_CHAR
+  LDI X, ' '
+  INT DRAW_CHAR
+  RTS
+
+; The selected object or its cursor has to be in the visible rows
+see_selected:
+  CALL load_selected
+  IFEQ X, 0, @end
+  LOAD X, editing
+  IFEQ X, 0, @object
+  CALL cursor_line
+  GET X, line_top, X
+  LDR Y, X
+  LOAD Z, letter_rows
+  ADD Y, Z
+  GOTO @rows
+@object:
+  LOAD X, obj_y
+  LDR Y, X
+  LOAD Z, obj_h
+  ADD Y, Z
+  IFLT Z, CANVAS_ROWS - 20, @rows
+@end:
+  RTS
+@rows: ; X - Y
+  LOAD Z, view_top
+  IFEQ Z, 0, @upper
+  IFLESS X, Z, @to_top
+  RTS
+@to_top:
+  LDI X, 0
+  GOTO set_view
+@upper:
+  IFLT Y, CANVAS_ROWS + 1, @end
+  LDI X, VIEW_LOWER
+set_view:
+  STORE view_top, X
+  GOTO mark_all
+
+; What the menus show
+menu_state:
+  LDI X, 0
+  CALL undo_possible
+  CALL @grey
+  STORE menu_undo, X
+  LDI X, 1
+  CALL undo_possible
+  CALL @grey
+  STORE menu_redo, X
+  LOAD X, cur_object
+  ADI X, 1
+  CALL @grey
+  STORE menu_cut, X
+  STORE menu_copy, X
+  STORE menu_delete, X
+  STORE menu_front, X
+  STORE menu_back, X
+  LOAD X, slides
+  SUI X, 1
+  CALL @grey
+  STORE menu_delete_slide, X
+  LOAD X, cur_slide
+  CALL @grey
+  STORE menu_up, X
+  LOAD X, cur_slide
+  LOAD Y, slides
+  ADI X, 1
+  EOR X, Y
+  CALL @grey
+  STORE menu_down, X
+  LOAD X, notes_view
+  CALL @tick
+  STORE menu_notes, X
+  LOAD X, view_top
+  CALL @tick
+  STORE menu_lower, X
+
+  CALL load_selected
+  IFEQ X, 0, @nothing
+  LOAD X, obj_type
+  IFEQ X, IS_TEXT, @text
+  IFEQ X, IS_NOTES, @text
+  LDI X, 0
+  CALL @letters
+  LOAD X, obj_style
+  LDI Y, NO_FRAME
+  AND X, Y
+  EOR X, Y
+  CALL @tick
+  GOTO @frame
+@text:
+  LDI X, 1
+  CALL @letters
+  LDI X, MENU_GREY
+  GOTO @fill
+@nothing:
+  LDI X, 0
+  CALL @letters
+  LDI X, MENU_GREY
+@fill:
+  STORE menu_frame, X
+  STORE menu_fill, X
+  RTS
+@frame:
+  STORE menu_frame, X
+  PUT menu_fill, MENU_NORMAL
+  RTS
+
+@letters: ; X is 0 if there is no text: those that are not buttons
+  STORE count, X
+  IFNZ X, @marks
+  LDI X, MENU_GREY
+  STORE menu_white, X
+  STORE menu_underline, X
+  STORE menu_normal, X
+  STORE menu_tall, X
+  STORE menu_huge, X
+  RTS
+@marks:
+  LOAD X, obj_flags
+  LDI Y, WHITE_TEXT
+  AND X, Y
+  CALL @tick
+  STORE menu_white, X
+  LOAD X, obj_style
+  LDI Y, UNDERLINE
+  AND X, Y
+  CALL @tick
+  STORE menu_underline, X
+  LDI Z, 0
+  CALL @size
+  STORE menu_normal, X
+  LDI Z, TALL
+  CALL @size
+  STORE menu_tall, X
+  LDI Z, LARGE + TALL
+  CALL @size
+  STORE menu_huge, X
+  RTS
+@size: ; A tick if the letters are like Z
+  LOAD X, obj_style
+  LDI Y, LARGE + TALL
+  AND X, Y
+  EOR X, Z
+  IFEQ X, 0, @ticked
+  LDI X, MENU_NORMAL
+  RTS
+@ticked:
+  LDI X, MENU_CHECKED
+  RTS
+@tick:
+  IFNZ X, @ticked
+  LDI X, MENU_NORMAL
+  RTS
+@grey:
+  IFEQ X, 0, @not
+  LDI X, MENU_NORMAL
+  RTS
+@not:
+  LDI X, MENU_GREY
+  RTS
+
+toolbar:
+  TOOL_BUTTON 1, 2, BOLD, BOLD, text_b
+  TOOL_BUTTON 3, 2, ITALIC, ITALIC, text_i
+  TOOL_BUTTON 6, 5, LARGE + TALL, LARGE, text_large
+  TOOL_BUTTON 12, 4, CENTRE + RIGHT, 0, text_left
+  TOOL_BUTTON 16, 6, CENTRE + RIGHT, CENTRE, text_centre
+  TOOL_BUTTON 22, 5, CENTRE + RIGHT, RIGHT, text_right
+  TOOL_BUTTON 28, 4, LIST, LIST, text_list
+  .DEF TOOL_END
+TOOLS = 7
+tool_menus:
+  WORD menu_bold
+  WORD menu_italic
+  WORD menu_large
+  WORD menu_left
+  WORD menu_centre
+  WORD menu_right
+  WORD menu_list
+tool_items: .DEF 0, 1, 7, 9, 10, 11, 12 ; Their items in the menu Format
+
+text_b:      .DEF "B", 0
+text_i:      .DEF "I", 0
+text_large:  .DEF "Large", 0
+text_left:   .DEF "Left", 0
+text_centre: .DEF "Centre", 0
+text_right:  .DEF "Right", 0
+text_list:   .DEF "List", 0
+
+window_end:
+  .RES PART_AREA + PART_SIZE - window_end ; An error here means that it is too long

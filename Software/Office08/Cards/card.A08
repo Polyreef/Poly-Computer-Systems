@@ -1,57 +1,218 @@
-; Cards - Card
+; Part 6 of Cards: one card in the window
+
+; What has changed: everything, or the lines dirty_from - dirty_to
+draw_card:
+  CALL cur_card
+  CALL read_card
+  CALL find_cursor
+  INT DRAW_BEGIN
+  LOAD X, dirty
+  IFEQ X, 0, @lines
+  LDI X, 0
+  STORE dirty, X
+  STORE dirty_from, X
+  PUT dirty_to, CARD_LINES
+  BOX 0, 0, 40, 176
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+  BOX 0, TOOL_ROWS - 1, 40, 1
+  LDI X, FILL_BLACK
+  INT DRAW_FILL
+  CALL tools_forget
+  CALL scroll_draw
+  CALL draw_status
+@lines:
+  LOAD X, dirty_from
+  LOAD Y, dirty_to
+  IFLESS X, Y, @line
+  PUT dirty_from, CARD_LINES
+  PUT dirty_to, 0
+  CALL draw_bars
+  INT DRAW_END
+  RTS
+@line:
+  CALL render_line
+  LOAD X, dirty_from
+  LDI Y, CARD_TOP
+@place:
+  IFEQ X, 0, @found
+  ADI Y, ROW_HEIGHT
+  SUI X, 1
+  GOTO @place
+@found:
+  STORE click_row, Y
+  LDI X, ROW_HEIGHT
+  CALL type_show
+  LOAD X, SYS_MODEL
+  IFEQ X, 2, @colours
+@next:
+  INC dirty_from
+  GOTO @lines
+@colours: ; The names are blue
+  LDI X, 0
+@field:
+  STORE field, X
+  GET Y, field_y, X
+  LOAD Z, dirty_from
+  IFSAME Y, Z, @label
+@other:
+  LOAD X, field
+  ADI X, 1
+  LOAD Y, fields
+  IFLESS X, Y, @field
+  GOTO @next
+@label:
+  LDI X, 0
+  CALL field_parts
+  LOAD X, label_width
+  IFEQ X, 0, @other
+  STORE box_w, X
+  LOAD X, field
+  GET X, field_x, X
+  ADI X, 1
+  STORE box_col, X
+  COPY box_row, click_row
+  PUT box_h, ROW_HEIGHT - 1
+  LDI X, $55
+  INT DRAW_TINT
+  GOTO @other
+
+; edit_first: the line of the value with the cursor is visible
+find_cursor:
+  CALL cur_field
+  STORE field, X
+  LDI X, 0
+  CALL field_parts
+  LDI X, 0
+  STORE count, X
+  PUT2 text_from, edit
+@line:
+  CALL start_line
+  IFEQ X, 0, @found
+  LOAD X, text_next + 1 ; How many letters are before the next one
+  SUI X, edit & $FF
+  LOAD Y, edit_at
+  IFLESS Y, X, @found
+  COPY2 text_from, text_next
+  INC count
+  GOTO @line
+@found:
+  LOAD X, count
+  LOAD Y, edit_first
+  IFLESS X, Y, @store
+  CALL value_lines
+  LOAD Y, edit_first
+  ADD Y, X
+  LOAD X, count
+  IFLESS X, Y, @end
+  SUB X, Y
+  LOAD Y, edit_first
+  ADD X, Y
+  ADI X, 1
+@store:
+  STORE edit_first, X
+@end:
+  RTS
+
+; X = the lines of the value of field
+value_lines:
+  LOAD Z, field
+  GET X, field_h, Z
+  GET Y, labels, Z
+  IFEQ Y, LABEL_ABOVE, @above
+  RTS
+@above:
+  SUI X, 1
+  RTS
+
+; The lines of field X have to be drawn
+mark_field:
+  GET Y, field_y, X
+  GET Z, field_h, X
+  ADD Z, Y
+  LOAD X, dirty_from
+  IFLESS X, Y, @end
+  STORE dirty_from, Y
+@end:
+  LOAD X, dirty_to
+  IFLESS Z, X, @known
+  STORE dirty_to, Z
+@known:
+  RTS
+
+mark_current:
+  CALL cur_field
+  GOTO mark_field
 
 card_key:
+  LOAD X, arranging
+  IFNZ X, layout_key
+  LOAD Y, key_now
   LOAD Z, edit_at
   IFLT Y, ' ', @special
   IFLT Y, KEY_DELETE, @letter
 @special:
-  IFEQ Y, KEY_ESCAPE, close_card
-  IFEQ Y, KEY_ENTER, @down
-  IFEQ Y, KEY_DOWN, @down
-  IFEQ Y, KEY_UP, @up
+  IFEQ Y, KEY_ESCAPE, @escape
+  IFEQ Y, KEY_ENTER, @next_field
+  IFEQ Y, KEY_DOWN, @next_field
+  IFEQ Y, KEY_UP, @last_field
+  IFEQ Y, KEY_TAB, @tab
   IFEQ Y, KEY_LEFT, @left
   IFEQ Y, KEY_RIGHT, @right
   IFEQ Y, KEY_HOME, @home
   IFEQ Y, KEY_END, @end_key
   IFEQ Y, KEY_BACKSPACE, @backspace
   IFEQ Y, KEY_DELETE, @delete
-  LOAD X, cur
-  IFEQ Y, KEY_PAGE_UP, @previous
-  IFEQ Y, KEY_PAGE_DOWN, @next
+  LDI X, SCROLL_UP
+  IFEQ Y, KEY_PAGE_UP, other_card
+  LDI X, SCROLL_DOWN
+  IFEQ Y, KEY_PAGE_DOWN, other_card
   GOTO loop
-@previous:
-  IFEQ X, 0, loop
-  SUI X, 1
-  GOTO @other_card
-@next:
-  LOAD Y, shown_count
-  ADI X, 1
-  IFLESS X, Y, @other_card
-  GOTO loop
-@other_card:
-  STORE cur, X
-  CALL field_to_edit
-  GOTO draw_and_loop
-@up:
-  LOAD X, cur_field
-  IFEQ X, 0, loop
-  SUI X, 1
-  GOTO go_to_field
-@down:
-  LOAD X, cur_field
+@escape: ; A wrong value is lost
+  CALL leave_field
+  IFNZ X, close_card
+  STORE message, X
+  STORE edit_changed, X
+  GOTO close_card
+@tab:
+  LOAD X, shift
+  IFNZ X, @last_field
+@next_field:
+  LOAD X, cur_column
   LOAD Y, fields
   ADI X, 1
-  IFLESS X, Y, go_to_field
+  IFLESS X, Y, go_to_column
   GOTO loop
+@last_field:
+  LOAD X, cur_column
+  IFEQ X, 0, loop
+  SUI X, 1
+  GOTO go_to_column
+
 @left:
+  CALL @is_choice
+  LDI Y, $FF
+  IFNZ X, next_choice
+  LOAD Z, edit_at
   IFEQ Z, 0, loop
   SUI Z, 1
   GOTO @store
 @right:
+  CALL @is_choice
+  LDI Y, 1
+  IFNZ X, next_choice
+  LOAD Z, edit_at
   LOAD X, edit_length
   IFSAME X, Z, loop
   ADI Z, 1
   GOTO @store
+@is_choice:
+  CALL cur_field
+  GET X, types, X
+  IFEQ X, IS_CHOICE, @yes
+  LDI X, 0
+@yes:
+  RTS
 @home:
   LDI Z, 0
   GOTO @store
@@ -59,11 +220,84 @@ card_key:
   LOAD Z, edit_length
 @store:
   STORE edit_at, Z
-  GOTO draw_value_and_loop
+  CALL mark_current
+  GOTO loop
+
 @letter:
-  LOAD Z, edit_length
-  IFEQ Z, TEXT_MAX, loop
+  CALL cur_field
+  GET X, types, X
+  IFEQ X, IS_YES, toggle_yes
+  IFEQ X, IS_CHOICE, letter_choice
   LDR X, Y
+  CALL insert_letter
+  IFEQ X, 0, loop
+  GOTO edited
+@empty:
+  LDI X, 0
+  STORE edit, X
+  STORE edit_at, X
+  STORE edit_length, X
+  GOTO edited
+@backspace:
+  IFEQ Z, 0, loop
+  SUI Z, 1
+  STORE edit_at, Z
+@delete:
+  CALL cur_field
+  GET X, types, X
+  IFEQ X, IS_YES, @empty
+  IFEQ X, IS_CHOICE, @empty
+  LOAD X, edit_length
+  LOAD Z, edit_at
+  IFSAME X, Z, loop
+  SUI X, 1
+  STORE edit_length, X
+@remove:
+  LDR Y, Z
+  ADI Z, 1
+  GET X, edit, Z
+  SET edit, Y, X
+  IFNZ X, @remove
+edited:
+  PUT edit_changed, 1
+  PUT modified, 1
+  CALL mark_current
+  GOTO loop
+
+; For part 3: edit is the new value, or the letters of pasted are inserted first
+paste_letters:
+  LDI Z, 0
+@next:
+  STORE count, Z
+  GET X, pasted, Z
+  IFEQ X, 0, replace_value
+  CALL insert_letter
+  IFEQ X, 0, replace_value
+  LOAD Z, count
+  ADI Z, 1
+  GOTO @next
+replace_value:
+  PUT edit_changed, 1
+  CALL leave_field
+  IFNZ X, @kept
+  STORE edit_changed, X
+@kept:
+  LOAD X, edit_at
+  PSH X
+  CALL open_value
+  POP X
+  LOAD Y, edit_length
+  IFLESS Y, X, redraw_all
+  STORE edit_at, X
+  GOTO redraw_all
+
+; The letter X at the cursor, X is 0 if the value is full
+insert_letter:
+  LOAD Z, edit_length
+  IFLT Z, TEXT_MAX, @fits
+  LDI X, 0
+  RTS
+@fits:
   LOAD Y, edit_at
 @insert: ; Everything moves after it
   GET Z, edit, Y
@@ -74,75 +308,263 @@ card_key:
   SET edit, Y, X
   INC edit_length
   INC edit_at
-  GOTO @changed
-@backspace:
-  IFEQ Z, 0, loop
-  SUI Z, 1
-  STORE edit_at, Z
-@delete:
-  LOAD X, edit_length
-  IFSAME X, Z, loop
-  SUI X, 1
-  STORE edit_length, X
-@remove:
-  LDR Y, Z
-  ADI Z, 1
-  GET X, edit, Z
-  SET edit, Y, X
-  IFNZ X, @remove
-@changed:
-  PUT modified, 1
-  LOAD X, cur
-  CALL page_of
-  LOAD X, cur_field
-  CALL put_value
-  LOAD X, KEY_STATUS ; The next one is drawn with it
-  IFNZ X, loop
+  RTS
 
-draw_value_and_loop:
-  INT DRAW_BEGIN
-  LOAD X, cur_field
-  CALL draw_card_field
-  INT DRAW_END
+; The card before this one, or after it: X = SCROLL_UP or SCROLL_DOWN
+other_card:
+  STORE picked, X
+  CALL leave_field
+  IFEQ X, 0, loop
+  LOAD X, picked
+  LOADW cur
+  IFEQ X, SCROLL_UP, @before
+  LDI X, 1
+  CALL add2
+  IFLESS2 shown_count, @go
+  GOTO loop
+@before:
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, loop
+  LDI X, 1
+  CALL sub2
+@go:
+  CALL go_row
   GOTO loop
 
-go_to_field: ; X = field
-  LOAD Y, cur_field
-  STORE cur_field, X
+go_to_column: ; X = place of the field in columns
+  PSH X
+  CALL leave_field
+  POP Y
+  IFEQ X, 0, loop
   PSH Y
-  CALL field_to_edit
-  INT DRAW_BEGIN
+  CALL mark_current
   POP X
-  CALL draw_card_field
-  LOAD X, cur_field
-  CALL draw_card_field
-  INT DRAW_END
+  STORE cur_column, X
+  CALL open_value
+  CALL mark_current
   GOTO loop
 
 close_card:
-  PUT open, 0
-  CALL show_cur
-  LOAD X, cur_field
-  GOTO select_field
+  LDI X, 0
+  STORE open, X
+  STORE arranging, X
+  CALL see_row
+  LOAD X, first_col ; The column has to be visible
+  LOAD Y, cur_column
+  IFLESS Y, X, @first
+  SUI Y, 2
+  IFLT Y, $80, @later
+  GOTO redraw_all
+@later:
+  IFLESS X, Y, @first
+  GOTO redraw_all
+@first:
+  STORE first_col, Y
+  GOTO redraw_all
 
-; edit = the value of the current field, the cursor is at its end
-field_to_edit:
-  LOAD X, cur
-  CALL page_of
-  LOAD X, cur_field
-  CALL get_value
-  LOAD X, edit_length
+toggle_yes: ; Y = key: y, n, or the other one
+  LDI X, $5F
+  AND Y, X
+  LDI X, 1
+  IFEQ Y, 'Y', @set
+  LDI X, 0
+  IFEQ Y, 'N', @set
+  LOAD X, edit
+  IFEQ X, 'Y', @no
+  LDI X, 1
+  GOTO @set
+@no:
+  LDI X, 0
+@set:
+  TEXT text_no
+  IFEQ X, 0, @copy
+  TEXT text_yes
+@copy:
+  CALL set_edit
+  GOTO edited
+
+; edit = the text at Y:Z, until its end or a comma
+set_edit:
+  LDI X, 0
+@next:
+  STORE edit_length, X
   STORE edit_at, X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, ',', @last
+  IFEQ X, 0, @last
+  PSH Y
+  LOAD Y, edit_length
+  SET edit, Y, X
+  LDR X, Y
+  POP Y
+  ADI Z, 1
+  IFNZ Z, @same_page
+  ADI Y, 1
+@same_page:
+  ADI X, 1
+  GOTO @next
+@last:
+  LOAD Y, edit_length
+  LDI X, 0
+  SET edit, Y, X
   RTS
 
-; The same after edit was used for other values
-edit_again:
-  LOAD X, open
+; The choice after this one, or before it: Y = 1 or $FF
+next_choice:
+  STORE count, Y
+  CALL which_choice
+  LOAD Y, count
+  ADD X, Y
+  IFEQ X, $FF, @last ; -1
+  IFEQ X, $FE, @last ; There was none, and it goes back
+@try:
+  CALL choice_at
+  IFNZ X, @set
+  LDI X, 0
+  CALL choice_at
+  IFEQ X, 0, loop
+@set:
+  CALL set_edit
+  GOTO edited
+@last:
+  LDI X, 0
+@count: ; Until there is no other one
+  STORE count, X
+  CALL choice_at
+  IFEQ X, 0, @counted
+  LOAD X, count
+  ADI X, 1
+  GOTO @count
+@counted:
+  LOAD X, count
+  IFEQ X, 0, loop
+  SUI X, 1
+  GOTO @try
+
+; The next choice that starts with the letter Y
+letter_choice:
+  LDR X, Y
+  IFEQ X, ' ', @space
+  CALL big_letter
+  STORE letter, X
+  CALL which_choice
+  LDI Y, 0
+@next: ; Every one of them once, from the next one
+  STORE limit, Y
+  ADI X, 1
+  STORE count, X
+  CALL choice_at
+  IFNZ X, @there
+  LDI X, $FF ; Then from the first one
+  LOAD Y, limit
+  ADI Y, 1
+  IFLT Y, 2, @next
+  GOTO loop
+@there:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL big_letter
+  LOAD M, letter
+  EOR X, M
+  IFEQ X, 0, @found
+  LOAD X, count
+  LOAD Y, limit
+  GOTO @next
+@found:
+  CALL set_edit
+  GOTO edited
+@space:
+  LDI Y, 1
+  GOTO next_choice
+
+; X = the number of the choice in edit, $FF if it is none of them
+which_choice:
+  LDI X, 0
+@next:
+  STORE picked, X
+  CALL choice_at
+  IFEQ X, 0, @none
+  LDI X, 0
+@letter:
+  STORE column, X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, ',', @end
   IFEQ X, 0, @end
-  LOAD X, edit_at
+  PSH Y
+  LOAD Y, column
+  GET Y, edit, Y
+  EOR X, Y
+  POP Y
+  IFNZ X, @not
+  LDI X, 1
+  CALL add2
+  LOAD X, column
+  ADI X, 1
+  GOTO @letter
+@end:
+  LOAD X, column
+  GET X, edit, X
+  IFEQ X, 0, @found
+@not:
+  LOAD X, picked
+  ADI X, 1
+  GOTO @next
+@found:
+  LOAD X, picked
+  RTS
+@none:
+  LDI X, $FF
+  RTS
+
+; Y:Z = choice X of the field, X is 0 if there are not so many
+choice_at:
   PSH X
-  CALL field_to_edit
+  CALL cur_field
+  CALL choices_of
   POP X
-  STORE edit_at, X
+@next:
+  IFEQ X, 0, @here
+  PSH X
+@skip:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @no
+  LDI M, 1
+  PSH X
+  LDR X, M
+  CALL add2
+  POP X
+  IFEQ X, ',', @after
+  GOTO @skip
+@after:
+  POP X
+  SUI X, 1
+  GOTO @next
+@here:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  RTS
+@no:
+  POP X
+  LDI X, 0
+  RTS
+
+big_letter:
+  IFLT X, 'a', @end
+  IFLT X, 'z' + 1, @small
 @end:
   RTS
+@small:
+  SUI X, 'a' - 'A'
+  RTS
+
+text_yes:    .DEF "Yes", 0
+text_no:     .DEF "No", 0

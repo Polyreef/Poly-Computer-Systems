@@ -1,0 +1,90 @@
+; Sheet - Undo and Redo
+
+undo_command: ; X = log
+  CALL undo_run
+  IFEQ X, 0, loop
+  COPY anchor_row, cur_row
+  COPY anchor_col, cur_col
+  PUT copied, 0
+  CALL lay_columns
+  CALL mark_all
+  CALL changed
+  GOTO update
+
+; Takes back a record of changes.A08
+undo_apply:
+  IFEQ X, LOG_CELL, @cell
+  IFEQ X, LOG_COLUMN, @column
+  IFEQ X, LOG_SORTED, unsort
+  IFEQ X, LOG_COLUMN_IN, @column_in
+  IFEQ X, LOG_COLUMN_OUT, @column_out
+  PSH X
+  CALL undo_byte
+  STORE cur_row, X
+  POP X
+  IFEQ X, LOG_INSERTED, @delete
+  CALL move_down
+  GOTO @moved
+@delete:
+  CALL move_up
+@moved: ; Its row has other cells now
+  COPY at_row, cur_row
+  PUT at_col, 0
+  CALL note_change
+  PUT at_col, COLUMNS - 1
+  GOTO note_change
+
+@column_in:
+  CALL undo_byte
+  STORE cur_col, X
+  CALL move_left
+  GOTO @column_moved
+@column_out:
+  CALL undo_byte
+  STORE cur_col, X
+  CALL move_right
+@column_moved:
+  COPY at_col, cur_col
+  PUT at_row, 0
+  CALL note_change
+  PUT at_row, ROWS - 1
+  GOTO note_change
+
+@cell:
+  CALL undo_byte
+  STORE at_row, X
+  STORE cur_row, X
+  CALL undo_byte
+  STORE at_col, X
+  STORE cur_col, X
+  LDI Z, 0
+  STORE format, Z
+  STORE border, Z
+  LOAD X, undo_left + 1
+  IFEQ X, 0, @text_end
+  CALL undo_byte
+  STORE format, X
+  CALL undo_byte
+  STORE border, X
+  LDI Z, 0
+@text:
+  LOAD X, undo_left + 1
+  IFEQ X, 0, @text_end
+  CALL undo_byte
+  SET edit, Z, X
+  ADI Z, 1
+  GOTO @text
+@text_end:
+  SET edit, Z, X
+  GOTO put_cell
+
+@column:
+  CALL undo_byte
+  STORE cur_col, X
+  LDR Y, X
+  CALL note_column
+  CALL undo_byte
+  SET col_widths, Y, X
+  CALL undo_byte
+  SET col_digits, Y, X
+  RTS

@@ -1,0 +1,177 @@
+; Write - What Undo needs to know about the changes, see undo.A08 in Shared
+;
+; insert and remove call these. Letters after each other are one record, it is only
+; added to the log when there is another change.
+
+LOG_INSERT = 1 ; Record: place, number of the bytes. They are still in the text.
+LOG_REMOVE = 2 ; The bytes, then their place
+
+; The byte X will be written at the cursor. X does not change.
+note_insert:
+  PSH X
+  LOAD X, open_type
+  IFEQ X, LOG_INSERT, @maybe
+@new:
+  CALL undo_flush
+  PUT open_type, LOG_INSERT
+  COPY2 open_at, cursor
+  COPY2 open_next, cursor
+@count:
+  INC2 open_next
+  POP X
+  RTS
+@maybe:
+  LDI X, open_next & $FF
+  CALL at_cursor
+  IFNZ X, @count
+  GOTO @new
+
+; The byte X after the cursor will be removed. X does not change.
+note_remove:
+  PSH X
+  LOAD X, open_type
+  IFEQ X, LOG_REMOVE, @maybe
+@new:
+  CALL undo_flush
+  PUT open_type, LOG_REMOVE
+  COPY2 open_at, cursor
+@add:
+  POP X
+  GOTO undo_add
+@maybe:
+  LDI X, open_at & $FF
+  CALL at_cursor
+  IFNZ X, @add
+  GOTO @new
+
+; X is not 0 if the word at words + X is the same as the cursor
+at_cursor:
+  LDI M, words >> 8
+  LDR N, X
+  LDM Y
+  ADI N, 1
+  LDM Z
+  LOAD X, cursor
+  EOR Y, X
+  LOAD X, cursor + 1
+  EOR Z, X
+  IOR Y, Z
+  LDI X, 0
+  IFNZ Y, @end
+  LDI X, 1
+@end:
+  RTS
+
+; undo.A08 also calls this
+undo_flush:
+  LOAD X, open_type
+  IFEQ X, 0, @end
+  PSH X
+  PUT open_type, 0
+  LOAD X, open_at
+  CALL undo_add
+  LOAD X, open_at + 1
+  CALL undo_add
+  POP X
+  IFEQ X, LOG_REMOVE, undo_record
+  LOADW open_next
+  LOAD X, open_at
+  SUB Y, X
+  LOAD X, open_at + 1
+  CALL sub2
+  LDR X, Y
+  CALL undo_add
+  LDR X, Z
+  CALL undo_add
+  LDI X, LOG_INSERT
+  GOTO undo_record
+@end:
+  RTS
+
+; A new command starts: what is typed after each other belongs together until the
+; next word. Y and Z do not change.
+note_command:
+  PSH Y
+  PSH Z
+  LOAD X, typing
+  IFEQ X, 0, @new
+  LOAD X, open_type
+  IFEQ X, LOG_INSERT, @same
+@new:
+  CALL undo_new_group
+@end:
+  POP Z
+  POP Y
+  RTS
+@same:
+  LDI X, open_next & $FF
+  CALL at_cursor
+  IFEQ X, 0, @new
+  LOAD X, last_typed
+  IFEQ X, ' ', @new
+  GOTO @end
+
+; The text needs the memory of the logs too, there is no Undo after this. X is 0 if
+; it already has that.
+use_logs:
+  LOAD X, undo_pages
+  IFNZ X, @release
+  RTS
+@release:
+  LOADW gap_at ; The text after the free bytes moves up
+  LOAD X, gap
+  ADD Y, X
+  LOAD X, gap + 1
+  CALL add2
+  STOREW move_from
+  LOAD X, undo_pages
+  SHL X
+  ADD Y, X
+  STOREW move_to
+  LOADW length
+  LOAD X, gap_at
+  SUB Y, X
+  LOAD X, gap_at + 1
+  CALL sub2
+  STOREW move_size
+  CALL store_move
+  LOAD Y, undo_pages
+  SHL Y
+  LOAD X, gap
+  ADD X, Y
+  STORE gap, X
+  PUT open_type, 0
+  LDI X, 0
+  LDI Y, clip >> 8
+  CALL undo_start
+  LDI X, 1
+  RTS
+
+; What can be selected in the menu Edit
+menu_state:
+  LDI X, 0
+  CALL undo_possible
+  LOAD Y, open_type
+  IOR X, Y
+  CALL @state
+  STORE menu_undo, X
+  LDI X, 1
+  CALL undo_possible
+  LOAD Y, open_type ; A new change, the log is only emptied when it is added
+  IFEQ Y, 0, @redo
+  LDI X, 0
+@redo:
+  CALL @state
+  STORE menu_redo, X
+  LOAD X, selecting
+  CALL @state
+  STORE menu_cut, X
+  STORE menu_copy, X
+  RTS
+@state:
+  IFNZ X, @possible
+  LDI X, MENU_GREY
+  RTS
+@possible:
+  LDI X, MENU_NORMAL
+  RTS

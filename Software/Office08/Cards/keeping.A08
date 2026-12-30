@@ -1,0 +1,510 @@
+; Cards - Checking a value and writing it to the card, and deleting a field
+
+; The value that was edited goes to the card. X is 0 if it is wrong, message says it.
+keep_value:
+  LOAD X, edit
+  IFEQ X, 0, @good ; It can always be empty
+  CALL cur_field
+  GET X, types, X
+  IFEQ X, IS_NUMBER, @number
+  IFEQ X, IS_DATE, @date
+@good:
+  CALL card_length
+  LOAD X, edit_length
+  CALL add2
+  LDI X, RECORD_HEAD + MAX_FIELDS
+  CALL add2
+  CALL has_room
+  IFNZ X, @fits
+  RTS
+@fits:
+  CALL undo_new_group
+  CALL log_card
+  LDI X, UNDO_CONTENT
+  CALL undo_record
+  CALL cur_field
+  CALL set_value
+  IFNZ X, @kept
+  RTS
+@kept:
+  PUT edit_changed, 0
+  PUT modified, 1
+  LDI X, 1
+  RTS
+@number:
+  CALL check_number
+  IFNZ X, @good
+  PUT2 message, text_number
+  LDI X, 0
+  RTS
+@date:
+  CALL check_date
+  IFNZ X, @good
+  PUT2 message, text_date
+  LDI X, 0
+  RTS
+
+; X is 0 if edit is not a number with 8 digits before the point and 4 after it at most
+check_number:
+  LDI Z, 0
+  LOAD X, edit
+  IFEQ X, '-', @sign
+  GOTO @whole
+@sign:
+  LDI Z, 1
+@whole:
+  LDI Y, 0 ; Digits
+  STORE count, Y
+@digit:
+  GET X, edit, Z
+  IFEQ X, 0, @end
+  IFEQ X, '.', @point
+  IFEQ X, ',', @point
+  IFLT X, '0', @no
+  IFLT X, '9' + 1, @one
+@no:
+  LDI X, 0
+  RTS
+@one:
+  ADI Y, 1
+  ADI Z, 1
+  LOAD X, count
+  IFNZ X, @after
+  IFLT Y, 9, @digit
+  GOTO @no
+@after:
+  IFLT Y, 5, @digit
+  GOTO @no
+@point:
+  LOAD X, count
+  IFNZ X, @no
+  IFEQ Y, 0, @no
+  LDI X, '.'
+  SET edit, Z, X
+  PUT count, 1
+  LDI Y, 0
+  ADI Z, 1
+  GOTO @digit
+@end:
+  LDR X, Y ; There has to be a digit after the point too
+  RTS
+
+; X is 0 if edit is not a date like 2026-12-30. There can be . or / in it too, and the
+; month and the day can have one digit.
+check_date:
+  LDI Z, 0
+  LDI X, 0
+@year:
+  GET X, edit, Z
+  CALL is_digit
+  IFEQ X, 0, @no
+  ADI Z, 1
+  IFLT Z, 4, @year
+  CALL @separator
+  IFEQ X, 0, @no
+  CALL @number
+  STORE new_x, X
+  IFEQ X, 0, @no
+  IFLT X, 13, @month
+@no:
+  LDI X, 0
+  RTS
+@month:
+  CALL @separator
+  IFEQ X, 0, @no
+  CALL @number
+  STORE new_w, X
+  IFEQ X, 0, @no
+  GET X, edit, Z
+  IFNZ X, @no
+  LOAD X, new_x
+  GET X, month_sizes - 1, X
+  LOAD Y, new_x
+  IFEQ Y, 2, @february
+@size:
+  LOAD Y, new_w
+  IFLESS X, Y, @no
+  LDI X, '-'
+  STORE edit + 4, X
+  STORE edit + 7, X
+  LOAD X, new_x
+  LDI Z, 5
+  CALL @two
+  LOAD X, new_w
+  LDI Z, 8
+  CALL @two
+  LDI X, 0
+  STORE edit + 10, X
+  PUT edit_length, 10
+  STORE edit_at, X
+  LDI X, 1
+  RTS
+@february: ; It has 29 days if the year can be divided by 4, the last two digits of it are
+  LOAD X, edit + 2 ; not 00 or the first two can be
+  LOAD Y, edit + 3
+  PSH X
+  IOR X, Y
+  IFEQ X, '0', @century
+  POP X
+@four:
+  LDI M, 1 ; Tens * 2 + ones
+  AND X, M
+  SHL X
+  ADD X, Y
+  LDI Y, 3
+  AND Y, X
+  LDI X, 28
+  IFNZ Y, @size
+  LDI X, 29
+  GOTO @size
+@century:
+  POP X
+  LOAD X, edit
+  LOAD Y, edit + 1
+  GOTO @four
+
+@separator:
+  GET X, edit, Z
+  ADI Z, 1
+  IFEQ X, '-', @good
+  IFEQ X, '.', @good
+  IFEQ X, '/', @good
+  LDI X, 0
+@good:
+  RTS
+@number: ; X = the one or two digits from Z, 0 if there is none
+  GET X, edit, Z
+  CALL is_digit
+  IFEQ X, 0, @none
+  GET Y, edit, Z
+  SUI Y, '0'
+  ADI Z, 1
+  GET X, edit, Z
+  CALL is_digit
+  IFEQ X, 0, @one
+  GET X, edit, Z
+  SUI X, '0'
+  ADI Z, 1
+  SHL Y ; * 10
+  ADD X, Y
+  SHL Y
+  SHL Y
+  ADD X, Y
+  RTS
+@one:
+  LDR X, Y
+@none:
+  RTS
+@two: ; X with two digits at Z
+  LDI Y, '0'
+@ten:
+  IFLT X, 10, @ones
+  SUI X, 10
+  ADI Y, 1
+  GOTO @ten
+@ones:
+  SET edit, Z, Y
+  ADI Z, 1
+  ADI X, '0'
+  SET edit, Z, X
+  RTS
+
+month_sizes: .DEF 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31
+
+; Value X of card = edit. X is 0 if it is too long for the card.
+set_value:
+  STORE field, X
+@find:
+  LOAD X, field
+  CALL find_value
+  LOAD X, card_end
+  EOR X, Y
+  LOAD M, card_end + 1
+  EOR M, Z
+  IOR X, M
+  IFNZ X, @there
+  LDI X, 1 ; It is after the last one: one more
+  CALL card_grows
+  IFEQ X, 0, @full
+  GOTO @find
+@there:
+  STORE2 copy_main ; Its place
+  LDI X, 0
+@length:
+  STORE count, X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @measured
+  LOAD X, count
+  ADI X, 1
+  ADI Z, 1
+  IFNZ Z, @length
+  ADI Y, 1
+  GOTO @length
+@measured: ; The old one has count letters, the rest starts at Y:Z
+  STORE2 copy_place
+  LDI Y, 0
+@new_length:
+  GET X, edit, Y
+  IFEQ X, 0, @known
+  ADI Y, 1
+  GOTO @new_length
+@known:
+  STORE edit_length, Y
+  LOAD X, count
+  IFLESS X, Y, @longer
+  SUB X, Y
+  IFEQ X, 0, @copy
+  STORE count, X
+  LOADW card_end ; Shorter: the rest moves back
+  CALL sub2
+  STOREW card_end
+@back:
+  LOAD2 copy_place
+  LDR M, Y
+  LDR N, Z
+  LDM M
+  PSH M
+  LOAD X, count
+  CALL sub2
+  POP X
+  LDR M, Y
+  LDR N, Z
+  STM X
+  ; Until the byte that becomes card_end
+  LOAD2 copy_place
+  LOAD X, count
+  CALL sub2
+  LOAD X, card_end + 1
+  EOR X, Z
+  LOAD M, card_end
+  EOR M, Y
+  IOR X, M
+  IFEQ X, 0, @copy
+  INC2 copy_place
+  GOTO @back
+@longer:
+  LDR M, Y
+  SUB M, X
+  LDR X, M
+  STORE count, X
+  COPY2 copy_left, card_end
+  LOAD X, count
+  CALL card_grows
+  IFEQ X, 0, @full
+@forward: ; From the last byte
+  LOAD2 copy_left
+  LDR M, Y
+  LDR N, Z
+  LDM M
+  PSH M
+  LOAD X, count
+  CALL add2
+  POP X
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LOAD2 copy_left
+  LOAD X, copy_place + 1
+  EOR X, Z
+  LOAD M, copy_place
+  EOR M, Y
+  IOR X, M
+  IFEQ X, 0, @copy
+  LDI X, 1
+  CALL sub2
+  STORE2 copy_left
+  GOTO @forward
+@copy: ; edit without its 0, that is there
+  LDI X, 0
+@letter:
+  STORE count, X
+  GET X, edit, X
+  IFEQ X, 0, @done
+  LDR M, X
+  PSH M
+  LOAD2 copy_main
+  LOAD X, count
+  CALL add2
+  POP X
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LOAD X, count
+  ADI X, 1
+  GOTO @letter
+@done:
+  CALL end_card
+  PUT card_changed, 1
+  RTS
+@full:
+  PUT2 message, text_card_full
+  LDI X, 0
+  RTS
+
+; The field and its values are removed
+delete_field:
+  LOAD X, fields
+  IFEQ X, 1, loop
+  TEXT text_delete_field
+  LDI X, 1
+  INT ASK
+  IFEQ X, 0, loop
+  CALL flush_card
+  CALL cur_field
+  STORE column, X
+  LDI Y, 0
+  LDI Z, 0
+@card:
+  STOREW row
+  IFLESS2 cards, @next
+  GOTO @table
+@next:
+  CALL place_card
+  CALL read_card
+  LOAD X, column
+  CALL find_value
+  IFNZ X, @missing
+  LDI X, 0 ; It is empty first, then its end is removed
+  STORE edit, X
+  LOAD X, column
+  CALL set_value
+  LOAD X, column
+  CALL find_value
+@move:
+  STORE2 copy_place
+  LOAD X, card_end + 1
+  EOR X, Z
+  LOAD M, card_end
+  EOR M, Y
+  IOR X, M
+  IFEQ X, 0, @moved
+  LDI X, 1
+  CALL add2
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LOAD2 copy_place
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LDI X, 1
+  CALL add2
+  GOTO @move
+@moved:
+  LOADW card_end
+  LDI X, 1
+  CALL sub2
+  STOREW card_end
+  PUT card_changed, 1
+  CALL flush_card
+@missing:
+  LOADW row
+  LDI X, 1
+  CALL add2
+  GOTO @card
+
+@table: ; The next fields move here
+  LOAD Z, column
+@field:
+  LDR X, Z
+  ADI X, 1
+  IFEQ X, MAX_FIELDS, @last
+  CALL copy_field
+  ADI Z, 1
+  GOTO @field
+@last:
+  LDI Z, 0 ; Their order
+  LDI Y, 0
+@place:
+  GET X, columns, Z
+  LOAD M, column
+  IFSAME X, M, @leave_out
+  IFLESS X, M, @number
+  SUI X, 1
+@number:
+  SET columns, Y, X
+  ADI Y, 1
+@leave_out:
+  ADI Z, 1
+  IFLT Z, MAX_FIELDS, @place
+  LDI X, MAX_FIELDS - 1
+  SET columns, Y, X
+  DEC fields
+  LDI X, NOTHING
+  STORE sort_field, X
+  STORE sort_then, X
+  STORE find_field, X
+  CALL undo_forget
+  CALL show_all
+  PUT modified, 1
+  LDI X, 3
+  TEXT after_change
+  GOTO go_part
+
+; Field Z = field X, except its place in columns. Z stays.
+copy_field:
+  STORE picked, X
+  STORE count, Z
+  PUT2 copy_main, types
+  LDI Y, ATTRIBUTES
+@attribute:
+  PSH Y
+  LOAD X, picked
+  LOAD2 copy_main
+  CALL add2
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  PSH X
+  LOAD X, count
+  LOAD2 copy_main
+  CALL add2
+  POP X
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LDI X, MAX_FIELDS
+  LOAD2 copy_main
+  CALL add2
+  STORE2 copy_main
+  POP Y
+  SUI Y, 1
+  IFNZ Y, @attribute
+  LOAD X, picked
+  CALL name_of
+  STORE2 copy_place
+  LOAD X, count
+  CALL name_of
+  LDI X, FIELD_NAME
+  CALL @copy
+  LOAD X, picked
+  CALL choices_of
+  STORE2 copy_place
+  LOAD X, count
+  CALL choices_of
+  LDI X, FIELD_CHOICE
+  CALL @copy
+  LOAD Z, count
+  RTS
+@copy: ; X bytes from copy_place to Y:Z
+  STORE2 copy_main
+@byte:
+  PSH X
+  LOAD2 copy_place
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LOAD2 copy_main
+  LDR M, Y
+  LDR N, Z
+  STM X
+  INC2 copy_place
+  INC2 copy_main
+  POP X
+  SUI X, 1
+  IFNZ X, @byte
+  RTS
+
+text_delete_field: .DEF "Delete this field from every\ncard? Undo cannot take it back.", 0

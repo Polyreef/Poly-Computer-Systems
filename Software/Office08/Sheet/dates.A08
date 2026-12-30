@@ -1,0 +1,270 @@
+; Sheet - Dates: a date is the number of its day, 1 is 1900-01-01. The last year is 2074.
+
+LAST_YEAR = 174
+
+; date_year (0 is 1900), date_month (0 - 11) and date_day (0 - 30) = the day Y:Z
+date_split:
+  LDI X, 1
+  CALL sub2
+  LDI X, 0
+@next_year:
+  STORE date_year, X
+  CALL year_days
+  IFEQ Y, 0, @months
+  IFEQ Y, 1, @compare
+@year_over:
+  SUI Y, 1
+  CALL sub2
+  LOAD X, date_year
+  ADI X, 1
+  GOTO @next_year
+@compare:
+  IFLESS Z, X, @months
+  GOTO @year_over
+@months:
+  LDI X, 0
+@next:
+  STORE date_month, X
+  CALL month_days
+  IFNZ Y, @month_over
+  IFLESS Z, X, @end
+@month_over:
+  CALL sub2
+  LOAD X, date_month
+  ADI X, 1
+  GOTO @next
+@end:
+  STORE date_day, Z
+  RTS
+
+; The opposite of date_split, date_month will be 0
+date_join:
+  LOAD X, date_year
+  PSH X
+  LDI Y, 0
+  LDI Z, 1
+@year:
+  LOAD X, date_year
+  IFEQ X, 0, @years_end
+  SUI X, 1
+  STORE date_year, X
+  CALL year_days
+  CALL add2
+  ADI Y, 1
+  GOTO @year
+@years_end:
+  POP X
+  STORE date_year, X
+@month:
+  LOAD X, date_month
+  IFEQ X, 0, @day
+  SUI X, 1
+  STORE date_month, X
+  CALL month_days
+  CALL add2
+  GOTO @month
+@day:
+  LOAD X, date_day
+  GOTO add2
+
+; X = the number of days in the year - 256, Y and Z do not change
+year_days:
+  CALL leap
+  ADI X, 365 - 256
+  RTS
+
+; X = the number of days in the month
+month_days:
+  LOAD X, date_month
+  IFEQ X, 1, @february
+  GET X, month_sizes, X
+  RTS
+@february:
+  CALL leap
+  ADI X, 28
+  RTS
+
+; X = 1 if the year has 366 days
+leap:
+  LOAD X, date_year
+  IFEQ X, 0, @end ; 1900
+  LDI M, 3
+  AND X, M
+  IFEQ X, 0, @yes
+  LDI X, 0
+@end:
+  RTS
+@yes:
+  LDI X, 1
+  RTS
+
+month_sizes: .DEF 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31
+
+; X is 1 if the text in formula is a date like 2026-12-30, total = its day. There can be
+; . or / in it too.
+read_date:
+  PUT at, 0
+  CALL @two
+  LDI Y, 0
+  IFEQ X, 19, @century
+  LDI Y, 100
+  IFEQ X, 20, @century
+@no:
+  LDI X, 0
+  RTS
+@century:
+  STORE date_year, Y
+  CALL @two
+  IFEQ X, $FF, @no
+  LOAD Y, date_year
+  ADD X, Y
+  STORE date_year, X
+  IFLT X, LAST_YEAR + 1, @year_known
+  GOTO @no
+@year_known:
+  CALL @separator
+  IFEQ X, 0, @no
+  CALL @number
+  STORE date_month, X
+  IFLT X, 12, @month_known
+  GOTO @no
+@month_known:
+  CALL @separator
+  IFEQ X, 0, @no
+  CALL @number
+  STORE date_day, X
+  CALL month_days
+  LOAD Y, date_day
+  IFLESS Y, X, @day_known
+  GOTO @no
+@day_known:
+  LOAD X, at
+  GET X, formula, X
+  IFNZ X, @no
+  CALL date_join
+  CALL word_to_total
+  LDI X, 1
+  RTS
+
+@separator: ; X is 0 if there is none
+  LOAD Y, at
+  GET Y, formula, Y
+  INC at
+  IFEQ Y, '-', @good
+  IFEQ Y, '.', @good
+  IFEQ Y, '/', @good
+  LDI X, 0
+@good:
+  RTS
+@two: ; X = a number with two digits, or $FF
+  CALL scan_digit
+  IFEQ X, 0, @bad
+  GOTO @tens
+@number: ; X = a number with one or two digits - 1, or $FF
+  CALL scan_digit
+  IFEQ X, 0, @bad
+  LOAD X, digit
+  PSH X
+  CALL scan_digit
+  IFNZ X, @both
+  POP X
+  SUI X, 1
+  RTS
+@both:
+  POP X
+  CALL @join
+  SUI X, 1
+  RTS
+@tens:
+  LOAD X, digit
+  PSH X
+  CALL scan_digit
+  POP Y
+  IFEQ X, 0, @bad
+  LDR X, Y
+@join: ; X * 10 + digit
+  SHL X
+  LDR Y, X
+  SHL X
+  SHL X
+  ADD X, Y
+  LOAD Y, digit
+  ADD X, Y
+  RTS
+@bad:
+  LDI X, $FF
+  RTS
+
+; Y:Z = the whole part of total. X is 0 if it is not possible.
+total_to_word:
+  LDI Y, 0
+  LDI Z, 0
+  LOAD X, total + SIGN
+  IFNZ X, @no
+@next:
+  STORE word_at, X
+  IFLT Y, 25, @fits
+@no:
+  LDI X, 0
+  RTS
+@fits:
+  CALL double ; * 10
+  PSH Y
+  PSH Z
+  CALL double
+  CALL double
+  POP X
+  CALL add2
+  POP X
+  ADD Y, X
+  LOAD X, word_at
+  GET X, total, X
+  CALL add2
+  LOAD X, word_at
+  ADI X, 1
+  IFLT X, WHOLE, @next
+  LDI X, 1
+  RTS
+
+; total = Y:Z
+word_to_total:
+  STOREW count
+  TEXT total
+  CALL set_zero
+  LDI X, 0
+@next: ; X = digit
+  STORE word_at, X
+  SHL X
+  GET Y, @powers, X
+  ADI X, 1
+  GET Z, @powers, X
+  STOREW power
+@subtract:
+  LOADW count
+  IFLESS2 power, @smaller
+  LOAD X, power
+  SUB Y, X
+  LOAD X, power + 1
+  CALL sub2
+  STOREW count
+  LOAD Z, word_at
+  GET X, total + WHOLE - 5, Z
+  ADI X, 1
+  SET total + WHOLE - 5, Z, X
+  GOTO @subtract
+@smaller:
+  LOAD X, word_at
+  ADI X, 1
+  IFLT X, 5, @next
+  RTS
+@powers:
+  WORD 10000
+  WORD 1000
+  WORD 100
+  WORD 10
+  WORD 1
+
+date_year:  .RES 1
+date_month: .RES 1
+date_day:   .RES 1
+word_at:    .RES 1

@@ -1,0 +1,34 @@
+; Sheet - The scroll bar, only the rows that are visible change
+
+; scroll.A08 calls this: X = SCROLL_...
+scroll_step:
+  LOAD Y, view_row
+  LDI Z, 1
+  IFEQ X, SCROLL_UP, @up
+  IFEQ X, SCROLL_DOWN, @down
+  LDI Z, GRID_ROWS - 1
+  IFEQ X, SCROLL_PAGE_DOWN, @down
+@up:
+  LDI X, 0
+  IFLESS Y, Z, scroll_to
+  LDR X, Y
+  SUB X, Z
+  GOTO scroll_to
+@down:
+  LDR X, Y
+  ADD X, Z
+  IFLT X, SCROLL_LIMIT, scroll_to
+  LDI X, SCROLL_LIMIT
+
+; X = the first row
+scroll_to:
+  LOAD Y, view_row
+  IFSAME X, Y, @end
+  STORE view_row, X
+  CALL mark_all
+  PUT header_marked, 0
+  INT DRAW_BEGIN
+  CALL draw_rows
+  INT DRAW_END
+@end:
+  RTS

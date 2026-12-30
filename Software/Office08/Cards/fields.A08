@@ -1,164 +1,86 @@
-; Cards - Fields
+; Cards - The fields: these are in table, that is also in the files and in the log of Undo
 
-field_menu:
-  IFEQ Z, 0, sort
-  IFEQ Z, 2, @add
-  IFEQ Z, 3, @rename
-  LOAD X, fields
-  IFEQ X, 1, loop ; The last one stays
-  TEXT text_delete_field
-  LDI X, 1
-  INT ASK
-  IFEQ X, 0, loop
-  LOAD X, cur_field
-@next:
-  STORE field, X
-  LOAD Y, fields
-  SUI Y, 1
-  IFSAME X, Y, @last
-  ADI X, 1
-  CALL name_to_probe
-  LOAD X, field
-  CALL probe_to_name
-  LDI X, 0
-@card: ; The next value moves here
-  STORE card, X
-  LOAD Y, cards
-  IFSAME X, Y, @cards_end
-  GET Y, order, X
-  LOAD X, field
-  ADI X, 1
-  PSH Y
-  CALL get_value
-  POP Y
-  LOAD X, field
-  CALL put_value
-  LOAD X, card
-  ADI X, 1
-  GOTO @card
-@cards_end:
-  LOAD X, field
-  ADI X, 1
-  GOTO @next
-@last:
-  STORE fields, Y
-  CALL clear_field ; It can be added again later
-  GOTO @changed
+ATTRIBUTES = 8
 
-@add:
-  LOAD X, fields
-  IFEQ X, MAX_FIELDS, @full
-  PUT input_text, 0
-  CALL @ask
-  LOAD X, fields
-  STORE cur_field, X
-  CALL probe_to_name
-  LOAD X, fields
-  CALL clear_field
-  INC fields
-  GOTO @changed
-@full:
-  TEXT text_fields
-  LDI X, 0
-  INT ASK
-  GOTO loop
-
-@rename:
-  LOAD X, cur_field
-  CALL name_to_probe
-  LDI Z, 0
-@old:
-  GET X, probe, Z
-  SET input_text, Z, X
-  ADI Z, 1
-  IFNZ X, @old
-  CALL @ask
-  LOAD X, cur_field
-  CALL probe_to_name
-@changed:
-  PUT modified, 1
-  LDI X, 0
-  STORE open, X
-  LOAD X, cur_field
-  LOAD Y, fields
-  IFLESS X, Y, @fits
-  LDR X, Y
-  SUI X, 1
-@fits:
-  LDI Y, 0
-  STORE first_field, Y
-  GOTO select_field
-
-@ask: ; probe = the name that the user types
-  TEXT text_name
-  INT INPUT
-  IFEQ X, 0, @no
-  LOAD X, input_text
-  IFEQ X, 0, @no
-  LDI Z, 0
-@copy:
-  GET X, input_text, Z
-  SET probe, Z, X
-  ADI Z, 1
-  IFLT Z, FIELD_NAME, @copy
+; X = place of the name of field X
+name_offset:
+  SHL X
+  SHL X
+  SHL X
+  SHL X
   RTS
-@no:
-  POP X ; Does not return
+
+; Y:Z = name of field X
+name_of:
+  CALL name_offset
+  TEXT names
+  GOTO add2
+
+; Y:Z = the choices of field X
+choices_of:
+  TEXT choices
+@next:
+  IFNZ X, @more
+  RTS
+@more:
+  SUI X, 1
+  PSH X
+  LDI X, FIELD_CHOICE
+  CALL add2
   POP X
-  GOTO loop
-
-; Value X of every card is empty
-clear_field:
-  STORE field, X
-  PUT edit, 0
-  LDI X, 0
-@card:
-  STORE card, X
-  LOAD Y, cards
-  IFSAME X, Y, @end
-  GET Y, order, X
-  LOAD X, field
-  CALL put_value
-  LOAD X, card
-  ADI X, 1
-  GOTO @card
-@end:
-  RTS
-
-; Y = place of name X
-name_at:
-  LDI Y, 0
-@next:
-  IFEQ X, 0, @end
-  ADI Y, FIELD_NAME
-  SUI X, 1
   GOTO @next
-@end:
+
+; X = the current field
+cur_field:
+  LOAD X, cur_column
+  GET X, columns, X
   RTS
 
-; probe = name X
-name_to_probe:
-  CALL name_at
-  LDI Z, 0
-@next:
-  GET X, names, Y
-  SET probe, Z, X
-  ADI Y, 1
-  ADI Z, 1
-  IFLT Z, FIELD_NAME, @next
-  RTS
+; Adds the fields to the log. They have to be written back after this.
+log_table:
+  CALL undo_new_group
+log_table_more:
+  TEXT table
+@byte:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL undo_add
+  LDI X, 1
+  CALL add2
+  IFLT Z, (table + TABLE_BYTES) & $FF, @byte
+  IFLT Y, (table + TABLE_BYTES) >> 8, @byte
+  PUT modified, 1
+  LDI X, UNDO_TABLE
+  GOTO undo_record
 
-; Name X = probe
-probe_to_name:
-  CALL name_at
-  LDI Z, 0
-@next:
-  GET X, probe, Z
-  IFLT Z, FIELD_NAME - 1, @store
-  LDI X, 0
-@store:
-  SET names, Y, X
-  ADI Y, 1
-  ADI Z, 1
-  IFLT Z, FIELD_NAME, @next
-  RTS
+; Adds the box of field X to the log
+log_box:
+  STORE field, X
+  CALL undo_add
+  LOAD Z, field
+  GET X, field_x, Z
+  CALL undo_add
+  GET X, field_y, Z
+  CALL undo_add
+  GET X, field_w, Z
+  CALL undo_add
+  GET X, field_h, Z
+  CALL undo_add
+  LDI X, UNDO_BOX
+  GOTO undo_record
+
+table:
+fields:   .RES 1
+columns:  .RES MAX_FIELDS ; Their order in the list
+types:    .RES MAX_FIELDS
+totals:   .RES MAX_FIELDS ; 1 if the printed list has their sum
+labels:   .RES MAX_FIELDS ; LABEL_...
+field_x:  .RES MAX_FIELDS ; Place on the card: column, line, columns, lines
+field_y:  .RES MAX_FIELDS
+field_w:  .RES MAX_FIELDS
+field_h:  .RES MAX_FIELDS
+widths:   .RES MAX_FIELDS ; Columns in the list
+names:    .RES MAX_FIELDS * FIELD_NAME
+choices:  .RES MAX_FIELDS * FIELD_CHOICE
+TABLE_BYTES = 1 + MAX_FIELDS * (ATTRIBUTES + 1 + FIELD_NAME + FIELD_CHOICE)

@@ -202,7 +202,7 @@ static void insert(int drive, const char *name) {
 static struct {
   uint16_t wait_event, wait_end, pointer_busy, window_count, window_list;
   uint16_t app_count, pick_data;
-  uint16_t sheet_row, sheet_col, cur_slide, cur, cards, shown_count;
+  uint16_t sheet_row, sheet_col, cur_slide, slides, cur, cards, shown_count;
 } at;
 
 static uint8_t *ram(uint16_t addr) {
@@ -247,8 +247,40 @@ static void press(uint8_t key) {
   P08_set_mods(&p08, mods);
 }
 
+/* How many items before this one can be chosen, the cursor of a menu skips the
+   grey ones. It has to be possible to choose this one. */
+static int items_before(int number, int item) {
+  const uint8_t *menus = ram(ADDRESS(desk08_kernel, menu_texts));
+  const char *text = (const char *)ram(menus[0] << 8 | menus[1]);
+  for (int i = 0; i < number && *text; i++) {
+    while (*text) {
+      text += strlen(text) + 1;
+    }
+    text++;
+  }
+  if (*text == '\0') { /* The menu of the system */
+    return item;
+  }
+  int before = 0;
+  text += strlen(text) + 1;
+  before = number > 0 && *text == 1; /* It starts there anyway */
+  for (int i = 0; *text; text += strlen(text) + 1) {
+    if (strcmp(text, "-") == 0) {
+      continue;
+    }
+    if (i == item) {
+      CHECK(*text != 1);
+      return before;
+    }
+    before += *text != 1;
+    i++;
+  }
+  return item;
+}
+
 /* Selects an item, the lines between them are not counted */
 static void menu_start(int number, int item) {
+  item = items_before(number, item);
   P08_press_key(&p08, P08_KEY_F1 + 9);
   frames(10);
   int downs = number ? item : item + 1;
@@ -461,13 +493,12 @@ static void save_with_name(int item, const char *name) {
 }
 
 static void save(void) {
-  menu(0, 2);
+  menu(0, 3);
   CHECK(!asking() && windows() == 1);
 }
 
 /* Selects a file in the window of Open... */
-static void open_file(const char *name) {
-  menu(0, 1);
+static void choose_file(const char *name) {
   for (int i = 0; i < 40; i++) {
     int place = ram(at.pick_data)[3] - *ram(ADDRESS(desk08_kernel, pick_first));
     if (place >= 0 && place < 8 &&
@@ -477,6 +508,11 @@ static void open_file(const char *name) {
     press(P08_KEY_DOWN);
   }
   press('\n');
+}
+
+static void open_file(const char *name) {
+  menu(0, 1);
+  choose_file(name);
   CHECK(!asking());
 }
 
@@ -484,11 +520,18 @@ static void open_file(const char *name) {
    is always the same. */
 static uint32_t print_hash;
 
-static int print_document(void) {
+static int print_pages(const char *copies, const char *from, const char *to) {
   int pages = 0;
   print_hash = 2166136261u;
   p08.page_printed = p08.document_printed = false;
-  menu_start(0, 4);
+  menu(0, 5);
+  CHECK(asking());
+  write_text(copies);
+  press('\t');
+  write_text(from);
+  press('\t');
+  write_text(to);
+  P08_press_key(&p08, '\n');
   for (int i = 0; i < 60000; i++) {
     P08_run_frame(&p08);
     if (p08.page_printed) {
@@ -505,6 +548,8 @@ static int print_document(void) {
   }
   return 0;
 }
+
+static int print_document(void) { return print_pages("", "", ""); }
 
 /*----------------------------------- Setup ----------------------------------*/
 
@@ -532,7 +577,18 @@ static int installed(void) {
 static void finish_setup(void) {
   CHECK(wait_for("Setup is ready to install"));
   key('\n');
-  CHECK(wait_for("Office08 is installed."));
+  bool good = true;
+  int seconds = 0;
+  for (; seconds < 120 && !on_screen("Office08 is installed."); seconds++) {
+    frames(60);
+    for (int i = 102; i <= 255; i += 2) { /* Not more than 100% */
+      char text[8];
+      snprintf(text, sizeof(text), " %d%%", i);
+      good = good && !on_screen(text);
+    }
+  }
+  CHECK(good && on_screen("Office08 is installed."));
+  printf("Installing: %d seconds\n", seconds);
 }
 
 static uint8_t dummy[5000];
@@ -583,14 +639,14 @@ static void test_setup(P08_Model model) {
   CHECK(wait_for("Go back") && on_screen("Write, Sheet, "));
   CHECK(memcmp(p08.drives[2].data, drive, P08_HARD_SIZE) == 0);
   finish_setup();
-  CHECK(installed() == 0x1FF && no_damage());
+  CHECK(installed() == 0x1FF && exists(2, "Desk08/English.Y08") && no_damage());
   CHECK(same_system(desk_hard, p08.drives[2].data, P08_HARD_SIZE));
   key('\n');
   frames(200);
   CHECK(desktop() && apps() == 12);
   for (int i = 0; i < 4; i++) {
     CHECK(open_app(strrchr(parts[i], '/') + 1));
-    menu(0, i == 0 || i == 1 || i == 3 ? 6 : 5);
+    menu(0, i == 3 ? 9 : 7); /* Quit */
     frames(60);
     CHECK(desktop());
   }
@@ -622,7 +678,8 @@ static void test_setup(P08_Model model) {
   key(P08_KEY_DOWN);
   key('\n');
   CHECK(wait_for("Office08 is removed."));
-  CHECK(installed() == 0x1E0 && no_damage());
+  CHECK(installed() == 0x1E0 && !exists(2, "Desk08/English.Y08") &&
+        no_damage());
   CHECK(same_system(desk_hard, p08.drives[2].data, P08_HARD_SIZE));
   CHECK(text_is(DOCUMENTS "Mine.T08", "Hello") &&
         !exists(2, "Desk08/Swap 1.W08"));
@@ -644,7 +701,8 @@ static void test_setup(P08_Model model) {
   key('\n');
   CHECK(wait_for("Go back") && !on_screen("Write, "));
   finish_setup();
-  CHECK((installed() & 0xF) == 2 && no_damage());
+  CHECK((installed() & 0xF) == 2 && !exists(2, "Desk08/English.Y08") &&
+        no_damage());
   CHECK(text_is(DOCUMENTS "Office letter.D08", "Changed"));
   key(P08_KEY_DOWN);
   key('\n');
@@ -658,6 +716,21 @@ static void test_setup(P08_Model model) {
   key(P08_KEY_DOWN);
   key('\n');
   CHECK(wait_for("Which parts"));
+  key('\n');
+  CHECK(wait_for("There is not enough space"));
+  key(P08_KEY_ESCAPE);
+  CHECK(wait_prompt() && no_damage());
+
+  /* The dictionary of Write is longer than 64K */
+  fs = disk(2);
+  FS08_delete(&fs, "Filler.W08");
+  write_file(&fs, "Filler.W08", filler, FS08_free_space(&fs) - 180 * 1024);
+  start_setup("Office08 is already");
+  key(P08_KEY_DOWN);
+  key('\n');
+  CHECK(wait_for("[ ]  Write"));
+  key(' ');
+  CHECK(wait_for("[X]  Write"));
   key('\n');
   CHECK(wait_for("There is not enough space"));
   key(P08_KEY_ESCAPE);
@@ -750,7 +823,7 @@ static void test_write(P08_Model model, int count) {
       break;
     }
   }
-  save_with_name(3, "Test");
+  save_with_name(4, "Test");
   CHECK(text_is(DOCUMENTS "Test.D08", text) && no_damage());
 
   /* Bold letters, a title and a list are codes in the file, not in the text */
@@ -765,20 +838,586 @@ static void test_write(P08_Model model, int count) {
   static char data[100];
   size_t size = read_file(DOCUMENTS "Test.D08", data, sizeof(data));
   CHECK(size == 21 && memcmp(data, "Title\nOne \1two\1 three", 21) == 0);
-  save_with_name(5, "Plain");
+  save_with_name(6, "Plain");
   CHECK(text_is(DOCUMENTS "Plain.T08", "Title\nOne two three"));
   CHECK(print_document() == 1);
-  menu(0, 6);
+  menu(0, 7);
   frames(60);
   CHECK(desktop());
 
   open_document("Office letter.D08");
   CHECK(print_document() >= 1);
   printf("The letter: %08X\n", print_hash);
-  menu(0, 6);
+  menu(0, 7);
   frames(100);
   settle();
   CHECK(windows() == 1 && no_damage());
+}
+
+/* Saves the document, and returns the hash of the file */
+static uint32_t saved_hash(const char *path) {
+  static uint8_t data[60000];
+  save();
+  size_t size = read_file(path, data, sizeof(data));
+  uint32_t hash = 2166136261u;
+  for (size_t i = 0; i < size; i++) {
+    hash = (hash ^ data[i]) * 16777619u;
+  }
+  return hash;
+}
+
+/* Undo until there is nothing left has to give the first text, Redo the last
+   one. Some of them are taken back between the changes too. */
+static void test_undo_write(P08_Model model) {
+  static const char *const path = DOCUMENTS "Test.D08";
+  static const char first[] = "First line\n\x81In the middle, with \x01"
+                              "bold\x01 letters\n\x88One\n\x88Two\nThe end";
+  start_desk08(model, "Test.D08", first, sizeof(first) - 1);
+  open_document("Test.D08");
+  uint32_t start = saved_hash(path);
+  for (int round = 0; round < 3; round++) {
+    for (int i = 0; i < 60; i++) {
+      int action = rand() % 20;
+      if (action < 8) {
+        for (int j = rand() % 6; j >= 0; j--) {
+          press(rand() % 5 ? 'a' + rand() % 26 : ' ');
+        }
+      } else if (action < 13) {
+        static const uint8_t keys[] = {P08_KEY_LEFT, P08_KEY_RIGHT,
+                                       P08_KEY_UP,   P08_KEY_DOWN,
+                                       P08_KEY_HOME, P08_KEY_END};
+        int moves = rand() % 8;
+        mods(rand() % 3 == 0);
+        for (int j = 0; j < moves; j++) {
+          press(keys[rand() % 6]);
+        }
+        mods(0);
+      } else if (action < 19) {
+        static const uint8_t keys[] = {
+            '\n',       P08_KEY_BACKSPACE, 0x7F,       'B' - 0x40, 'C' - 0x40,
+            'V' - 0x40, 'U' - 0x40,        'X' - 0x40, 'T' - 0x40, '\t'};
+        press(keys[rand() % 10]);
+      } else if (rand() % 2) {
+        menu(2 + rand() % 2, 3 + rand() % 4);
+      } else {
+        press('Z' - 0x40);
+      }
+    }
+    CHECK(!asking());
+    uint32_t last = saved_hash(path);
+    int steps = 0;
+    while (*ram(ADDRESS(write, menu_undo)) != 1 && steps < 500) {
+      press('Z' - 0x40);
+      steps++;
+    }
+    CHECK(steps > 10 && steps < 500);
+    CHECK(saved_hash(path) == start);
+    for (int i = 0; i < steps; i++) {
+      CHECK(*ram(ADDRESS(write, menu_redo)) != 1);
+      press('Y' - 0x40);
+    }
+    CHECK(*ram(ADDRESS(write, menu_redo)) == 1);
+    CHECK(saved_hash(path) == last);
+  }
+  /* A new change makes Redo impossible */
+  press('Z' - 0x40);
+  press('x');
+  CHECK(*ram(ADDRESS(write, menu_redo)) == 1);
+  CHECK(no_damage());
+}
+
+/* Holds the button down at row y of the scroll bar, moves to another row, and
+   releases it there */
+static void use_scroll_bar(int y, int to) {
+  P08_set_mouse(&p08, 316, y, 1);
+  frames(8);
+  if (to != y) {
+    frames(20);
+    P08_set_mouse(&p08, 316, to, 1);
+    frames(80);
+  }
+  P08_set_mouse(&p08, 316, to, 0);
+  frames(20);
+  settle();
+}
+
+static int word_at(int address) {
+  return ram(address)[0] << 8 | ram(address)[1];
+}
+
+static void test_scroll_bars(P08_Model model) {
+  static char text[20000];
+  size_t size = 0;
+  for (int i = 0; i < 300; i++) {
+    size +=
+        sprintf(text + size, "%s%d %.*s\n", i % 9 == 0 ? "\x84" : "", i,
+                rand() % 50, "one two three four five six seven eight nine");
+  }
+  start_desk08(model, "Test.D08", text, size);
+  open_document("Test.D08");
+  int top = 0x9F00 + 22;
+  int tops[12] = {0};
+  for (int i = 1; i < 12; i++) { /* Line by line, and back */
+    use_scroll_bar(190, 190);
+    tops[i] = word_at(top);
+    CHECK(tops[i] > tops[i - 1] && tops[i] < tops[i - 1] + 60);
+    CHECK(word_at(0x9F02) >= tops[i]);
+  }
+  for (int i = 10; i >= 0; i--) {
+    use_scroll_bar(42, 42);
+    CHECK(word_at(top) == tops[i]);
+  }
+  use_scroll_bar(160, 160);
+  int page = word_at(top);
+  CHECK(page > tops[7] && page < tops[7] + 700);
+  use_scroll_bar(24 + *ram(ADDRESS(write, scroll_shown)) + 4, 24 + 88);
+  CHECK(word_at(top) > (int)size * 2 / 5 && word_at(top) < (int)size * 3 / 5);
+  use_scroll_bar(24 + *ram(ADDRESS(write, scroll_shown)) + 4, 199);
+  CHECK(word_at(0x9F02) == (int)size);
+  CHECK(*ram(ADDRESS(write, scroll_shown)) == 13 + 163 - 18);
+  press('x'); /* The keys are still for the text */
+  CHECK(word_at(0x9F00) == (int)size + 1);
+  use_scroll_bar(24 + *ram(ADDRESS(write, scroll_shown)) + 4, 0);
+  CHECK(word_at(top) == 0);
+  press('Z' - 0x40);
+  save();
+  CHECK(text_is(DOCUMENTS "Test.D08", text));
+  press('Q' - 0x40);
+  frames(100);
+  settle();
+
+  CHECK(no_damage());
+}
+
+static uint32_t screen_hash(void) {
+  static uint32_t pixels[P08_WIDTH * P08_HEIGHT];
+  uint32_t hash = 2166136261u;
+  P08_render(&p08, pixels);
+  for (int i = 0; i < P08_WIDTH * P08_HEIGHT; i++) {
+    hash = (hash ^ pixels[i]) * 16777619u;
+  }
+  return hash;
+}
+
+/* The bytes of the file have to be these */
+static bool file_is(const char *path, const char *text, size_t size) {
+  static char data[60000];
+  save();
+  size_t real = read_file(path, data, sizeof(data));
+  if (real == size && memcmp(data, text, size) == 0) {
+    return true;
+  }
+  printf("  %s:", path);
+  for (size_t i = 0; i < real && i < 300; i++) {
+    printf(data[i] > ' ' ? " %c" : " %02X", data[i] & 0xFF);
+  }
+  printf("\n");
+  return false;
+}
+#define FILE_IS(text) file_is(DOCUMENTS "Test.D08", text, sizeof(text) - 1)
+
+/* Letter sizes, lists with numbers, indents, spaces between the lines and tabs.
+   After random changes the screen has to be the same as when everything is
+   drawn again. */
+static void test_formats(P08_Model model) {
+  enum { SIZES = 2, FORMATS = 3 };
+  start_desk08(model, "Test.D08", "One\nTwo\nThree", 13);
+  open_document("Test.D08");
+  menu(FORMATS, 4); /* Numbers */
+  CHECK(FILE_IS("\xC0\x88One\nTwo\nThree"));
+  menu(SIZES, 6); /* Huge */
+  CHECK(FILE_IS("\xC4\x8COne\nTwo\nThree"));
+  press(P08_KEY_END);
+  press('\n'); /* The next one has a number too, but it is not huge */
+  press('T' - 0x40);
+  write_text("a\tb");
+  CHECK(FILE_IS("\xC4\x8COne\n\xC0\x88\x08"
+                "a\tb\nTwo\nThree"));
+  menu(FORMATS, 5); /* To the right, 3 times at most */
+  menu(FORMATS, 9); /* Double lines */
+  for (int i = 0; i < 4; i++) {
+    menu(FORMATS, 5);
+  }
+  CHECK(FILE_IS("\xC4\x8COne\n\xC0\xAB\x08"
+                "a\tb\nTwo\nThree"));
+  menu(FORMATS, 3); /* List instead of numbers */
+  menu(FORMATS, 7); /* Single lines */
+  for (int i = 0; i < 4; i++) {
+    menu(FORMATS, 6);
+  }
+  CHECK(FILE_IS("\xC4\x8COne\n\x88\x08"
+                "a\tb\nTwo\nThree"));
+  CHECK(*ram(ADDRESS(write, menu_list)) == 2 &&
+        *ram(ADDRESS(write, menu_numbers)) == 3 &&
+        *ram(ADDRESS(write, menu_normal)) == 2 &&
+        *ram(ADDRESS(write, menu_italic)) == 2);
+  press(P08_KEY_HOME);
+  press(P08_KEY_BACKSPACE); /* Removes the style, then the end of the line */
+  CHECK(FILE_IS("\xC4\x8COne\n\x08"
+                "a\tb\nTwo\nThree"));
+  press('A' - 0x40); /* With all of them selected */
+  menu(FORMATS, 1);  /* Centre */
+  menu(FORMATS, 8);
+  CHECK(FILE_IS("\xC5\x9COne\n\xC1\x90\x08"
+                "a\tb\n\xC1\x90Two\n\xC1\x90Three"));
+  press('C' - 0x40);
+  press(P08_KEY_RIGHT);
+  press('\n');
+  press(P08_KEY_BACKSPACE); /* The style of the new paragraph */
+  press('V' - 0x40);
+  CHECK(FILE_IS("\xC5\x9COne\n\xC1\x90\x08"
+                "a\tb\n\xC1\x90Two\n\xC1\x90Three\n"
+                "\xC5\x9COne\n\xC1\x90\x08"
+                "a\tb\n\xC1\x90Two\n\xC1\x90Three"));
+  CHECK(print_document() == 1);
+  press('Q' - 0x40);
+  frames(100);
+  settle();
+
+  static const char lists[] =
+      "\xC0\x88One\n\xC0\x89Inside\n\xC0\x89Second\n\xC0\x82Text\n"
+      "\xC0\x88Two\n\xC0\x98Three\n\x88List\n\xC0\x88One again\n"
+      "\xC4\x8CHuge\n\xC0\x84Tall letters\n\x84Large\nEnd\nEnd";
+  start_desk08(model, "Test.D08", lists, sizeof(lists) - 1);
+  open_document("Test.D08");
+  int compared = 0;
+  for (int i = 0; i < 160; i++) {
+    static const uint8_t keys[] = {
+        '\n', P08_KEY_BACKSPACE, 0x7F, 'x', '\t', ' ', 'T' - 0x40, 'B' - 0x40};
+    static const uint8_t moves[] = {P08_KEY_LEFT, P08_KEY_RIGHT, P08_KEY_UP,
+                                    P08_KEY_DOWN, P08_KEY_DOWN,  P08_KEY_END};
+    for (int j = rand() % 5; j > 0; j--) {
+      press(moves[rand() % 6]);
+    }
+    int action = rand() % 12;
+    if (action < 8) {
+      press(keys[action]);
+    } else if (action < 11) {
+      menu(FORMATS, rand() % 10);
+    } else {
+      menu(SIZES, 3 + rand() % 4);
+    }
+    if (i % 2) {
+      continue;
+    }
+    P08_set_mouse(&p08, 316, 42, 0); /* The pointer is there at the end */
+    frames(10);
+    uint32_t before = screen_hash();
+    int cursor = word_at(0x9F02);
+    int top = word_at(0x9F00 + 22);
+    use_scroll_bar(190, 190);
+    use_scroll_bar(42, 42);
+    if (word_at(0x9F02) == cursor && word_at(0x9F00 + 22) == top) {
+      compared++;
+      CHECK(screen_hash() == before);
+    }
+  }
+  CHECK(compared > 15);
+  CHECK(print_document() >= 1);
+  CHECK(no_damage());
+}
+
+/* Tables, and the text above and under every page */
+static void test_tables(P08_Model model) {
+  enum { INSERT = 4 };
+  start_desk08(model, "Test.D08", "One\nTwo", 7);
+  open_document("Test.D08");
+  menu(INSERT, 2);
+  CHECK(asking());
+  press(P08_KEY_END);
+  press(P08_KEY_BACKSPACE);
+  press('2');
+  press('\t');
+  press(P08_KEY_END);
+  press(P08_KEY_BACKSPACE);
+  press('2');
+  press('\n');
+  CHECK(!asking());
+  CHECK(FILE_IS("One\n\xC0\xC0\t\n\xC0\xC0\t\n\nTwo"));
+  write_text("a\tb\tc\td\t"); /* Tab makes a new row at the end */
+  write_text("e\n");          /* and Enter too */
+  CHECK(FILE_IS("One\n\xC0\xC0"
+                "a\tb\n\xC0\xC0"
+                "c\td\n\xC0\xC0"
+                "e\t\n\xC0\xC0\t\n\nTwo"));
+  press('\n'); /* An empty row ends the table */
+  write_text("x");
+  CHECK(FILE_IS("One\n\xC0\xC0"
+                "a\tb\n\xC0\xC0"
+                "c\td\n\xC0\xC0"
+                "e\t\nx\n\nTwo"));
+  uint32_t plain = (print_document(), print_hash);
+  menu(INSERT, 3);
+  write_text("Report");
+  press('\t');
+  write_text("- # -");
+  press('\n');
+  CHECK(!asking());
+  write_text("y"); /* The cursor is at the same letter */
+  CHECK(FILE_IS("\xB0Report\n\xB1- # -\nOne\n\xC0\xC0"
+                "a\tb\n\xC0\xC0"
+                "c\td\n\xC0\xC0"
+                "e\t\nxy\n\nTwo"));
+  press(P08_KEY_BACKSPACE);
+  CHECK(print_document() == 1 && print_hash != plain);
+  menu(INSERT, 3); /* The old ones are there, and can be removed */
+  press(P08_KEY_END);
+  for (int i = 0; i < 6; i++) {
+    press(P08_KEY_BACKSPACE);
+  }
+  press('\t');
+  press(P08_KEY_END);
+  for (int i = 0; i < 5; i++) {
+    press(P08_KEY_BACKSPACE);
+  }
+  press('\n');
+  CHECK(FILE_IS("One\n\xC0\xC0"
+                "a\tb\n\xC0\xC0"
+                "c\td\n\xC0\xC0"
+                "e\t\nx\n\nTwo"));
+  CHECK(print_document() == 1 && print_hash == plain);
+  while (*ram(ADDRESS(write, menu_undo)) != 1) {
+    press('Z' - 0x40);
+  }
+  CHECK(FILE_IS("One\nTwo"));
+  CHECK(no_damage());
+}
+
+/* Replace, the spelling checker, and the number of the words */
+static void test_tools(P08_Model model) {
+  enum { EDIT = 1, TOOLS = 5, REPLACE = 8 };
+  static const char text[] = "One cat, two Cats\nA \x01"
+                             "cat\x01 is here\n\x90"
+                             "cat.I08\nconcat";
+  static const char wrong[] =
+      "\x84The kitchn\nIt's a beautifull day, isn't it? My sister's P08 has "
+      "BIOS.\n\x90"
+      "Chrt.I08\nThe qwzx and the 'qwzx' is \x01"
+      "impossibel\x01.\n"
+      "The gjkw is good, the gjkw is bad.";
+  start_desk08(model, "Test.D08", text, sizeof(text) - 1);
+  open_document("Test.D08");
+  menu(EDIT, REPLACE);
+  write_text("cat");
+  press('\t');
+  write_text("horse");
+  press('\n');
+  CHECK(asking());
+  press('\n'); /* Change */
+  press('\t');
+  press('\t');
+  press('\n'); /* Skip, the focus stays there */
+  press('\t');
+  press('\n'); /* All */
+  CHECK(asking());
+  CHECK(memcmp(ram(ADDRESS(write, replaced_number)), "003", 3) == 0);
+  press('\n');
+  CHECK(FILE_IS("One horse, two Cats\nA \x01horse\x01 is here\n\x90"
+                "cat.I08\nconhorse"));
+  press('Z' - 0x40);
+  CHECK(FILE_IS("One cat, two Cats\nA \x01"
+                "cat\x01 is here\n\x90"
+                "cat.I08\nconcat"));
+  menu(TOOLS, 1);
+  CHECK(asking());
+  CHECK(memcmp(ram(ADDRESS(write, count_number_1)), "    9", 5) == 0);
+  CHECK(memcmp(ram(ADDRESS(write, count_number_2)), "   30", 5) == 0);
+  CHECK(memcmp(ram(ADDRESS(write, count_number_3)), "    4", 5) == 0);
+  press('\n');
+  CHECK(!asking());
+
+  start_desk08(model, "Test.D08", wrong, sizeof(wrong) - 1);
+  open_document("Test.D08");
+  static const char *const words[] = {"kitchn", "beautifull", "qwzx",
+                                      "impossibel", "gjkw"};
+  for (int round = 0; round < 2; round++) {
+    menu(TOOLS, 0);
+    for (int i = round ? 4 : 0; i < 5; i++) {
+      frames(1500);
+      CHECK(asking());
+      const char *field = (char *)ram(ADDRESS(write, review_field));
+      if (strcmp(field, words[i]) != 0) {
+        printf("  %s instead of %s\n", field, words[i]);
+        CHECK(false);
+      }
+      if (i == 0 || i == 3) { /* Change it */
+        if (i == 3) {         /* From Add to the field */
+          press('\t');
+          press('\t');
+        }
+        press(P08_KEY_END);
+        press(P08_KEY_BACKSPACE);
+        if (i == 3) {
+          press(P08_KEY_BACKSPACE);
+          write_text("le");
+        } else {
+          write_text("en");
+        }
+        press('\n');
+      } else if (i == 1) {
+        press(P08_KEY_END);
+        press(P08_KEY_BACKSPACE);
+        press('\n');
+      } else { /* Add or skip it */
+        press('\t');
+        press('\t');
+        if (i == 2) {
+          press('\t');
+        }
+        press('\n');
+      }
+    }
+    frames(1500);
+    CHECK(asking());
+    press('\n');
+    CHECK(!asking());
+    CHECK(FILE_IS("\x84The kitchen\nIt's a beautiful day, isn't it? My "
+                  "sister's P08 has BIOS.\n\x90"
+                  "Chrt.I08\nThe qwzx and the 'qwzx' is \x01impossible\x01"
+                  ".\nThe gjkw is good, the gjkw is bad."));
+  }
+  FS08 fs = disk(2);
+  CHECK(FS08_delete(&fs, "Desk08/English.Y08") == FS08_OK);
+  menu(TOOLS, 0);
+  CHECK(asking());
+  press('\n');
+  CHECK(!asking() && no_damage());
+}
+
+/* The hash of each page, and how many there are */
+static int hash_pages(const char *copies, const char *from, const char *to,
+                      uint32_t *hashes, int most) {
+  int pages = 0;
+  p08.page_printed = p08.document_printed = false;
+  menu(0, 5);
+  write_text(copies);
+  press('\t');
+  write_text(from);
+  press('\t');
+  write_text(to);
+  P08_press_key(&p08, '\n');
+  for (int i = 0; i < 60000 && !p08.document_printed; i++) {
+    P08_run_frame(&p08);
+    if (p08.page_printed && pages < most) {
+      p08.page_printed = false;
+      uint32_t hash = 2166136261u;
+      for (size_t j = 0; j < sizeof(p08.printed_page); j++) {
+        hash = (hash ^ p08.printed_page[j]) * 16777619u;
+      }
+      hashes[pages++] = hash;
+    }
+  }
+  settle();
+  return pages;
+}
+
+static void test_print_and_recent(P08_Model model) {
+  static char text[8000];
+  size_t size = 0;
+  for (int i = 0; i < 130; i++) {
+    size += sprintf(text + size, "Line %d\n", i);
+  }
+  start_desk08(model, "Test.D08", text, size);
+  open_document("Test.D08");
+  uint32_t all[8], some[8];
+  int pages = hash_pages("", "", "", all, 8);
+  CHECK(pages == 3 && all[0] != all[1] && all[1] != all[2]);
+  CHECK(hash_pages("", "2", "2", some, 8) == 1 && some[0] == all[1]);
+  CHECK(hash_pages("", "2", "", some, 8) == 2 && some[0] == all[1] &&
+        some[1] == all[2]);
+  CHECK(hash_pages("2", "", "1", some, 8) == 2 && some[0] == all[0] &&
+        some[1] == all[0]);
+  CHECK(hash_pages("2", "2", "9", some, 8) == 4 && some[0] == all[1] &&
+        some[1] == all[2] && some[2] == all[1] && some[3] == all[2]);
+  CHECK(hash_pages("", "7", "", some, 8) == 0);
+  menu(0, 5); /* Cancel */
+  CHECK(asking());
+  press(0x1B);
+  CHECK(!asking());
+
+  /* The page view shows three pages, and does not print anything */
+  uint32_t document = screen_hash();
+  p08.page_printed = p08.document_printed = false;
+  menu(0, 5);
+  for (int i = 0; i < 4; i++) {
+    press('\t');
+  }
+  press('\n');
+  frames(1200);
+  settle();
+  uint32_t pages_shown = screen_hash();
+  CHECK(asking() && pages_shown != document);
+  CHECK(!p08.page_printed && !p08.document_printed);
+  press(' ');
+  CHECK(!asking() && screen_hash() == document);
+  CHECK(hash_pages("", "", "", some, 8) == 3 && some[2] == all[2]);
+
+  /* The last one is the first in the list, each of them is there once */
+  press('x');
+  for (int i = 0; i < 2; i++) {
+    menu(0, 4);
+    for (int j = 0; j < 20; j++) {
+      press(P08_KEY_BACKSPACE);
+    }
+    write_name(i ? "Third" : "Second");
+    CHECK(!asking());
+  }
+  menu(0, 0);
+  menu(0, 2);
+  CHECK(asking());
+  const uint8_t *list = ram(ADDRESS(write, recent_list));
+  CHECK(list[1] == 3);
+  press(P08_KEY_DOWN);
+  press('\n');
+  CHECK(!asking() &&
+        strcmp((char *)ram(ADDRESS(write, name)), "Second.D08") == 0);
+  CHECK((ram(0x9F00)[0] << 8 | ram(0x9F00)[1]) == (int)size + 1);
+  menu(0, 2);
+  CHECK(list[1] == 3);
+  press(P08_KEY_DOWN);
+  press(P08_KEY_DOWN);
+  press('\n');
+  CHECK(!asking() &&
+        strcmp((char *)ram(ADDRESS(write, name)), "Test.D08") == 0);
+  CHECK((ram(0x9F00)[0] << 8 | ram(0x9F00)[1]) == (int)size);
+  menu(0, 2);
+  press(0x1B);
+  CHECK(!asking());
+  CHECK(no_damage());
+}
+
+/* Documents from before the file types have the name of a picture without
+   ".I08", they have to look the same */
+static void test_old_pictures(P08_Model model) {
+  static const char *const names[] = {"Office chart.I08", "Office chart",
+                                      "Nothing.I08"};
+  uint32_t letters[3], slides[3];
+  start_desk08(model, NULL, NULL, 0);
+  FS08 fs;
+  FS08_open(&fs, p08.drives[2].data, P08_HARD_SIZE);
+  for (int i = 0; i < 3; i++) {
+    char path[64], text[64];
+    snprintf(path, sizeof(path), DOCUMENTS "Z%d.D08", i);
+    write_file(&fs, path, text, sprintf(text, "\x90%s\n", names[i]));
+    uint8_t talk[3 + 256] = {1, 1, 0, 3};
+    strcpy((char *)talk + 3 + 212, names[i]);
+    snprintf(path, sizeof(path), DOCUMENTS "Z%d.P08", i);
+    write_file(&fs, path, talk, sizeof(talk));
+  }
+  for (int i = 0; i < 6; i++) {
+    char name[16];
+    snprintf(name, sizeof(name), "Z%d.%s", i % 3, i < 3 ? "D08" : "P08");
+    open_document(name);
+    CHECK(print_document() == 1);
+    (i < 3 ? letters : slides)[i % 3] = print_hash;
+    press('Q' - 0x40);
+    frames(100);
+    settle();
+    CHECK(windows() == 1);
+  }
+  CHECK(letters[0] == letters[1] && letters[0] != letters[2]);
+  CHECK(slides[0] == slides[1] && slides[0] != slides[2]);
+  CHECK(no_damage());
 }
 
 /*----------------------------------- Sheet ----------------------------------*/
@@ -792,6 +1431,7 @@ static void test_write(P08_Model model, int count) {
 typedef struct Value {
   bool error;
   bool number; /* Not a text or an empty cell */
+  bool text;   /* They all have the same letters */
   long long value;
 } Value;
 
@@ -801,7 +1441,7 @@ static char formula[4000];
 static void put_text(const char *text) { strcat(formula, text); }
 
 static Value result(long long value) {
-  Value v = {llabs(value) >= TOO_BIG, true, value};
+  Value v = {llabs(value) >= TOO_BIG, true, false, value};
   return v;
 }
 
@@ -913,7 +1553,7 @@ static Value factor(int depth, bool ready[ROWS][COLUMNS]) {
   if (kind < 6 && ready[r][c]) {
     put_cell(r, c);
     Value v = results[r][c];
-    v.number = true;
+    v.number = !v.text;
     return v;
   }
   if (kind == 6) {
@@ -924,6 +1564,7 @@ static Value factor(int depth, bool ready[ROWS][COLUMNS]) {
     Value v = expression(depth - 1, ready);
     put_text(")");
     v.value = llabs(v.value);
+    v.text = false;
     return v;
   }
   if (kind == 8) {
@@ -933,12 +1574,14 @@ static Value factor(int depth, bool ready[ROWS][COLUMNS]) {
     Value a = expression(depth - 1, ready);
     put_text(operators[operator]);
     Value b = expression(depth - 1, ready);
-    bool yes = operator == 0   ? a.value < b.value
-               : operator == 1 ? a.value == b.value
-               : operator == 2 ? a.value > b.value
-               : operator == 3 ? a.value <= b.value
-               : operator == 4 ? a.value >= b.value
-                               : a.value != b.value;
+    int order = a.text != b.text ? a.text - b.text /* Texts are bigger */
+                                 : (a.value > b.value) - (a.value < b.value);
+    bool yes = operator == 0   ? order < 0
+               : operator == 1 ? order == 0
+               : operator == 2 ? order > 0
+               : operator == 3 ? order <= 0
+               : operator == 4 ? order >= 0
+                               : order != 0;
     put_text(",");
     Value v = expression(depth - 1, ready);
     put_text(",");
@@ -992,6 +1635,7 @@ static Value expression(int depth, bool ready[ROWS][COLUMNS]) {
       v.value += minus ? -a.value : a.value;
     }
     v.error |= llabs(v.value) >= TOO_BIG;
+    v.text = false;
   }
   return v;
 }
@@ -1072,17 +1716,18 @@ static void test_formulas(P08_Model model, int count) {
       int r = order[j] / COLUMNS;
       int c = order[j] % COLUMNS;
       int kind = rand() % 10;
-      Value v = {false, false, 0};
+      Value v = {false, false, false, 0};
       formula[0] = '\0';
       if (order[j] == ROWS * COLUMNS - 1 || kind < 3) {
         v = number();
       } else if (kind == 3) {
         put_text("Text");
+        v.text = true;
       } else if (kind > 4) {
         do { /* It has to fit in a cell */
           strcpy(formula, "=");
           v = expression(3, ready);
-          v.number = true;
+          v.number = !v.text;
         } while (strlen(formula) > 60);
       }
       results[r][c] = v;
@@ -1098,7 +1743,7 @@ static void test_formulas(P08_Model model, int count) {
     start_desk08(model, "Test.S08", sheet, sheet_size);
     open_document("Test.S08");
     CHECK(!asking());
-    save_with_name(5, "Values");
+    save_with_name(6, "Values");
     int wrong = wrong_values(DOCUMENTS "Values.V08");
     if (wrong) {
       for (int j = 0; j < ROWS * COLUMNS && failures < 1; j++) {
@@ -1127,22 +1772,52 @@ static void put(const char *cell, const char *text) {
   press('\n');
 }
 
-/* The text of a cell in the saved file */
-static const char *cell_text(const char *cell) {
-  static char text[64];
-  static uint8_t data[60000];
-  size_t size = read_file(DOCUMENTS "Test.S08", data, sizeof(data));
-  strcpy(text, "");
-  for (size_t i = 53; i + 3 < size; i += 3 + data[i + 2]) {
-    if (data[i] == atoi(cell + 1) - 1 && data[i + 1] == cell[0] - 'A') {
-      memcpy(text, data + i + 3, data[i + 2]);
-      text[data[i + 2]] = '\0';
-    }
+typedef struct {
+  uint8_t row, column, format, border;
+  char text[64];
+} Cell;
+
+/* Reads the cell at at in the file, returns false at its end */
+static bool next_cell(const uint8_t *data, size_t size, size_t *at,
+                      Cell *cell) {
+  if (*at < size && data[*at] == 0xFE) { /* Fixed rows and columns */
+    *at += 3;
   }
-  return text;
+  if (*at + 3 > size) {
+    return false;
+  }
+  memset(cell, 0, sizeof(*cell));
+  cell->row = data[(*at)++];
+  cell->column = data[(*at)++];
+  int length = data[(*at)++];
+  if (length & 0x80) {
+    cell->format = data[(*at)++];
+    cell->border = data[(*at)++];
+  }
+  memcpy(cell->text, data + *at, length & 0x7F);
+  *at += length & 0x7F;
+  return true;
 }
 
-#define CELL_IS(cell, text) CHECK(strcmp(cell_text(cell), text) == 0)
+/* A cell in the saved file */
+static const Cell *saved_cell(const char *name) {
+  static Cell cell;
+  static uint8_t data[60000];
+  size_t size = read_file(DOCUMENTS "Test.S08", data, sizeof(data));
+  size_t at = 53;
+  while (next_cell(data, size, &at, &cell)) {
+    if (cell.row == atoi(name + 1) - 1 && cell.column == name[0] - 'A') {
+      return &cell;
+    }
+  }
+  memset(&cell, 0, sizeof(cell));
+  return &cell;
+}
+
+#define CELL_IS(cell, expected)                                                \
+  CHECK(strcmp(saved_cell(cell)->text, expected) == 0)
+#define FORMAT_IS(cell, expected) CHECK(saved_cell(cell)->format == (expected))
+#define BORDER_IS(cell, expected) CHECK(saved_cell(cell)->border == (expected))
 
 static void test_sheet(P08_Model model) {
   start_desk08(model, NULL, NULL, 0);
@@ -1167,10 +1842,10 @@ static void test_sheet(P08_Model model) {
   press(P08_KEY_DOWN);
   mods(0);
   press('V' - 0x40);
-  save_with_name(3, "Test");
+  save_with_name(4, "Test");
   CELL_IS("B2", "=A2*2+$A$1");
   CELL_IS("B4", "=A4*2+$A$1");
-  save_with_name(5, "Values");
+  save_with_name(6, "Values");
   CHECK(text_is(DOCUMENTS "Values.V08", "1,3,10.5,\"Text\"\n"
                                         "2,5,Div/0,\"A \"\"b\"\", c\"\n"
                                         "3.5,8,Loop,\n"
@@ -1179,13 +1854,13 @@ static void test_sheet(P08_Model model) {
 
   /* A new row, and it is deleted again */
   go("A3");
-  menu(1, 4);
+  menu(3, 0);
   save();
   CELL_IS("A4", "3.5");
   CELL_IS("B4", "=A4*2+$A$1");
   CELL_IS("C1", "=SUM(A1:A5)");
   CELL_IS("C4", "=C5");
-  menu(1, 5);
+  menu(3, 1);
   save();
   CELL_IS("B4", "=A4*2+$A$1");
   CELL_IS("C1", "=SUM(A1:A4)");
@@ -1212,14 +1887,13 @@ static void test_sheet(P08_Model model) {
   printf("The sheet: %08X\n", print_hash);
 
   /* The CSV file is opened again: the values are numbers now */
-  save_with_name(5, "Values");
-  menu(0, 6);
+  save_with_name(6, "Values");
+  menu(0, 7);
   frames(60);
   CHECK(desktop());
   CHECK(open_app("Sheet.G08"));
-  at.pick_data = 0x9C00 + ADDRESS(desk08_kernel, pick_list);
   open_file("Values.V08");
-  save_with_name(3, "Test");
+  save_with_name(4, "Test");
   CELL_IS("A1", "71");
   CELL_IS("B1", "213");
   CELL_IS("C2", "Div/0");
@@ -1235,7 +1909,7 @@ static void test_sheet(P08_Model model) {
   mods(0);
   for (int kind = 0; kind < 3; kind++) {
     static uint8_t picture[6000];
-    menu(3, kind);
+    menu(4, kind);
     CHECK(windows() == 2);
     press('\n');
     press('\n');
@@ -1251,6 +1925,633 @@ static void test_sheet(P08_Model model) {
     }
     CHECK(dots > 100);
   }
+  CHECK(no_damage());
+}
+
+/* After every change, only the formulas that need it are calculated. The values
+   have to be the same as when the file is opened again and everything is
+   calculated. The second sheet fills the memory, so the cells have to be moved
+   together too. */
+static void test_changes(P08_Model model, bool full) {
+  static uint8_t sheet[60000], values[2][60000];
+  size_t size = 0;
+  sheet[size++] = 1;
+  memset(sheet + size, 7, 26);
+  memset(sheet + size + 26, 0xFF, 26);
+  size += 52;
+  for (int i = 0; i < (full ? 600 : 40); i++) {
+    char text[64];
+    int row_number = full ? 10 + i / 20 : i / 4;
+    int column = full ? 5 + i % 20 : i % 4;
+    if (full) {
+      memset(text, 'a' + i % 26, 60);
+      text[60] = '\0';
+    } else {
+      snprintf(text, sizeof(text), "%d", i);
+    }
+    sheet[size++] = row_number;
+    sheet[size++] = column;
+    sheet[size++] = strlen(text);
+    memcpy(sheet + size, text, strlen(text));
+    size += strlen(text);
+  }
+  start_desk08(model, "Test.S08", sheet, size);
+  open_document("Test.S08");
+  for (int i = 0; i < (full ? 40 : 60); i++) {
+    char cell[8], text[64];
+    int action = rand() % (full ? 7 : 12);
+    snprintf(cell, sizeof(cell), "%c%d", 'A' + rand() % 4, 1 + rand() % 10);
+    int a = rand() % 10 + 1, b = rand() % 10 + 1;
+    char c = 'A' + rand() % 4, d = 'A' + rand() % 4;
+    if (action < 3) {
+      snprintf(text, sizeof(text), "%d", rand() % (full ? 1000000 : 100));
+      put(cell, text);
+    } else if (action < 5) {
+      snprintf(text, sizeof(text), "=%c%d+%c%d", c, a, d, b);
+      put(cell, text);
+    } else if (action == 5) {
+      snprintf(text, sizeof(text), "=SUM(%c%d:%c%d)", c, a, d, b);
+      put(cell, text);
+    } else if (action == 6) {
+      go(cell);
+      press(0x7F);
+    } else if (action == 7) {
+      go(cell);
+      press((rand() % 2 ? 'C' : 'X') - 0x40);
+      snprintf(cell, sizeof(cell), "%c%d", c, a);
+      go(cell);
+      press('V' - 0x40);
+    } else if (action < 10) {
+      go(cell);
+      menu(3, rand() % 4); /* Rows and columns */
+    } else {
+      go(cell);
+      mods(1);
+      press(P08_KEY_DOWN);
+      press(P08_KEY_DOWN);
+      press(P08_KEY_RIGHT);
+      mods(0);
+      if (action == 10) {
+        menu(1, 6 + rand() % 2); /* Fill */
+      } else {
+        menu(3, 7 + rand() % 2); /* Sort */
+      }
+    }
+    CHECK(!asking());
+  }
+  int sizes[2];
+  for (int i = 0; i < 2; i++) {
+    if (i == 0) {
+      save();
+    }
+    save_with_name(6, "Values");
+    sizes[i] = read_file(DOCUMENTS "Values.V08", values[i], sizeof(values[i]));
+    press('Q' - 0x40);
+    frames(100);
+    settle();
+    if (i == 0) {
+      open_document("Test.S08");
+    }
+  }
+  CHECK(sizes[0] > 20 && sizes[0] == sizes[1]);
+  CHECK(memcmp(values[0], values[1], sizes[0]) == 0);
+  if (memcmp(values[0], values[1], sizes[0])) {
+    printf("[%.400s]\n[%.400s]\n", values[0], values[1]);
+  }
+  CHECK(no_damage());
+}
+
+/* The hash of the sheet: all cells, the columns, and the values. The order of
+   the cells in the file does not matter. */
+static uint32_t sheet_hash(void) {
+  static uint8_t data[60000];
+  static Cell cells[250][26];
+  Cell cell;
+  save();
+  size_t size = read_file(DOCUMENTS "Test.S08", data, sizeof(data));
+  memset(cells, 0, sizeof(cells));
+  for (size_t at = 53; next_cell(data, size, &at, &cell);) {
+    cells[cell.row][cell.column] = cell;
+  }
+  uint32_t hash = 2166136261u;
+  for (size_t i = 0; i < 53; i++) {
+    hash = (hash ^ data[i]) * 16777619u;
+  }
+  for (size_t i = 0; i < sizeof(cells); i++) {
+    hash = (hash ^ ((uint8_t *)cells)[i]) * 16777619u;
+  }
+  save_with_name(6, "Values");
+  size = read_file(DOCUMENTS "Values.V08", data, sizeof(data));
+  for (size_t i = 0; i < size; i++) {
+    hash = (hash ^ data[i]) * 16777619u;
+  }
+  return hash;
+}
+
+/* The same as test_undo_write in Sheet. If the memory is nearly full, there is
+   only space for the last changes in the log. */
+static void test_undo_sheet(P08_Model model, bool full) {
+  static uint8_t sheet[60000];
+  size_t size = 53;
+  sheet[0] = 1;
+  memset(sheet + 1, 7, 26);
+  memset(sheet + 27, 0xFF, 26);
+  for (int i = 0; i < (full ? 520 : 40); i++) {
+    char text[64];
+    if (full && i >= 40) {
+      memset(text, 'a' + i % 26, 60);
+      text[60] = '\0';
+    } else if (i % 4 == 3) {
+      snprintf(text, sizeof(text), "=SUM(A1:B%d)+C%d", i / 4 + 1, i / 4 + 2);
+    } else {
+      snprintf(text, sizeof(text), "%d", i);
+    }
+    sheet[size++] = i < 40 ? i / 4 : 10 + i / 20;
+    sheet[size++] = i < 40 ? i % 4 : 5 + i % 20;
+    sheet[size++] = strlen(text);
+    memcpy(sheet + size, text, strlen(text));
+    size += strlen(text);
+  }
+  start_desk08(model, "Test.S08", sheet, size);
+  open_document("Test.S08");
+  uint32_t start = sheet_hash();
+  int undone = 0;
+  for (int i = 0; i < 30; i++) {
+    char cell[8], text[64];
+    int action = rand() % 16;
+    bool compare = i % (full ? 3 : 6) == 0;
+    uint32_t before = compare ? sheet_hash() : 0;
+    snprintf(cell, sizeof(cell), "%c%d", 'A' + rand() % 4, 1 + rand() % 10);
+    int a = rand() % 10 + 1, b = rand() % 10 + 1;
+    char c = 'A' + rand() % 4, d = 'A' + rand() % 4;
+    if (action < 3) {
+      snprintf(text, sizeof(text), "%d", rand() % 100);
+      put(cell, text);
+    } else if (action < 5) {
+      snprintf(text, sizeof(text), "=%c%d+SUM(%c1:%c%d)", c, a, d, d, b);
+      put(cell, text);
+    } else if (action == 5) {
+      go(cell);
+      mods(1);
+      press(P08_KEY_DOWN);
+      press(P08_KEY_RIGHT);
+      mods(0);
+      press(0x7F);
+    } else if (action < 8) {
+      go(cell);
+      mods(1);
+      press(P08_KEY_DOWN);
+      press(P08_KEY_RIGHT);
+      mods(0);
+      press((action == 6 ? 'C' : 'X') - 0x40);
+      snprintf(cell, sizeof(cell), "%c%d", c, a);
+      go(cell);
+      press('V' - 0x40);
+    } else if (action < 11) {
+      go(cell);
+      menu(3, rand() % 4); /* Rows and columns */
+    } else if (action == 11) {
+      menu(3, 4 + rand() % 3); /* Width */
+    } else {
+      go(cell);
+      mods(1);
+      press(P08_KEY_DOWN);
+      press(P08_KEY_DOWN);
+      press(P08_KEY_RIGHT);
+      mods(0);
+      if (action == 12) {
+        menu(1, 6 + rand() % 2); /* Fill */
+      } else if (action == 13) {
+        menu(3, 7 + rand() % 2); /* Sort */
+      } else {
+        menu(2, rand() % 14); /* Formats */
+      }
+    }
+    CHECK(!asking());
+    if (compare && *ram(ADDRESS(sheet, menu_undo)) != 1) {
+      uint32_t after = sheet_hash();
+      if (after != before) {
+        press('Z' - 0x40);
+        CHECK(sheet_hash() == before);
+        press('Y' - 0x40);
+        CHECK(sheet_hash() == after);
+        undone++;
+      }
+    }
+  }
+  CHECK(undone > 1);
+  if (!full) {
+    uint32_t last = sheet_hash();
+    int steps = 0;
+    while (*ram(ADDRESS(sheet, menu_undo)) != 1 && steps < 100) {
+      press('Z' - 0x40);
+      steps++;
+    }
+    CHECK(steps > 10 && steps < 100);
+    CHECK(sheet_hash() == start);
+    while (*ram(ADDRESS(sheet, menu_redo)) != 1 && steps > 0) {
+      press('Y' - 0x40);
+      steps--;
+    }
+    CHECK(steps == 0);
+    CHECK(sheet_hash() == last);
+  }
+  CHECK(no_damage());
+}
+
+/* A click at this pixel */
+static void click_at(int x, int y) {
+  P08_set_mouse(&p08, x, y, 0);
+  frames(2);
+  P08_set_mouse(&p08, x, y, 1);
+  frames(4);
+  P08_set_mouse(&p08, x, y, 0);
+  settle();
+}
+
+/* Formats, dates, sorting, filling, finding and fixed headings */
+static void test_sheet_formats(P08_Model model) {
+  enum { EDIT = 1, FORMAT = 2, CELLS = 3 };
+  start_desk08(model, NULL, NULL, 0);
+  CHECK(open_app("Sheet.G08"));
+  put("A1", "Name");
+  put("B1", "Value");
+  put("A2", "pear");
+  put("A3", "Apple");
+  put("A4", "fig");
+  put("B2", "1234567.891");
+  put("B3", "-0.5");
+  put("B4", "20");
+  put("C2", "=B2*2");
+  put("C3", "=B3*2");
+  put("C4", "=$B$4+A9");
+  put("D1", "2024-02-28");
+  put("D2", "=D1+2");
+  put("D3", "2023-02-29"); /* There is no such day */
+  put("D4", "1900.1.1");
+  put("D5", "31/12/2026"); /* Neither */
+  put("E1", "12.5%");
+  put("E2", "=E1*2");
+  go("B2");
+  menu(FORMAT, 8); /* Money */
+  go("D2");
+  menu(FORMAT, 10); /* Date */
+  go("E2");
+  menu(FORMAT, 9); /* Percent */
+  save_with_name(4, "Test");
+  FORMAT_IS("B2", 4);
+  FORMAT_IS("D1", 6);
+  FORMAT_IS("E1", 5);
+  CELL_IS("D1", "2024-02-28");
+  save_with_name(6, "Values");
+  CHECK(text_is(DOCUMENTS "Values.V08",
+                "\"Name\",\"Value\",,2024-02-28,12.5%\n"
+                "\"pear\",1234567.89,2469135.782,2024-03-01,25%\n"
+                "\"Apple\",-0.5,-1,\"2023-02-29\",\n"
+                "\"fig\",20,20,1900-01-01,\n"
+                ",,,\"31/12/2026\",\n"));
+
+  /* The second time it takes the format away */
+  go("A1");
+  mods(1);
+  press(P08_KEY_RIGHT);
+  mods(0);
+  menu(FORMAT, 0);  /* Bold */
+  menu(FORMAT, 3);  /* Centre */
+  menu(FORMAT, 11); /* Line under */
+  save();
+  FORMAT_IS("A1", 0x48);
+  FORMAT_IS("B1", 0x48);
+  BORDER_IS("B1", 0x20);
+  menu(FORMAT, 0);
+  menu(FORMAT, 13);
+  save();
+  FORMAT_IS("A1", 0x40);
+  BORDER_IS("A1", 0);
+  go("B2");
+  mods(1);
+  press(P08_KEY_RIGHT);
+  press(P08_KEY_DOWN);
+  mods(0);
+  menu(FORMAT, 12); /* Box */
+  save();
+  BORDER_IS("B2", 0x50);
+  BORDER_IS("C2", 0x90);
+  BORDER_IS("B3", 0x60);
+  BORDER_IS("C3", 0xA0);
+
+  /* All of the table by the names: the first row is a text above a text, so it
+     has to be fixed first */
+  go("A2");
+  menu(CELLS, 9);
+  menu(CELLS, 7);
+  save();
+  CELL_IS("A1", "Name");
+  CELL_IS("A2", "Apple");
+  CELL_IS("A3", "fig");
+  CELL_IS("A4", "pear");
+  CELL_IS("C2", "=B2*2");
+  CELL_IS("C3", "=$B$4+A8");
+  CELL_IS("C4", "=B4*2");
+  BORDER_IS("B4", 0x50);
+  go("B4");
+  menu(CELLS, 8); /* Down by the values */
+  save();
+  CELL_IS("A2", "pear");
+  CELL_IS("A3", "fig");
+  CELL_IS("A4", "Apple");
+  press('Z' - 0x40);
+  press('Z' - 0x40);
+  save();
+  CELL_IS("A2", "pear");
+  CELL_IS("A3", "Apple");
+  CELL_IS("C4", "=$B$4+A9");
+  uint8_t data[64];
+  CHECK(read_file(DOCUMENTS "Test.S08", data, sizeof(data)) >= 64);
+  CHECK(data[53] == 0xFE && data[54] == 1 && data[55] == 0);
+
+  /* The fixed row stays, the others scroll */
+  go("A40");
+  CHECK(*ram(ADDRESS(sheet, view_row)) > 20);
+  CHECK(*ram(ADDRESS(sheet, fix_rows)) == 1);
+  go("A1");
+  menu(CELLS, 9);
+  CHECK(*ram(ADDRESS(sheet, fix_rows)) == 0);
+
+  /* Filling, the formulas change */
+  put("G1", "=A1");
+  go("G1");
+  mods(1);
+  press(P08_KEY_DOWN);
+  press(P08_KEY_DOWN);
+  mods(0);
+  press('D' - 0x40);
+  go("H3");
+  press('R' - 0x40);
+  save();
+  CELL_IS("G3", "=A3");
+  CELL_IS("H3", "=B3");
+
+  /* The columns move, and the formulas know it */
+  go("B1");
+  menu(CELLS, 2);
+  save();
+  CELL_IS("B1", "");
+  CELL_IS("C1", "Value");
+  CELL_IS("D2", "=C2*2");
+  CELL_IS("H3", "=A3");
+  menu(CELLS, 3);
+  save();
+  CELL_IS("B1", "Value");
+  CELL_IS("C2", "=B2*2");
+
+  /* Find looks at the texts and at the values */
+  go("A1");
+  menu(EDIT, 8);
+  write_text("2469");
+  press('\n');
+  CHECK(!asking() && *ram(at.sheet_col) == 2 && *ram(at.sheet_row) == 1);
+  menu(EDIT, 8);
+  press(P08_KEY_END);
+  for (int i = 0; i < 4; i++) {
+    press('\b');
+  }
+  write_text("PPL");
+  press('\n');
+  CHECK(!asking() && *ram(at.sheet_col) == 0 && *ram(at.sheet_row) == 2);
+  press(P08_KEY_F1 + 2);
+  CHECK(!asking() && *ram(at.sheet_col) == 6 && *ram(at.sheet_row) == 2);
+
+  /* The button Sum */
+  go("B5");
+  click_at(36 * 8, 24 + 6);
+  press('\n');
+  save();
+  CELL_IS("B5", "=SUM(B2:B4)");
+  CHECK(no_damage());
+}
+
+/* Texts in formulas, and the functions that are not in the random test */
+static void test_functions(P08_Model model) {
+  static const struct {
+    const char *formula, *value;
+  } tests[] = {
+      {"=A1&\" and \"&A2", "\"pear and Apple\""},
+      {"=A1", "\"pear\""},
+      {"=1+2&\"x\"&B1*2", "\"3x20\""},
+      {"=A1=\"PEAR\"", "1"},
+      {"=A1<A2", "0"},
+      {"=5<A1", "1"},
+      {"=A1+5", "5"},
+      {"=IF(B1>5,\"yes, (\",\"no\")", "\"yes, (\""},
+      {"=IF(B1<5,\"yes, (\",\"no\")", "\"no\""},
+      {"=AND(B1>5,A1=\"pear\",1)", "1"},
+      {"=AND(B1>5,0,1)", "0"},
+      {"=OR(0,0,B1=3)", "0"},
+      {"=OR(0,1,B1=3)", "1"},
+      {"=NOT(B1)", "0"},
+      {"=SQRT(2)", "1.4142"},
+      {"=SQRT(1000000)", "1000"},
+      {"=SQRT(0)", "0"},
+      {"=SQRT(-1)", "Error"},
+      {"=MOD(17,5)", "2"},
+      {"=MOD(99999,100000)", "99999"},
+      {"=MOD(5,0)", "Div/0"},
+      {"=LEN(A1&A2)", "9"},
+      {"=UPPER(A1)", "\"PEAR\""},
+      {"=LEFT(A2,3)", "\"App\""},
+      {"=LEFT(A2,300)", "\"Apple\""},
+      {"=RIGHT(A2,2)", "\"le\""},
+      {"=RIGHT(12345,2)+1", "1"},
+      {"=MID(A2,2,3)", "\"ppl\""},
+      {"=MID(A2,9,3)", "\"\""},
+      {"=MID(A2,0,3)", "Error"},
+      {"=YEAR(D1)", "2024"},
+      {"=MONTH(D1)", "2"},
+      {"=DAY(D1+1)", "1"},
+      {"=WEEKDAY(D1)", "4"},
+      {"=LOOKUP(\"APPLE\",A1:C4,3)", "200"},
+      {"=LOOKUP(40,B1:C4,2)", "400"},
+      {"=LOOKUP(\"fig\",A1:C4,1)", "\"fig\""},
+      {"=LOOKUP(\"kiwi\",A1:C4,3)", "None"},
+      {"=LOOKUP(1,2,3)", "Error"},
+      {"=COUNTIF(A1:A4,\"pear\")", "2"},
+      {"=COUNTIF(B1:B4,20)", "1"},
+      {"=SUMIF(A1:A4,\"pear\",B1:B4)", "50"},
+      {"=SUMIF(A1:A4,LOWER,B1:B4)", "Error"},
+      {"=SUM(A1:B4,\"a\",5)", "105"},
+      {"=COUNT(A1:B4)", "4"},
+      {"=AVERAGE(B1:B4)", "25"},
+      {"=LEFT(UPPER(LOOKUP(\"fig\",A1:C4,1)),LEN(\"ab\"))", "\"FI\""},
+      {"=\"open", "Error"},
+      {"=1&", "Error"},
+      {"=LEN(1,2)", "Error"},
+      {"=LEN(A1:A2)", "Error"},
+      {"=E1&E1", "\"pear and Applepear and Apple\""},
+      {"=UNKNOWN(1)", "Error"},
+      {"=BARS(A1:B4)", "\"Chart\""},
+      {"=PIE(A1:B4,A2,1)", "\"Apple\""},
+      {"=LINES(A1)", "Error"},
+      {"=BARS(A1:B4,1,2,3,4)", "Error"},
+  };
+  const int count = sizeof(tests) / sizeof(tests[0]);
+  static const char *const names[] = {"pear", "Apple", "fig", "pear"};
+  static uint8_t sheet[8000];
+  size_t size = 53;
+  sheet[0] = 1;
+  memset(sheet + 1, 7, 26);
+  memset(sheet + 27, 0xFF, 26);
+  for (int i = 0; i < 13 + count; i++) {
+    char text[64];
+    int row = i < 12 ? i / 3 : i == 12 ? 0 : i - 13;
+    int column = i < 12 ? i % 3 : i == 12 ? 3 : 4;
+    if (i == 12) {
+      strcpy(text, "2024-02-29");
+    } else if (column == 0) {
+      strcpy(text, names[row]);
+    } else if (column < 3) {
+      snprintf(text, sizeof(text), "%d", (row + 1) * (column == 1 ? 10 : 100));
+    } else {
+      strcpy(text, tests[row].formula);
+    }
+    sheet[size++] = row;
+    sheet[size++] = column;
+    sheet[size++] = strlen(text);
+    memcpy(sheet + size, text, strlen(text));
+    size += strlen(text);
+  }
+  start_desk08(model, "Test.S08", sheet, size);
+  open_document("Test.S08");
+  for (int round = 0; round < 3; round++) {
+    if (round == 1) { /* The texts get longer, then shorter again */
+      put("A1", "a pear which is so long that it does not fit");
+    } else if (round == 2) {
+      put("A1", "pear");
+    }
+    save_with_name(6, "Values");
+    static char values[8000];
+    int length = read_file(DOCUMENTS "Values.V08", (uint8_t *)values,
+                           sizeof(values) - 1);
+    values[length > 0 ? length : 0] = '\0';
+    char *line = strtok(values, "\n");
+    if (round == 1) {
+      CHECK(line && strlen(line) > 30 && strstr(line, "a pear which is so"));
+      continue;
+    }
+    for (int i = 0; i < count; i++) {
+      const char *value = line;
+      for (int j = 0; value && j < 4; j++) {
+        value = strchr(value, ',');
+        value = value ? value + 1 : NULL;
+      }
+      if (!value || strcmp(value, tests[i].value) != 0) {
+        printf("  %s is %s instead of %s\n", tests[i].formula, value,
+               tests[i].value);
+        CHECK(false);
+      }
+      line = strtok(NULL, "\n");
+    }
+  }
+  CHECK(no_damage());
+}
+
+/* A chart that is kept in the table follows its values. Part of the picture is
+   compared with the heights of the bars. */
+static void test_charts(P08_Model model) {
+  static const char *const texts[] = {"Item", "One", "Two", "a", "10", "20",
+                                      "b",    "40",  "0",   "c", "20", "30"};
+  static uint8_t sheet[2000], picture[3][5200];
+  size_t size = 53;
+  sheet[0] = 1;
+  memset(sheet + 1, 7, 26);
+  memset(sheet + 27, 0xFF, 26);
+  for (int i = 0; i < 12; i++) {
+    sheet[size++] = i / 3;
+    sheet[size++] = i % 3;
+    sheet[size++] = strlen(texts[i]);
+    memcpy(sheet + size, texts[i], strlen(texts[i]));
+    size += strlen(texts[i]);
+  }
+  start_desk08(model, "Test.S08", sheet, size);
+  open_document("Test.S08");
+  menu(4, 3); /* There is no chart yet */
+  CHECK(asking());
+  press('\n');
+  mods(1);
+  for (int i = 0; i < 5; i++) {
+    press(i < 3 ? P08_KEY_DOWN : P08_KEY_RIGHT);
+  }
+  mods(0);
+  menu(4, 0);
+  CHECK(windows() == 2);
+  press('\t');
+  press('\n'); /* Keep */
+  CHECK(windows() == 2);
+  for (const char *c = "All \"of\" it\tUnder\tBeside"; *c; c++) {
+    press(*c);
+  }
+  press('\n');
+  settle();
+  CHECK(windows() == 1 && !asking());
+  menu(0, 3); /* Save */
+  settle();
+  CELL_IS("A5", "=BARS(A1:C4,\"All 'of' it\",\"Under\",\"Beside\")");
+  go("A5");
+  for (int i = 0; i < 3; i++) {
+    static const char *const names[] = {"One", "Two", "Three"};
+    char path[64];
+    menu(4, 3);
+    CHECK(windows() == 2);
+    press('\n');
+    write_name(names[i]);
+    CHECK(windows() == 1 && !asking());
+    snprintf(path, sizeof(path), DOCUMENTS "%s.I08", names[i]);
+    CHECK(read_file(path, picture[i], sizeof(picture[i])) == 5122);
+    /* Bars start at column 2, a value has 8 columns, a bar has 3. The highest
+       one starts in row 25, the lowest line is row 109. */
+    int top[6];
+    for (int j = 0; j < 6; j++) {
+      int byte = 2 + 2 + j / 2 * 8 + j % 2 * 3 + 1;
+      top[j] = 109;
+      while (top[j] > 25 && picture[i][byte + (top[j] - 1) * 32] != 0x00) {
+        top[j]--;
+      }
+    }
+    static const int expected[2][6] = {{88, 67, 25, 109, 67, 46},
+                                       {25, 99, 88, 109, 99, 93}};
+    for (int j = 0; j < 6; j++) {
+      int right = expected[i > 0][j];
+      if (abs(top[j] - right) > 1) {
+        printf("  bar %d of picture %d starts at %d, not at %d\n", j, i, top[j],
+               right);
+        CHECK(false);
+      }
+    }
+    if (i == 0) {
+      put("B2", "160");
+      go("A5");
+    } else if (i == 1) { /* Its range moves with the cells */
+      go("A1");
+      menu(3, 0);
+      menu(0, 3); /* Save */
+      settle();
+      CELL_IS("A6", "=BARS(A2:C5,\"All 'of' it\",\"Under\",\"Beside\")");
+      go("A6");
+    }
+  }
+  CHECK(memcmp(picture[1], picture[2], 5122) == 0);
+  press('z' - 'a' + 1);
+  put("E1", "=LINES(A2:C5)");
+  go("E1");
+  menu(4, 3);
+  CHECK(windows() == 2);
+  press(P08_KEY_ESCAPE);
+  put("E2", "=PIE(A3:A9)"); /* Only texts */
+  go("E2");
+  menu(4, 3);
+  CHECK(asking());
+  press('\n');
+  CHECK(windows() == 1);
   CHECK(no_damage());
 }
 
@@ -1289,53 +2590,102 @@ static void test_damaged(P08_Model model) {
 
 /*----------------------------------- Slides ---------------------------------*/
 
+/* A saved presentation: version, slides, theme, then for each of them: size (2
+   bytes), effect, seconds, objects. An object: size, type, style, x, y, w, h,
+   flags, text. */
+enum { IN_TEXT, IN_BOX, IN_CIRCLE, IN_LINE, IN_LINE_UP, IN_PICTURE, IN_NOTES };
+typedef struct {
+  uint8_t size, type, style, x, y, w, h, flags;
+  char text[];
+} SlideObject;
+static uint8_t deck[60000];
+static int deck_size;
+
+static const uint8_t *deck_slide(int number) {
+  const uint8_t *at = deck + 3;
+  while (number-- > 0) {
+    at += 2 + (at[0] << 8 | at[1]);
+  }
+  return at + 2;
+}
+
+static const SlideObject *slide_object(int slide, int number) {
+  const uint8_t *at = deck_slide(slide);
+  if (number >= at[2]) {
+    static const SlideObject none = {.type = 99};
+    return &none;
+  }
+  at += 3;
+  while (number-- > 0) {
+    at += *at;
+  }
+  return (const SlideObject *)at;
+}
+
+static void save_deck(void) {
+  save();
+  deck_size = read_file(DOCUMENTS "Test.P08", deck, sizeof(deck));
+  CHECK(deck_size > 5 && deck[0] == 2);
+}
+
+static bool slide_text(int slide, int number, const char *text) {
+  return strcmp(slide_object(slide, number)->text, text) == 0;
+}
+
+/* The show has no window */
+static bool show_starts(int item) {
+  menu_start(5, item);
+  for (int i = 0; i < 1500 && windows() > 0; i++) {
+    frames(1);
+  }
+  frames(200);
+  return windows() == 0;
+}
+
 static void test_slides(P08_Model model) {
-  static uint8_t data[60000];
   start_desk08(model, NULL, NULL, 0);
   CHECK(open_app("Slides.G08"));
   write_text("First");
   press('\n');
   write_text("sub\btitle");
-  menu(1, 0);
+  menu(2, 0);
   write_text("Second");
   press(P08_KEY_DOWN);
   write_text("Point");
-  menu(3, 3); /* Wipe */
-  menu(1, 1); /* Copy */
+  menu(5, 6); /* Effect: wipe, only here */
+  press(P08_KEY_DOWN);
+  press('\n');
+  press(27);
+  menu(2, 1); /* Copy */
   press(P08_KEY_END);
   write_text("!");
-  menu(1, 3); /* Up */
-  save_with_name(3, "Test");
-  CHECK(read_file(DOCUMENTS "Test.P08", data, sizeof(data)) == 3 + 3 * 256);
-  CHECK(data[0] == 1 && data[1] == 3 && data[2] == 0);
-  CHECK(strcmp((char *)data + 5, "First") == 0);
-  CHECK(strcmp((char *)data + 35, "sutitle") == 0);
-  CHECK(data[3 + 256] == 1 && data[4 + 256] == 1);
-  CHECK(strcmp((char *)data + 5 + 256, "Second!") == 0);
-  CHECK(strcmp((char *)data + 5 + 512, "Second") == 0);
-  CHECK(strcmp((char *)data + 35 + 512, "Point") == 0);
-  menu(1, 2); /* Delete */
-  save();
-  read_file(DOCUMENTS "Test.P08", data, sizeof(data));
-  CHECK(data[1] == 2 && strcmp((char *)data + 5 + 256, "Second") == 0);
+  menu(2, 3); /* Up */
+  save_with_name(4, "Test");
+  save_deck();
+  CHECK(deck[1] == 3 && deck[2] == 0);
+  CHECK(slide_text(0, 0, "First") && slide_text(0, 1, "sutitle"));
+  CHECK(slide_text(1, 0, "Second!") && slide_text(1, 1, "Point"));
+  CHECK(slide_text(2, 0, "Second") && slide_text(2, 1, "Point"));
+  CHECK(deck_slide(0)[0] == 0 && deck_slide(1)[0] == 1);
+  menu(2, 2); /* Delete */
+  save_deck();
+  CHECK(deck[1] == 2 && slide_text(1, 0, "Second"));
   CHECK(print_document() == 1);
 
   /* The show goes to the end, then the window comes back */
-  menu_start(3, 0);
-  frames(200);
-  CHECK(windows() == 0);
+  CHECK(show_starts(0));
   P08_press_key(&p08, ' ');
   frames(200);
   CHECK(windows() == 0 && *ram(at.cur_slide) == 1);
   P08_press_key(&p08, P08_KEY_LEFT);
-  frames(200);
+  frames(400);
   CHECK(windows() == 0 && *ram(at.cur_slide) == 0);
   P08_press_key(&p08, '\n');
   frames(200);
   P08_press_key(&p08, '\n');
   frames(200);
   CHECK(settle() && windows() == 1);
-  menu(0, 5);
+  press('Q' - 0x40);
   frames(60);
   CHECK(desktop() && no_damage());
   open_document("Office talk.P08");
@@ -1343,139 +2693,996 @@ static void test_slides(P08_Model model) {
   printf("The slides: %08X\n", print_hash);
 }
 
+/* Moves the mouse with the button down */
+static void drag(int x, int y, int to_x, int to_y) {
+  P08_set_mouse(&p08, x, y, 0);
+  frames(2);
+  P08_set_mouse(&p08, x, y, 1);
+  frames(30);
+  for (int i = 1; i <= 4; i++) {
+    P08_set_mouse(&p08, x + (to_x - x) * i / 4, y + (to_y - y) * i / 4, 1);
+    frames(6);
+  }
+  P08_set_mouse(&p08, to_x, to_y, 0);
+  settle();
+}
+
+/* The first version of the files, and one with the most slides */
+static void test_old_slides(P08_Model model) {
+  static uint8_t old[3 + 200 * 256];
+  memset(old, 0, sizeof(old));
+  old[0] = 1;
+  old[1] = 4;
+  old[2] = 1;
+  for (int i = 0; i < 4; i++) { /* Title, list, text and picture */
+    uint8_t *slide = old + 3 + i * 256;
+    slide[0] = i;
+    slide[1] = i;
+    strcpy((char *)slide + 2, "Title");
+    strcpy((char *)slide + 32, "One");
+    strcpy((char *)slide + 92, "Three");
+    strcpy((char *)slide + 212, "Office chart");
+  }
+  start_desk08(model, "Test.P08", old, 3 + 4 * 256);
+  open_document("Test.P08");
+  save_deck();
+  CHECK(deck[1] == 4 && deck[2] == 1);
+  for (int i = 0; i < 4; i++) {
+    CHECK(deck_slide(i)[0] == i && deck_slide(i)[2] == 2);
+    CHECK(slide_text(i, 0, "Title") && slide_object(i, 0)->flags == 1);
+  }
+  CHECK(slide_text(0, 1, "One") && slide_object(0, 1)->style == 0x44);
+  CHECK(slide_text(1, 1, "One\n\nThree") && slide_object(1, 1)->style == 0x24);
+  CHECK(slide_text(2, 1, "One\n\nThree") && slide_object(2, 1)->style == 4);
+  CHECK(slide_text(3, 1, "Office chart"));
+  CHECK(slide_object(3, 1)->type == IN_PICTURE && slide_object(3, 1)->w == 32);
+  press('Q' - 0x40);
+  frames(100);
+  settle();
+
+  old[1] = 200;
+  for (int i = 0; i < 200; i++) {
+    uint8_t *slide = old + 3 + i * 256;
+    memset(slide, 'i', 212);
+    slide[0] = 1;
+    slide[1] = 0;
+  }
+  start_desk08(model, "Test.P08", old, sizeof(old));
+  open_document("Test.P08");
+  CHECK(!asking());
+  menu(2, 0); /* There can be no more of them */
+  CHECK(asking());
+  press('\n');
+  write_text("ab");
+  save_deck();
+  CHECK(deck[1] == 200 && strlen(slide_object(199, 1)->text) == 6 * 30 - 1);
+  CHECK(strncmp(slide_object(0, 0)->text + 29, "ab", 3) == 0);
+  CHECK(no_damage());
+}
+
+/* Texts, shapes and pictures in any place, notes, themes and times */
+static void test_slide_objects(P08_Model model) {
+  enum { EDIT = 1, SLIDE = 2, INSERT = 3, FORMAT = 4, SHOW = 5 };
+  start_desk08(model, NULL, NULL, 0);
+  CHECK(open_app("Slides.G08"));
+  write_text("Title");
+  save_with_name(4, "Test");
+
+  /* A blue box, moved with the keys, then its size */
+  menu(INSERT, 1);
+  menu(FORMAT, 12);
+  for (int i = 0; i < 5; i++) {
+    press(P08_KEY_DOWN);
+  }
+  press('\n');
+  press(P08_KEY_RIGHT);
+  press(P08_KEY_RIGHT);
+  press(P08_KEY_UP);
+  mods(1);
+  press(P08_KEY_LEFT);
+  press(P08_KEY_DOWN);
+  mods(0);
+  save_deck();
+  const SlideObject *box = slide_object(0, 2);
+  CHECK(box->type == IN_BOX && (box->style & 7) == 5);
+  CHECK(box->x == 15 && box->y == 66 && box->w == 11 && box->h == 52);
+
+  /* The mouse: row 24 of the screen is the first one in the window, the slide
+     starts 14 rows and 1 column after that */
+  drag(8 + 18 * 8, 38 + 80, 8 + 8 * 8, 38 + 60);
+  drag(8 + 15 * 8 + 4, 38 + 95, 8 + 19 * 8 + 4, 38 + 105);
+  save_deck();
+  box = slide_object(0, 2);
+  CHECK(box->x == 5 && box->y == 46);
+  CHECK(box->w == 15 && box->h == 62);
+
+  /* It cannot leave the slide */
+  drag(8 + 8 * 8, 38 + 60, 319, 38 + 60);
+  save_deck();
+  CHECK(slide_object(0, 2)->x + slide_object(0, 2)->w == 38);
+  for (int i = 0; i < 4; i++) { /* The sizes and the places again */
+    press('Z' - 0x40);
+  }
+  press('Y' - 0x40);
+  save_deck();
+  CHECK(slide_object(0, 2)->type == IN_BOX && slide_object(0, 2)->w == 11);
+
+  /* A text over it: long lines are broken */
+  menu(INSERT, 0);
+  write_text("A text that is longer than its line");
+  press('A' - 0x40); /* Nothing */
+  menu(FORMAT, 0);
+  menu(FORMAT, 3);
+  save_deck();
+  const SlideObject *text = slide_object(0, 3);
+  CHECK(text->style == 1 && text->flags == 0x80 && text->h == 24);
+  CHECK(slide_text(0, 3, "A text that is longer than its line"));
+
+  /* Copied and pasted, and the text into a text */
+  press('C' - 0x40);
+  press(27);
+  press('V' - 0x40);
+  save_deck();
+  CHECK(slide_object(0, 4)->type == IN_TEXT);
+  CHECK(slide_object(0, 4)->x == text->x + 1);
+  CHECK(slide_text(0, 4, "A text that is longer than its line"));
+  press('X' - 0x40);
+  press('\t'); /* The title */
+  press('\n');
+  press('V' - 0x40);
+  save_deck();
+  CHECK(slide_text(0, 0, "TitleA text that is longer than its line"));
+  CHECK(deck_slide(0)[2] == 4);
+  press('Z' - 0x40);
+
+  /* To the back, and removed */
+  press('\t');
+  press(27);
+  press('\t');
+  press('\t');
+  press('\t');
+  press('\t');
+  menu(EDIT, 7);
+  save_deck();
+  CHECK(slide_object(0, 0)->type == IN_TEXT &&
+        slide_object(0, 0)->flags == 128);
+  press(P08_KEY_DELETE);
+  save_deck();
+  CHECK(slide_text(0, 0, "Title") && deck_slide(0)[2] == 3);
+
+  /* Notes, a theme, 1 second for all of the slides */
+  menu(SHOW, 3);
+  write_text("Do not forget");
+  menu(SHOW, 3);
+  menu(SHOW, 5);
+  press(P08_KEY_DOWN);
+  press(P08_KEY_DOWN);
+  press('\n');
+  menu(SLIDE, 0);
+  write_text("Next");
+  menu(SHOW, 7);
+  press(P08_KEY_END);
+  press('\b');
+  write_text("1\n");
+  press('\n');
+  save_deck();
+  CHECK(deck[2] == 2 && deck[1] == 2);
+  CHECK(deck_slide(0)[1] == 1 && deck_slide(1)[1] == 1);
+  CHECK(slide_object(0, 3)->type == IN_NOTES);
+  CHECK(slide_text(0, 3, "Do not forget"));
+
+  /* The show goes on alone, and ends */
+  CHECK(show_starts(0));
+  frames(700);
+  CHECK(settle() && windows() == 1);
+
+  /* The overview */
+  menu(SHOW, 2);
+  frames(300);
+  settle();
+  CHECK(windows() == 2);
+  press(P08_KEY_LEFT);
+  press('\n');
+  CHECK(windows() == 1 && *ram(at.cur_slide) == 0);
+
+  /* Two pages with notes, and another program copied a text */
+  CHECK(print_document() == 1);
+  press('Q' - 0x40);
+  frames(60);
+  CHECK(desktop());
+  open_document("Test.P08");
+  save_deck();
+  CHECK(deck[2] == 2 && slide_text(0, 3, "Do not forget"));
+  CHECK(no_damage());
+}
+
+/* Any commands: Undo takes all of them back, Redo does them again */
+static void test_undo_slides(P08_Model model, int rounds) {
+  static uint8_t before[sizeof(deck)], after[sizeof(deck)];
+  start_desk08(model, NULL, NULL, 0);
+  CHECK(open_app("Slides.G08"));
+  write_text("Title");
+  save_with_name(4, "Test");
+  while (rounds--) {
+    save_deck();
+    int size = deck_size, steps;
+    memcpy(before, deck, size);
+    for (int i = 0; i < 4; i++) {
+      int action = rand() % 12;
+      if (action < 2) {
+        write_text(rand() % 2 ? "abc de" : "xy\bz\n");
+      } else if (action == 2) {
+        menu(3, rand() % 5);
+        press(27);
+      } else if (action == 3) {
+        menu(2, 5 + rand() % 3); /* Layouts */
+      } else if (action == 4 && deck[1] < 8) {
+        menu(2, rand() % 2);
+      } else if (action == 5 && *ram(at.slides) > 1) {
+        menu(2, 2);
+      } else if (action == 6 && *ram(at.cur_slide) > 0) {
+        menu(2, 3);
+      } else if (action == 7) {
+        press(P08_KEY_PAGE_UP);
+        press('\t');
+        press(P08_KEY_DELETE);
+      } else if (action == 8) {
+        press(27);
+        mods(rand() % 2);
+        press(P08_KEY_RIGHT);
+        press(P08_KEY_DOWN);
+        press(P08_KEY_UP + rand() % 4);
+        mods(0);
+      } else if (action == 9) {
+        menu(5, 5);
+        press(rand() % 2 ? P08_KEY_DOWN : P08_KEY_UP);
+        press('\n');
+      } else {
+        press('\t');
+      }
+      if (asking()) { /* The slide is full */
+        press('\n');
+      }
+    }
+    save_deck();
+    int new_size = deck_size;
+    memcpy(after, deck, new_size);
+    for (steps = 0; steps < 16; steps++) {
+      if (deck_size == size && memcmp(deck, before, size) == 0) {
+        break;
+      }
+      press('Z' - 0x40);
+      save_deck();
+    }
+    CHECK(steps < 16);
+    for (steps = 0; steps < 16; steps++) {
+      if (deck_size == new_size && memcmp(deck, after, new_size) == 0) {
+        break;
+      }
+      press('Y' - 0x40);
+      save_deck();
+    }
+    CHECK(steps < 16);
+  }
+  CHECK(no_damage());
+}
+
 /*----------------------------------- Cards ----------------------------------*/
 
-#define MAX_CARDS 60
+#define MOST_CARDS 60
+#define CARD_FIELDS 5
 
-static char cards[MAX_CARDS][4][31];
-static int card_count;
+enum { IS_TEXT, IS_NUMBER, IS_DATE, IS_YES, IS_CHOICE };
+static const char *const field_names[] = {"Name", "Amount", "Day", "Paid",
+                                          "Kind"};
+static const char *const choices[] = {"Zinc", "Copper", "iron"};
 
-static int compare_cards(const char *a, const char *b) { /* < 0: a is first */
-  if (!*a || !*b) {
-    return !*a - !*b;
+typedef char CardValues[CARD_FIELDS][32];
+typedef struct {
+  int count;
+  CardValues cards[MOST_CARDS];
+} Box;
+static Box box;
+
+static int word(uint16_t address) {
+  return *ram(address) << 8 | *ram(address + 1);
+}
+
+/* The order of the values: see sort.A08 */
+static void make_key(uint8_t *key, int type, const char *text, bool down) {
+  memset(key, 0, 48);
+  if (!*text) {
+    key[0] = 0xFF;
+    return;
   }
-  size_t digits_a = strspn(a, "0123456789");
-  size_t digits_b = strspn(b, "0123456789");
-  if (digits_a && digits_b && digits_a != digits_b) {
-    return digits_a < digits_b ? -1 : 1;
+  bool negative = type == IS_NUMBER && *text == '-';
+  if (type == IS_YES || type == IS_CHOICE) {
+    key[0] = type == IS_YES ? (*text == 'Y' ? 1 : 2) : 0xFE;
+    for (int i = 0; type == IS_CHOICE && i < 3; i++) {
+      if (strcmp(text, choices[i]) == 0) {
+        key[0] = i + 1;
+      }
+    }
+  } else {
+    int length = 0;
+    text += negative;
+    if (*text >= '0' && *text <= '9') {
+      text += strspn(text, "0");
+      key[length++] =
+          (type == IS_NUMBER ? 0x80 : 0x20) + (int)strspn(text, "0123456789");
+    } else if (type == IS_NUMBER) {
+      negative = false; /* It is not a number */
+      key[length++] = 0xF0;
+    }
+    for (; *text; text++) {
+      key[length++] = *text >= 'a' && *text <= 'z' ? *text - 32 : *text;
+    }
   }
-  for (;; a++, b++) {
-    int x = *a >= 'a' && *a <= 'z' ? *a - 32 : *a;
-    int y = *b >= 'a' && *b <= 'z' ? *b - 32 : *b;
-    if (x != y || !x) {
-      return x - y;
+  for (int i = 0; negative != down && i < 48; i++) {
+    key[i] ^= 0xFF;
+  }
+}
+
+static int compare_values(int type, const char *a, const char *b, bool down) {
+  uint8_t keys[2][48];
+  make_key(keys[0], type, a, down);
+  make_key(keys[1], type, b, down);
+  return memcmp(keys[0], keys[1], 48);
+}
+
+static int field_types[CARD_FIELDS];
+
+static void sort_box(int field, bool down, int then, bool then_down) {
+  for (int i = 1; i < box.count; i++) {
+    for (int j = i; j > 0; j--) {
+      CardValues *a = &box.cards[j - 1], *b = &box.cards[j];
+      int order =
+          compare_values(field_types[field], (*a)[field], (*b)[field], down);
+      if (order == 0 && then >= 0) {
+        order = compare_values(field_types[then], (*a)[then], (*b)[then],
+                               then_down);
+      }
+      if (order <= 0) {
+        break;
+      }
+      CardValues kept;
+      memcpy(kept, *a, sizeof(kept));
+      memcpy(*a, *b, sizeof(kept));
+      memcpy(*b, kept, sizeof(kept));
     }
   }
 }
 
+static bool has_text(const char *text, const char *needle, bool start) {
+  for (; *text; text++) {
+    int i = 0;
+    while (needle[i] && text[i] && (text[i] | 32) == (needle[i] | 32)) {
+      i++;
+    }
+    if (!needle[i]) {
+      return true;
+    }
+    if (start) {
+      return false;
+    }
+  }
+  return false;
+}
+
+static bool card_passes(CardValues card, int field, int test,
+                        const char *needle) {
+  bool passes = false;
+  for (int f = 0; f < CARD_FIELDS; f++) {
+    const char *value = card[f];
+    if (field >= 0 && f != field) {
+      continue;
+    }
+    int order =
+        *value ? compare_values(field_types[f], value, needle, false) : 2;
+    passes |= test < 2                 ? has_text(value, needle, test == 1)
+              : test == 2 || test == 3 ? order == 0
+              : test == 4              ? order < 0
+              : test == 5              ? *value && order > 0
+                                       : *value != 0;
+  }
+  return test == 3 || test == 6 ? !passes : passes;
+}
+
+static void random_value(char *text, int type) {
+  *text = '\0';
+  if (rand() % 5 == 0) {
+    return;
+  }
+  if (type == IS_NUMBER) {
+    sprintf(text, rand() % 2 ? "%d" : "%d.%d", rand() % 400 - 150, rand() % 90);
+  } else if (type == IS_DATE) {
+    sprintf(text, "20%02d-%02d-%02d", 20 + rand() % 3, 1 + rand() % 12,
+            1 + rand() % 28);
+  } else if (type == IS_YES) {
+    strcpy(text, rand() % 2 ? "Yes" : "No");
+  } else if (type == IS_CHOICE) {
+    strcpy(text, choices[rand() % 3]);
+  } else {
+    for (int i = rand() % 9; i > 0; i--) {
+      sprintf(text + strlen(text), "%c", "aBc1e 2F"[rand() % 8]);
+    }
+  }
+}
+
+/* The card is open, the cursor is in this field */
+static bool type_value(char *old, int type) {
+  char text[32];
+  bool changed = *old;
+  if (type == IS_YES || type == IS_CHOICE) {
+    if (*old) {
+      press(P08_KEY_BACKSPACE);
+    }
+  } else {
+    for (size_t i = strlen(old); i > 0; i--) {
+      press(P08_KEY_BACKSPACE);
+    }
+  }
+  random_value(text, type);
+  if (type == IS_YES || type == IS_CHOICE) {
+    if (*text) {
+      press(*text | 32);
+    }
+  } else if (type == IS_DATE && *text) { /* It gets its usual form */
+    char other[32];
+    sprintf(other, "%.4s/%d.%d", text, atoi(text + 5), atoi(text + 8));
+    write_text(other);
+  } else {
+    write_text(text);
+  }
+  strcpy(old, text);
+  return changed || *text;
+}
+
+static char *box_text(char *text, const Box *from) {
+  sprintf(text, "\"%s\",\"%s\",\"%s\",\"%s\",\"%s\"\n", field_names[0],
+          field_names[1], field_names[2], field_names[3], field_names[4]);
+  char *end = text + strlen(text);
+  for (int i = 0; i < from->count; i++) {
+    const CardValues *c = &from->cards[i];
+    end += sprintf(end, "\"%s\",\"%s\",\"%s\",\"%s\",\"%s\"\n", (*c)[0],
+                   (*c)[1], (*c)[2], (*c)[3], (*c)[4]);
+  }
+  return text;
+}
+
+static void tabs(int count) {
+  while (count-- > 0) {
+    press('\t');
+  }
+}
+
+static void choose_in_list(int item) {
+  for (int i = 0; i < 12; i++) {
+    press(P08_KEY_UP);
+  }
+  while (item-- > 0) {
+    press(P08_KEY_DOWN);
+  }
+}
+
+/* The window about a field, it is open */
+static void fill_field(const char *name, int type, bool total) {
+  for (int i = 0; i < 16; i++) {
+    press(0x7F);
+  }
+  write_text(name);
+  tabs(1);
+  choose_in_list(type);
+  tabs(1);
+  if (type == IS_CHOICE) {
+    write_text("Zinc,Copper,iron");
+  }
+  tabs(1);
+  if (total) {
+    press(' ');
+  }
+  tabs(1);
+  press('\n');
+  CHECK(!asking());
+}
+
+/* The fields that the other tests need */
+static void make_fields(void) {
+  for (int i = 0; i < 4; i++) {
+    menu(3, 1);
+    fill_field(field_names[i], i, i == IS_NUMBER);
+    press(P08_KEY_RIGHT);
+  }
+  menu(3, 0);
+  fill_field(field_names[4], IS_CHOICE, false);
+  for (int i = 0; i < CARD_FIELDS; i++) {
+    field_types[i] = i;
+  }
+}
+
+static void go_to_card(int number) {
+  while (word(at.cur) != number) {
+    int old = word(at.cur);
+    press(old < number ? P08_KEY_DOWN : P08_KEY_UP);
+    if (word(at.cur) == old) {
+      CHECK(false);
+      return;
+    }
+  }
+}
+
+static void go_to_field(int number) {
+  for (int i = 0; i < CARD_FIELDS; i++) {
+    press(P08_KEY_LEFT);
+  }
+  for (int i = 0; i < number; i++) {
+    press(P08_KEY_RIGHT);
+  }
+}
+
+/* The window for sorting */
+static void sort_with(int field, bool down, int then, bool then_down) {
+  menu(4, 3);
+  choose_in_list(field);
+  tabs(1);
+  choose_in_list(then + 1);
+  tabs(1);
+  if (*ram(ADDRESS(cards, sort_down)) != down) {
+    press(' ');
+  }
+  tabs(1);
+  if (*ram(ADDRESS(cards, then_down)) != then_down) {
+    press(' ');
+  }
+  tabs(1);
+  press('\n');
+  CHECK(!asking());
+}
+
 static void test_cards(P08_Model model, int count) {
   static char text[20000];
+  static Box history[600];
+  int now = 0, last = 0;
+  memset(&box, 0, sizeof(box));
   start_desk08(model, NULL, NULL, 0);
   CHECK(open_app("Cards.G08"));
-  int current = 0;
+  make_fields();
+#define KEEP() (history[++now] = box, last = now)
   for (int i = 0; i < count; i++) {
-    int action = rand() % 10;
-    if (card_count < 4 || (action < 6 && card_count < MAX_CARDS)) {
+    int action = rand() % 20;
+    if (box.count < 4 || (action < 7 && box.count < MOST_CARDS)) {
       press('M' - 0x40);
-      current = card_count++;
-      memset(cards[current], 0, sizeof(cards[current]));
-      for (int f = 0; f < 4; f++) {
-        char *value = cards[current][f];
-        int length = rand() % 8;
-        for (int j = 0; j < length; j++) {
-          value[j] = f == 1 ? '0' + rand() % 10 : "aBcDe f"[rand() % 7];
-        }
-        write_text(value);
+      CardValues *card = &box.cards[box.count++];
+      memset(*card, 0, sizeof(*card));
+      KEEP();
+      for (int f = 0; f < CARD_FIELDS; f++) {
+        bool changed = type_value((*card)[f], field_types[f]);
         press('\n');
-      }
-      press(P08_KEY_ESCAPE);
-    } else if (action < 8) { /* Goes to another one and deletes it */
-      int target = rand() % card_count;
-      while (current != target) {
-        press(current < target ? P08_KEY_DOWN : P08_KEY_UP);
-        current += current < target ? 1 : -1;
-      }
-      press(0x7F);
-      CHECK(asking());
-      press('\n');
-      card_count--;
-      memmove(cards[current], cards[current + 1],
-              (card_count - current) * sizeof(cards[0]));
-      current = current < card_count ? current : card_count - 1;
-    } else {
-      int field = rand() % 4;
-      for (int j = 0; j < 4; j++) {
-        press(P08_KEY_LEFT);
-      }
-      for (int j = 0; j < field; j++) {
-        press(P08_KEY_RIGHT);
-      }
-      menu(3, 0);
-      char kept[4][31];
-      for (int j = 1; j < card_count; j++) { /* It keeps the order */
-        for (int k = j;
-             k > 0 && compare_cards(cards[k][field], cards[k - 1][field]) < 0;
-             k--) {
-          memcpy(kept, cards[k], sizeof(kept));
-          memcpy(cards[k], cards[k - 1], sizeof(kept));
-          memcpy(cards[k - 1], kept, sizeof(kept));
+        if (f == CARD_FIELDS - 1) {
+          press(P08_KEY_ESCAPE);
+        }
+        if (changed) {
+          KEEP();
         }
       }
-      current = *ram(at.cur);
+    } else if (action < 10) { /* Another value */
+      int number = rand() % box.count, f = rand() % CARD_FIELDS;
+      go_to_card(number);
+      go_to_field(f);
+      press('\n');
+      bool changed = type_value(box.cards[number][f], field_types[f]);
+      press(P08_KEY_ESCAPE);
+      if (changed) {
+        KEEP();
+      }
+    } else if (action < 12) {
+      int number = rand() % box.count;
+      go_to_card(number);
+      press(0x7F);
+      CHECK(!asking());
+      box.count--;
+      memmove(box.cards[number], box.cards[number + 1],
+              (box.count - number) * sizeof(box.cards[0]));
+      KEEP();
+    } else if (action < 13 && box.count < MOST_CARDS) { /* A copy */
+      int number = rand() % box.count;
+      go_to_card(number);
+      press('D' - 0x40);
+      press(P08_KEY_ESCAPE);
+      memcpy(box.cards[box.count++], box.cards[number], sizeof(CardValues));
+      KEEP();
+    } else if (action < 15) {
+      int f = rand() % CARD_FIELDS, then = rand() % (CARD_FIELDS + 1) - 1;
+      bool down = rand() % 2, then_down = rand() % 2;
+      sort_with(f, down, then, then_down);
+      sort_box(f, down, then, then_down);
+      KEEP();
+    } else if (action < 16) { /* By this field, then the other way round */
+      int f = rand() % CARD_FIELDS;
+      go_to_field(f);
+      sort_with((f + 1) % CARD_FIELDS, false, -1, false);
+      sort_box((f + 1) % CARD_FIELDS, false, -1, false);
+      KEEP();
+      menu(4, 2);
+      sort_box(f, false, -1, false);
+      KEEP();
+      menu(4, 2);
+      sort_box(f, true, -1, false);
+      KEEP();
+    } else {
+      for (int j = rand() % 5; j > 0 && now > 0; j--) {
+        if (word(ADDRESS(cards, undo_ends)) == *ram(ADDRESS(cards, undo_place))
+                                                   << 8) {
+          break; /* The log was full, so the older steps are lost */
+        }
+        menu(1, 0);
+        box = history[--now];
+      }
+      for (int j = rand() % 3; j > 0 && now < last; j--) {
+        menu(1, 1);
+        box = history[++now];
+      }
+    }
+    CHECK(word(at.cards) == box.count && word(at.shown_count) == box.count);
+    if (i % 20 == 19) {
+      save_with_name(7, "Values");
+      if (!text_is(DOCUMENTS "Values.V08", box_text(text, &box))) {
+        CHECK(false);
+        return;
+      }
     }
   }
-  strcpy(text, "\"Name\",\"Phone\",\"Address\",\"Notes\"\n");
-  for (int i = 0; i < card_count; i++) {
-    for (int f = 0; f < 4; f++) {
-      sprintf(text + strlen(text), "\"%s\"%c", cards[i][f], f < 3 ? ',' : '\n');
-    }
-  }
-  save_with_name(5, "Values");
-  CHECK(text_is(DOCUMENTS "Values.V08", text));
-
-  /* A new field, and one is deleted */
-  menu(3, 1);
-  write_name("Extra");
-  press(P08_KEY_LEFT);
-  press(P08_KEY_LEFT);
-  press(P08_KEY_LEFT); /* Phone */
-  menu(3, 3);
-  CHECK(asking());
-  press('\n');
-  strcpy(text, "\"Name\",\"Address\",\"Notes\",\"Extra\"\n");
-  for (int i = 0; i < card_count; i++) {
-    sprintf(text + strlen(text), "\"%s\",\"%s\",\"%s\",\"\"\n", cards[i][0],
-            cards[i][2], cards[i][3]);
-  }
-  save_with_name(3, "Test");
-  save_with_name(5, "Second");
-  CHECK(text_is(DOCUMENTS "Second.V08", text));
 
   /* The files are opened again */
-  menu(0, 6);
+  save_with_name(4, "Test");
+  menu(0, 9); /* Quit */
   frames(60);
   CHECK(desktop());
   open_document("Test.C08");
-  save_with_name(5, "Third");
-  CHECK(text_is(DOCUMENTS "Third.V08", text));
-  at.pick_data = 0x9C00 + ADDRESS(desk08_kernel, pick_list);
-  open_file("Third.V08");
-  CHECK(*ram(at.cards) == card_count);
-  save_with_name(5, "Fourth");
-  CHECK(text_is(DOCUMENTS "Fourth.V08", text));
+  save_with_name(7, "Second");
+  CHECK(text_is(DOCUMENTS "Second.V08", box_text(text, &box)));
 
-  /* Find */
-  int found = 0;
-  for (int i = 0; i < card_count; i++) {
-    found += strchr(cards[i][0], 'a') || strchr(cards[i][2], 'a') ||
-             strchr(cards[i][3], 'a');
+  /* Find, every test with all kinds of fields */
+  int needle_length = 0;
+  for (int i = 0; i < 24; i++) {
+    int test = i % 8, f = rand() % (CARD_FIELDS + 1) - 1;
+    char needle[32];
+    random_value(needle, f < 0 ? IS_TEXT : field_types[f]);
+    if (test < 6 && !*needle) {
+      strcpy(needle, "1");
+    }
+    if (test < 2) {
+      needle[1 + rand() % 2] = '\0';
+    }
+    int found = 0;
+    for (int j = 0; j < box.count; j++) {
+      found += card_passes(box.cards[j], f, test, needle);
+    }
+    press('F' - 0x40);
+    for (int j = 0; j < needle_length; j++) {
+      press(0x7F);
+    }
+    write_text(needle);
+    needle_length = strlen(needle);
+    tabs(4);
+    choose_in_list(f + 1);
+    tabs(1);
+    choose_in_list(test);
+    tabs(1);
+    press('\n');
+    CHECK(!asking());
+    CHECK(word(at.shown_count) == found && word(at.cards) == box.count);
+    if (word(at.shown_count) != found) {
+      printf("  %d instead of %d: field %d, test %d, [%s]\n",
+             word(at.shown_count), found, f, test, needle);
+    }
+    if (i == 10) { /* What is changed in the list is right in the others too */
+      if (found > 0) {
+        press(0x7F);
+        CHECK(word(at.shown_count) == found - 1);
+        menu(1, 0);
+        CHECK(word(at.shown_count) == box.count);
+      }
+    }
   }
+  menu(4, 1);
+  CHECK(word(at.shown_count) == box.count);
+  save_with_name(7, "Third");
+  CHECK(text_is(DOCUMENTS "Third.V08", box_text(text, &box)));
+
+  /* Printing the cards, and a list with groups: a sum is right */
+  CHECK(print_document() >= 1);
+  menu(4, 2);
+  long long sum = 0;
+  for (int i = 0; i < box.count; i++) {
+    const char *value = box.cards[i][1];
+    const char *point = strchr(value, '.');
+    int part = point ? atoi(point + 1) * (point[2] ? 100 : 1000) : 0;
+    sum += atoi(value) * 10000LL + (*value == '-' ? -part : part);
+  }
+  for (int group = 0; group < 2; group++) {
+    menu(0, 6);
+    CHECK(asking());
+    if (!group) {
+      press(P08_KEY_ESCAPE);
+    } else {
+      press('\n');
+    }
+    p08.document_printed = false;
+    P08_press_key(&p08, '\n');
+    for (int i = 0; i < 60000 && !p08.document_printed; i++) {
+      P08_run_frame(&p08);
+    }
+    settle();
+    CHECK(p08.document_printed);
+    double shown = atof((const char *)ram(ADDRESS(cards, edit)));
+    CHECK(llabs((long long)(shown * 10000 + (shown < 0 ? -.5 : .5)) - sum) ==
+          0);
+  }
+
+  /* A field is deleted */
+  go_to_field(1);
+  menu(3, 2);
+  CHECK(asking());
+  press('\n');
+  save_with_name(7, "Fourth");
+  strcpy(text, "\"Name\",\"Day\",\"Paid\",\"Kind\"\n");
+  char *end = text + strlen(text);
+  CHECK(word(ADDRESS(cards, undo_ends)) == *ram(ADDRESS(cards, undo_place))
+                                               << 8); /* No Undo */
+  read_file(DOCUMENTS "Fourth.V08", text + 10000, 9999);
+  CHECK(memcmp(text, text + 10000, end - text) == 0);
+  CHECK(strstr(text + 10000, "Amount") == NULL);
+  CHECK(no_damage());
+}
+
+/* A file of the first version, as big as it could be */
+static void test_old_cards(P08_Model model) {
+  static uint8_t data[220 * 8 * 31 + 300];
+  static char text[70000];
+  int size = 0;
+  data[size++] = 1;
+  data[size++] = 8;
+  data[size++] = 220;
+  char *end = text;
+  for (int f = 0; f < 8; f++) {
+    size += sprintf((char *)data + size, "Field %d", f) + 1;
+    end += sprintf(end, "\"Field %d\"%c", f, f < 7 ? ',' : '\n');
+  }
+  int left = 47000;
+  for (int i = 0; i < 220; i++) {
+    for (int f = 0; f < 8; f++) {
+      char value[32] = "";
+      int length = rand() % 31;
+      for (int j = 0; j < length && left > 0; j++, left--) {
+        value[j] = 'a' + rand() % 26;
+        value[j + 1] = '\0';
+      }
+      size += sprintf((char *)data + size, "%s", value) + 1;
+      end += sprintf(end, "\"%s\"%c", value, f < 7 ? ',' : '\n');
+    }
+  }
+  start_desk08(model, "Test.C08", data, size);
+  open_document("Test.C08");
+  CHECK(windows() == 1 && !asking() && word(at.cards) == 220);
+  save_with_name(7, "Values");
+  CHECK(text_is(DOCUMENTS "Values.V08", text));
+  save_with_name(4, "New");
+  menu(0, 0);
+  CHECK(word(at.cards) == 0);
+  open_file("New.C08");
+  CHECK(word(at.cards) == 220);
+  save_with_name(7, "Values");
+  CHECK(text_is(DOCUMENTS "Values.V08", text));
+  press('M' - 0x40); /* It can still be changed */
+  if (asking()) {
+    press('\n');
+  } else {
+    write_text("Something");
+    press(P08_KEY_ESCAPE);
+    CHECK(word(at.cards) == 221);
+  }
+  CHECK(no_damage());
+}
+
+/* A CSV text with more cards than possible, then they are sorted */
+static void test_many_cards(P08_Model model) {
+  static char data[40000], text[40000];
+  static bool there[1010];
+  int size = sprintf(data, "Number,Text\n");
+  for (int i = 0; i < 1010; i++) {
+    size += sprintf(data + size, "%d,\"a \"\"b\"\"\"\n", (i * 37) % 1010);
+    there[(i * 37) % 1010] = i < 1000;
+  }
+  char *end = text + sprintf(text, "\"Number\",\"Text\"\n");
+  for (int i = 0; i < 1010; i++) {
+    if (there[i]) {
+      end += sprintf(end, "\"%d\",\"a \"\"b\"\"\"\n", i);
+    }
+  }
+  start_desk08(model, "Many.V08", data, size);
+  CHECK(open_app("Cards.G08"));
+  menu(0, 1);
+  choose_file("Many.V08");
+  CHECK(asking()); /* There are too many */
+  press('\n');
+  CHECK(word(at.cards) == 1000);
+  P08_press_key(&p08, P08_KEY_END);
+  settle();
+  CHECK(word(at.cur) == 999);
+  uint64_t cycles = p08.cycles;
+  menu(4, 2);
+  printf("  1000 cards are sorted in %d seconds\n",
+         (int)((p08.cycles - cycles) / 1000000));
+  save_with_name(7, "Sorted");
+  CHECK(text_is(DOCUMENTS "Sorted.V08", text));
+  press('M' - 0x40);
+  CHECK(asking());
+  press('\n');
+  CHECK(word(at.cards) == 1000 && no_damage());
+}
+
+/*------------------------------ Working together ----------------------------*/
+
+/* From one app to an empty document of the next one */
+static void other_app(int quit, const char *name) {
+  menu(0, quit);
+  if (asking()) {
+    press('\n');
+  }
+  frames(60);
+  CHECK(settle());
+  CHECK(select_name(name));
+  P08_press_key(&p08, '\n');
+  frames(150);
+  CHECK(settle());
+  menu(0, 0);
+  CHECK(!asking());
+}
+
+/* Cells of Sheet are a table in Write and in Slides */
+static void test_shared_table(P08_Model model) {
+  start_desk08(model, NULL, NULL, 0);
+  open_document("Office budget.S08");
+  go("A3");
+  mods(P08_MOD_SHIFT);
+  for (int i = 0; i < 2; i++) {
+    press(P08_KEY_DOWN);
+    press(P08_KEY_RIGHT);
+  }
+  mods(0);
+  menu(1, 3);
+  CHECK(!asking());
+  other_app(7, "Office letter.D08");
+  write_text("Costs:");
+  menu(1, 4);
+  write_text("After");
+  save_with_name(4, "Test");
+#define ROW "\xC0\xC0"
+  CHECK(text_is(DOCUMENTS "Test.D08",
+                "Costs:\n" ROW "Item\tJanuary\tFebruary\n" ROW
+                "Rent\t620.00\t620.00\n" ROW "Food\t310.50\t298.00\nAfter"));
+  menu(1, 0); /* The typing, the table, the first word */
+  menu(1, 0);
+  save();
+  CHECK(text_is(DOCUMENTS "Test.D08", "Costs:"));
+  other_app(7, "Office talk.P08");
+  menu(1, 4);
+  save_with_name(4, "Test");
+  save_deck();
+  const SlideObject *table = NULL;
+  for (int i = 0; i < deck_slide(0)[2]; i++) {
+    if (strchr(slide_object(0, i)->text, '\t')) {
+      table = slide_object(0, i);
+    }
+  }
+  CHECK(table && strcmp(table->text, "Item\tJanuary\tFebruary\n"
+                                     "Rent\t620.00\t620.00\n"
+                                     "Food\t310.50\t298.00") == 0);
+  CHECK(no_damage());
+}
+
+/* A letter for every card of the list */
+static void test_letters(P08_Model model) {
+  static const char letter[] = "\xB0Top\n\xB1"
+                               "Foot\n\x81"
+                               "Dear \x01<name>\x01,\n"
+                               "you are from <Place>. 1 < 2 <Nothing> <Born";
+  static char text[60000], longer[12000];
+  static const char *const people[][2] = {{"Ada Lovelace", "London"},
+                                          {"Alan Turing", "London"},
+                                          {"Charles Babbage", "London"}};
+  start_desk08(model, "Letter.D08", letter, sizeof(letter) - 1);
+  open_document("Office people.C08");
   press('F' - 0x40);
-  write_name("A");
-  CHECK(*ram(at.shown_count) == found);
-  menu(2, 1);
-  CHECK(*ram(at.shown_count) == card_count);
-  CHECK(print_document() >= 1 && no_damage());
+  write_name("London");
+  CHECK(word(at.shown_count) == 3);
+  menu(0, 8);
+  choose_file("Letter.D08");
+  CHECK(asking());
+  write_name("All");
+  CHECK(!asking());
+  char *end = text;
+  for (int i = 0; i < 3; i++) {
+    end += sprintf(end,
+                   "%s\x81"
+                   "Dear \x01%s\x01,\nyou are from %s. 1 < 2 "
+                   "<Nothing> <Born\n",
+                   i ? "\xA0\n"
+                     : "\xB0Top\n\xB1"
+                       "Foot\n",
+                   people[i][0], people[i][1]);
+  }
+  CHECK(text_is(DOCUMENTS "All.D08", text));
+  menu(0, 9);
+  CHECK(!asking()); /* The cards did not change */
+  frames(60);
+  settle();
+  open_document("All.D08");
+  CHECK(windows() == 1 && !asking() && print_document() == 3);
+
+  /* Too many of them */
+  memset(longer, 'a', sizeof(longer) - 1);
+  start_desk08(model, "Letter.D08", longer, sizeof(longer) - 1);
+  open_document("Office people.C08");
+  menu(0, 8);
+  choose_file("Letter.D08");
+  write_name("All");
+  CHECK(asking());
+  press('\n');
+  CHECK(read_file(DOCUMENTS "All.D08", text, sizeof(text)) ==
+        4 * 12000 + 3 * 2);
+  CHECK(no_damage());
+}
+
+/* Documents of the folder Templates are opened without a name */
+static void test_templates(P08_Model model) {
+  static const char *const names[] = {
+      "Letter.D08",  "Report.D08", "Invitation.D08", "Budget.S08",
+      "Invoice.S08", "Talk.P08",   "Contacts.C08",   "Collection.C08"};
+  static uint8_t before[8000], after[8000];
+  start_desk08(model, NULL, NULL, 0);
+  for (int i = 0; i < 8; i++) {
+    char path[64];
+    snprintf(path, sizeof(path), DOCUMENTS "Templates/%s", names[i]);
+    size_t size = read_file(path, before, sizeof(before));
+    const char *type = strrchr(names[i], '.');
+    if (i % 2 == 0) {
+      open_document("Templates");
+      CHECK(select_name(names[i]));
+      P08_press_key(&p08, '\n');
+      frames(150);
+      settle();
+    } else { /* In the window of Open... */
+      open_document(type[1] == 'D'   ? "Office letter.D08"
+                    : type[1] == 'S' ? "Office budget.S08"
+                    : type[1] == 'P' ? "Office talk.P08"
+                                     : "Office people.C08");
+      menu(0, 1);
+      choose_file("Templates");
+      choose_file(names[i]);
+    }
+    CHECK(windows() == 1 && !asking());
+    if (type[1] != 'C') { /* There are no cards yet */
+      CHECK(print_document() >= 1);
+    }
+    menu(0, 3); /* Save asks for a name */
+    CHECK(asking());
+    char name[8] = {'M', '1' + i};
+    write_name(name);
+    CHECK(!asking());
+    snprintf(path, sizeof(path), DOCUMENTS "%s%s", name, type);
+    size_t saved = read_file(path, after, sizeof(after));
+    CHECK(saved == size && memcmp(before, after, size) == 0);
+    save(); /* It has one now */
+    menu(0, type[1] == 'C' ? 9 : 7);
+    frames(60);
+    CHECK(settle() && no_damage());
+    CHECK(windows() == 0 || !asking());
+    if (!desktop()) { /* Files is open in the folder */
+      press('\x1B');
+    }
+  }
 }
 
 int main(int argc, char *argv[]) {
@@ -1495,9 +3702,11 @@ int main(int argc, char *argv[]) {
   at.sheet_row = ADDRESS(sheet, cur_row);
   at.sheet_col = ADDRESS(sheet, cur_col);
   at.cur_slide = ADDRESS(slides, cur_slide);
+  at.slides = ADDRESS(slides, slides);
   at.cur = ADDRESS(cards, cur);
   at.cards = ADDRESS(cards, cards);
   at.shown_count = ADDRESS(cards, shown_count);
+  at.pick_data = 0x9C00 + ADDRESS(desk08_kernel, pick_list);
   make_hard_drives();
   switch (atoi(argv[3])) {
   case 1:
@@ -1505,6 +3714,7 @@ int main(int argc, char *argv[]) {
     break;
   case 2:
     test_write(model, 500);
+    test_old_pictures(model);
     break;
   case 3:
     test_formulas(model, 6);
@@ -1514,7 +3724,64 @@ int main(int argc, char *argv[]) {
     break;
   case 5:
     test_slides(model);
-    test_cards(model, 40);
+    break;
+  case 6:
+    test_damaged(model);
+    break;
+  case 19:
+    test_cards(model, 80);
+    break;
+  case 21:
+    test_shared_table(model);
+    test_letters(model);
+    break;
+  case 22:
+    test_templates(model);
+    break;
+  case 20:
+    test_old_cards(model);
+    test_many_cards(model);
+    break;
+  case 7:
+    test_changes(model, false);
+    test_changes(model, false);
+    break;
+  case 8:
+    test_changes(model, true);
+    break;
+  case 9:
+    test_undo_write(model);
+    break;
+  case 10:
+    test_undo_sheet(model, false);
+    break;
+  case 11:
+    test_undo_sheet(model, true);
+    break;
+  case 12:
+    test_scroll_bars(model);
+    break;
+  case 13:
+    test_print_and_recent(model);
+    break;
+  case 16:
+    test_sheet_formats(model);
+    test_functions(model);
+    test_charts(model);
+    break;
+  case 17:
+    test_old_slides(model);
+    test_slide_objects(model);
+    break;
+  case 18:
+    test_undo_slides(model, 25);
+    break;
+  case 15:
+    test_tools(model);
+    break;
+  case 14:
+    test_formats(model);
+    test_tables(model);
     break;
   default:
     test_damaged(model);

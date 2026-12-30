@@ -1,0 +1,148 @@
+; The buttons under the title. Those are down that belong to the state of the document:
+; the bits in the mask have the value of the button. The items of the menu that do the
+; same get a tick.
+;
+; The app contains toolbar, for each button TOOL_BUTTON and at the end
+; TOOL_END, and tool_menus: a WORD for each button, the first byte of its item in a menu.
+
+TOOL_COL   = 0
+TOOL_WIDTH = 1
+TOOL_MASK  = 2
+TOOL_VALUE = 3
+TOOL_TEXT  = 4
+TOOL_BYTES = 6
+TOOL_END   = $FF
+
+.MAC TOOL_BUTTON column, width, mask, down, text
+  .DEF column, width, mask, down
+  WORD text
+.CAM
+
+; The window was drawn, so all of them have to be drawn
+tools_forget:
+  PUT tool_shown, $FF
+  RTS
+
+; The state is X, it cannot be $FF
+tools_show:
+  LOAD Y, tool_shown
+  IFSAME X, Y, @end
+  STORE tool_state, X
+  LDI Z, 0 ; Z = its bytes in toolbar, tool_number = its number
+  STORE tool_number, Z
+@next: ; Only those that have changed
+  GET X, toolbar, Z
+  IFEQ X, TOOL_END, @done
+  LOAD Y, tool_state
+  CALL @is_down
+  STORE tool_down, X
+  LOAD Y, tool_shown
+  IFEQ Y, $FF, @draw
+  CALL @is_down
+  LOAD Y, tool_down
+  IFSAME X, Y, @same
+@draw:
+  PSH Z
+  CALL tool_draw
+  POP Z
+@same:
+  INC tool_number
+  ADI Z, TOOL_BYTES
+  GOTO @next
+@done:
+  COPY tool_shown, tool_state
+  LDI X, STYLE_NORMAL
+  INT SET_STYLE
+@end:
+  RTS
+@is_down: ; X = 1 if it is down in the state Y
+  GET X, toolbar + TOOL_MASK, Z
+  AND Y, X
+  GET X, toolbar + TOOL_VALUE, Z
+  EOR X, Y
+  IFEQ X, 0, @down
+  LDI X, 1
+@down:
+  LDI Y, 1
+  EOR X, Y
+  RTS
+
+tool_draw:
+  STORE tool_at, Z
+  LOAD Z, tool_number ; The item in the menu
+  SHL Z
+  GET Y, tool_menus, Z
+  ADI Z, 1
+  GET Z, tool_menus, Z
+  LDI X, MENU_NORMAL
+  LOAD M, tool_down
+  SUB X, M ; MENU_CHECKED if it is 1
+  LDR M, Y
+  LDR N, Z
+  STM X
+  CALL @box
+  LDI X, FILL_WHITE
+  LOAD Y, tool_down
+  IFEQ Y, 0, @fill
+  LDI X, FILL_BLACK
+@fill:
+  INT DRAW_FILL
+  LDI X, STYLE_NORMAL
+  LOAD Y, tool_down
+  IFEQ Y, 0, @style
+  LDI X, STYLE_INVERSE
+@style:
+  INT SET_STYLE
+  LOAD Z, tool_at
+  GET X, toolbar + TOOL_COL, Z
+  LDI Y, 2
+  INT SET_CURSOR
+  LDI X, 1
+  INT SET_LETTER
+  LOAD Z, tool_at
+  GET Y, toolbar + TOOL_TEXT, Z
+  GET Z, toolbar + TOOL_TEXT + 1, Z
+  INT DRAW_TEXT
+  CALL @box
+  LOAD X, tool_down
+  IFNZ X, @pressed
+  INT DRAW_RAISED ; After the text, that has a background
+  RTS
+@pressed:
+  LDI X, $55 ; Blue on model 2
+  INT DRAW_TINT
+  RTS
+@box:
+  LOAD Z, tool_at
+  GET X, toolbar + TOOL_COL, Z
+  STORE box_col, X
+  GET X, toolbar + TOOL_WIDTH, Z
+  STORE box_w, X
+  PUT box_row, 1
+  PUT box_h, 11
+  RTS
+
+; X = number of the button in column Y, or TOOL_END
+tools_click:
+  LDI Z, 0
+  STORE tool_number, Z
+@next:
+  GET X, toolbar, Z
+  IFEQ X, TOOL_END, @end
+  IFLESS Y, X, @not
+  GET M, toolbar + TOOL_WIDTH, Z
+  ADD X, M
+  IFLESS Y, X, @found
+@not:
+  INC tool_number
+  ADI Z, TOOL_BYTES
+  GOTO @next
+@found:
+  LOAD X, tool_number
+@end:
+  RTS
+
+tool_state:  .RES 1
+tool_number: .RES 1
+tool_down:   .RES 1
+tool_at:     .RES 1

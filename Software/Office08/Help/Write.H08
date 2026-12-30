@@ -2,25 +2,51 @@
 Letters and longer texts (.D08), up to 54K. The
 window shows them like they will be printed.
 
-Ctrl B, U  Bold, underline: the selection, or
-           what you write next
+Ctrl B T U Bold, italic, underline: the
+           selection, or what you write next
 Ctrl X C V Cut, copy, paste
+Ctrl Z, Y  Undo, and do it again
 Ctrl A     Select all
 Ctrl F, F3 Find, find the next one
-Home, End  The start and the end of the line
+Ctrl R     Replace
+F7         Spelling
 
-= Style
-Large, left, centre, right and list change whole
-paragraphs.
+= Paragraphs
+Format changes whole paragraphs: their side,
+lists, numbers, the space between the lines, and
+their distance from the left. The buttons under
+the title do the same. The size is in Style.
+
+= Tables
+Insert / Table... makes an empty one. Cells that
+you copy in Sheet become a table too.
+
+Tab        The next cell, after the last one a
+           new row
+Enter      A new row
 
 = Insert
-A picture has to be in the same folder as the
-text: only its name is saved. It can be from
-Paint, or a chart of Sheet.
+Picture    From the folder of the document: only
+           its name is saved. It can be from
+           Paint, or a chart of Sheet.
+Page break The next text is on a new page
+Header,    Above and under every page. # is the
+footer     number of the page.
 
+= Spelling
+F7 looks for English words that Write does not
+know. You can write another one, skip it, or add
+it to your own words. A few wrong words are not
+found.
+
+= Other files
 Write also opens plain texts, and can save them
-with File / Save as text.
+with File / Save as text. The menu File of Cards
+can write a letter for every card.
 
+> Printing
+> Templates
 > Sheet
+> Cards
 > Paint
 > Open and save

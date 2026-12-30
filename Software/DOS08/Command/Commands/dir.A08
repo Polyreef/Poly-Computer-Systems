@@ -235,6 +235,7 @@ text_types: ; 11 bytes for each: type and name, the last one is for the others
   .DEF TYPE_TABLE, "Table    ", 0
   .DEF TYPE_WORK, "Work file", 0
   .DEF TYPE_INDEX, "Index    ", 0
+  .DEF TYPE_DICTIONARY, "Words    ", 0
   .DEF TYPE_SETTINGS, "Settings ", 0
   .DEF 0, "         ", 0
 

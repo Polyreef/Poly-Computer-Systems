@@ -1,20 +1,50 @@
 = Cards
-Lists such as addresses (.C08): up to 220 cards
-with 8 fields.
+Lists such as addresses (.C08): up to 1000 cards
+with 12 fields.
 
-Enter      Opens a card
+Enter      Opens a card, or the next field
 Esc        Back to the list
 Ctrl M     A new card
 Ctrl D     A copy of the card
 Delete     Deletes it
-Left       Shows another field in the list
 Page down  In a card: the next one
+Ctrl L, K  The list, the card
+Ctrl Z, Y  Undo, and do it again
 
-Ctrl F shows only the cards that contain a word,
-Find / Show all ends that. Field / Sort by it
-puts the list in order.
+= Fields
+A field is a text, a number, a date such as
+2026-12-30, Yes or no, or one of your choices,
+write those with , between them.
+
+Card / Layout shows where the fields are on a
+card: move them with the mouse, the corner is
+for the size.
+
+= Finding and sorting
+Ctrl F     Only the cards that contain a text or
+           are bigger, smaller, the same. Show
+           all ends this.
+Sort by    The current field
+Sort...    Two fields, or from Z to A
+
+= Lists and letters
+Print cards prints them like in the window, and
+Print list... a table. It can have groups and
+totals.
+
+Letters... writes a letter for every card in the
+list. Write the letter in Write first, with the
+names of the fields:
+
+|Dear <Name>,
+
+Then choose it, and give a name to the new
+document. Every card has its own page in it.
 
 Save as CSV makes a table that Sheet can open.
 
+> Printing
+> Templates
+> Write
 > Sheet
 > Open and save

@@ -1,0 +1,406 @@
+; Part 4 of Slides: the menus Insert and Format, and what is chosen from a list
+
+insert_menu: ; Z = item
+  IFEQ Z, 0, insert_empty
+  IFEQ Z, 5, insert_picture
+  STORE layout, Z ; IS_...
+  CALL change_slide
+  IFEQ X, 0, loop
+  PUT obj_style, 0
+  PUT obj_h, 48
+  LDI Y, 12
+  LOAD X, layout
+  IFLT X, IS_LINE, @place
+  LDI X, 2 ; A straight line first
+  STORE obj_h, X
+@place:
+  STORE obj_w, Y
+  PUT obj_x, 13
+  PUT obj_y, 70
+  COPY obj_type, layout
+  PUT new_text, 0
+add_new: ; The new object gets selected
+  LDI X, 0
+  STORE obj_flags, X
+  STORE notes_view, X
+  CALL add_object
+  IFEQ X, 0, loop
+  PUT layer_ready, 0
+  CALL show_again
+  LOAD X, new_object
+  CALL select_object
+  LOAD X, obj_type
+  IFEQ X, IS_TEXT, @cursor
+  GOTO loop
+@cursor:
+  CALL edit_text
+  GOTO loop
+insert_empty:
+  PUT new_text, 0
+
+insert_text: ; Of new_text
+  CALL change_slide
+  IFEQ X, 0, loop
+  LDI X, 0
+  STORE obj_type, X
+  STORE obj_style, X
+  PUT obj_x, 8
+  PUT obj_y, 80
+  PUT obj_w, 22
+  PUT obj_h, FONT_ROWS + 3
+  LDI Z, 0
+@letter: ; A table from Sheet needs the whole width
+  GET X, new_text, Z
+  IFEQ X, 0, add_new
+  IFEQ X, KEY_TAB, @table
+  ADI Z, 1
+  GOTO @letter
+@table:
+  GET X, new_text, Z
+  ADI Z, 1
+  IFNZ X, @table
+  SUI Z, 2 ; Without the end of the last row
+  GET X, new_text, Z
+  IFEQ X, $0A, @row_end
+  GOTO @known
+@row_end:
+  LDI X, 0
+  SET new_text, Z, X
+@known:
+  PUT obj_x, 1
+  PUT obj_y, 40
+  PUT obj_w, LINE_BYTES - 2
+  GOTO add_new
+
+insert_picture:
+  CALL choose_picture
+  IFEQ X, 0, loop
+  CALL find_picture
+  IFEQ X, 0, @found
+  PUT2 message, text_folder
+  GOTO loop
+@found:
+  INT FILE_CLOSE
+  CALL change_slide
+  IFEQ X, 0, loop
+  LDI Z, 0
+@name:
+  GET X, input_text, Z
+  SET new_text, Z, X
+  ADI Z, 1
+  IFNZ X, @name
+  PUT obj_type, IS_PICTURE
+  PUT obj_style, 0
+  PUT obj_x, 3
+  PUT obj_y, 28
+  PUT obj_w, PICTURE_COLS
+  PUT obj_h, PICTURE_LINES
+  GOTO add_new
+
+; Item Z changes the selected object: the bits in the mask get the value, or only
+; one of them changes
+format_button: ; layout = item
+  LOAD Z, layout
+format_menu:
+  IFEQ Z, 13, choose_fill
+  IFEQ Z, 14, @frame
+  STORE layout, Z
+  CALL load_selected
+  IFEQ X, 0, loop
+  LOAD X, obj_type
+  IFEQ X, IS_TEXT, @text
+  IFEQ X, IS_NOTES, @text
+  GOTO loop
+@text:
+  CALL change_slide
+  IFEQ X, 0, loop
+  CALL load_selected
+  LOAD Z, layout
+  IFEQ Z, 3, @white
+  GET Y, format_masks, Z
+  GET Z, format_values, Z
+  LOAD X, obj_style
+  IFEQ Z, 0, @clear
+  IFSAME Y, Z, @toggle
+@clear:
+  NOT Y
+  AND X, Y
+  IOR X, Z
+  GOTO @store
+@toggle:
+  EOR X, Y
+@store:
+  STORE obj_style, X
+@changed:
+  CALL store_object
+  CALL lay_slide
+  CALL mark_all
+  GOTO loop
+@white:
+  LOAD X, obj_flags
+  LDI Y, WHITE_TEXT
+  EOR X, Y
+  STORE obj_flags, X
+  GOTO @changed
+@frame:
+  CALL is_shape
+  CALL change_slide
+  IFEQ X, 0, loop
+  CALL load_selected
+  LOAD X, obj_style
+  LDI Y, NO_FRAME
+  EOR X, Y
+  STORE obj_style, X
+  GOTO @changed
+
+format_masks: ; Of the items: bold, italic, underline, white, -, the sizes, left...
+  .DEF BOLD, ITALIC, UNDERLINE, 0, 0
+  .DEF LARGE + TALL, LARGE + TALL, LARGE + TALL, LARGE + TALL
+  .DEF CENTRE + RIGHT, CENTRE + RIGHT, CENTRE + RIGHT, LIST
+format_values:
+  .DEF BOLD, ITALIC, UNDERLINE, 0, 0
+  .DEF 0, TALL, LARGE, LARGE + TALL
+  .DEF 0, CENTRE, RIGHT, LIST
+
+is_shape: ; Loads it, or goes to loop
+  CALL load_selected
+  IFEQ X, 0, @no
+  LOAD X, obj_type
+  IFEQ X, IS_BOX, @yes
+  IFEQ X, IS_CIRCLE, @yes
+@no:
+  POP X
+  POP X
+  GOTO loop
+@yes:
+  RTS
+
+choose_fill:
+  CALL is_shape
+  LOAD X, obj_style
+  LDI Y, FILL
+  AND Y, X
+  STORE chosen, Y
+  LDI X, FILLS
+  TEXT fill_names
+  CALL choose
+  IFEQ X, 0, loop
+  CALL change_slide
+  IFEQ X, 0, loop
+  CALL load_selected
+  LOAD X, obj_style
+  LDI Y, FILL
+  IOR X, Y
+  EOR X, Y
+  LOAD Y, chosen
+  IOR X, Y
+  STORE obj_style, X
+  CALL store_object
+  CALL mark_all
+  GOTO loop
+
+choose_menu: ; The last items of the menu Show
+  IFEQ Z, 7, choose_theme
+  IFEQ Z, 8, choose_effect
+  GOTO choose_time
+
+choose_theme:
+  COPY chosen, theme
+  LDI X, THEMES
+  TEXT theme_names
+  CALL choose
+  IFEQ X, 0, loop
+  CALL undo_new_group
+  LOAD X, theme
+  CALL undo_add
+  LDI X, UNDO_THEME
+  CALL undo_record
+  COPY theme, chosen
+  PUT modified, 1
+  CALL mark_all
+  GOTO loop
+
+choose_effect:
+  COPY chosen, slide + SLIDE_EFFECT
+  LDI X, EFFECTS
+  TEXT effect_names
+  CALL choose
+  IFEQ X, 0, loop
+  LDI Z, SLIDE_EFFECT
+  GOTO set_for_slides
+
+choose_time:
+  LOAD X, slide + SLIDE_SECONDS
+  LDI Z, 0
+  LDI Y, 100
+  CALL @digit
+  LDI Y, 10
+  CALL @digit
+  ADI X, '0'
+  SET input_text, Z, X
+  ADI Z, 1
+  LDI X, 0
+  SET input_text, Z, X
+  TEXT text_time
+  INT INPUT
+  IFEQ X, 0, loop
+  LDI Z, 0
+  STORE chosen, Z
+@next: ; chosen = the number
+  GET Y, input_text, Z
+  IFEQ Y, 0, @known
+  SUI Y, '0'
+  IFLT Y, 10, @number
+  GOTO choose_time
+@number:
+  LOAD X, chosen
+  IFLT X, 25, @small
+  PUT chosen, 250
+  GOTO @known
+@small:
+  SHL X
+  LDR M, X
+  SHL X
+  SHL X
+  ADD X, M
+  ADD X, Y
+  STORE chosen, X
+  ADI Z, 1
+  GOTO @next
+@known:
+  LDI Z, SLIDE_SECONDS
+  GOTO set_for_slides
+@digit: ; Without zeros before the number
+  STORE count, O
+@subtract:
+  IFLESS X, Y, @found
+  SUB X, Y
+  PSH X
+  INC count
+  POP X
+  GOTO @subtract
+@found:
+  LOAD Y, count
+  IFNZ Y, @there
+  IFEQ Z, 0, @no
+@there:
+  ADI Y, '0'
+  SET input_text, Z, Y
+  ADI Z, 1
+@no:
+  RTS
+
+; Byte Z of this slide, or of all of them, will be chosen
+set_for_slides:
+  STORE layout, Z
+  TEXT text_all
+  LDI X, 1
+  INT ASK
+  STORE change_mask, X ; 1: all of them
+  LOAD X, cur_slide
+  STORE change_bits, X
+  CALL undo_new_group
+  LOAD X, change_mask
+  IFEQ X, 0, @set
+  CALL flush_slide
+  LDI X, 0
+@slide:
+  STORE cur_slide, X
+  CALL read_slide
+@set:
+  LOAD Z, layout
+  GET X, slide, Z
+  LOAD Y, chosen
+  IFSAME X, Y, @same
+  CALL change_more
+  LOAD Z, layout
+  LOAD Y, chosen
+  SET slide, Z, Y
+@same:
+  LOAD X, change_mask
+  IFEQ X, 0, loop
+  CALL flush_slide
+  LOAD X, cur_slide
+  ADI X, 1
+  LOAD Y, slides
+  IFLESS X, Y, @slide
+  LOAD X, change_bits
+  CALL go_to_slide
+  GOTO loop
+
+; The user chooses one of X names, the first one is at Y:Z. chosen is the first one that is
+; marked, then the answer. X is 0 if it is Cancel.
+choose:
+  STORE choice_list + LISTBOX_COUNT, X
+  STORE2 choice_names
+  LDI X, 0
+  STORE choice_list + LISTBOX_TOP, X
+  COPY choice_list + LISTBOX_SELECTED, chosen
+  TEXT choice_window
+  LDI X, 1
+  CALL dialog
+  PSH X
+  COPY chosen, choice_list + LISTBOX_SELECTED
+  CALL dialog_close
+  POP X
+  IFEQ X, 0, @ok
+@cancel:
+  LDI X, 0
+  RTS
+@ok:
+  LOAD X, chosen
+  IFEQ X, NO_ITEM, @cancel
+  LDI X, 1
+  RTS
+
+choice_item: ; For the list
+  LOAD2 choice_names
+@name:
+  IFEQ X, 0, @end
+  PSH X
+@letter:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  PSH X
+  LDI X, 1
+  CALL add2
+  POP X
+  IFNZ X, @letter
+  POP X
+  SUI X, 1
+  GOTO @name
+@end:
+  LDI X, 0
+  RTS
+
+choice_window:
+  WINDOW 10, 40, 20, 122, FLAG_CLOSE + FLAG_MODAL, text_choose, 0, choice_controls
+choice_controls:
+  CONTROL CONTROL_LIST, 1, 4, 17, choice_list
+  CONTROL CONTROL_BUTTON, 2, 92, 6, text_ok
+  CONTROL CONTROL_BUTTON, 10, 92, 8, text_cancel
+  .DEF CONTROL_END
+choice_list:  LIST_DATA 8, 0, choice_item
+choice_names: .RES 2
+
+text_choose: .DEF "Choose", 0
+text_ok:     .DEF "OK", 0
+text_cancel: .DEF "Cancel", 0
+text_time:   .DEF "Seconds until the next slide,\n0: it waits for a key.", 0
+text_all:    .DEF "Do this for all of the slides?\nCancel: only for this one.", 0
+text_folder: .DEF "The picture has to be in the\nfolder of the slides.", 0
+
+fill_names:
+  .DEF "None", 0, "White", 0, "Black", 0, "Stripes", 0, "Dots", 0, "Blue", 0
+  .DEF "Grey", 0
+theme_names:
+  .DEF "Plain", 0, "Dark", 0, "Blue", 0, "Bar", 0, "Lines", 0, "Frame", 0
+effect_names:
+  .DEF "No effect", 0, "Wipe", 0, "Curtain", 0, "Zoom", 0, "Blinds", 0
+  .DEF "Rise", 0, "Fall", 0, "Dissolve", 0, "Checks", 0
+
+.INC "../Shared/dialog.A08"
+
+formats_end:
+  .RES PART_AREA + PART_SIZE - formats_end ; An error here means that it is too long

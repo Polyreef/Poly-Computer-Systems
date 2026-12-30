@@ -4,8 +4,14 @@
 ;           its record, or 0 if it is empty
 ;   HEAP    The records, one after the other
 ;
-; Record: size, row, column, kind, error, 6 bytes: 12 digits of the value, sign,
-; then the text as it was typed. A deleted record has row DEAD.
+; Record: size, row, column, kind, 6 bytes: 12 digits of the value, sign + error * 2 +
+; border, format (formats.A08), then the text as it was typed. After a formula there are 4 more
+; bytes: the first and last row, and the first and last column that it refers to. If the
+; result of the formula is a text, that is between the two, with a 0 before and after
+; it. A deleted record has row DEAD. A cell that has only a format has an empty text.
+;
+; Every change makes the changed area bigger, calculate.A08 uses it to
+; find the formulas that need it.
 
 ROWS    = 250
 COLUMNS = 26
@@ -15,15 +21,20 @@ CELL_SIZE  = 0
 CELL_ROW   = 1
 CELL_COL   = 2
 CELL_KIND  = 3 ; A formula has READY too if its value is calculated
-CELL_ERROR = 4
-CELL_VALUE = 5
-CELL_SIGN  = 11
+CELL_VALUE = 4
+CELL_SIGN  = 10
+CELL_FORMAT = 11
 CELL_TEXT  = 12
+CELL_ERROR  = -1 ; These two are only in the copy in cell, before it
+CELL_BORDER = -2
+AREA_BYTES = 4 ; After the text of a formula
 
 KIND_TEXT    = 0
 KIND_NUMBER  = 1
 KIND_FORMULA = 2
 READY        = $80
+RESULT_TEXT  = $80 ; In CELL_ERROR: the result of the formula is a text
+RECORD_TEXT  = 6   ; This is the same in a record
 DEAD         = $FF
 
 TEXT_MAX = 60 ; Letters in a cell
@@ -37,6 +48,41 @@ cells_start:
   CALL store_put
   IFLT Y, HEAP >> 8, @next
   STOREW heap_end
+
+; Nothing has changed
+no_change:
+  LDI X, $FF
+  STORE changed_area, X
+  STORE changed_area + 2, X
+  LDI X, 0
+  STORE changed_area + 1, X
+  STORE changed_area + 3, X
+  RTS
+
+; The cell at_row, at_col belongs to the changed area
+note_change:
+  LOAD X, at_row
+  LOAD Y, changed_area
+  POINT @not_first
+  JLR Y, X
+  STORE changed_area, X
+@not_first:
+  LOAD Y, changed_area + 1
+  POINT @not_last
+  JLR X, Y
+  STORE changed_area + 1, X
+@not_last:
+  LOAD X, at_col
+  LOAD Y, changed_area + 2
+  POINT @not_left
+  JLR Y, X
+  STORE changed_area + 2, X
+@not_left:
+  LOAD Y, changed_area + 3
+  POINT @end
+  JLR X, Y
+  STORE changed_area + 3, X
+@end:
   RTS
 
 ; Y:Z = place of the cell at_row, at_col in the index: row * 52 + column * 2
@@ -77,15 +123,66 @@ find_cell:
   LDR X, Y
   RTS
 
-; Copies the record of the cell to cell, X is 0 if it is empty
+; The same as load_cell, but a formula with a text as its result looks like that text
+load_shown:
+  CALL load_cell
+  LOAD Y, cell + CELL_ERROR
+  IFEQ X, 0, @end
+  IFEQ Y, RESULT_TEXT, @text
+@end:
+  RTS
+@text:
+  PUT cell + CELL_KIND, KIND_TEXT
+  LDI Z, 0
+@formula:
+  GET X, cell + CELL_TEXT, Z
+  ADI Z, 1
+  IFNZ X, @formula
+  LDI Y, 0
+@result:
+  GET X, cell + CELL_TEXT, Z
+  SET cell + CELL_TEXT, Y, X
+  ADI Z, 1
+  ADI Y, 1
+  IFNZ X, @result
+  LDI X, 1
+  RTS
+
+; Copies the record of the cell to cell, X is 0 if it is empty. format and border are
+; those of the cell, put_cell keeps them.
 load_cell:
   CALL find_cell
   IFNZ X, load_record
+  STORE format, X
+  STORE border, X
   RTS
 load_record:
   LOADW record
   CALL store_read
-  GOTO load_part
+  CALL load_part
+  LOAD X, cell + CELL_KIND
+  LDI Y, KIND_FORMULA
+  AND X, Y
+  IFEQ X, 0, @end
+  LOAD Y, cell + CELL_SIZE ; Its area is not text
+  LDI X, 0
+  SET cell - AREA_BYTES, Y, X
+@end:
+  COPY format, cell + CELL_FORMAT
+  COPY border, cell + CELL_BORDER
+  LDI X, 1
+  RTS
+
+; area = what the formula in the record refers to
+load_area:
+  LOADW record
+  LOAD X, cell + CELL_SIZE
+  CALL add2
+  LDI X, AREA_BYTES
+  CALL sub2
+  PUT2 block_at, area
+  LDI X, AREA_BYTES
+  GOTO store_load
 
 ; The same without its text
 load_value:
@@ -96,31 +193,54 @@ load_value:
   LDI X, CELL_TEXT
 load_part: ; X bytes
   STORE part_size, X
+  PUT2 block_at, cell
   LOADW record
-  LDI X, 0
-  STORE part, X
-@next:
-  CALL store_next
-  PSH Y
-  LOAD Y, part
-  SET cell, Y, X
-  ADI Y, 1
-  STORE part, Y
   LOAD X, part_size
-  EOR X, Y
-  POP Y
-  IFNZ X, @next
-  LOAD Y, part ; The end of the text
+  CALL store_load
+  LOAD Y, part_size ; The end of the text
+  LDI X, 0
   SET cell, Y, X
+  LOAD Y, cell + CELL_SIGN
+  LDI X, $F0
+  AND X, Y
+  STORE cell + CELL_BORDER, X
   LDI X, 1
+  AND X, Y
+  STORE cell + CELL_SIGN, X
+  LDI X, $0E
+  AND X, Y
+  SHR X
+  IFLT X, RECORD_TEXT, @error
+  LDI X, RESULT_TEXT
+@error:
+  STORE cell + CELL_ERROR, X
+  LDI X, 1
+  RTS
+
+; block_at = cell, it is complete then: it can be saved in a record
+cell_ready:
+  LOAD X, cell + CELL_ERROR
+  IFLT X, RECORD_TEXT, @error
+  LDI X, RECORD_TEXT
+@error:
+  SHL X
+  LOAD Y, cell + CELL_BORDER
+  IOR X, Y
+  LOAD Y, cell + CELL_SIGN
+  IOR X, Y
+  STORE cell + CELL_SIGN, X
+  PUT2 block_at, cell
   RTS
 
 ; Deletes the cell at_row, at_col
 free_cell:
+  CALL note_change
   CALL find_cell
   IFNZ X, @used
   RTS
 @used:
+  CALL note_cell
+delete_cell: ; The one at record
   LOADW record
   CALL store_step
   LDI X, DEAD
@@ -130,24 +250,42 @@ free_cell:
   CALL store_put
   GOTO store_write
 
-; The content of the cell at_row, at_col = the text in edit
+; The content of the cell at_row, at_col = the text in edit, with format and border. If
+; keep_value is not 0, the value of the formula is what is in cell.
 put_cell:
-  CALL free_cell
   LOAD X, edit
-  IFNZ X, @used
-  RTS
-@used:
+  LOAD Y, format
+  IOR X, Y
+  LOAD Y, border
+  IOR X, Y
+  IFEQ X, 0, free_cell
+  CALL note_change
+  CALL note_cell
   CALL edit_to_formula
+  LOAD X, keep_value
+  IFNZ X, @kept
   CALL read_value
   STORE cell + CELL_KIND, X
   CALL pack
+@no_error:
   LDI X, 0
   STORE cell + CELL_ERROR, X
+@valued:
+  COPY cell + CELL_FORMAT, format
+  COPY cell + CELL_BORDER, border
   LOAD X, at_row
   STORE cell + CELL_ROW, X
   LOAD X, at_col
   STORE cell + CELL_COL, X
   LDI Z, 0
+  GOTO @text
+@kept:
+  LOAD X, cell + CELL_ERROR
+  IFEQ X, RESULT_TEXT, @again
+  GOTO @valued
+@again: ; There is no space for a text, so it has to be calculated
+  PUT cell + CELL_KIND, KIND_FORMULA
+  GOTO @no_error
 @text:
   GET X, edit, Z
   SET cell + CELL_TEXT, Z, X
@@ -155,43 +293,143 @@ put_cell:
   IFNZ X, @text
   ADI Z, CELL_TEXT - 1
   STORE cell + CELL_SIZE, Z
+  LOAD X, cell + CELL_KIND
+  LDI Y, KIND_FORMULA
+  AND X, Y
+  IFEQ X, 0, @no_area
+  CALL find_area
+@no_area:
+  CALL find_cell
+  IFEQ X, 0, @new
+  LOADW record ; The new one can replace it if they have the same size
+  CALL store_read
+  LOAD Y, cell + CELL_SIZE
+  IFSAME X, Y, @replace
+  CALL delete_cell
+@new:
   CALL has_space
   IFNZ X, @write
+  LDI Z, 0 ; compact uses the first bytes of cell
+@keep:
+  GET X, cell, Z
+  PSH X
+  ADI Z, 1
+  IFLT Z, CELL_KIND + 1, @keep
   CALL compact
+  LDI Z, CELL_KIND + 1
+@restore:
+  SUI Z, 1
+  POP X
+  SET cell, Z, X
+  IFNZ Z, @restore
   CALL has_space
   IFNZ X, @write
+  LOAD X, undo_pages
+  IFEQ X, 0, @full
+  LOAD X, undo_busy
+  IFNZ X, @full
+  CALL no_logs ; There is no Undo after this
+  CALL has_space
+  IFNZ X, @write
+@full:
   PUT2 message, text_full
   RTS
+@replace:
+  CALL cell_ready
+  LOADW record
+  LOAD X, cell + CELL_SIZE
+  GOTO store_save
 @write:
+
+; The record in cell gets to the end, and into the index at at_row, at_col
+write_record:
+  CALL cell_ready
   LOADW heap_end
   STOREW record
-  LDI X, 0
-@next:
-  STORE part, X
-  GET X, cell, X
-  CALL store_put
-  LOAD X, part
-  ADI X, 1
-  PSH Y
-  LOAD Y, cell + CELL_SIZE
-  POINT @more
-  JLR X, Y
-  POP Y
+  LOAD X, cell + CELL_SIZE
+  CALL store_save
   STOREW heap_end
   CALL index_at
   LOAD X, record
   CALL store_put
   LOAD X, record + 1
   GOTO store_write
-@more:
-  POP Y
-  GOTO @next
 
-; X is not 0 if there are 256 bytes for a new record
-has_space:
-  LOAD Y, heap_end
+; Adds the area of the text in formula to the end of cell
+find_area:
+  LDI X, $FF
+  STORE area, X
+  STORE area + 2, X
   LDI X, 0
-  IFLT Y, (STORE_SIZE >> 8) - 1, @yes
+  STORE area + 1, X
+  STORE area + 3, X
+  STORE at, X
+@next:
+  CALL read_reference
+  IFNZ X, @reference
+  CALL capital
+  IFEQ X, 0, @store
+  CALL next_char
+  IFLT X, 'A', @next
+  IFLT X, 'Z' + 1, @name
+  GOTO @next
+@name: ; The rest of a name is not a reference
+  CALL capital
+  IFLT X, '0', @next
+  IFLT X, '9' + 1, @rest
+  IFLT X, 'A', @next
+  IFLT X, 'Z' + 1, @rest
+  GOTO @next
+@rest:
+  CALL next_char
+  GOTO @name
+@reference:
+  LOAD X, ref_row
+  LDI Z, 0
+  CALL @bigger
+  LOAD X, ref_col
+  LDI Z, 2
+  CALL @bigger
+  GOTO @next
+@bigger:
+  GET Y, area, Z
+  POINT @no_start
+  JLR Y, X
+  SET area, Z, X
+@no_start:
+  ADI Z, 1
+  GET Y, area, Z
+  POINT @no_end
+  JLR X, Y
+  SET area, Z, X
+@no_end:
+  RTS
+@store:
+  LOAD Y, cell + CELL_SIZE
+  LDI Z, 0
+@byte:
+  GET X, area, Z
+  SET cell, Y, X
+  ADI Y, 1
+  ADI Z, 1
+  IFLT Z, AREA_BYTES, @byte
+  STORE cell + CELL_SIZE, Y
+  RTS
+
+; X is not 0 if there are 256 bytes for a new record. Another 256 are only for Undo,
+; so what was there before a change always fits.
+has_space:
+  LOAD X, undo_place
+  SUI X, 1
+  LOAD Y, undo_pages
+  IFEQ Y, 0, @compare
+  LOAD Y, undo_busy
+  IFNZ Y, @compare
+  SUI X, 1
+@compare:
+  LOAD Y, heap_end
+  IFLESS Y, X, @yes
+  LDI X, 0
   RTS
 @yes:
   LDI X, 1
@@ -236,8 +474,8 @@ compact:
   STORE at_row, X
   RTS
 
-; Visits every record: walk_next = the next one in record and cell, without its
-; text. X is 0 at the end.
+; Visits every record: walk_next = the next one in record, and in cell only until
+; CELL_KIND. X is 0 at the end.
 walk_start:
   PUT2 walk, HEAP
   RTS
@@ -248,8 +486,9 @@ walk_next:
   RTS
 @more:
   STOREW record
-  LDI X, CELL_TEXT
-  CALL load_part
+  PUT2 block_at, cell
+  LDI X, CELL_KIND + 1
+  CALL store_load
   LOADW walk
   LOAD X, cell + CELL_SIZE
   CALL add2
@@ -261,18 +500,13 @@ walk_next:
 
 ; Writes the kind, the error and the value of cell to its record
 store_value:
+  CALL cell_ready
+  PUT2 block_at, cell + CELL_KIND
   LOADW record
   LDI X, CELL_KIND
   CALL add2
-  LDI X, CELL_KIND
-@next:
-  STORE part, X
-  GET X, cell, X
-  CALL store_put
-  LOAD X, part
-  ADI X, 1
-  IFLT X, CELL_TEXT, @next
-  RTS
+  LDI X, CELL_TEXT - CELL_KIND
+  GOTO store_save
 
 ; total -> the value of cell
 pack:
@@ -347,9 +581,41 @@ read_value:
   STORE total + SIGN, Y
   LOAD X, at
   GET X, formula, X
-  IFNZ X, @text
+  IFEQ X, '%', @percent
+  IFNZ X, @date
+@value:
   CALL no_minus_zero
   LDI X, KIND_NUMBER
+  RTS
+@percent:
+  LOAD X, at
+  GET X, formula + 1, X
+  IFNZ X, @text
+  LDI Z, DIGITS - 2 ; / 100
+@right:
+  SUI Z, 1
+  GET X, total, Z
+  SET total + 2, Z, X
+  IFNZ Z, @right
+  STORE total, Z
+  STORE total + 1, Z
+  LDI X, NUMBER_PERCENT
+  CALL @format
+  GOTO @value
+@date:
+  CALL read_date
+  IFEQ X, 0, @text
+  LDI X, NUMBER_DATE
+  CALL @format
+  GOTO @value
+@format: ; The cell gets it if it has none
+  LOAD Y, format
+  LDI Z, FORMAT_NUMBER
+  AND Z, Y
+  IFNZ Z, @has_format
+  ADD X, Y
+  STORE format, X
+@has_format:
   RTS
 @minus:
   INC at
@@ -373,7 +639,7 @@ scan_number:
   CALL set_zero
   LDI Z, 0 ; Number of digits
 @whole:
-  CALL @digit
+  CALL scan_digit
   IFEQ X, 0, @point
   LOAD X, total
   IFNZ X, @no
@@ -399,7 +665,7 @@ scan_number:
   LDI Y, WHOLE
 @next_part:
   PSH Y
-  CALL @digit
+  CALL scan_digit
   POP Y
   IFEQ X, 0, @end
   ADI Z, 1
@@ -417,7 +683,8 @@ scan_number:
   LDI X, 0
   RTS
 
-@digit: ; digit = the next one, X is 0 if it is another character: Y
+; digit = the next one, X is 0 if it is another character: Y
+scan_digit:
   LOAD Y, at
   GET Y, formula, Y
   LDI X, 0

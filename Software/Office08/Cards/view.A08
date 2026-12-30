@@ -1,0 +1,309 @@
+; Cards - What the list and the card have in common: buttons, menus, the scroll bar, moving
+; to another card
+
+; Goes to row Y:Z of the list
+go_row:
+  STOREW cur
+  LOAD X, open
+  IFEQ X, 0, see_row
+  PUT dirty, 1
+
+; edit = the current value of the current card, the cursor is at its end
+open_value:
+  LDI X, 0
+  STORE edit_changed, X
+  STORE edit_first, X
+  CALL cur_card
+  CALL read_card
+  CALL cur_field
+  CALL get_value
+  COPY edit_at, edit_length
+  RTS
+
+; The list scrolls until the current card is visible
+see_row:
+  LOADW cur
+  IFLESS2 top, @up
+  LOADW top
+  LDI X, LIST_ROWS
+  CALL add2
+  STOREW other
+  LOADW cur
+  IFLESS2 other, @end
+  LDI X, LIST_ROWS - 4 ; Not only one row, that would be slower
+  CALL sub2
+  STOREW top
+@last: ; No empty rows at the end
+  LOADW shown_count
+  LDI X, LIST_ROWS
+  CALL sub2
+  IFLT Y, $80, @not_first
+  LDI Y, 0
+  LDI Z, 0
+@not_first:
+  IFLESS2 top, @store
+@end:
+  RTS
+@up:
+  LDI X, 3
+  CALL sub2
+  IFLT Y, $80, @store
+  LDI Y, 0
+  LDI Z, 0
+@store:
+  STOREW top
+  RTS
+
+; All cards are in the list, the current one stays the same
+show_all:
+  LOAD X, filtered
+  IFEQ X, 0, @end
+  LOADW shown_count
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @first
+  LOADW cur
+  CALL row_place
+  STOREW cur
+@first:
+  PUT filtered, 0
+  PUT2 top, 0
+  COPY2 shown_count, cards
+@end:
+  RTS
+
+; The last row of the list, or 0
+last_row:
+  LOADW shown_count
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @end
+  LDI X, 1
+  GOTO sub2
+@end:
+  RTS
+
+; Y:Z = Y:Z / 2, X changes
+half:
+  LDI X, 1
+  AND X, Y
+  SHR Y
+  SHR Z
+  IFEQ X, 0, @end
+  LDI X, $80
+  IOR Z, X
+@end:
+  RTS
+
+; The buttons, the menus and the scroll bar
+draw_bars:
+  LOAD X, open
+  LOAD Y, arranging
+  SHL Y
+  IOR X, Y
+  LOAD Y, filtered
+  SHL Y
+  SHL Y
+  IOR X, Y
+  CALL tools_show
+  CALL menu_state
+  CALL last_row
+  STOREW other
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @scroll
+  LOADW cur
+@small: ; Both have to be less than 256
+  LOAD X, other
+  IFEQ X, 0, @known
+  CALL half
+  PSH Y
+  PSH Z
+  LOADW other
+  CALL half
+  STOREW other
+  POP Z
+  POP Y
+  GOTO @small
+@known:
+  LDR X, Z
+  LDI Y, SCROLL_LIMIT
+  LOAD Z, other + 1
+  CALL scale
+@scroll:
+  GOTO scroll_show
+
+menu_state:
+  LDI X, 0
+  CALL undo_possible
+  CALL grey_if_not
+  STORE menu_undo, X
+  LDI X, 1
+  CALL undo_possible
+  CALL grey_if_not
+  STORE menu_redo, X
+  LOAD X, shown_count
+  LOAD Y, shown_count + 1
+  IOR X, Y
+  CALL grey_if_not
+  STORE menu_cut, X
+  STORE menu_copy, X
+  STORE menu_paste, X
+  STORE menu_again, X
+  STORE menu_delete, X
+  IFEQ X, MENU_NORMAL, @cards
+  STORE menu_card, X
+  STORE menu_layout, X
+@cards:
+  LOAD X, fields
+  SUI X, 1
+  CALL grey_if_not
+  STORE menu_remove, X
+  LOAD X, cur_column
+  CALL grey_if_not
+  STORE menu_left, X
+  LOAD X, cur_column
+  ADI X, 1
+  LOAD Y, fields
+  EOR X, Y
+  CALL grey_if_not
+  STORE menu_right, X
+  CALL cur_field
+  GET Y, labels, X
+  LDI X, MENU_NORMAL
+  STORE menu_beside, X
+  STORE menu_above, X
+  STORE menu_none, X
+  LDI X, MENU_CHECKED
+  IFEQ Y, LABEL_ABOVE, @above
+  IFEQ Y, LABEL_NONE, @none
+  STORE menu_beside, X
+  RTS
+@above:
+  STORE menu_above, X
+  RTS
+@none:
+  STORE menu_none, X
+  RTS
+
+grey_if_not:
+  IFEQ X, 0, @grey
+  LDI X, MENU_NORMAL
+  RTS
+@grey:
+  LDI X, MENU_GREY
+  RTS
+
+; The line at the bottom
+draw_status:
+  CALL type_clear
+  PUT type_style, 0
+  LOAD X, shown_count
+  LOAD Y, shown_count + 1
+  IOR X, Y
+  IFEQ X, 0, @none
+  TEXT text_card
+  CALL type_text
+  LOADW cur
+  LDI X, 1
+  CALL add2
+  CALL type_word
+  TEXT text_of
+  CALL type_text
+  LOADW shown_count
+  CALL type_word
+  GOTO @found
+@none:
+  TEXT text_none
+  CALL type_text
+@found:
+  LOAD X, filtered
+  IFEQ X, 0, @show
+  TEXT text_all
+  CALL type_text
+  LOADW cards
+  CALL type_word
+@show:
+  LDI X, FONT_ROWS
+  LDI Y, STATUS_TOP
+  GOTO type_show
+
+; Draws the number Y:Z, less than 10000
+type_word:
+  LDI X, 0
+  STORE count, X
+@next:
+  STORE limit, X
+  LDI X, '0'
+  STORE letter, X
+@subtract:
+  STOREW other
+  LOAD X, limit
+  GET M, word_powers + 1, X
+  PSH M
+  GET X, word_powers, X
+  SUB Y, X
+  POP X
+  CALL sub2
+  IFLT Y, $80, @more
+  LOAD X, letter
+  LOAD Y, count
+  IOR Y, X
+  IFEQ Y, '0', @skip ; No zeros before it
+  PUT count, 1
+  LOAD X, letter
+  CALL type_char
+@skip:
+  LOADW other
+  LOAD X, limit
+  ADI X, 2
+  IFLT X, 6, @next
+  LDR X, Z
+  ADI X, '0'
+  GOTO type_char
+@more:
+  PSH Y
+  INC letter
+  POP Y
+  GOTO @subtract
+word_powers:
+  WORD 1000
+  WORD 100
+  WORD 10
+
+toolbar:
+  TOOL_BUTTON 1, 4, 3, 0, text_list
+  TOOL_BUTTON 5, 4, 3, 1, text_view
+  TOOL_BUTTON 9, 6, 2, 2, text_layout
+  TOOL_BUTTON 17, 4, $80, $80, text_plus
+  TOOL_BUTTON 22, 4, 4, 4, text_find
+  TOOL_BUTTON 26, 3, 4, 0, text_every
+  .DEF TOOL_END
+tool_menus:
+  WORD menu_list
+  WORD menu_card
+  WORD menu_layout
+  WORD menu_new
+  WORD menu_find
+  WORD menu_all
+tool_items: ; Menu and item
+  .DEF 2, 4, 2, 5, 2, 6, 2, 0, 4, 0, 4, 1
+
+; A click on button X
+tool_used:
+  SHL X
+  GET Y, tool_items, X
+  ADI X, 1
+  GET Z, tool_items, X
+  GOTO menu
+
+text_list:   .DEF "List", 0
+text_view:   .DEF "Card", 0
+text_layout: .DEF "Layout", 0
+text_plus:   .DEF "New", 0
+text_find:   .DEF "Find", 0
+text_every:  .DEF "All", 0
+text_card:   .DEF "Card ", 0
+text_of:     .DEF " of ", 0
+text_none:   .DEF "No cards", 0
+text_all:    .DEF " that were found, of ", 0

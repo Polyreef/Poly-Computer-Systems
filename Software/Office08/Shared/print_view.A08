@@ -1,0 +1,224 @@
+; The page view, for print.A08: shows the pages a quarter as big instead of printing them,
+; three at once
+
+VIEW_PAGES = 3
+VIEW_BYTES = 12
+VIEW_TOP   = 14 ; Row in the window
+VIEW_ROWS  = 136
+
+pages_start:
+  LDI X, 0
+  STORE pages_page, X
+  STORE pages_left, X
+  STORE print_copies, X
+  INC print_copies
+  TEXT pages_window
+  INT WINDOW_OPEN
+  RTS
+
+; A new page that is in the view
+pages_new_page:
+  LOAD X, pages_page
+  IFLT X, VIEW_PAGES, @space
+  CALL pages_wait
+  LOAD X, pages_left
+  IFEQ X, 0, @clear
+  RTS
+@clear:
+  BOX 0, VIEW_TOP - 2, 40, VIEW_ROWS + 4
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+  LDI X, 0
+@space:
+  LDR Y, X ; * 13
+  ADI X, 1
+  STORE pages_page, X
+  LDI X, 1
+@column:
+  IFEQ Y, 0, @known
+  ADI X, VIEW_BYTES + 1
+  SUI Y, 1
+  GOTO @column
+@known:
+  STORE pages_col, X
+  STORE box_col, X
+  PUT box_w, VIEW_BYTES
+  PUT box_row, VIEW_TOP - 2
+  PUT box_h, VIEW_ROWS + 4
+  INT DRAW_FRAME
+  PUT pages_row, VIEW_TOP
+pages_clear:
+  LDI X, 0
+  STORE pages_part, X
+  STORE pages_used, X
+  LDI Z, 0
+@next:
+  SET pages_line, Z, X
+  ADI Z, 1
+  IFLT Z, VIEW_BYTES, @next
+@end:
+  RTS
+
+; X empty rows. Y and Z do not change, like in print_feed.
+pages_feed:
+  PSH Y
+  PSH Z
+@next:
+  IFEQ X, 0, @end
+  PSH X
+  CALL pages_down
+  POP X
+  SUI X, 1
+  GOTO @next
+@end:
+  POP Z
+  POP Y
+  RTS
+
+; Adds the row at print_from, X bytes in the middle of the page. print_from moves after it.
+pages_add:
+  STORE print_left, X
+  LOAD X, pages_part ; Every second one is enough
+  LDI Y, 1
+  AND X, Y
+  IFEQ X, 0, @add
+  LOAD2 print_from
+  LOAD X, print_left
+  CALL add2
+  STORE2 print_from
+  GOTO pages_down
+@add:
+  LDI X, 0
+  STORE pages_bits, X
+  LOAD X, print_left ; The bytes before it: (48 - X) / 2
+  LDI Y, 48
+  SUB Y, X
+  SHR Y
+  LDI X, 3
+  AND X, Y
+  LDI Z, 4
+  SUB Z, X
+  STORE pages_count, Z
+  SHR Y
+  SHR Y
+  STORE pages_at, Y
+@byte:
+  LOAD2 print_from
+  LDR M, Y
+  LDR N, Z
+  LDM Z
+  LDI X, 1
+  STORE print_other, Z
+  LOAD Z, print_from + 1
+  CALL add2
+  STORE2 print_from
+  LOAD X, pages_bits ; 4 pixels -> 1
+  SHL X
+  SHL X
+  LOAD Y, print_other
+  IFEQ Y, 0, @white
+  LDI Z, $F0
+  AND Z, Y
+  IFEQ Z, 0, @right
+  LDI Z, 2
+  IOR X, Z
+@right:
+  LDI Z, $0F
+  AND Z, Y
+  IFEQ Z, 0, @white
+  LDI Z, 1
+  IOR X, Z
+@white:
+  STORE pages_bits, X
+  LDR Y, X
+  DEC pages_count
+  IFNZ X, @more
+  CALL @store
+@more:
+  DEC print_left
+  IFNZ X, @byte
+  LOAD Y, pages_bits ; The last ones
+  SHL Y
+  SHL Y
+  CALL @store
+  GOTO pages_down
+@store: ; Y = 8 pixels
+  LOAD Z, pages_at
+  GET X, pages_line, Z
+  IOR X, Y
+  SET pages_line, Z, X
+  LOAD X, pages_used
+  IOR X, Y
+  STORE pages_used, X
+  INC pages_at
+  LDI X, 0
+  STORE pages_bits, X
+  PUT pages_count, 4
+  RTS
+
+; One row is ready, 4 of them are 1 in the view
+pages_down:
+  INC pages_part
+  IFEQ X, 4, @show
+  RTS
+@show:
+  LOAD X, pages_used
+  IFEQ X, 0, @moved
+  LOAD X, pages_line ; The sides of the page
+  LDI Y, $80
+  IOR X, Y
+  STORE pages_line, X
+  LOAD X, pages_line + VIEW_BYTES - 1
+  LDI Y, 1
+  IOR X, Y
+  STORE pages_line + VIEW_BYTES - 1, X
+  COPY box_col, pages_col
+  COPY box_row, pages_row
+  PUT box_w, VIEW_BYTES
+  PUT box_h, 1
+  TEXT pages_line
+  INT DRAW_PICTURE
+@moved:
+  INC pages_row
+  GOTO pages_clear
+
+; Until a key, a click, or the close box. pages_left is not 0 if there is no need for more.
+pages_wait:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_CLOSE, @leave
+  IFEQ X, EVENT_CLICK, @end
+  IFEQ X, EVENT_KEY, @key
+  GOTO pages_wait
+@key:
+  IFEQ Y, KEY_ESCAPE, @leave
+@end:
+  RTS
+@leave:
+  LDI X, 1
+  STORE pages_left, X
+  STORE print_over, X
+  RTS
+
+pages_end:
+  LOAD X, pages_left
+  IFNZ X, @close
+  CALL pages_wait
+@close:
+  TEXT pages_window
+  INT WINDOW_CLOSE
+  LDI X, 0
+  RTS
+
+pages_window: WINDOW 0, 12, 40, 188, FLAG_CLOSE + FLAG_MODAL, pages_title, 0, 0
+pages_title:  .DEF "Page view", 0
+
+pages_page:  .RES 1 ; Pages in the window
+pages_left:  .RES 1
+pages_col:   .RES 1
+pages_row:   .RES 1
+pages_part:  .RES 1 ; Rows in pages_line
+pages_used:  .RES 1 ; Not 0 if there is something in pages_line
+pages_bits:  .RES 1
+pages_at:    .RES 1
+pages_count: .RES 1
+pages_line:  .RES VIEW_BYTES

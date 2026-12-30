@@ -60,7 +60,7 @@ So far, it runs a BIOS with a setup screen, a DOS, and a graphical system with w
 | A040 sound chip with 4 voices | |
 | FS08 file system | |
 | P08 emulator: two models, floppy drives, hard drive, mouse, setup memory, a toolbar for everything | |
-| PolyASM assembler, PolyDisk for disk images | |
+| PolyASM assembler, PolyDisk for disk images, PolyWords for the dictionary | |
 | AUTO (the BIOS), and an API for programs | |
 | DOS08: command line with pipes and history, batch files, settings, disk tools, a file manager, a text editor, help, a setup program, and installation of programs from floppy disks | |
 | Desk08: desktop with groups, more open apps, file manager with a trash, help, notepad, paint, calculator, music, disk tools, settings, and its own setup program | |
@@ -89,7 +89,7 @@ Desk08 is the graphical system. It is installed from DOS, and it can start the p
 
 ![Setup of Desk08](Images/desk_setup.png)
 
-[Office08](Software/Office08/Office08.txt) is an office suite for Desk08, from its own floppy disk. Write is for letters, Sheet is for tables with formulas and charts, Slides is for presentations, and Cards is for lists. They work on both models, and they can print.
+[Office08](Software/Office08/Office08.txt) is an office suite for Desk08, from its own floppy disk. Write is for letters and checks the spelling, Sheet is for tables with formulas and charts, Slides is for presentations, and Cards is for lists. They work together: cells of Sheet become a table in a letter, and Cards writes a letter for every card. There are templates to start with, Undo, and a view of the pages before printing. They work on both models.
 
 ![Write, Sheet, Slides and Cards](Images/office.png)
 
@@ -106,7 +106,7 @@ This was a personal project, and now AI is finishing it, so successors such as a
 | [Components](Components) | Chips: [C080](Components/CPU/C080/C080.txt), [G020](Components/GPU/G020/G020.txt), [G160](Components/GPU/G160/G160.txt), [A040](Components/APU/A040/A040.txt) |
 | [Machines](Machines) | Computers built from the chips: [P08](Machines/P08/README.md) |
 | [Software](Software) | Programs for the P08: [AUTO](Software/AUTO/AUTO.txt), [API](Software/API/API.txt), [library](Software/Library/Library.txt), [FS08](Software/Library/Files/FS08.txt), [DOS08](Software/DOS08/DOS08.txt), [Desk08](Software/Desk08/Desk08.txt), [Office08](Software/Office08/Office08.txt), [Studio08](Software/Studio08/Studio08.txt), [examples](Software/Examples) |
-| [Tools](Tools) | Programs for development: [PolyASM](Tools/PolyASM/PolyASM.txt), [PolyDisk](Tools/PolyDisk/PolyDisk.txt) |
+| [Tools](Tools) | Programs for development: [PolyASM](Tools/PolyASM/PolyASM.txt), [PolyDisk](Tools/PolyDisk/PolyDisk.txt), [PolyWords](Tools/PolyWords/PolyWords.txt) |
 
 `build.sh` makes the folder `build`, which is not in the repository:
 

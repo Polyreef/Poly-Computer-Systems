@@ -1,0 +1,9 @@
+; Part 5 of Write: finding, replacing, and the spelling
+
+.INC "find.A08"
+.INC "review.A08"
+.INC "replace.A08"
+.INC "spelling.A08"
+
+part_5_end:
+  .RES PART_AREA + PART_SIZE - part_5_end ; An error here means that it is too long

@@ -16,8 +16,7 @@ MODULE_TAKEN   = $FF ; In module_loaded: an app uses their memory
 ; Goes to a routine of a module, X, Y and Z are the same there and also after it
 .MAC MODULE number, routine
   PSH X
-  PUT module_wanted, number
-  POP X
+  LDI X, number
   POINT routine
   PSH M
   PSH N
@@ -28,11 +27,13 @@ MODULE_TAKEN   = $FF ; In module_loaded: an app uses their memory
 module_places: .RES MODULES * 6
 
 module_call:
-  STORE module_x, X
+  STORE module_wanted, X
   STORE2 module_y
   POP Z
   POP Y
   STORE2 module_routine
+  POP X
+  STORE module_x, X
   LOAD X, module_loaded
   IFEQ X, MODULE_TAKEN, @taken
   LOAD X, module_active

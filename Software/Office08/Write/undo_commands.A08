@@ -1,0 +1,86 @@
+; Write - Undo and Redo
+
+undo_command: ; X = log
+  PSH X
+  PUT2 lowest, $FFFF
+  POP X
+  CALL undo_run
+  IFEQ X, 0, loop
+  PUT selecting, 0
+  PUT modified, 1
+  CALL skip_style
+  CALL load_cursor
+  CALL @before_lowest
+  LOADW lowest
+  IFLESS2 top, @scroll
+  LDI X, 0
+  CALL load_line
+  CALL lay_screen
+  CALL find_cursor
+  GOTO show_lines
+@scroll:
+  CALL scroll_to_cursor
+  GOTO show_lines
+@before_lowest: ; lowest = Y:Z if that is smaller
+  IFLESS2 lowest, @store
+  RTS
+@store:
+  STOREW lowest
+  RTS
+
+; Takes back a record of changes.A08
+undo_apply:
+  IFEQ X, LOG_REMOVE, @removed
+  CALL @place
+  CALL undo_byte
+  LDR Y, X
+  CALL undo_byte
+  LDR Z, X
+  STOREW taken_back
+@remove:
+  CALL remove
+  LOADW taken_back
+  LDI X, 1
+  CALL sub2
+  STOREW taken_back
+  IOR Y, Z
+  IFNZ Y, @remove
+  RTS
+@place:
+  CALL undo_byte
+  LDR Y, X
+  CALL undo_byte
+  LDR Z, X
+@go:
+  CALL go_to
+  IFLESS2 lowest, @lower
+  RTS
+@lower:
+  STOREW lowest
+  RTS
+
+@removed: ; Its place is at the end
+  LOAD2 undo_left
+  LDI X, 2
+  CALL sub2
+  STORE2 undo_left
+  LOAD X, undo_from + 1
+  CALL add2
+  LOAD X, undo_from
+  ADD Y, X
+  CALL store_next
+  PSH X
+  CALL store_read
+  LDR Z, X
+  POP Y
+  CALL @go
+@insert:
+  LOAD2 undo_left
+  LDR X, Y
+  IOR X, Z
+  IFNZ X, @more
+  RTS
+@more:
+  CALL undo_byte
+  CALL insert
+  GOTO @insert

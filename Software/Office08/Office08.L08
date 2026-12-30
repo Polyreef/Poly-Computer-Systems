@@ -5,13 +5,17 @@ file	Read me.T08	Read me.T08
 folder	Desk08
 folder	Desk08/Apps
 folder	Desk08/Documents
+folder	Desk08/Documents/Templates
 folder	Desk08/Help
 files	Help	Desk08/Help
+files	Templates	Desk08/Documents/Templates
 file	@Office08/Write.G08	Desk08/Apps/Write.G08
+file	@Office08/English.Y08	Desk08/English.Y08
 file	@Office08/Sheet.G08	Desk08/Apps/Sheet.G08
 file	@Office08/Slides.G08	Desk08/Apps/Slides.G08
 file	@Office08/Cards.G08	Desk08/Apps/Cards.G08
 file	Examples/Letter.D08	Desk08/Documents/Office letter.D08
+file	Examples/Invitation.D08	Desk08/Documents/Office invite.D08
 file	Examples/Budget.S08	Desk08/Documents/Office budget.S08
 file	Examples/Talk.P08	Desk08/Documents/Office talk.P08
 file	Examples/People.C08	Desk08/Documents/Office people.C08

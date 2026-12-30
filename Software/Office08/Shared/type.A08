@@ -1,5 +1,5 @@
-; The letters of Office08: every one has its own width, and can be bold,
-; underlined or large. The text is drawn in line_bits, then shown in a window or
+; The letters of Office08: every one has its own width, and can be bold, underlined,
+; italic or bigger. The text is drawn in line_bits, then shown in a window or
 ; printed.
 ;
 ; line_bits has 38 bytes for a row, so 304 pixels, and 18 rows at most.
@@ -9,10 +9,17 @@ FONT_ROWS  = 9
 
 BOLD      = 1 ; Bits of type_style
 UNDERLINE = 2
-LARGE     = 4
+LARGE     = 4 ; Twice as big
+ITALIC    = 8
+TALL      = 16 ; Twice as high, with LARGE: three times as big
+
+; type_sizes.A08 draws LARGE and TALL. An app that does not need them has this instead:
+; type_bigger = type_char
 
 OP_SHR_X = $3D
 OP_SHL_Y = $36
+OP_LDM_Z = $6F
+OP_STM_Z = $67
 
 ; Makes line_bits empty
 type_clear:
@@ -49,10 +56,20 @@ type_width:
   LDI Z, BOLD
   AND Z, Y
   ADD X, Z
+  LDI Z, ITALIC
+  AND Z, Y
+  IFEQ Z, 0, @upright
+  ADI X, 1
+@upright:
   LDI Z, LARGE
   AND Z, Y
   IFEQ Z, 0, @end
+  LDI Z, TALL
+  AND Z, Y
+  LDR Y, X
   SHL X
+  IFEQ Z, 0, @end
+  ADD X, Y
 @end:
   RTS
 
@@ -127,6 +144,14 @@ type_char:
   STORE @row + 3, Z
   POP Y
   GET X, font_widths, Y
+  LOAD Y, type_style
+  LDI Z, ITALIC
+  AND Y, Z
+  STORE type_slant, Y
+  IFEQ Y, 0, @width
+  IFEQ X, 8, @width
+  ADI X, 1
+@width:
   LDI Y, 0
   SUB Y, X
   ADI Y, 8 ; 8 - width: the bits that the underline does not need
@@ -160,6 +185,13 @@ type_char:
   SHR Y
   IOR X, Y
 @thin:
+  LOAD Y, type_slant
+  IFEQ Y, 0, @moved
+  IFLT Z, 4, @lean
+  GOTO @moved
+@lean:
+  SHR X
+@moved:
   IFLT Z, FONT_ROWS - 1, @store
   LOAD Y, type_under
   IFEQ Y, 0, @store
@@ -176,9 +208,9 @@ type_char:
   IFLT Z, FONT_ROWS, @row
 
   LOAD X, type_style
-  LDI Y, LARGE
+  LDI Y, LARGE + TALL
   AND X, Y
-  IFNZ X, @large
+  IFNZ X, type_bigger
   LDI X, FONT_ROWS
   TEXT type_glyph
   CALL type_blit
@@ -186,65 +218,19 @@ type_char:
   CALL type_width
   GOTO type_move
 
-@large: ; Every pixel is 2x2, so it is two pictures: the left and the right half
-  LDI X, 0
-  CALL type_half
-  LDI X, FONT_ROWS * 2
-  TEXT type_big
-  CALL type_blit
-  LOAD X, type_letter
-  CALL type_width
-  PSH X
-  INC type_col
-  IFLT X, LINE_BYTES, @right
-  POP X
-  RTS
-@right:
-  LDI X, 1
-  CALL type_half
-  LDI X, FONT_ROWS * 2
-  TEXT type_big
-  CALL type_blit
-  DEC type_col
-  POP X
-  GOTO type_move
-
-; type_big = the left (X = 0) or the right half of type_glyph
-type_half:
-  STORE type_side, X
-  LDI Z, 0
-@next:
-  GET X, type_glyph, Z
-  LOAD Y, type_side
-  IFNZ Y, @right
-  SHR X
-  SHR X
-  SHR X
-  SHR X
-@right:
-  LDI Y, $0F
-  AND X, Y
-  GET X, type_doubles, X
-  PSH Z
-  SHL Z
-  SET type_big, Z, X
-  ADI Z, 1
-  SET type_big, Z, X
-  POP Z
-  ADI Z, 1
-  IFLT Z, FONT_ROWS, @next
-  RTS
-
-type_doubles: ; 4 pixels -> 8
-  .DEF $00, $03, $0C, $0F, $30, $33, $3C, $3F
-  .DEF $C0, $C3, $CC, $CF, $F0, $F3, $FC, $FF
-
 ; Adds X rows at Y:Z to line_bits, 8 pixels each, at type_col and type_bit
 type_blit:
   STORE type_rows, X
   STORE @from + 1, Y
   STORE @from + 3, Z
+  LOAD X, type_col
+  IFLT X, LINE_BYTES - 1, @known
+  PUT @second, OP_LDM_Z ; What is after the last byte would be in the next row
+  CALL @known
+  PUT @second, OP_STM_Z
+  RTS
 
+@known:
   ; The 8 instructions that move the pixels: first X to the right, then Y to the
   ; left. Only those are changed that were not the same for the last letter.
   LOAD Y, type_bit
@@ -255,7 +241,10 @@ type_blit:
   STORE type_shift, Z
 
   PUT @to + 1, line_bits >> 8
-  COPY @to + 3, type_col
+  LOAD X, type_col
+  LOAD Y, type_top
+  ADD X, Y
+  STORE @to + 3, X
   LDI Z, 0
 @from:
   LDI M, 0 ; Patched
@@ -279,7 +268,8 @@ type_blit:
   LDI O, 1
   LDM Z
   IOR Z, Y
-  STM Z
+@second:
+  STM Z ; Patched
   LDI O, 0
   POP Z
 @empty:
@@ -305,73 +295,6 @@ type_blit:
   LDI X, OP_SHL_Y
   SET @shift, Z, X
   GOTO @slot
-
-; Inverts the pixels in type_height rows, from type_col and type_bit until
-; column Y, bit Z
-type_invert:
-  STORE type_end_col, Y
-  LDI X, $FF
-@end_mask:
-  IFEQ Z, 0, @end_ready
-  SHR X
-  SUI Z, 1
-  GOTO @end_mask
-@end_ready:
-  NOT X
-  STORE type_end_mask, X
-  LDI X, $FF
-  LOAD Z, type_bit
-@start_mask:
-  IFEQ Z, 0, @column
-  SHR X
-  SUI Z, 1
-  GOTO @start_mask
-@column: ; X = pixels
-  LOAD Y, type_col
-  LOAD Z, type_end_col
-  IFLESS Z, Y, @end
-  IFLESS Y, Z, @whole
-  LOAD Z, type_end_mask
-  AND X, Z
-@whole:
-  IFEQ Y, LINE_BYTES, @end
-  STORE type_mask, X
-  LDI Z, 0
-  LDI X, line_bits >> 8
-@row:
-  PSH X
-  LDR M, X
-  LDR N, Y
-  LDM X
-  PSH Y
-  PSH M
-  PSH N
-  LOAD Y, type_mask
-  EOR X, Y
-  POP N
-  POP M
-  STM X
-  POP Y
-  POP X
-  ADI Y, LINE_BYTES
-  IFLT Y, LINE_BYTES, @page
-@same_page:
-  ADI Z, 1
-  PSH Y
-  LOAD Y, type_height
-  IFLESS Z, Y, @again
-  POP Y
-  INC type_col
-  LDI X, $FF
-  GOTO @column
-@again:
-  POP Y
-  GOTO @row
-@page:
-  ADI X, 1
-  GOTO @same_page
-@end:
-  RTS
 
 ; Shows X rows of it in pixel row Y of the window
 type_show:
@@ -419,6 +342,7 @@ type_number:
 type_col:   .RES 1 ; Place of the next letter: byte and bit
 type_bit:   .RES 1
 type_style: .RES 1
+type_top:   .RES 1 ; Rows above the letters * LINE_BYTES
 
 type_height:   .RES 1 ; For type_invert
 type_end_col:  .RES 1
@@ -428,10 +352,9 @@ type_rest:     .RES 1
 type_mask:     .RES 1
 type_bold:     .RES 1
 type_under:    .RES 1
-type_side:     .RES 1
+type_slant:    .RES 1
 type_rows:     .RES 1
 type_shift:    .RES 1
 type_glyph:    .RES FONT_ROWS
-type_big:      .RES FONT_ROWS * 2
 
 .INC "../../Library/General/small_font.A08"

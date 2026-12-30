@@ -106,27 +106,38 @@ copy_or_count:
   CALL count_one
   GOTO @next
 
-; Adds the steps of the file at item, it has to be shorter than 64K
+; Adds the steps of the file at item
 count_one:
   LOAD X, item
   LOAD N, item + 1
   LDR M, X
+  LDI O, ENTRY_SIZE
+  LDM X
   LDI O, ENTRY_SIZE + 1
   LDM Y
   LDI O, ENTRY_SIZE + 2
   LDM Z
   LDI O, 0
+  STORE count_high, X
 @step:
-  LDR X, Y
+  LOAD X, count_high
+  IOR X, Y
   IOR X, Z
   IFEQ X, 0, @end
   LOAD X, copy_steps
   IFEQ X, 255, @end
   ADI X, 1
   STORE copy_steps, X
-  IFLT Y, BUFFER_SECTORS * 2, @end
+  IFLT Y, BUFFER_SECTORS * 2, @next_64K
+@less:
   SUI Y, BUFFER_SECTORS * 2
   GOTO @step
+@next_64K:
+  LOAD X, count_high
+  IFEQ X, 0, @end
+  SUI X, 1
+  STORE count_high, X
+  GOTO @less
 @end:
   RTS
 
@@ -389,6 +400,7 @@ name_temporary: .DEF "DOS new.W08", 0
 
 counting:    .RES 1 ; 1: count_folder
 copy_steps:  .RES 1
+count_high:  .RES 1
 path_count:  .RES 1
 path_number: .RES 1
 file_count:  .RES 1

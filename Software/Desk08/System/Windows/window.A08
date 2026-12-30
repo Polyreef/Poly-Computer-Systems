@@ -369,7 +369,20 @@ window_raise:
 
 ; Draws the desktop in the box, then every window that has lost something. The
 ; top one is always drawn.
+;
+; If a module calls this, it is only loaded again at the end: the apps use other modules.
 window_box_repair:
+  LOAD X, module_active
+  PSH X
+  PUT module_active, 0
+  CALL repair_box
+  POP X
+  STORE module_active, X
+  STORE module_wanted, X
+  IFNZ X, module_load
+  RTS
+
+repair_box:
   LOAD X, box_col
   STORE repair_col, X
   LOAD X, box_row

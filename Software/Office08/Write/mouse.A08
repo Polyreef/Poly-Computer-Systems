@@ -2,6 +2,7 @@
 
 click: ; Column Y, row Z
   IFLT Z, TEXT_TOP - 2, bar_click
+  IFEQ Y, SCROLL_COL, @scroll
   LOAD X, KEY_MODS
   LDI Y, 1
   AND X, Y
@@ -47,6 +48,9 @@ click: ; Column Y, row Z
   CALL skip_style
   CALL draw_between
   GOTO @drag
+@scroll:
+  CALL scroll_click
+  GOTO loop
 @released:
   CALL draw_bar
   GOTO loop
@@ -98,15 +102,8 @@ mouse_place:
   GOTO find_x
 
 bar_click:
-  LDI X, 0
-@next:
-  GET Z, bar_ends, X
-  IFLESS Y, Z, @found
-  ADI X, 1
-  IFLT X, BUTTONS, @next
-  GOTO loop
-@found:
+  CALL tools_click
+  IFEQ X, TOOL_END, loop
   LDR Y, X
-  GET X, bar_codes, Y
-  IFLT Y, 2, change_letters
-  GOTO change_paragraphs
+  GET X, tool_codes, Y
+  GOTO style_button

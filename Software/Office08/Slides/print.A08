@@ -1,65 +1,73 @@
-; Slides - Print
+; Part 1 of Slides: printing, and the pictures (layer.A08)
 
+print_header = print_nothing
+print_footer = print_number
+
+PRINT_KEPT   = 21  ; Bytes from print_viewing and from pages_page
 PRINT_MIDDLE = 540 ; Row of the printer where the second slide starts
 
-print: ; Two slides on a page
-  PUT printing, 1
+print: ; Z = 6: two slides on a page, 7: one with its notes
+  SUI Z, 6
+  STORE with_notes, Z
+  CALL print_ask
+  IFEQ X, 0, loop
+  CALL flush_slide
   LOAD X, cur_slide
-  PSH X
+  STORE show_from, X
+@copy:
+  PUT printing, 1
   CALL print_start
   LDI X, 0
 @slide:
   STORE cur_slide, X
-  CALL field_count
+  CALL read_slide
   LDI X, 0
-@field:
-  PSH X
-  PSH Y
-  CALL render_field
-  LDI X, LINE_HEIGHT
-  CALL print_line
-  LDI X, 3
-  CALL print_feed
-  POP Y
-  POP X
-  ADI X, 1
-  IFLESS X, Y, @field
-  LOAD X, layout
-  IFEQ X, LAYOUT_PICTURE, @picture
-  GOTO @printed
-@picture:
-  CALL picture_name
-  CALL picture_print
-  IFNZ X, @printed
-  INT FILE_CLOSE
+  STORE notes_view, X
+  CALL print_slide
+  LOAD X, with_notes
+  IFEQ X, 0, @printed
+  CALL print_rule
+  PUT notes_view, 1
+  CALL print_slide
+  PUT notes_view, 0
 @printed:
   LOAD X, cur_slide
   LOAD Y, slides
   ADI X, 1
   IFLESS X, Y, @more
-  POP X
-  STORE cur_slide, X
+@end:
   PUT printing, 0
   CALL print_end
+  IFNZ X, @copy
+  LOAD X, show_from
+  STORE cur_slide, X
+  CALL read_slide
+  CALL show_slide
   GOTO loop
 @more:
-  PSH X
+  STORE cur_slide, X
+  LOAD Y, with_notes
+  IFNZ Y, @page
   LDI Y, 1
   AND X, Y
   IFNZ X, @middle
-  CALL print_end_page
-  LDI X, 2
-  CALL print_command
-  CALL print_new_page
-  POP X
-  GOTO @slide
+@page:
+  CALL print_next_page
+  LOAD X, cur_slide
+  LOAD Y, print_over
+  IFEQ Y, 0, @slide
+  GOTO @end
 @middle:
-  CALL print_wait
-  LOAD Y, PRINT_LINE_H
-  LOAD Z, PRINT_LINE_L
-  IFLT Y, PRINT_MIDDLE >> 8, @feed
-  IFLT Z, PRINT_MIDDLE & $FF, @feed
-  CALL type_clear ; A line between them
+  CALL print_rule
+  LOAD X, cur_slide
+  GOTO @slide
+
+; A line in the middle of the page
+print_rule:
+  LDI Y, PRINT_MIDDLE >> 8
+  LDI Z, PRINT_MIDDLE & $FF
+  CALL print_down
+  CALL type_clear
   LDI Z, 0
   LDI X, $FF
 @line:
@@ -69,9 +77,46 @@ print: ; Two slides on a page
   LDI X, 1
   CALL print_line
   LDI X, 12
-  CALL print_feed
-  POP X
-  GOTO @slide
-@feed:
-  PUT PRINT_FEED, 1
-  GOTO @middle
+  GOTO print_feed
+
+; The current slide, or its notes
+print_slide:
+  LOAD X, print_on
+  IFNZ X, @print
+  LDI X, SLIDE_ROWS ; Not this page
+  GOTO print_feed
+@print:
+  CALL build_layer
+  CALL lay_slide
+  LDI Z, 0 ; The variables of this part would be lost
+@keep:
+  GET X, print_viewing, Z
+  SET kept, Z, X
+  GET X, pages_page, Z
+  SET kept + PRINT_KEPT, Z, X
+  ADI Z, 1
+  IFLT Z, PRINT_KEPT, @keep
+  CALL compose
+  LDI Z, 0
+@back:
+  GET X, kept, Z
+  SET print_viewing, Z, X
+  GET X, kept + PRINT_KEPT, Z
+  SET pages_page, Z, X
+  ADI Z, 1
+  IFLT Z, PRINT_KEPT, @back
+  LDI X, 0
+@row:
+  STORE band, X
+  PUT2 block_at, line_bits
+  TEXT LAYER
+  LOAD X, band
+  CALL row_place
+  LDI X, LINE_BYTES
+  CALL store_load
+  LDI X, 1
+  CALL print_line
+  LOAD X, band
+  ADI X, 1
+  IFLT X, SLIDE_ROWS, @row
+  RTS

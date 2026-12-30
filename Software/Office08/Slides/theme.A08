@@ -1,0 +1,219 @@
+; Slides - What the theme adds to a slide, the marks of the window, and the colours
+
+BAR_ROWS = 4 ; The bar is bigger than the title by this
+
+; The theme in the band, under the objects
+theme_band:
+  LOAD X, notes_view
+  IFNZ X, @end
+  LOAD X, theme
+  IFEQ X, THEME_BAR, @bar
+  IFEQ X, THEME_LINES, @lines
+  IFEQ X, THEME_FRAME, @frame
+@end:
+  RTS
+@bar:
+  CALL title_area
+  IFEQ X, 0, @end
+  LDI X, SOLID
+  GOTO fill_area
+@lines: ; A thick one under the title, and one at the bottom
+  CALL title_area
+  IFEQ X, 0, @bottom
+  LOAD X, area_bottom
+  STORE area_top, X
+  ADI X, 1
+  STORE area_bottom, X
+  LDI X, SOLID
+  CALL fill_area
+@bottom:
+  LDI X, SLIDE_ROWS - 4
+  LDI Y, SLIDE_ROWS - 4
+  CALL whole_rows
+  LDI X, SOLID
+  GOTO fill_area
+@frame: ; Two of them
+  PUT obj_x, 0
+  PUT obj_y, 0
+  PUT obj_w, LINE_BYTES
+  PUT obj_h, SLIDE_ROWS
+  CALL frame_solid
+  PUT obj_y, 2
+  PUT obj_h, SLIDE_ROWS - 4
+  CALL object_area
+  COPY area_bottom, area_top
+  LDI X, SOLID
+  CALL fill_area
+  CALL object_area
+  COPY area_top, area_bottom
+  LDI X, SOLID
+  GOTO fill_area
+
+; The area is around the title of the slide, X is 0 if there is none
+title_area:
+  LDI X, 0
+@next:
+  LOAD Y, slide + SLIDE_COUNT
+  IFSAME X, Y, @none
+  CALL load_object
+  LOAD X, obj_flags
+  LDI Y, ROLE
+  AND X, Y
+  IFEQ X, ROLE_TITLE, @found
+  LOAD X, object
+  ADI X, 1
+  GOTO @next
+@none:
+  LDI X, 0
+  RTS
+@found:
+  LOAD X, obj_y
+  LDR Y, X
+  LOAD Z, obj_h
+  ADD Y, Z
+  ADI Y, BAR_ROWS - 1
+  SUI X, BAR_ROWS
+  IFLT X, SLIDE_ROWS, @top
+  LDI X, 0
+@top:
+  CALL whole_rows
+  LDI X, 1
+  RTS
+
+whole_rows: ; X - Y
+  STORE area_top, X
+  STORE area_bottom, Y
+  LDI X, 0
+  STORE area_left, X
+  PUT area_right, LINE_BYTES - 1
+  GOTO whole_bytes
+
+; The frame of the selected object, and the cursor
+draw_marks:
+  LOAD X, cur_object
+  IFEQ X, NO_OBJECT, @end
+  CALL load_object
+  CALL object_visible
+  IFEQ X, 0, @end
+  LDI X, MARKS
+  CALL draw_frame_with
+  LOAD X, editing
+  IFNZ X, @cursor
+  CALL object_area ; Its size can be changed there
+  COPY area_left, area_right
+  LOAD X, area_bottom
+  SUI X, HANDLE_ROWS - 1
+  STORE area_top, X
+  LDI X, SOLID
+  GOTO fill_area
+@end:
+  RTS
+@cursor:
+  CALL cursor_line
+  STORE drawn_line, X
+  LOAD Z, cur_at
+  CALL line_place
+  LOAD X, type_col
+  IFLT X, LINE_BYTES, @visible
+  RTS
+@visible:
+  STORE area_left, X
+  STORE area_right, X
+  LOAD X, type_bit
+  GET Y, left_masks, X
+  STORE area_left_mask, Y
+  IFEQ X, 7, @last
+  ADI X, 1
+@last:
+  GET Y, right_masks, X
+  STORE area_right_mask, Y
+  CALL text_pitch
+  LOAD X, drawn_line
+  GET X, line_top, X
+  STORE area_top, X
+  LOAD Y, letter_rows
+  ADD X, Y
+  SUI X, 1
+  STORE area_bottom, X
+  CALL text_white
+  IFEQ X, 0, @black
+  LDI X, WHITE
+@black:
+  GOTO fill_area ; Or SOLID, that is 0
+
+; The colours of the slide: tint_... = the areas that are blue or grey
+find_tints:
+  LDI X, 0
+  STORE tints, X
+  STORE colours, X
+  LOAD X, printing
+  IFNZ X, @end
+  LOAD X, SYS_MODEL
+  IFEQ X, 2, @possible
+@end:
+  RTS
+@possible:
+  LOAD X, theme
+  IFEQ X, THEME_DARK, @end
+  IFEQ X, THEME_BLUE, @blue
+  PUT colours, 1
+  LDI X, 0
+@object:
+  LOAD Y, slide + SLIDE_COUNT
+  IFSAME X, Y, @title
+  CALL load_object
+  CALL object_visible
+  IFEQ X, 0, @next
+  LOAD X, obj_type
+  IFEQ X, IS_BOX, @shape
+  IFEQ X, IS_CIRCLE, @shape
+@next:
+  LOAD X, object
+  ADI X, 1
+  GOTO @object
+@shape:
+  LOAD X, obj_style
+  LDI Y, FILL
+  AND X, Y
+  IFLT X, FILLED_BLUE, @next
+  LDI Y, $55
+  IFEQ X, FILLED_BLUE, @colour
+  LDI Y, $AA
+@colour:
+  PSH Y
+  CALL object_area
+  POP X
+  CALL @add
+  GOTO @next
+@title:
+  LOAD X, notes_view
+  IFNZ X, @end
+  LOAD X, theme
+  IFEQ X, THEME_BAR, @bar
+  RTS
+@bar:
+  CALL title_area
+  IFEQ X, 0, @end
+  LDI X, $55
+  GOTO @add
+@blue:
+  LDI X, 0
+  LDI Y, SLIDE_ROWS - 1
+  CALL whole_rows
+  LDI X, $55
+@add: ; The area gets the colour X
+  LOAD Y, tints
+  SET tint_colour, Y, X
+  LOAD X, area_left
+  SET tint_col, Y, X
+  LOAD X, area_right
+  ADI X, 1
+  SET tint_right, Y, X
+  LOAD X, area_top
+  SET tint_top, Y, X
+  LOAD X, area_bottom
+  ADI X, 1
+  SET tint_bottom, Y, X
+  ADI Y, 1
+  STORE tints, Y
+  RTS

@@ -1,0 +1,560 @@
+; Part 3 of Slides: the menus Edit and Slide, and what Undo takes back
+
+name_clipboard: .DEF "Clipboard.T08", 0
+
+edit_menu: ; Z = item
+  IFEQ Z, 0, @undo
+  IFEQ Z, 1, @redo
+  IFEQ Z, 3, cut
+  IFEQ Z, 4, copy
+  IFEQ Z, 5, paste
+  IFEQ Z, 7, delete_object
+  IFEQ Z, 8, to_front
+  GOTO to_back
+@undo:
+  LDI X, 0
+  GOTO @run
+@redo:
+  LDI X, 1
+@run:
+  PSH X
+  CALL flush_slide
+  POP X
+  CALL undo_run
+  IFEQ X, 0, loop
+  PUT modified, 1
+  CALL show_slide
+  GOTO loop
+
+; Takes back one record, X = its type
+undo_apply:
+  IFEQ X, UNDO_CONTENT, @content
+  IFEQ X, UNDO_INSERTED, @inserted
+  IFEQ X, UNDO_DELETED, @deleted
+  IFEQ X, UNDO_THEME, @theme
+  CALL undo_byte
+  CALL @to_slide
+  GOTO swap_with_next
+@theme:
+  LOAD X, theme
+  CALL undo_add
+  CALL undo_byte
+  STORE theme, X
+  LDI X, UNDO_THEME
+  GOTO undo_record
+@content:
+  CALL undo_byte
+  CALL @to_slide
+  CALL log_slide
+  GOTO @fill
+@inserted:
+  CALL undo_byte
+  CALL @to_slide
+  LDI X, UNDO_DELETED
+  CALL log_slide_as
+  GOTO remove_slide
+@deleted:
+  CALL flush_slide
+  CALL undo_byte
+  CALL insert_slide
+  LOAD X, cur_slide
+  CALL undo_add
+  LDI X, UNDO_INSERTED
+  CALL undo_record
+@fill: ; The rest of the record is the slide
+  TEXT slide
+@byte:
+  LOAD X, undo_left
+  LOAD M, undo_left + 1
+  IOR X, M
+  IFEQ X, 0, @filled
+  CALL undo_byte
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LDI X, 1
+  CALL add2
+  GOTO @byte
+@filled:
+  CALL find_objects
+  CALL write_slide
+  PUT layer_ready, 0
+  RTS
+@to_slide: ; X
+  LOAD Y, cur_slide
+  IFSAME X, Y, @end
+  PSH X
+  CALL flush_slide
+  POP X
+  STORE cur_slide, X
+  GOTO read_slide
+@end:
+  RTS
+
+; Slide X is a new one without any bytes, it is the current one
+insert_slide:
+  PSH X
+  CALL index_insert
+  POP X
+  STORE cur_slide, X
+  RTS
+
+; Removes the current slide, there is at least another one
+remove_slide:
+  LDI X, 0
+  STORE slide_changed, X
+  STORE slide_size, X
+  STORE slide_size + 1, X
+  LOAD X, cur_slide
+  CALL resize_slide
+  LOAD X, cur_slide
+  CALL index_remove
+  LOAD X, cur_slide
+  LOAD Y, slides
+  IFLESS X, Y, @there
+  SUI X, 1
+  STORE cur_slide, X
+@there:
+  GOTO read_slide
+
+; The current slide and the next one change places, the current one stays the same
+swap_with_next:
+  CALL undo_add_slide
+  LDI X, UNDO_MOVED
+  CALL undo_record
+  CALL flush_slide
+  CALL read_slide
+  LOAD X, cur_slide
+  PSH X
+  LDI X, 0
+  STORE slide_size, X
+  STORE slide_size + 1, X
+  POP X
+  PSH X
+  CALL resize_slide
+  POP X
+  PSH X
+  CALL index_remove
+  POP X
+  ADI X, 1
+  CALL insert_slide
+  CALL write_slide
+  PUT layer_ready, 0
+  RTS
+
+undo_add_slide:
+  LOAD X, cur_slide
+  GOTO undo_add
+
+slide_menu: ; Z = item
+  IFEQ Z, 0, @new
+  IFEQ Z, 1, @copy
+  IFEQ Z, 2, @delete
+  IFEQ Z, 4, @up
+  IFEQ Z, 5, @down
+  GOTO slide_layout
+
+@new:
+  CALL @can_insert
+  LDI X, 0
+  STORE slide + SLIDE_EFFECT, X
+  STORE slide + SLIDE_SECONDS, X
+  STORE slide + SLIDE_COUNT, X
+  CALL find_objects
+  LDI X, LAYOUT_LIST
+  CALL lay_objects
+  GOTO @inserted
+@copy:
+  CALL @can_insert
+@inserted: ; slide = the new one
+  LOAD X, cur_slide
+  ADI X, 1
+  CALL insert_slide
+  CALL write_slide
+  CALL undo_new_group
+  CALL undo_add_slide
+  LDI X, UNDO_INSERTED
+  CALL undo_record
+  LDI X, 0
+  STORE layer_ready, X
+  STORE notes_view, X
+  PUT modified, 1
+  CALL show_slide
+  CALL edit_first
+  GOTO loop
+@can_insert: ; Or it goes to loop
+  LOAD X, slides
+  IFLT X, MAX_SLIDES, @not_all
+  PUT2 message, text_many
+  GOTO @leave
+@not_all:
+  CALL has_room
+  IFEQ X, 0, @leave
+  GOTO flush_slide
+@leave:
+  POP X ; The address where it was called
+  POP X
+  GOTO loop
+
+@delete:
+  CALL undo_new_group
+  LDI X, UNDO_DELETED
+  CALL log_slide_as
+  CALL remove_slide
+  GOTO @moved
+@up:
+  CALL flush_slide
+  DEC cur_slide
+  CALL read_slide
+  CALL undo_new_group
+  CALL swap_with_next
+  DEC cur_slide ; It is the one before now
+  CALL read_slide
+  GOTO @moved
+@down:
+  CALL flush_slide
+  CALL undo_new_group
+  CALL swap_with_next
+@moved:
+  PUT modified, 1
+  CALL show_slide
+  GOTO loop
+
+; The layouts put the title and the main text to their usual places
+LAYOUT_TITLE   = 0
+LAYOUT_LIST    = 1
+LAYOUT_TEXT    = 2
+LAYOUT_PICTURE = 3
+
+slide_layout: ; Z = item
+  SUI Z, 7
+  STORE layout, Z
+  CALL change_slide
+  IFEQ X, 0, loop
+  LOAD X, layout
+  CALL lay_objects
+  LDI X, 0
+  STORE notes_view, X
+  CALL show_slide
+  LOAD X, layout
+  IFEQ X, LAYOUT_PICTURE, @picture
+  CALL edit_first
+  GOTO loop
+@picture:
+  LDI X, 4
+  TEXT insert_picture
+  GOTO go_part
+
+; The title and the main text of the slide get the layout X
+lay_objects:
+  SHL X
+  SHL X
+  SHL X
+  STORE layout_at, X
+  LDI X, ROLE_TITLE
+  CALL @object
+  INC layout_at
+  INC layout_at
+  INC layout_at
+  INC layout_at
+  LDI X, ROLE_BODY
+@object:
+  STORE change_mask, X ; Is it there?
+  LDI X, 0
+@next:
+  LOAD Y, slide + SLIDE_COUNT
+  IFSAME X, Y, @new
+  CALL load_object
+  LOAD X, obj_flags
+  LDI Y, ROLE
+  AND X, Y
+  LOAD Y, change_mask
+  IFSAME X, Y, @there
+  LOAD X, object
+  ADI X, 1
+  GOTO @next
+@new:
+  LOAD Y, layout_at
+  GET X, layouts + 3, Y
+  IFEQ X, 0, @end ; It has none
+  LDI X, 0
+  STORE new_text, X
+  STORE obj_type, X
+  COPY obj_flags, change_mask
+  PUT obj_h, FONT_ROWS * 2 + 3
+  CALL @place
+  GOTO add_object
+@there:
+  LOAD Y, layout_at
+  GET X, layouts + 3, Y
+  IFNZ X, @move
+  LOAD X, obj_size ; An empty one is not needed
+  IFEQ X, OBJECT_HEAD + 1, remove_object
+@end:
+  RTS
+@move:
+  CALL @place
+  GOTO store_object
+@place:
+  LOAD Y, layout_at
+  GET X, layouts, Y
+  STORE obj_style, X
+  GET X, layouts + 1, Y
+  STORE obj_x, X
+  GET X, layouts + 2, Y
+  STORE obj_y, X
+  GET X, layouts + 3, Y
+  STORE obj_w, X
+  RTS
+
+layouts: ; For the title and the text: style, column, row, columns
+  .DEF LARGE + BOLD + CENTRE, 0, 48, 38,  LARGE + CENTRE, 0, 84, 38
+  .DEF LARGE + BOLD, 0, 5, 38,            LARGE + LIST, 0, 32, 38
+  .DEF LARGE + BOLD, 0, 5, 38,            LARGE, 0, 32, 38
+  .DEF LARGE + BOLD + CENTRE, 0, 5, 38,   0, 0, 0, 0
+layout_at: .RES 1
+
+delete_object:
+  CALL load_selected
+  IFEQ X, 0, loop
+  PUT typing, 0
+  CALL change_slide
+  IFEQ X, 0, loop
+  CALL load_selected
+delete_selected:
+  CALL remove_object
+  PUT layer_ready, 0
+  CALL show_slide
+  GOTO loop
+
+; new_text = the text of the object that is loaded
+take_text:
+  LDI Z, 0
+@next:
+  CALL text_letter
+  SET new_text, Z, X
+  ADI Z, 1
+  IFNZ X, @next
+  RTS
+
+; It is drawn after the others, or before them
+to_front:
+  LDI X, NO_OBJECT
+  GOTO new_order
+to_back:
+  LDI X, 0
+new_order:
+  STORE layout, X
+  CALL load_selected
+  IFEQ X, 0, loop
+  LOAD X, obj_type
+  IFEQ X, IS_NOTES, loop
+  CALL change_slide
+  IFEQ X, 0, loop
+  CALL load_selected
+  CALL take_text
+  LDI Z, 0 ; remove_object needs the variables
+@keep:
+  GET X, obj_size, Z
+  PSH X
+  ADI Z, 1
+  IFLT Z, OBJECT_HEAD, @keep
+  CALL remove_object
+  LDI Z, OBJECT_HEAD
+@back:
+  SUI Z, 1
+  POP X
+  SET obj_size, Z, X
+  IFNZ Z, @back
+  LOAD X, layout
+  IFEQ X, 0, @first
+  CALL add_object
+  GOTO @added
+@first:
+  CALL add_object_at
+@added:
+  PUT layer_ready, 0
+  CALL show_again
+  LOAD X, new_object
+  CALL select_object
+  GOTO loop
+
+; The object is copied to CLIP, and its text to the clipboard of the system
+cut:
+  LDI X, 1
+  GOTO copy_or_cut
+copy:
+  LDI X, 0
+copy_or_cut:
+  STORE layout, X
+  CALL load_selected
+  IFEQ X, 0, loop
+  COPY block_at, object_at
+  COPY block_at + 1, object_at + 1
+  TEXT CLIP
+  LOAD X, obj_size
+  STORE clip_used, X
+  CALL store_save
+  LDI X, 0 ; A shape has no text, and nobody needs the name of a picture
+  STORE new_text, X
+  LOAD X, obj_type
+  IFEQ X, IS_TEXT, @text
+  IFEQ X, IS_NOTES, @text
+  GOTO @export
+@text:
+  CALL take_text
+@export:
+  CALL export_text
+  LOAD X, layout
+  IFEQ X, 0, loop
+  GOTO delete_object
+
+export_text:
+  CALL open_clipboard
+  IFNZ X, @end
+  TEXT name_clipboard
+  INT FILE_DELETE
+  TEXT name_clipboard
+  INT FILE_CREATE
+  IFNZ X, @end
+  CALL write_start
+  LDI Z, 0
+@next:
+  GET X, new_text, Z
+  IFEQ X, 0, @close
+  CALL write_byte
+  ADI Z, 1
+  GOTO @next
+@close:
+  STORE clip_plain, Z
+  CALL write_end
+  INT FILE_CLOSE
+@end:
+  RTS
+
+; The object that was copied. If another app has copied a text later, or the cursor is in a
+; text: the text of the clipboard.
+paste:
+  CALL open_clipboard
+  IFNZ X, @object
+  TEXT name_clipboard
+  INT FILE_OPEN
+  IFNZ X, @object
+  LOAD X, editing
+  IFNZ X, @letters
+  LOAD X, clip_used
+  IFEQ X, 0, @as_object
+  LOAD X, FILE_SIZE + 1
+  IFNZ X, @as_object
+  LOAD X, FILE_SIZE + 2
+  LOAD Y, clip_plain
+  IFSAME X, Y, @own
+@as_object: ; A new text
+  CALL read_letters
+  LOAD X, new_text
+  IFEQ X, 0, loop
+  LDI X, 4
+  TEXT insert_text
+  GOTO go_part
+@own:
+  INT FILE_CLOSE
+@object:
+  LOAD X, clip_used
+  IFEQ X, 0, loop
+  CALL change_slide
+  IFEQ X, 0, loop
+  PUT2 block_at, obj_size
+  TEXT CLIP
+  LDI X, OBJECT_HEAD
+  CALL store_load
+  PUT2 block_at, new_text
+  LOAD X, obj_size
+  SUI X, OBJECT_HEAD
+  CALL store_load
+  LOAD X, obj_type
+  IFEQ X, IS_NOTES, loop
+  LOAD X, obj_flags ; There is only one title
+  LDI Y, WHITE_TEXT
+  AND X, Y
+  STORE obj_flags, X
+  LOAD X, obj_x ; Next to the old one
+  LOAD Y, obj_w
+  ADD Y, X
+  IFLT Y, LINE_BYTES, @right
+  GOTO @rows
+@right:
+  ADI X, 1
+  STORE obj_x, X
+@rows:
+  LOAD X, obj_y
+  LOAD Y, obj_h
+  ADD Y, X
+  IFLT Y, SLIDE_ROWS - 4, @lower
+  GOTO @add
+@lower:
+  ADI X, 4
+  STORE obj_y, X
+@add:
+  CALL add_object
+  IFEQ X, 0, loop
+  PUT layer_ready, 0
+  CALL show_again
+  LOAD X, new_object
+  CALL select_object
+  GOTO loop
+
+@letters: ; At the cursor, but a table of Sheet is an object
+  CALL read_letters
+  LDI Z, 0
+@tab:
+  GET X, new_text, Z
+  ADI Z, 1
+  IFEQ X, KEY_TAB, @table
+  IFNZ X, @tab
+  CALL change_slide
+  IFEQ X, 0, loop
+  LDI Z, 0
+@letter:
+  STORE part_at, Z
+  GET X, new_text, Z
+  IFEQ X, 0, @inserted
+  STORE letter, X
+  CALL load_selected
+  LOAD X, obj_size
+  IFLT X, OBJECT_MOST, @fits
+  GOTO @inserted
+@fits:
+  LOAD2 text_at
+  LOAD X, cur_at
+  CALL add2
+  LDI X, 1
+  CALL grow_object
+  IFEQ X, 0, @inserted
+  LOAD2 text_at
+  LOAD X, cur_at
+  CALL add2
+  LOAD X, letter
+  LDR M, Y
+  LDR N, Z
+  STM X
+  INC cur_at
+  LOAD Z, part_at
+  ADI Z, 1
+  GOTO @letter
+@inserted:
+  CALL show_again
+  GOTO loop
+@table:
+  LDI X, 4
+  TEXT insert_text
+  GOTO go_part
+
+part_at: .RES 1
+
+text_many: .DEF "There can be 200 slides.", 0
+
+.INC "../Shared/undo_run.A08"
+.INC "../../Library/General/clipboard.A08"
+
+commands_end:
+  .RES PART_AREA + PART_SIZE - commands_end ; An error here means that it is too long

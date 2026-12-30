@@ -240,6 +240,7 @@ name_debug:    .DEF "Debug.N08", 0
 .INC "assemble.A08"
 .INC "../../Library/General/types.A08"
 .INC "../../Library/Desk08/store.A08"
+.INC "../../Library/Files/stream.A08"
 .INC "../../Library/Desk08/parts.A08"
 
 main_name:   .RES NAME_BYTES
@@ -261,6 +262,7 @@ program_end:
 
   .ORG program_end
 .INC "../../Library/Desk08/store_start.A08"
+.INC "../../Library/Files/chain.A08"
 .INC "../../Library/Desk08/parts_start.A08"
 
   .ORG PART_AREA

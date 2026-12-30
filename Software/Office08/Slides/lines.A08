@@ -1,0 +1,269 @@
+; Slides - The lines of the texts: where they are broken, and their place
+;
+; They are calculated when the slide changes: line_owner (the object), line_from and
+; line_length (letters in its text), line_top (row), line_col and line_bit.
+
+; The lines of every visible text
+lay_slide:
+  LDI X, 0
+  STORE line_total, X
+@next:
+  LOAD Y, slide + SLIDE_COUNT
+  IFSAME X, Y, @end
+  CALL load_object
+  LOAD X, obj_type
+  IFEQ X, IS_TEXT, @text
+  IFEQ X, IS_NOTES, @text
+  GOTO @skip
+@text:
+  CALL object_visible
+  IFEQ X, 0, @skip
+  CALL lay_text
+@skip:
+  LOAD X, object
+  ADI X, 1
+  GOTO @next
+@end:
+  RTS
+
+; The lines of the text that is loaded
+lay_text:
+  CALL text_pitch
+  COPY lay_top, obj_y
+  LDI Z, 0
+@line: ; Letter Z is the first one of a line
+  STORE lay_from, Z
+  LOAD Y, line_total
+  IFLT Y, MAX_LINES, @place
+  GOTO @end
+@place:
+  LDI X, 0
+  STORE type_bit, X
+  STORE type_col, X
+  STORE line_left, X
+  LOAD X, obj_style
+  LDI Y, LIST
+  AND X, Y
+  IFEQ X, 0, @start
+  PUT type_col, LIST_COLS
+  STORE line_left, X
+@start:
+  PUT break_at, $FF
+@letter:
+  CALL text_letter
+  IFEQ X, 0, @whole
+  IFEQ X, $0A, @whole
+  IFEQ X, ' ', @space
+@width:
+  CALL move_letter
+  LOAD X, type_col
+  LOAD Y, obj_w
+  IFLESS X, Y, @fits
+  LOAD X, break_at
+  IFEQ X, $FF, @in_word
+  LDR Z, X
+  COPY type_col, break_col
+  COPY type_bit, break_bit
+  CALL @store
+  LOAD Z, break_at
+  ADI Z, 1
+  GOTO @line
+@in_word: ; It is longer than the line
+  LOAD X, lay_from
+  IFSAME X, Z, @fits ; At least one letter
+  CALL @store
+  GOTO @line
+@fits:
+  ADI Z, 1
+  GOTO @letter
+@space:
+  STORE break_at, Z
+  COPY break_col, type_col
+  COPY break_bit, type_bit
+  LDI X, ' '
+  GOTO @width
+@whole:
+  PSH X
+  CALL @store
+  POP X
+  IFEQ X, 0, @end
+  ADI Z, 1
+  GOTO @line
+@end:
+  LOAD X, lay_top ; Its height
+  LOAD Y, obj_y
+  SUB X, Y
+  STORE obj_h, X
+  GOTO store_object
+
+@store: ; The line ends before letter Z, type_col and type_bit are its width
+  LOAD Y, line_total
+  LOAD X, object
+  SET line_owner, Y, X
+  LOAD X, lay_from
+  SET line_from, Y, X
+  PSH Z
+  SUB Z, X
+  SET line_length, Y, Z
+  LOAD X, lay_top
+  SET line_top, Y, X
+  LOAD Z, pitch
+  ADD X, Z
+  STORE lay_top, X
+
+  LOAD X, obj_style
+  LDI Y, CENTRE + RIGHT
+  AND Y, X
+  IFEQ Y, 0, @left
+  LOAD X, type_col ; Half of the space that is left: w * 4 - (col * 8 + bit) / 2
+  SHL X
+  SHL X
+  LOAD Z, type_bit
+  SHR Z
+  ADD X, Z
+  LOAD Z, obj_w
+  SHL Z
+  SHL Z
+  SUB Z, X
+  LDI X, 0
+  STORE type_col, X
+  STORE type_bit, X
+  LDR X, Z
+  PSH X
+  PSH Y
+  CALL type_move
+  POP Y
+  POP X
+  IFEQ Y, CENTRE, @known
+  CALL type_move ; All of it
+  GOTO @known
+@left:
+  LDI X, 0
+  STORE type_col, X
+  STORE type_bit, X
+@known:
+  LOAD X, obj_style
+  LDI Y, LIST
+  AND X, Y
+  IFEQ X, 0, @no_list
+  LDI X, LIST_COLS
+@no_list:
+  LOAD Y, type_col
+  ADD X, Y
+  LOAD Y, obj_x
+  ADD X, Y
+  LOAD Y, line_total
+  SET line_col, Y, X
+  LOAD X, type_bit
+  SET line_bit, Y, X
+  ADI Y, 1
+  STORE line_total, Y
+  POP Z
+  RTS
+
+; pitch = rows from a line to the next one, letter_rows = those of the letters
+text_pitch:
+  LOAD X, obj_style
+  LDI Y, LETTERS
+  AND X, Y
+  STORE type_style, X
+  LDI Y, LARGE + TALL
+  AND X, Y
+  LDI Y, FONT_ROWS
+  IFEQ X, 0, @store
+  LDI Y, FONT_ROWS * 2
+  IFEQ X, LARGE, @store
+  LDI Y, FONT_ROWS * 3
+@store:
+  STORE letter_rows, Y
+  ADI Y, 3
+  STORE pitch, Y
+  RTS
+
+; X = the line with the cursor. Its object is loaded.
+cursor_line:
+  LDI X, 0
+  STORE count, X
+@next:
+  LOAD Y, line_total
+  IFSAME X, Y, @end
+  GET Y, line_owner, X
+  LOAD Z, cur_object
+  IFSAME Y, Z, @here
+  GOTO @other
+@here:
+  GET Y, line_from, X
+  LOAD Z, cur_at
+  IFLESS Z, Y, @end
+  STORE count, X
+@other:
+  ADI X, 1
+  GOTO @next
+@end:
+  LOAD X, count
+  RTS
+
+; type_col and type_bit = the place of letter Z in line X, its object is loaded
+line_place:
+  GET Y, line_col, X
+  STORE type_col, Y
+  STORE line_left, Y
+  GET Y, line_bit, X
+  STORE type_bit, Y
+  GET Y, line_from, X
+  STORE count, Z
+  LDR Z, Y
+@next:
+  LOAD Y, count
+  IFLESS Z, Y, @move
+  RTS
+@move:
+  CALL text_letter
+  CALL move_letter
+  ADI Z, 1
+  GOTO @next
+
+; Moves after the letter X of the text, Z stays. A tab goes to the next column of a table:
+; they are equally wide, and their number comes from the first line.
+move_letter:
+  PSH Z
+  IFEQ X, KEY_TAB, @tab
+  CALL type_width
+  CALL type_move
+  POP Z
+  RTS
+@tab:
+  LDI Z, 0
+  LDI Y, 1
+@count:
+  CALL text_letter
+  ADI Z, 1
+  IFEQ X, 0, @counted
+  IFEQ X, $0A, @counted
+  IFEQ X, KEY_TAB, @one
+  GOTO @count
+@one:
+  ADI Y, 1
+  GOTO @count
+@counted:
+  LDI Z, 0
+  LOAD X, obj_w
+@divide:
+  SUB X, Y
+  ADI Z, 1
+  IFLESS X, Y, @divided
+  GOTO @divide
+@divided: ; Z = bytes of a column
+  LOAD X, line_left
+@next:
+  ADD X, Z
+  LOAD Y, type_col
+  IFLESS Y, X, @here
+  GOTO @next
+@here:
+  STORE type_col, X
+  PUT type_bit, 0
+  POP Z
+  RTS
+
+line_left: .RES 1 ; Where the line starts

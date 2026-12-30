@@ -1,0 +1,230 @@
+; Part 0 of Sheet: files
+
+;------------------------------------ Files -----------------------------------
+
+new_file:
+  CALL cells_start
+  CALL start_logs
+  LDI Z, 0
+@column:
+  LDI X, DEFAULT_WIDTH
+  SET col_widths, Z, X
+  LDI X, ALL_DIGITS
+  SET col_digits, Z, X
+  ADI Z, 1
+  IFLT Z, COLUMNS, @column
+  LDI X, 0
+  STORE cur_row, X
+  STORE cur_col, X
+  STORE anchor_row, X
+  STORE anchor_col, X
+  STORE view_row, X
+  STORE view_col, X
+  STORE copied, X
+  STORE editing, X
+  STORE printing, X
+  STORE fix_rows, X
+  STORE fix_cols, X
+  GOTO lay_columns
+
+; A sheet is: version, widths and digits of the columns, then for each cell: row, column,
+; length and text. If the length has WITH_FORMAT, the format and the border are between it
+; and the text. Before the cells there can be FIXED, then the number of the fixed rows
+; and columns.
+
+WITH_FORMAT = $80
+FIXED       = $FE
+
+load_data:
+  CALL no_logs
+  LOAD X, FILE_ENTRY + ENTRY_TYPE
+  STORE loaded_type, X
+  CALL read_start
+  LOAD X, loaded_type
+  IFEQ X, TYPE_TABLE, @csv
+  IFEQ X, TYPE_SHEET, @sheet
+@wrong:
+  PUT2 message, text_wrong
+  RTS
+@sheet:
+  CALL read_byte
+  IFEQ X, FILE_VERSION, @known
+  GOTO @wrong
+@known:
+  LDI Z, 0
+@columns:
+  PSH Z
+  CALL read_byte
+  POP Z
+  SET col_widths, Z, X ; Then col_digits
+  ADI Z, 1
+  IFLT Z, COLUMNS * 2, @columns
+@cell:
+  CALL read_byte
+  IFNZ Y, @end
+  IFLT X, ROWS, @row
+  IFEQ X, FIXED, @fixed
+  GOTO @wrong
+@fixed:
+  CALL read_byte
+  IFLT X, FIX_ROWS + 1, @fixed_rows
+  GOTO @wrong
+@fixed_rows:
+  STORE fix_rows, X
+  CALL read_byte
+  IFLT X, COLUMNS, @fixed_columns
+  GOTO @wrong
+@fixed_columns:
+  STORE fix_cols, X
+  STORE view_col, X
+  GOTO @cell
+@row:
+  STORE at_row, X
+  CALL read_byte
+  IFLT X, COLUMNS, @column
+  GOTO @wrong
+@column:
+  STORE at_col, X
+  LDI X, 0
+  STORE format, X
+  STORE border, X
+  CALL read_byte
+  IFLT X, WITH_FORMAT, @plain
+  PSH X
+  CALL read_byte
+  STORE format, X
+  CALL read_byte
+  STORE border, X
+  POP X
+  SUI X, WITH_FORMAT
+@plain:
+  IFLT X, TEXT_MAX + 1, @length
+  GOTO @wrong
+@length:
+  STORE edit_length, X
+  LDI Z, 0
+@text:
+  LOAD X, edit_length
+  IFSAME X, Z, @text_end
+  PSH Z
+  CALL read_byte
+  POP Z
+  SET edit, Z, X
+  ADI Z, 1
+  GOTO @text
+@text_end:
+  LDI X, 0
+  SET edit, Z, X
+  CALL put_cell
+  LOAD X, message
+  IFEQ X, 0, @cell
+  RTS
+
+@csv: ; Values with , or ; or Tab between them
+  LDI X, 0
+  STORE at_row, X
+@csv_row:
+  PUT at_col, 0
+@csv_cell:
+  CALL csv_value
+  LOAD Y, at_col
+  IFLT Y, COLUMNS, @put
+  GOTO @csv_next
+@put:
+  PSH X
+  LDI X, 0
+  STORE format, X
+  STORE border, X
+  CALL put_cell
+  POP X
+@csv_next: ; X = the character after it
+  IFEQ X, 0, @csv_end
+  IFEQ X, '\n', @new_row
+  INC at_col
+  GOTO @csv_cell
+@new_row:
+  INC at_row
+  LOAD Y, message
+  IFNZ Y, @csv_end
+  IFLT X, ROWS, @csv_row
+@csv_end:
+  TEXT no_name ; The text stays, this is a new sheet
+  CALL set_name
+  PUT modified, 1
+@end:
+  LOAD X, file_error
+  IFNZ X, set_message
+  CALL start_logs
+  CALL lay_columns
+  GOTO calculate
+
+write_sheet:
+  CALL write_start
+  LDI X, FILE_VERSION
+  CALL write_byte
+  LDI Z, 0
+@columns:
+  GET X, col_widths, Z
+  CALL write_byte
+  ADI Z, 1
+  IFLT Z, COLUMNS * 2, @columns
+  LOAD X, fix_rows
+  LOAD Y, fix_cols
+  IOR X, Y
+  IFEQ X, 0, @cells
+  LDI X, FIXED
+  CALL write_byte
+  LOAD X, fix_rows
+  CALL write_byte
+  LOAD X, fix_cols
+  CALL write_byte
+@cells:
+  CALL walk_start
+@next:
+  CALL walk_next
+  IFEQ X, 0, write_end
+  CALL load_record
+  LOAD X, cell + CELL_ROW
+  CALL write_byte
+  LOAD X, cell + CELL_COL
+  CALL write_byte
+  LDI Z, 0
+@length:
+  GET X, cell + CELL_TEXT, Z
+  IFEQ X, 0, @length_end
+  ADI Z, 1
+  GOTO @length
+@length_end:
+  LDR X, Z
+  LOAD Y, format
+  LOAD M, border
+  IOR Y, M
+  IFEQ Y, 0, @no_format
+  ADI X, WITH_FORMAT
+  CALL write_byte
+  LOAD X, format
+  CALL write_byte
+  LOAD X, border
+@no_format:
+  CALL write_byte
+  LDI Z, 0
+@text:
+  GET X, cell + CELL_TEXT, Z
+  IFEQ X, 0, @next
+  CALL write_byte
+  ADI Z, 1
+  GOTO @text
+
+.INC "../../Library/Files/stream_read.A08"
+.INC "../Shared/csv.A08"
+.INC "../Shared/export.A08"
+.INC "../Shared/recent.A08"
+.INC "../../Library/Desk08/filemenu.A08"
+
+text_discard:  .DEF "The sheet is not saved.\nContinue without saving it?", 0
+text_wrong:    .DEF "This file is not a sheet.", 0
+recent_file: .DEF "Last sheets.Z08", 0
+name_temporary: .DEF "Sheet new.W08", 0
+
+files_end:
+  .RES PART_AREA + PART_SIZE - files_end ; An error here means that it is too long

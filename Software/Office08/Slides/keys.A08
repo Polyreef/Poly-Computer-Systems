@@ -1,189 +1,483 @@
-; Slides - Keys
+; Slides - Keys, in part 2
 
 key: ; Y = key
+  STORE key_now, Y
+  LOAD X, KEY_LAST
+  LDI Z, 1
+  AND X, Z
+  STORE shift, X
+  IFEQ Y, KEY_PAGE_UP, previous_slide
+  IFEQ Y, KEY_PAGE_DOWN, following_slide
+  IFEQ Y, KEY_TAB, @next_object
+  CALL load_selected
+  IFEQ X, 0, @nothing
+  LOAD X, editing
+  IFNZ X, edit_key
+  GOTO object_key
+
+@nothing: ; Letters go to the first text
+  LOAD Y, key_now
+  IFEQ Y, KEY_UP, previous_slide
+  IFEQ Y, KEY_LEFT, previous_slide
+  IFEQ Y, KEY_DOWN, following_slide
+  IFEQ Y, KEY_RIGHT, following_slide
+  IFLT Y, ' ', @other
+  IFLT Y, KEY_DELETE, @first
+@other:
+  IFEQ Y, KEY_ENTER, @first
+  GOTO loop
+@first:
+  CALL edit_first
+  LOAD X, editing
+  IFEQ X, 0, loop
+  LOAD Y, key_now
+  IFEQ Y, KEY_ENTER, loop
+  GOTO edit_key
+
+@next_object: ; The next one that is visible, or with Shift the one before it
+  LOAD X, slide + SLIDE_COUNT
+  STORE count, X
+  LOAD X, cur_object
+@step:
+  PSH X
+  DEC count ; Only once around
+  LDR Y, X
+  POP X
+  IFEQ Y, $FE, loop
+  LOAD Y, slide + SLIDE_COUNT
+  IFEQ Y, 0, loop
+  LOAD Z, shift
+  IFNZ Z, @back
+  ADI X, 1
+  IFLESS X, Y, @try
+  LDI X, 0
+  GOTO @try
+@back:
+  SUI X, 1
+  IFLESS X, Y, @try
+  LDR X, Y
+  SUI X, 1
+@try:
+  CALL load_object
+  CALL object_visible
+  LOAD Y, object
+  IFNZ X, @select
+  LDR X, Y
+  GOTO @step
+@select:
+  LDR X, Y
+  CALL select_object
+  GOTO loop
+
+previous_slide:
+  LOAD X, cur_slide
+  IFEQ X, 0, loop
+  SUI X, 1
+  GOTO open_slide
+following_slide:
+  LOAD X, cur_slide
+  LOAD Y, slides
+  ADI X, 1
+  IFSAME X, Y, loop
+open_slide:
+  CALL go_to_slide
+  GOTO loop
+
+; An object is selected, but the cursor is not in it
+object_key:
+  LOAD Y, key_now
+  IFEQ Y, KEY_ESCAPE, @leave
+  IFEQ Y, KEY_BACKSPACE, @remove
+  IFEQ Y, KEY_DELETE, @remove
+  IFLT Y, KEY_UP, @text
+  IFLT Y, KEY_RIGHT + 1, move_by_key
+  GOTO loop
+@leave:
+  LDI X, NO_OBJECT
+  CALL select_object
+  GOTO loop
+@remove:
+  LDI X, 3
+  TEXT delete_object
+  GOTO go_part
+@text:
+  LOAD X, obj_type
+  IFEQ X, IS_TEXT, @edit
+  IFEQ X, IS_NOTES, @edit
+  GOTO loop
+@edit:
+  CALL edit_text
+  LOAD Y, key_now
+  IFEQ Y, KEY_ENTER, loop
+  GOTO edit_key
+
+move_by_key: ; Y = arrow: a column or 4 rows, with Shift its size
+  CALL object_to_new
+  LOAD Y, key_now
+  LOAD X, shift
+  IFNZ X, @size
+  IFEQ Y, KEY_LEFT, @left
+  IFEQ Y, KEY_RIGHT, @right
+  IFEQ Y, KEY_UP, @up
+  LOAD X, new_y
+  ADI X, 4
+  GOTO @store_y
+@up:
+  LOAD X, new_y
+  SUI X, 4
+  IFLT X, SLIDE_ROWS, @store_y
+  LDI X, 0
+@store_y:
+  STORE new_y, X
+  GOTO @move
+@left:
+  LOAD X, new_x
+  IFEQ X, 0, loop
+  SUI X, 1
+  GOTO @store_x
+@right:
+  LOAD X, new_x
+  ADI X, 1
+@store_x:
+  STORE new_x, X
+  GOTO @move
+@size:
+  IFEQ Y, KEY_LEFT, @narrow
+  IFEQ Y, KEY_RIGHT, @wide
+  IFEQ Y, KEY_UP, @low
+  LOAD X, new_h
+  ADI X, 4
+  GOTO @store_h
+@low:
+  LOAD X, new_h
+  IFLT X, 5, loop
+  SUI X, 4
+@store_h:
+  STORE new_h, X
+  GOTO @move
+@narrow:
+  LOAD X, new_w
+  SUI X, 1
+  GOTO @store_w
+@wide:
+  LOAD X, new_w
+  ADI X, 1
+@store_w:
+  STORE new_w, X
+@move:
+  CALL place_object
+  GOTO loop
+
+; The cursor is in the text that is loaded
+edit_key:
+  CALL load_selected
+  LOAD Z, cur_at
+  LOAD Y, key_now
   IFLT Y, ' ', @special
   IFLT Y, KEY_DELETE, @letter
 @special:
-  LOAD Z, cur_at
-  IFEQ Y, KEY_ENTER, @down
-  IFEQ Y, KEY_DOWN, @down
-  IFEQ Y, KEY_UP, @up
+  IFEQ Y, KEY_ENTER, @enter
   IFEQ Y, KEY_LEFT, @left
   IFEQ Y, KEY_RIGHT, @right
+  IFEQ Y, KEY_UP, @up
+  IFEQ Y, KEY_DOWN, @down
   IFEQ Y, KEY_HOME, @home
   IFEQ Y, KEY_END, @end_key
   IFEQ Y, KEY_BACKSPACE, @backspace
   IFEQ Y, KEY_DELETE, @delete
-  IFEQ Y, KEY_PAGE_UP, @page_up
-  IFEQ Y, KEY_PAGE_DOWN, @page_down
+  IFEQ Y, KEY_ESCAPE, @leave
   GOTO loop
-@page_up:
-  LOAD X, cur_slide
-  IFEQ X, 0, loop
-  SUI X, 1
-  GOTO go_to_slide
-@page_down:
-  LOAD X, cur_slide
-  LOAD Y, slides
-  ADI X, 1
-  IFLESS X, Y, go_to_slide
-  GOTO loop
-@up:
-  LOAD X, cur_field
-  IFEQ X, 0, loop
-  SUI X, 1
-  GOTO go_to_field
-@down:
-  CALL field_count
-  LOAD X, cur_field
-  ADI X, 1
-  IFLESS X, Y, go_to_field
+@leave:
+  LDI X, 0
+  STORE editing, X
+  STORE typing, X
+  CALL mark_selected
   GOTO loop
 @left:
   IFEQ Z, 0, loop
   SUI Z, 1
-  GOTO @store
+  GOTO move_cursor
 @right:
-  CALL length
-  LOAD X, cur_at
-  IFSAME X, Z, loop
-  LDR Z, X
+  CALL text_letter
+  IFEQ X, 0, loop
   ADI Z, 1
-  GOTO @store
+  GOTO move_cursor
 @home:
-  LDI Z, 0
-  GOTO @store
+  CALL cursor_line
+  GET Z, line_from, X
+  GOTO move_cursor
 @end_key:
-  CALL length
-@store:
-  STORE cur_at, Z
-  GOTO draw_and_loop
+  CALL cursor_line
+  GET Z, line_from, X
+  GET Y, line_length, X
+  ADD Z, Y
+  GOTO move_cursor
+@up:
+  CALL cursor_line
+  STORE drawn_line, X
+  IFEQ X, 0, @text_before
+  SUI X, 1
+  GET Y, line_owner, X
+  LOAD Z, cur_object
+  IFSAME Y, Z, @to_line
+@text_before: ; The last text before this one
+  LDI X, NO_OBJECT
+  STORE new_object, X
+@search:
+  CALL next_text
+  LOAD Y, cur_object
+  IFSAME X, Y, @searched
+  STORE new_object, X
+  GOTO @search
+@searched:
+  LOAD X, new_object
+  GOTO @other_text
+@down:
+  CALL cursor_line
+  STORE drawn_line, X
+  ADI X, 1
+  LOAD Y, line_total
+  IFSAME X, Y, @text_after
+  GET Y, line_owner, X
+  LOAD Z, cur_object
+  IFSAME Y, Z, @to_line
+@text_after:
+  LOAD X, cur_object
+  CALL next_text
+@other_text:
+  IFEQ X, NO_OBJECT, loop
+  CALL select_object
+  CALL edit_text
+  GOTO loop
+@to_line:
+  PSH X
+  LOAD X, drawn_line
+  LOAD Z, cur_at
+  CALL line_place
+  COPY wanted_col, type_col
+  COPY wanted_bit, type_bit
+  POP X
+  CALL letter_near
+  GOTO move_cursor
 
+@enter: ; After the title: the next text
+  LOAD X, obj_flags
+  LDI Y, ROLE
+  AND X, Y
+  IFEQ X, ROLE_TITLE, @text_after
+  LDI Y, $0A
 @letter:
   STORE letter, Y
-  CALL length
-  IFEQ Z, FIELD - 1, loop
-  LOAD Y, cur_at
-  LOAD X, letter
-@insert: ; Everything moves after it
-  GET Z, line_text, Y
-  SET line_text, Y, X
-  LDR X, Z
-  ADI Y, 1
-  IFNZ X, @insert
-  SET line_text, Y, X
-  CALL measure ; It must fit on the slide
-  LOAD X, type_col
-  IFLT X, LINE_BYTES - 1, @fits
+  LOAD X, obj_size
+  IFLT X, OBJECT_MOST, @not_full
+  GOTO loop
+@not_full:
+  CALL before_edit
+  IFEQ X, 0, loop
+  CALL insert_letter
+  IFEQ X, 0, loop
+  CALL lay_slide
+  CALL text_fits
+  IFNZ X, @fits
+  CALL remove_before
+  CALL lay_slide
   GOTO loop
 @fits:
-  INC cur_at
-  GOTO @changed
+  CALL after_edit
+  GOTO loop
 @backspace:
   IFEQ Z, 0, loop
-  SUI Z, 1
-  STORE cur_at, Z
+  CALL before_edit
+  IFEQ X, 0, loop
+  CALL remove_before
+  GOTO @removed
 @delete:
-  CALL length
-  LOAD Y, cur_at
-  IFSAME Y, Z, loop
-@remove:
-  LDR Z, Y
-  ADI Z, 1
-  GET X, line_text, Z
-  SET line_text, Y, X
-  LDR Y, Z
-  IFNZ X, @remove
-@changed:
-  PUT modified, 1
-  CALL store_text
-  LOAD X, KEY_STATUS ; The next one is drawn with it
-  IFNZ X, loop
-
-draw_and_loop: ; Only the line with the cursor
-  INT DRAW_BEGIN
-  LOAD X, cur_field
-  CALL draw_field
-  INT DRAW_END
+  CALL text_letter
+  IFEQ X, 0, loop
+  CALL before_edit
+  IFEQ X, 0, loop
+  INC cur_at
+  CALL remove_before
+@removed:
+  CALL lay_slide
+  CALL after_edit
   GOTO loop
 
-go_to_field: ; X = field
-  PSH X
-  LOAD X, cur_field
-  STORE old_field, X
-  POP X
-  STORE cur_field, X
-  CALL length
-  LOAD Y, cur_at
-  IFLESS Y, Z, @fits
+move_cursor: ; To letter Z
+  PSH Z
+  CALL mark_cursor
+  POP Z
   STORE cur_at, Z
-@fits:
-  INT DRAW_BEGIN
-  LOAD X, old_field
-  CALL draw_field
-  LOAD X, cur_field
-  CALL draw_field
-  INT DRAW_END
+  PUT typing, 0
+  CALL mark_cursor
   GOTO loop
 
-go_to_slide: ; X = slide
-  STORE cur_slide, X
-; The slide is another one or it changed
-slide_changed:
-  LDI X, 0
-  STORE cur_field, X
-  STORE cur_at, X
-  INT DRAW_BEGIN
-  CALL draw_canvas
-  INT DRAW_END
-  GOTO loop
+; The rows of the line with the cursor
+mark_cursor:
+  CALL load_selected
+  CALL cursor_line
+mark_line: ; X
+  PSH X
+  CALL text_pitch
+  POP X
+  GET X, line_top, X
+  LDR Y, X
+  LOAD Z, letter_rows
+  ADD Y, Z
+  GOTO mark_rows
 
-; The mouse: Y = column, Z = row
-click:
-  STORE click_col, Y
-  STORE click_row, Z
-  CALL field_count
-  STORE fields_here, Y
+; X is 0 if the text has too many lines
+text_fits:
+  LOAD X, cur_object
+  CALL load_object
+  LOAD X, obj_h
+  LOAD Y, obj_y
+  ADD Y, X
   LDI X, 0
-@field:
-  STORE new_field, X
-  CALL field_row
-  LOAD X, click_row
-  IFLESS X, Y, @next
-  SUB X, Y
-  IFLT X, LINE_HEIGHT + 3, @found
-@next:
-  LOAD X, new_field
-  ADI X, 1
-  LOAD Y, fields_here
-  IFLESS X, Y, @field
-  GOTO loop
-@found:
-  LOAD X, new_field
-  CALL load_field
-  CALL place_text
+  IFLT Y, SLIDE_ROWS + 1, @rows
+  RTS
+@rows:
+  LOAD Y, line_total
+  IFEQ Y, MAX_LINES, @end
+  LDI X, 1
+@end:
+  RTS
+
+; Adds letter at the cursor, X is 0 if there is no space
+insert_letter:
+  LOAD2 text_at
+  LOAD X, cur_at
+  CALL add2
+  LDI X, 1
+  CALL grow_object
+  IFEQ X, 0, @end
+  LOAD2 text_at
+  LOAD X, cur_at
+  CALL add2
+  LOAD X, letter
+  LDR M, Y
+  LDR N, Z
+  STM X
+  INC cur_at
+  LDI X, 1
+@end:
+  RTS
+
+; Removes the letter before the cursor
+remove_before:
+  DEC cur_at
+  LOAD2 text_at
+  CALL add2
+  LDI X, 1
+  GOTO shrink_object
+
+; The change belongs to the last one if it is the same kind. X is 0 if it is not possible.
+typing_change:
+  LOAD X, typing
+  IFEQ X, 0, @first
+  LDI X, 1
+  RTS
+@first:
+  CALL change_slide
+  IFEQ X, 0, @end
+  STORE typing, X
+@end:
+  RTS
+
+; Remembers the lines of the slide before a change
+before_edit:
+  CALL typing_change
+  IFEQ X, 0, @end
+  CALL load_selected
+  COPY old_total, line_total
   LDI Z, 0
-@letter:
-  STORE new_at, Z
-  GET X, line_text, Z
-  IFEQ X, 0, @here
-  CALL type_width
-  CALL type_move
-  LOAD X, click_col
-  SUI X, 1
-  LOAD Y, type_col
-  IFLESS X, Y, @here
-  LOAD Z, new_at
+@next:
+  GET X, line_length, Z
+  SET old_length, Z, X
   ADI Z, 1
-  GOTO @letter
-@here:
-  LOAD X, new_field
-  LOAD Y, cur_field
-  EOR Y, X
-  IFEQ Y, 0, @same
-  LOAD Y, new_at
-  STORE cur_at, Y
-  GOTO go_to_field
+  IFLT Z, MAX_LINES, @next
+  CALL cursor_line
+  STORE drag_from, X
+  LDI X, 1
+@end:
+  RTS
+
+; Only those lines are drawn that are different now
+after_edit:
+  LOAD X, old_total
+  LOAD Y, line_total
+  EOR X, Y
+  IFNZ X, mark_all ; The others can have moved too
+  CALL load_selected
+  LOAD X, obj_size ; A text that was empty or is empty: what it is for
+  IFLT X, OBJECT_HEAD + 3, mark_object
+  LOAD X, drag_from
+  CALL mark_line
+  CALL mark_cursor
+  LDI X, 0
+@next:
+  LOAD Y, line_total
+  IFSAME X, Y, @end
+  GET Y, line_length, X
+  GET Z, old_length, X
+  IFSAME Y, Z, @same
+  PSH X
+  CALL mark_line
+  POP X
 @same:
-  COPY cur_at, new_at
-  GOTO draw_and_loop
+  ADI X, 1
+  GOTO @next
+@end:
+  RTS
+
+; Z = the letter of line X that is the nearest to wanted_col and wanted_bit. Its object is
+; loaded.
+letter_near:
+  STORE drawn_line, X
+  CALL text_pitch
+  LOAD X, drawn_line
+  GET Z, line_from, X
+  GET Y, line_length, X
+  ADD Y, Z
+  STORE count, Y
+  GET Y, line_col, X
+  STORE type_col, Y
+  STORE line_left, Y
+  GET Y, line_bit, X
+  STORE type_bit, Y
+@next:
+  LOAD X, count
+  IFSAME X, Z, @end
+  CALL text_letter
+  IFEQ X, KEY_TAB, @tab
+  PSH Z
+  CALL type_width
+  STORE letter, X
+  SHR X ; Its middle
+  CALL type_move
+  POP Z
+  LOAD X, type_col
+  LOAD Y, wanted_col
+  IFLESS Y, X, @end
+  IFLESS X, Y, @after
+  LOAD X, type_bit
+  LOAD Y, wanted_bit
+  IFLESS Y, X, @end
+  GOTO @after
+@tab:
+  CALL move_letter
+  LOAD X, type_col
+  LOAD Y, wanted_col
+  IFLESS Y, X, @end
+  ADI Z, 1
+  GOTO @next
+@after:
+  LOAD X, letter ; The rest of the letter
+  LDR Y, X
+  SHR Y
+  SUB X, Y
+  CALL type_move
+  ADI Z, 1
+  GOTO @next
+@end:
+  RTS

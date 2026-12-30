@@ -1,0 +1,376 @@
+; Part 2 of Cards: the list
+
+list_key:
+  LOAD Y, key_now
+  IFEQ Y, KEY_LEFT, @left
+  IFEQ Y, KEY_RIGHT, @right
+  IFEQ Y, KEY_TAB, @right
+  LOAD X, shown_count
+  LOAD Z, shown_count + 1
+  IOR X, Z
+  IFEQ X, 0, loop
+  IFEQ Y, KEY_ENTER, open_card
+  IFEQ Y, KEY_DELETE, @delete
+  IFEQ Y, KEY_HOME, @home
+  IFEQ Y, KEY_END, @end_key
+  LDI X, SCROLL_UP
+  IFEQ Y, KEY_UP, @step
+  LDI X, SCROLL_DOWN
+  IFEQ Y, KEY_DOWN, @step
+  LDI X, SCROLL_PAGE_UP
+  IFEQ Y, KEY_PAGE_UP, @step
+  LDI X, SCROLL_PAGE_DOWN
+  IFEQ Y, KEY_PAGE_DOWN, @step
+  GOTO loop
+@delete:
+  LDI X, 3
+  TEXT delete_card
+  GOTO go_part
+@step:
+  CALL scroll_step
+  GOTO loop
+@home:
+  LDI Y, 0
+  LDI Z, 0
+  GOTO @go
+@end_key:
+  CALL last_row
+@go:
+  CALL go_row
+  GOTO loop
+@left:
+  LOAD X, cur_column
+  IFEQ X, 0, loop
+  SUI X, 1
+  GOTO select_column
+@right:
+  LOAD X, cur_column
+  LOAD Y, fields
+  ADI X, 1
+  IFLESS X, Y, select_column
+  GOTO loop
+
+select_column: ; X, the list scrolls to it
+  STORE cur_column, X
+  PUT dirty, 1
+  LOAD Y, first_col
+  IFLESS X, Y, @first
+@again: ; Until the end of it is visible
+  LOAD X, first_col
+  LOAD Y, cur_column
+  IFSAME X, Y, loop
+  LDI Z, 0
+@add:
+  GET Y, columns, X
+  GET Y, widths, Y
+  ADD Z, Y
+  IFLT Z, LINE_BYTES + 1, @fits
+  INC first_col
+  GOTO @again
+@fits:
+  LOAD Y, cur_column
+  IFSAME X, Y, loop
+  ADI X, 1
+  GOTO @add
+@first:
+  STORE first_col, X
+  GOTO loop
+
+list_click: ; Y = column, Z = row
+  IFLT Z, TOOL_ROWS - 1, @tools
+  IFEQ Y, SCROLL_COL, @scroll
+  IFEQ Y, 0, loop
+  SUI Y, 1
+  STORE click_row, Z
+  LOAD X, first_col ; Which column is it?
+@column:
+  LOAD Z, fields
+  IFSAME X, Z, loop
+  GET Z, columns, X
+  GET Z, widths, Z
+  IFLESS Y, Z, @found
+  SUB Y, Z
+  ADI X, 1
+  GOTO @column
+@found:
+  STORE column, X
+  LOAD Z, click_row
+  IFLT Z, LIST_TOP, select_column
+  SUI Z, LIST_TOP
+  LDI X, 0
+@row:
+  IFLT Z, ROW_HEIGHT, @row_found
+  SUI Z, ROW_HEIGHT
+  ADI X, 1
+  GOTO @row
+@row_found:
+  IFLT X, LIST_ROWS, @in_list
+  GOTO loop
+@in_list:
+  LOADW top
+  CALL add2
+  IFLESS2 shown_count, @on_card
+  GOTO loop
+@on_card:
+  LOAD X, cur
+  EOR X, Y
+  LOAD M, cur + 1
+  EOR M, Z
+  IOR X, M
+  IFEQ X, 0, @again
+  CALL go_row
+@select:
+  LOAD X, column
+  LOAD Y, cur_column
+  IFSAME X, Y, loop
+  GOTO select_column
+@again: ; The second click on the same value opens it
+  LOAD X, column
+  LOAD Y, cur_column
+  IFSAME X, Y, open_card
+  GOTO select_column
+@tools:
+  CALL tools_click
+  IFEQ X, TOOL_END, loop
+  GOTO tool_used
+@scroll:
+  CALL scroll_click
+  GOTO loop
+
+open_card:
+  PUT open, 1
+  PUT dirty, 1
+  CALL open_value
+  GOTO loop
+
+; What has changed
+draw_list:
+  INT DRAW_BEGIN
+  LOAD X, dirty
+  IFNZ X, @all
+  LOADW top
+  LOAD X, drawn_top
+  EOR X, Y
+  LOAD M, drawn_top + 1
+  EOR M, Z
+  IOR X, M
+  IFNZ X, @rows
+  LOADW cur
+  LOAD X, drawn_cur
+  EOR X, Y
+  LOAD M, drawn_cur + 1
+  EOR M, Z
+  IOR X, M
+  IFEQ X, 0, @bars
+  LOADW drawn_cur
+  CALL draw_row
+  LOADW cur
+  CALL draw_row
+  GOTO @status
+@all:
+  LDI X, 0
+  STORE dirty, X
+  BOX 0, 0, 40, 176
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+  BOX 0, TOOL_ROWS - 1, 40, 1
+  LDI X, FILL_BLACK
+  INT DRAW_FILL
+  CALL tools_forget
+  CALL scroll_draw
+  CALL draw_header
+@rows:
+  LDI X, 0
+@row:
+  LOADW top
+  CALL add2
+  CALL draw_row
+  LOAD X, row_number
+  ADI X, 1
+  IFLT X, LIST_ROWS, @row
+@status:
+  COPY2 drawn_top, top
+  COPY2 drawn_cur, cur
+  CALL draw_status
+@bars:
+  CALL draw_bars
+  INT DRAW_END
+  RTS
+
+; The names of the fields, the current one is inverted
+draw_header:
+  CALL type_clear
+  LDI Z, 0 ; A line under them
+  LDI X, $FF
+@line:
+  SET line_bits + (ROW_HEIGHT - 1) * LINE_BYTES, Z, X
+  ADI Z, 1
+  IFLT Z, LINE_BYTES, @line
+  CALL first_column
+@name:
+  PUT type_style, BOLD
+  LOAD X, field
+  CALL name_of
+  CALL limited_text
+  LOAD X, field
+  LOAD Y, sort_field
+  EOR X, Y
+  IFNZ X, @not_sorted
+  TEXT glyph_up ; An arrow after its name
+  LOAD X, sort_down
+  IFEQ X, 0, @arrow
+  TEXT glyph_down
+@arrow:
+  LDI X, 7
+  CALL type_blit
+@not_sorted:
+  LOAD X, column
+  LOAD Y, cur_column
+  EOR X, Y
+  IFNZ X, @other
+  COPY type_col, value_col
+  PUT type_bit, 0
+  PUT type_height, ROW_HEIGHT
+  LOAD Y, limit
+  LDI Z, 0
+  CALL type_invert
+@other:
+  CALL next_column
+  IFNZ X, @name
+  LDI X, ROW_HEIGHT
+  LDI Y, HEADER_TOP
+  CALL type_show
+  BOX 1, HEADER_TOP, LINE_BYTES, ROW_HEIGHT
+  LDI X, $55
+  INT DRAW_TINT
+  RTS
+
+; Draws row Y:Z of the list
+draw_row:
+  STOREW row
+  LOADW top
+  LOAD X, row + 1
+  SUB X, Z ; It is one of the visible ones
+  STORE row_number, X
+  IFLT X, LIST_ROWS, @visible
+  RTS
+@visible:
+  CALL type_clear
+  PUT type_style, 0
+  LOADW row
+  IFLESS2 shown_count, @card
+  GOTO @show
+@card:
+  CALL row_card
+  CALL read_card
+  CALL row_text
+  LOADW cur ; The current one is inverted
+  LOAD X, row + 1
+  EOR X, Z
+  LOAD M, row
+  EOR M, Y
+  IOR X, M
+  IFNZ X, @show
+  STORE type_col, X
+  STORE type_bit, X
+  PUT type_height, ROW_HEIGHT
+  LDI Y, LINE_BYTES
+  LDI Z, 0
+  CALL type_invert
+@show:
+  LOAD X, row_number
+  LDI Y, LIST_TOP
+@place:
+  IFEQ X, 0, @found
+  ADI Y, ROW_HEIGHT
+  SUI X, 1
+  GOTO @place
+@found:
+  STORE click_row, Y
+  LDI X, ROW_HEIGHT
+  CALL type_show
+  LOADW cur
+  LOAD X, row + 1
+  EOR X, Z
+  LOAD M, row
+  EOR M, Y
+  IOR X, M
+  IFEQ X, 0, @tint
+  RTS
+@tint: ; Blue on model 2
+  COPY box_row, click_row
+  PUT box_col, 1
+  PUT box_w, LINE_BYTES
+  PUT box_h, ROW_HEIGHT
+  LDI X, $55
+  INT DRAW_TINT
+  RTS
+
+row_number: .RES 1
+
+glyph_up:   .DEF 0, 0, $10, $38, $7C, $FE, 0
+glyph_down: .DEF 0, 0, $FE, $7C, $38, $10, 0
+
+; What scroll_use.A08 needs
+scroll_step: ; X = SCROLL_...
+  LOADW cur
+  IFEQ X, SCROLL_DOWN, @down
+  IFEQ X, SCROLL_PAGE_DOWN, @page_down
+  LDI M, 1
+  IFEQ X, SCROLL_UP, @back
+  LDI M, LIST_ROWS
+@back:
+  LDR X, M
+  GOTO rows_back
+@down:
+  LDI X, 1
+  GOTO rows_forward
+@page_down:
+  LDI X, LIST_ROWS
+; X rows after Y:Z, or the last one
+rows_forward:
+  CALL add2
+  IFLESS2 shown_count, scroll_row
+  CALL last_row
+scroll_row:
+  CALL go_row
+  GOTO draw_changes
+rows_back:
+  CALL sub2
+  IFLT Y, $80, scroll_row
+  LDI Y, 0
+  LDI Z, 0
+  GOTO scroll_row
+
+scroll_to: ; X = 0 - SCROLL_LIMIT
+  PSH X
+  CALL last_row
+  POP X
+  IFNZ Y, @many
+  LDR Y, Z
+  LDI Z, SCROLL_LIMIT
+  CALL scale
+  LDI Y, 0
+  LDR Z, X
+  GOTO scroll_row
+@many: ; A quarter of them
+  PSH X
+  CALL half
+  CALL half
+  POP X
+  LDR Y, Z
+  LDI Z, SCROLL_LIMIT
+  CALL scale
+  LDI Y, 0
+  LDR Z, X
+  CALL double
+  CALL double
+  IFLESS2 shown_count, scroll_row
+  CALL last_row
+  GOTO scroll_row
+
+.INC "../Shared/scroll_use.A08"
+.INC "../Shared/type_invert.A08"
+
+list_end:
+  .RES PART_AREA + PART_SIZE - list_end ; An error here means that it is too long

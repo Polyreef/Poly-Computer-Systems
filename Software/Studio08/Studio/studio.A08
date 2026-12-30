@@ -155,6 +155,7 @@ file_command:
 .INC "studio_files.A08"
 
 .INC "../../Library/Desk08/store.A08"
+.INC "../../Library/Files/stream.A08"
 .INC "../../Library/Desk08/parts.A08"
 .INC "../Shared/code.A08"
 .INC "../../Library/Desk08/filedata.A08"
@@ -240,11 +241,16 @@ program_end:
 
   .ORG program_end
 .INC "../../Library/Desk08/store_start.A08"
+.INC "../../Library/Files/chain.A08"
 .INC "../../Library/Desk08/parts_start.A08"
 
 .INC "../Shared/code_start.A08"
 
   .ORG PART_AREA
+
+file_used: ; For filemenu.A08
+  RTS
+
 .INC "../../Library/Desk08/filemenu.A08"
 
 text_discard:   .DEF "The changes are not saved.\nContinue without them?", 0

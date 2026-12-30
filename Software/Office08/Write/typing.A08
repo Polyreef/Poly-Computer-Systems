@@ -1,0 +1,85 @@
+; Part 2 of Write: the keys, the mouse, and drawing. It is there most of the time.
+
+select_all:
+  LDI X, 0
+  STORE marked, X
+  STORE marked + 1, X
+  PUT selecting, 1
+  LOADW length
+  CALL go_to
+  CALL find_cursor
+  GOTO show_lines
+
+; After the change: only the lines that changed are drawn
+finish_edit:
+  LOAD Y, editing
+  LDI X, 0
+  STORE editing, X
+  STORE typing, X
+  IFEQ Y, 2, @scroll
+  CALL load_cursor
+  IFLESS2 top, @scroll
+  LOADW change_to
+  IOR Y, Z
+  IFNZ Y, @known
+  COPY2 change_to, cursor
+@known:
+  CALL text_growth
+  STOREW delta
+  LDI Z, 0
+  LDI X, 0
+@clean:
+  SET line_dirty, Z, X
+  ADI Z, 1
+  IFLT Z, MAX_LINES + 1, @clean
+  STORE blank, X
+  LOAD X, edit_line
+  CALL load_line
+  PUT partial, 1
+  LOAD X, edit_line
+  CALL lay_from
+  LDI X, 0
+  STORE partial, X
+  STORE paragraphs_changed, X
+  CALL find_cursor
+  IFNZ X, @all
+  LDI X, 0
+@next:
+  STORE first_line, X
+  GET Y, line_dirty, X
+  IFEQ Y, 0, @skip
+  CALL draw_line
+@skip:
+  LOAD X, first_line
+  ADI X, 1
+  LOAD Y, line_count
+  IFLESS X, Y, @next
+  LOAD X, blank
+  IFEQ X, 0, @bar
+  CALL draw_blank
+@bar:
+  CALL draw_bar
+  GOTO problem
+@scroll:
+  STORE paragraphs_changed, O
+  CALL scroll_to_cursor
+@all:
+  CALL draw_lines
+  GOTO @bar
+
+problem:
+  LOAD X, message
+  IFEQ X, 0, loop
+  CALL show_message
+  GOTO loop
+
+.INC "../Shared/scroll.A08"
+.INC "../Shared/toolbar.A08"
+.INC "drawing.A08"
+.INC "keys.A08"
+.INC "mouse.A08"
+.INC "scrolling.A08"
+.INC "../Shared/scroll_use.A08"
+
+part_2_end:
+  .RES PART_AREA + PART_SIZE - part_2_end ; An error here means that it is too long

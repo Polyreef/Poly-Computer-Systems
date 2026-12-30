@@ -1,0 +1,153 @@
+; Sheet - Moving the rows that were sorted by sort.A08, in part 5
+
+order  = line_bits       ; The rows in the new order
+new_hi = line_bits + 256 ; Records of a column
+new_lo = line_bits + 512
+
+move_sorted:
+  CALL permute
+  ; The formulas move with their rows
+  LDI X, 0
+  STORE shift_cols, X
+  STORE shift_from, X
+  STORE shift_from_col, X
+  STORE shift_all, X
+@formula_row:
+  STORE sort_row, X
+  COPY at_col, col_1
+@formula:
+  LOAD X, sort_row
+  LOAD Y, row_1
+  ADD X, Y
+  STORE at_row, X
+  LOAD Y, sort_row
+  GET Y, order, Y
+  SUB X, Y
+  STORE shift_rows, X
+  IFEQ X, 0, @next_row
+  CALL load_cell
+  IFEQ X, 0, @next_formula
+  LOAD X, cell + CELL_KIND
+  LDI Y, KIND_FORMULA
+  AND X, Y
+  IFEQ X, 0, @next_formula
+  CALL adjust
+  CALL put_cell
+@next_formula:
+  LOAD X, at_col
+  LOAD Y, col_2
+  ADI X, 1
+  STORE at_col, X
+  IFLESS Y, X, @next_row
+  GOTO @formula
+@next_row:
+  LOAD X, sort_row
+  LOAD Y, sort_count
+  ADI X, 1
+  IFLESS X, Y, @formula_row
+  PUT copied, 0
+  CALL mark_all
+  CALL changed
+  GOTO update
+
+; The rows from row_1 get the cells of the rows in order, in the columns col_1 - col_2.
+; sort_count = how many
+permute:
+  LOAD X, row_1
+  CALL undo_add
+  LOAD X, col_1
+  CALL undo_add
+  LOAD X, col_2
+  CALL undo_add
+  LDI Z, 0
+@log:
+  GET X, order, Z
+  CALL undo_add
+  ADI Z, 1
+  LOAD X, sort_count
+  IFLESS Z, X, @log
+  LDI X, LOG_SORTED
+  CALL undo_record
+
+  LOAD X, col_1
+@column:
+  STORE at_col, X
+  LDI Z, 0
+@read:
+  PSH Z
+  GET X, order, Z
+  STORE at_row, X
+  CALL find_cell
+  LOADW record
+  LDR X, Z
+  POP Z
+  SET new_hi, Z, Y
+  SET new_lo, Z, X
+  ADI Z, 1
+  LOAD X, sort_count
+  IFLESS Z, X, @read
+  LDI Z, 0
+@write:
+  PSH Z
+  GET X, new_hi, Z
+  STORE record, X
+  GET X, new_lo, Z
+  STORE record + 1, X
+  LOAD X, row_1
+  ADD X, Z
+  STORE at_row, X
+  CALL index_at
+  LOAD X, record
+  CALL store_put
+  LOAD X, record + 1
+  CALL store_write
+  LOADW record
+  IFEQ Y, 0, @empty
+  CALL store_step
+  LOAD X, at_row
+  CALL store_write
+@empty:
+  POP Z
+  ADI Z, 1
+  LOAD X, sort_count
+  IFLESS Z, X, @write
+  LOAD X, at_col
+  LOAD Y, col_2
+  ADI X, 1
+  IFLESS Y, X, @end
+  GOTO @column
+@end:
+  COPY at_row, row_1 ; What needs these has to be calculated
+  COPY at_col, col_1
+  CALL note_change
+  COPY at_row, row_2
+  COPY at_col, col_2
+  GOTO note_change
+
+; Takes back LOG_SORTED
+unsort:
+  CALL undo_byte
+  STORE row_1, X
+  STORE cur_row, X
+  CALL undo_byte
+  STORE col_1, X
+  STORE cur_col, X
+  CALL undo_byte
+  STORE col_2, X
+  LDI Z, 0
+@next: ; The row that is here goes back to where it was
+  PSH Z
+  CALL undo_byte
+  POP Z
+  LOAD Y, row_1
+  SUB X, Y
+  ADD Y, Z
+  SET order, X, Y
+  STORE row_2, Y
+  ADI Z, 1
+  LOAD X, undo_left + 1
+  IFNZ X, @next
+  STORE sort_count, Z
+  GOTO permute
+
+sort_row: .RES 1

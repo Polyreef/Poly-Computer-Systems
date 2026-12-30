@@ -1,20 +1,14 @@
-; Part 3 of Sheet: charts. They have 256x160 pixels, like the pictures of Paint.
+; Part 3 of Sheet: draws the charts. They have 256x160 pixels, like the pictures of Paint.
 ;
-; The last selected column contains the values, the first one their names. If the
-; first value is a text, it is the title. The chart is drawn in line_bits, 16
-; rows at a time, so it is the same for the window and for a file.
-
-CHART_BARS  = 0
-CHART_LINES = 1
-CHART_PIE   = 2
+; chart_values.A08 reads the cells. The chart is drawn in line_bits, 16 rows at a time, so
+; it is the same for the window and for a file. Model 2 has blue and grey bars in the
+; window, a file has only black and white.
 
 CHART_LEFT  = 3   ; First byte in a row of line_bits
 CHART_WIDTH = 32
 BAND        = 16
-BASELINE    = 125
-MAX_VALUES  = 12
-MAX_SLICES  = 9
-LABEL       = 9   ; Letters, with the 0
+TOP         = 25  ; Of the highest bar
+MAX_STEP    = 8   ; Columns from a value to the next one, 8 pixels each
 
 PIE_X      = 70
 PIE_Y      = 82
@@ -26,15 +20,15 @@ PIE_RADIUS = 56
   CALL fill_area
 .CAM
 
-chart: ; Z = CHART_...
-  STORE chart_kind, Z
-  CALL read_values
-  IFNZ X, @show
-  TEXT text_no_values
+chart: ; There is something at chart_new
+  CALL take_chart
+  LOAD X, SYS_MODEL
+  IFEQ X, 2, @two
   LDI X, 0
-  INT ASK
-  GOTO loop
-@show:
+@two:
+  LOAD Y, columns
+  AND X, Y
+  STORE colours, X
   TEXT chart_window
   INT WINDOW_OPEN
 @event:
@@ -48,14 +42,90 @@ chart: ; Z = CHART_...
   GOTO @event
 @control:
   IFEQ Y, 0, @save
+  IFEQ Y, 1, @keep
 @close:
-  TEXT chart_window
-  INT WINDOW_CLOSE
+  CALL @remove
   GOTO loop
 @save:
+  CALL @remove
+  GOTO save_chart
+@keep:
+  CALL @remove
+  LDI X, 7
+  TEXT keep_chart
+  GOTO go_part
+@remove:
   TEXT chart_window
   INT WINDOW_CLOSE
-  GOTO save_chart
+  RTS
+
+; Copies the values and the names, and chooses the size of the bars
+take_chart:
+  LDI Z, 0
+@copy:
+  GET X, chart_new, Z
+  SET chart_data, Z, X
+  GET X, chart_new + CHART_BYTES - 256, Z
+  SET chart_data + CHART_BYTES - 256, Z, X
+  ADI Z, 1
+  IFNZ Z, @copy
+  LOAD X, chart_height
+  ADI X, TOP
+  STORE baseline, X
+  STORE colours, O
+  STORE columns, O
+
+  LDI X, 30 ; Columns for each value
+  LOAD Y, value_count
+  CALL divide_small
+  IFLT Z, MAX_STEP + 1, @step
+  LDI Z, MAX_STEP
+@step:
+  LOAD X, chart_kind
+  IFNZ X, @pixels
+  LDR X, Z
+  SHL Z
+  SHL Z
+  SHL Z
+  STORE value_step, Z
+  IFEQ X, 0, @pixels
+  SUI X, 1
+  LOAD Y, series_count
+  CALL divide_small
+  IFEQ Z, 0, @pixels
+  SHL Z
+  SHL Z
+  SHL Z
+  STORE bar_width, Z
+  PUT columns, 2
+  PUT first_x, 16
+  RTS
+@pixels:
+  LDI X, 240
+  LOAD Y, value_count
+  CALL divide_small
+  IFLT Z, 60, @narrow
+  LDI Z, 60
+@narrow:
+  STORE value_step, Z
+  LDR X, Z
+  SUI X, 2
+  LOAD Y, series_count
+  CALL divide_small
+  STORE bar_width, Z
+  PUT first_x, 10
+  RTS
+
+; Z = X / Y
+divide_small:
+  LDI Z, 0
+@next:
+  IFLESS X, Y, @end
+  SUB X, Y
+  ADI Z, 1
+  GOTO @next
+@end:
+  RTS
 
 chart_draw:
   LDI X, 0
@@ -68,11 +138,13 @@ chart_draw:
   LOAD X, band
   ADI X, BAND
   IFLT X, PICTURE_ROWS, @next
+  LOAD X, colours
+  IFNZ X, draw_colours
   RTS
 
 ; write_data for a picture. X = FILE_...
 write_picture:
-  CALL read_values
+  CALL take_chart
   PUT carry_1, CHART_WIDTH ; The size of the picture is first
   PUT carry_2, PICTURE_ROWS
   LDI X, 0
@@ -137,7 +209,82 @@ write_picture:
   INC pack_from
   GOTO @same_page
 
-.INC "chart_values.A08"
 .INC "chart_drawing.A08"
+.INC "chart_bars.A08"
+.INC "chart_lines.A08"
 .INC "chart_pie.A08"
 .INC "chart_areas.A08"
+
+chart_window: WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_chart, chart_draw, chart_controls
+chart_controls:
+  CONTROL CONTROL_BUTTON, 1, 161, 15, text_save_picture
+  CONTROL CONTROL_BUTTON, 17, 161, 10, text_keep
+  CONTROL CONTROL_BUTTON, 28, 161, 10, text_close
+  .DEF CONTROL_END
+
+text_chart:        .DEF "Chart", 0
+text_save_picture: .DEF "Save picture...", 0
+text_keep:         .DEF "Keep...", 0
+text_close:        .DEF "Close", 0
+
+chart_data:   .RES CHART_BYTES
+value_count   = chart_data + CHART_COUNT
+series_count  = chart_data + CHART_SERIES
+chart_height  = chart_data + CHART_HEIGHT
+scale_text    = chart_data + CHART_SCALE
+values        = chart_data + CHART_VALUES
+label_step    = chart_data + CHART_STEP
+title_text    = chart_data + CHART_TITLE
+names         = chart_data + CHART_NAMES
+
+baseline:    .RES 1
+columns:     .RES 1 ; 2 if the bars are whole columns, only those can have a colour
+colours:     .RES 1
+first_x:     .RES 1
+bar_width:   .RES 1
+one_series:  .RES 1
+size:        .RES 1 ; Of the bar
+pack_from: .RES 2
+pack_to:   .RES 2
+tangent:   .RES 2
+band:        .RES 1
+carry_1:     .RES 1
+carry_2:     .RES 1
+value:       .RES 1
+value_x:     .RES 1
+value_step:  .RES 1
+angle:       .RES 1
+x_1:         .RES 1
+x_2:         .RES 1
+y_1:         .RES 1
+y_2:         .RES 1
+pattern:     .RES 1
+left_mask:   .RES 1
+right_mask:  .RES 1
+fill_y:      .RES 1
+fill_low:    .RES 1
+fill_high:   .RES 1
+fill_bits:   .RES 1
+point_x:     .RES 1
+point_y:     .RES 1
+last_x:      .RES 1
+last_y:      .RES 1
+line_x:      .RES 1
+line_y:      .RES 1
+line_dy:     .RES 1
+line_way:    .RES 1
+line_rest:   .RES 1
+label_end:   .RES 1
+label_x:     .RES 1
+pie_lower:   .RES 1
+pie_row:     .RES 1
+pie_half:    .RES 1
+pie_bits:    .RES 1
+slice_from:  .RES 1
+slice_to:    .RES 1
+quarter:     .RES 1
+near:        .RES 1
+far:         .RES 1
+
+chart_end:
+  .RES PART_AREA + PART_SIZE - chart_end ; An error here means that it is too long

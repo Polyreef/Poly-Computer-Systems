@@ -1,0 +1,54 @@
+; Write - The formats of paragraphs, for the menus, the buttons and the ticks
+
+FORMAT_SWITCH = $80 ; It is turned off if the paragraph already has it
+FORMAT_STEP   = $40 ; The last byte is added to the indent
+
+; For each format: which bits of the style, their value, and the same for the second byte
+formats:
+  .DEF LARGE, 0, BIGGER, 0 ; The four sizes
+  .DEF LARGE, 0, BIGGER, BIGGER
+FORMAT_LARGE = 2
+  .DEF LARGE + FORMAT_SWITCH, LARGE, BIGGER, 0
+  .DEF LARGE, LARGE, BIGGER, BIGGER
+FORMAT_LEFT = 4
+  .DEF ALIGN, 0, 0, 0
+  .DEF ALIGN, CENTRE, 0, 0
+  .DEF ALIGN, RIGHT, 0, 0
+FORMAT_LIST = 7
+  .DEF LIST + FORMAT_SWITCH, LIST, NUMBERED, 0
+FORMAT_NUMBERS = 8
+  .DEF LIST + FORMAT_SWITCH, 0, NUMBERED, NUMBERED
+  .DEF FORMAT_STEP, 0, INDENT, 1
+  .DEF FORMAT_STEP, 0, INDENT, $FF
+FORMAT_SINGLE = 11
+  .DEF 0, 0, SPACING, 0
+  .DEF 0, 0, SPACING, HALF_MORE
+  .DEF 0, 0, SPACING, DOUBLE
+FORMAT_COUNT = 14
+
+; X = 1 if bar_style and bar_extra have format Z, or 0
+has_format:
+  SHL Z
+  SHL Z
+  GET X, formats, Z
+  LDI Y, $3F
+  AND X, Y
+  LOAD Y, bar_style
+  AND X, Y
+  GET Y, formats + 1, Z
+  EOR X, Y
+  IFNZ X, @no
+  GET X, formats + 2, Z
+  LOAD Y, bar_extra
+  AND X, Y
+  GET Y, formats + 3, Z
+  EOR X, Y
+  IFNZ X, @no
+  LDI X, 1
+  RTS
+@no:
+  LDI X, 0
+  RTS
+
+bar_style: .RES 1
+bar_extra: .RES 1
