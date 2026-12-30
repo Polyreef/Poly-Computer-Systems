@@ -21,18 +21,22 @@ Ctrl + X, C, V
           Cut, copy, paste lines
 Ctrl + Z  The line as it was
 Ctrl + A  Select everything
-Ctrl + F, Ctrl + N
-          Find, find next
+Ctrl + F  Find
+F3        Find next
 Ctrl + G  Go to a line
-Ctrl + S  Save
+Ctrl + T  Go to the name at the cursor
+Ctrl + N, O, S
+          New, open, save
 F1        Help for the word at the cursor
 F5        Build and debug
 F8        Build
 F9        Build and run
 F10       The menus
 
-Search / Go to name finds the line that defines
-the name at the cursor.
+Go to name finds the line that defines the name.
+
+The lines are copied to the clipboard of the
+system: other apps can paste them, EDIT too.
 
 = Limits
 A line can be 240 characters long. If a file is

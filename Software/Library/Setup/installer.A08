@@ -107,7 +107,8 @@ find_parts:
   PUT parts + PART_EXAMPLES, 0
   RTS
 
-; X is 0 if Desk08 is there, and it can start the apps of this version
+; X is 0 if Desk08 is there, and it can start the apps of this version: it is the same
+; or a newer minor one. The setup of an app only looks, it never changes the system.
 check_desk08:
   CALL open_base
   IFNZ X, @end
@@ -127,8 +128,13 @@ check_desk08:
   IFNZ X, @end
   INT FILE_CLOSE
   LOAD X, COPY_START + 1
-  LDI Y, VERSION_DESK08
-  EOR X, Y
+  IFLT X, VERSION_DESK08, @old
+  IFLT X, (VERSION_DESK08 & $F0) + $10, @right
+@old:
+  LDI X, 1
+  RTS
+@right:
+  LDI X, 0
 @end:
   RTS
 
@@ -165,6 +171,38 @@ missing_ok:
 @ok:
   LDI X, FILE_OK
   RTS
+
+; Deletes files from the folder Help, their names are in the list at Y:Z. X = FILE_...
+delete_topics:
+  STORE2 topics_left
+  CALL open_base
+  IFNZ X, @end
+  TEXT name_topics_folder
+  INT FOLDER_OPEN
+  IFNZ X, @done
+  LOAD X, topics_left
+  LOAD N, topics_left + 1
+  LDR M, X
+  LDM Y
+  LDI O, 1
+  LDM Z
+  LDI O, 0
+  IFEQ Y, 0, @done
+  CALL delete_one
+  IFNZ X, @end
+  LOAD2 topics_left
+  ADI Z, 2
+  IFLT Z, 2, @page
+  GOTO delete_topics
+@page:
+  ADI Y, 1
+  GOTO delete_topics
+@done:
+  LDI X, FILE_OK
+@end:
+  RTS
+name_topics_folder: .DEF "Help", 0
+topics_left: .RES 2
 
 ; For deltree.A08
 open_base:

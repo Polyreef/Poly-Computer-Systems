@@ -1,8 +1,6 @@
 ; Cards - Keys
 
 key: ; Y = key
-  IFEQ Y, 'N' - $40, new_card
-  IFEQ Y, 'F' - $40, find
   LOAD X, open
   IFNZ X, card_key
 

@@ -48,6 +48,12 @@ Or an empty folder.
 ! FILE_NEW
 = FILE_RENAME - Renames the file at Y:Z
 FILE_NEW is the address of the new name.
+= FILE_MOVE - Moves the file at Y:Z
+Or a folder, to another folder of the same disk.
+FILE_NEW is the first block of that. It is in
+FOLDER_NOW + 1 while that folder is selected.
+Then select the folder of the file. The moved
+one is the selected folder after it.
 = FILE_SWAP - Changes to the other open file
 Two files can be open, but only one is used. For
 copying: open, swap, create, then read, swap,
@@ -83,6 +89,7 @@ folder.
 = FOLDER_ROOT - Selects the main folder
 = FOLDER_CREATE - Makes a folder
 ! FILE_ENTRY ENTRY_NAME ENTRY_TYPE ENTRY_FIRST
+! ENTRY_BEFORE
 ! ENTRY_SIZE ENTRY_BYTES NAME_BYTES FOLDER_NEXT
 = FOLDER_FIRST, FOLDER_NEXT - Lists the files
 FILE_ENTRY has the name (ENTRY_NAME, NAME_BYTES
@@ -97,13 +104,31 @@ them.
 |  GOTO @next
 |@end:
 
+= PICK_FILE - The Open or Save window
+! PICK_BYTES PICK_TYPES PICK_OLD
+X = 0 to open a file, 1 to save. Y is a page of
+PICK_BYTES (3 pages) of memory that it can use.
+Before it, write the two types of files to show
+to PICK_TYPES there. X is 0 for Cancel. Then the
+name is in input_text, and the folder in
+desktop_state. PICK_OLD has the folder before.
+|memory = $9000
+|  LDI X, TYPE_TEXT
+|  STORE memory + PICK_TYPES, X
+|  STORE memory + PICK_TYPES + 1, X
+|  LDI X, 0
+|  LDI Y, memory >> 8
+|  INT PICK_FILE
+|  IFEQ X, 0, loop
+filemenu.A08 in the library does all of it.
+
 ! TYPE_FOLDER TYPE_SOURCE TYPE_BATCH TYPE_CARDS
 ! TYPE_DOCUMENT TYPE_PROGRAM TYPE_APP TYPE_HELP
 ! TYPE_PICTURE TYPE_PROJECT TYPE_MODULE TYPE_NAMES
 ! TYPE_SLIDES TYPE_SHEET TYPE_TEXT TYPE_TABLE
 ! TYPE_WORK TYPE_INDEX TYPE_SETTINGS
 ! TYPE_DISK TYPE_LIST TYPE_SYSTEM TYPE_ROM
-! TYPE_MEMORY
+! TYPE_MEMORY TYPE_TUNE
 = Types
 Every file has an extension: a letter and 08.
 ENTRY_TYPE is this letter, or TYPE_FOLDER.
@@ -119,13 +144,14 @@ J08  TYPE_PROJECT   Project of Studio
 M08  TYPE_MODULE    Part of a program
 N08  TYPE_NAMES     For the Debugger
 P08  TYPE_SLIDES    Slides of Office08
+Q08  TYPE_TUNE      Tune for Music
 S08  TYPE_SHEET     Sheet of Office08
 T08  TYPE_TEXT      Text
 V08  TYPE_TABLE     Table, as CSV
 W08  TYPE_WORK      Work file of a program
 X08  TYPE_INDEX     Index of this help
 Z08  TYPE_SETTINGS  Settings
-F, Q and Y are free. These are only on a PC:
+F and Y are free. These are only on a PC:
 K08  TYPE_DISK      Image of a disk
 L08  TYPE_LIST      What is on a disk
 O08  TYPE_SYSTEM    Start of a system disk

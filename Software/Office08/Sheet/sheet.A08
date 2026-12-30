@@ -5,6 +5,8 @@
 
 .INC "../../Library/Desk08/macros08.A08"
 
+pick_memory = $9C00 ; For pick.A08, see macros08.A08
+
 PARTS = 4
 
 DOCUMENT_TYPE   = TYPE_SHEET
@@ -39,7 +41,7 @@ power      = words + 18
 edit = bytes      ; The text that is edited, TEXT_MAX letters
 cell = bytes + 64 ; A copy of a record
 
-  APP 0, TYPE_SHEET
+  APP KIND_OFFICE, TYPE_SHEET
   .DEF $FF, $FF, $FF
   .DEF $81, $01, $01
   .DEF $81, $01, $01
@@ -61,6 +63,9 @@ cell = bytes + 64 ; A copy of a record
   .DEF $81, $01, $01
   .DEF $FF, $FF, $FF
   APP_BEGIN
+
+  LDI X, FONT_NARROW
+  INT SET_FONT
 
   CALL parts_start
   CALL store_start
@@ -141,10 +146,13 @@ early_end:
 ;------------------------------------ Texts -----------------------------------
 
 menus:
-  .DEF "File", 0, "New", 0, "Open...", 0, "Save", 0, "Save as...", 0, "-", 0
-  .DEF "Print", 0, "Save as CSV", 0, "-", 0, "Quit", 0, 0
-  .DEF "Edit", 0, "Cut", 0, "Copy", 0, "Paste", 0, "Clear", 0, "-", 0
-  .DEF "Insert row", 0, "Delete row", 0, 0
+  .DEF "File", 0, "New", MENU_KEY, 'N', 0, "Open...", MENU_KEY, 'O', 0
+  .DEF "Save", MENU_KEY, 'S', 0, "Save as...", 0, "-", 0
+  .DEF "Print", MENU_KEY, 'P', 0, "Save as CSV", 0, "-", 0
+  .DEF "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF "Edit", 0, "Cut", MENU_KEY, 'X', 0, "Copy", MENU_KEY, 'C', 0
+  .DEF "Paste", MENU_KEY, 'V', 0, "Clear", 0, "-", 0, "Insert row", 0
+  .DEF "Delete row", 0, 0
   .DEF "Column", 0, "Wider", 0, "Narrower", 0, "-", 0, "All digits", 0
   .DEF "No decimals", 0, "2 decimals", 0, 0
   .DEF "Chart", 0, "Bars", 0, "Lines", 0, "Pie", 0, 0

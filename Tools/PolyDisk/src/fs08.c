@@ -523,6 +523,53 @@ FS08_Result FS08_rename(FS08 *fs, const char *path, const char *name) {
   return FS08_OK;
 }
 
+FS08_Result FS08_move(FS08 *fs, const char *path, const char *to) {
+  FS08_Entry folder;
+  FS08_Entry entry;
+  FS08_Entry target;
+  FS08_Entry other;
+  const char *name;
+  FS08_Result result = prepare(fs, path, &folder, &name, &entry);
+  if (result == FS08_OK && !entry.place) {
+    result = FS08_NOT_FOUND;
+  }
+  if (result == FS08_OK) {
+    result = FS08_find(fs, to, &target);
+  }
+  if (result != FS08_OK) {
+    return result;
+  }
+  if (target.type != FS08_FOLDER) {
+    return FS08_DENIED;
+  }
+
+  /* It cannot go into itself: the way up from there must not have it */
+  FS08_Entry up = target;
+  while (entry.type == FS08_FOLDER && up.first != entry.first &&
+         find_name(fs, &up, "..", 2, &other)) {
+    up = other;
+  }
+  if (entry.type == FS08_FOLDER && up.first == entry.first) {
+    return FS08_DENIED;
+  }
+  if (find_name(fs, &target, entry.name, strlen(entry.name), &other)) {
+    return FS08_EXISTS;
+  }
+  if (!has_free_entry(fs, &target) && free_blocks(fs) == 0) {
+    return FS08_FULL;
+  }
+  uint32_t old_place = entry.place;
+  entry.place = free_entry(fs, &target);
+  store_entry(fs, &entry);
+  fs->data[old_place] = 0;
+  if (entry.type == FS08_FOLDER) {
+    find_name(fs, &entry, "..", 2, &other);
+    other.first = target.first;
+    store_entry(fs, &other);
+  }
+  return FS08_OK;
+}
+
 bool FS08_install_boot(FS08 *fs, const uint8_t *program, size_t size) {
   if (size < FS08_SECTOR_SIZE || size > FS08_BOOT_SECTORS * FS08_SECTOR_SIZE ||
       program[0x1FD] * FS08_SECTOR_SIZE < (int)size || program[0x1FD] > 8 ||

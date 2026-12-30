@@ -41,7 +41,7 @@ lay_line:
   STORE height, X
 
 @next:
-  LOADW place
+  CALL load_place
   CALL text_next
   STOREW line_next
   IFEQ X, 0, @text_end
@@ -54,7 +54,7 @@ lay_line:
   IFLT X, LINE_BYTES, @fits
   LOAD X, has_break
   IFNZ X, @at_break
-  LOADW place ; A long word is divided before this letter
+  CALL load_place ; A long word is divided before this letter
   STOREW line_next
   LOAD X, type_style
   GOTO @wrapped
@@ -98,7 +98,7 @@ lay_line:
   IFEQ X, 0, @object_end
   PUT height, PICTURE_ROWS + 2
 @object_end:
-  LOADW place
+  CALL load_place
   CALL paragraph_end
   STOREW place
   CALL text_next
@@ -378,6 +378,8 @@ same_line:
 
 ; Before a change, Y:Z = the first place that changes. If there are more changes
 ; at once, only the first call counts, so it has to be the first place too.
+start_edit_here: ; At the cursor
+  CALL load_cursor
 start_edit:
   LOAD X, editing
   IFNZ X, @end
@@ -413,7 +415,7 @@ end_edit:
   LOAD Y, editing
   PUT editing, 0
   IFEQ Y, 2, @scroll
-  LOADW cursor
+  CALL load_cursor
   IFLESS2 top, @scroll
   LOADW change_to
   IOR Y, Z
@@ -462,7 +464,7 @@ end_edit:
 
 ; X = line of the cursor or of the place Y:Z, or line_count if it is not visible
 cursor_line:
-  LOADW cursor
+  CALL load_cursor
 line_of:
   STOREW asked
   LDI X, 0
@@ -492,7 +494,7 @@ line_of:
 ; Scrolls if the cursor is not on the screen, X is not 0 then: everything has to
 ; be drawn
 find_cursor:
-  LOADW cursor
+  CALL load_cursor
   IFLESS2 top, scroll_to_cursor
   CALL cursor_line
   LOAD Y, line_count
@@ -508,13 +510,13 @@ find_cursor:
 
 ; Scrolls until the cursor is visible, X is not 0
 scroll_to_cursor: ; From a paragraph before it
-  LOADW cursor
+  CALL load_cursor
   STOREW place
   LDI X, $FE
   ADD Y, X ; 512 bytes before it
   LOAD X, cursor
   IFLESS X, Y, @start
-  LOADW place
+  CALL load_place
   SUI Y, 2
   CALL paragraph_start
   GOTO @from
@@ -539,7 +541,7 @@ scroll_to_cursor: ; From a paragraph before it
   SET line_dirty, Y, X
   LOAD X, next_state
   IFEQ X, LAST, @found
-  LOADW cursor
+  CALL load_cursor
   IFLESS2 line_next, @found
   CALL next_line
   LOAD X, lay_index
@@ -590,7 +592,7 @@ find_wanted:
 find_x:
   CALL render_start
 @next:
-  LOADW place
+  CALL load_place
   IFLESS2 line_next, @more
   LOAD X, line_ended ; Before the space or the end of the line
   IFNZ X, @end
@@ -626,10 +628,10 @@ find_x:
   GOTO @next
 @found:
   POP X
-  LOADW place
+  CALL load_place
   GOTO previous
 @end_line:
-  LOADW place
+  CALL load_place
 @end:
   RTS
 
@@ -664,7 +666,7 @@ render_text:
   LDI Y, FIRST
   AND X, Y
   IFEQ X, 0, @no_style
-  LOADW place
+  CALL load_place
   CALL text_at
   IFLT X, CODE_STYLE, @no_style
   INC2 place

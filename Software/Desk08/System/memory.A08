@@ -52,10 +52,18 @@ keep_t:     .RES 1
 keep_full:  .RES 1 ; 1 if there was no place for something
 keep_entry: .RES 2
 
-char_s:     .RES 1
-char_t:     .RES 1
-char_byte:  .RES 1
-char_count: .RES 1
+text_font:   .RES 1 ; FONT_WIDE or FONT_NARROW
+text_letter: .RES 1
+text_from:   .RES 2
+app_font:    .RES 1 ; What the app has selected
+char_code:   .RES 1
+char_byte:   .RES 1 ; The byte in the row where the letter starts
+char_row:    .RES 1
+char_first:  .RES 1
+char_second: .RES 1
+char_width:  .RES 1
+char_to:     .RES 2
+char_invert: .RES 1 ; Letters that are left to invert, 0 while they are drawn
 font_to:    .RES 2
 
 number:         .RES 2
@@ -66,7 +74,16 @@ number_started: .RES 1
 ; Texts and the window of ASK, start.A08 copies them here
 moved: .RES MOVED_BYTES
 moved_end:
-  .RES IVT - moved_end ; An error here means that it is too long
+
+module_wanted:  .RES 1 ; Number of the module, from 1
+module_loaded:  .RES 1 ; 0 if there is none
+module_active:  .RES 1 ; The one that is running, 0 if there is none
+module_routine: .RES 2
+module_x:       .RES 1
+module_y:       .RES 2
+MODULE_PLACE = 7 ; What is different in it for each module, 6 bytes
+private_end:
+  .RES IVT - private_end ; An error here means that it is too long
 
 .ORG system_data + SYSTEM_DATA_BYTES
 
@@ -150,6 +167,7 @@ menu_held:      .RES 1
 menu_button:    .RES 1
 menu_last_col:  .RES 1
 menu_last_row:  .RES 1
+menu_system:    .RES 1 ; 1 if menu_seek has found the menu of the system
 
 desktop_routine: .RES 2
 
@@ -162,6 +180,48 @@ ask_type:   .RES 1
 ask_width:  .RES 1
 ask_height: .RES 1
 data_end: ; Must be before shell_files
+
+; After each of the tables of the rows there are 56 bytes
+.ORG $F8C8
+control_data:  .RES CONTROL_DATA_BYTES ; See data_load
+control_twice: .RES 1 ; Z of EVENT_CONTROL
+list_line:     .RES 1
+list_new:      .RES 1
+list_last:     .RES 1 ; The item of the last click
+list_ticks:    .RES 1
+bar_col:       .RES 1
+bar_h:         .RES 1
+bar_value:     .RES 1
+bar_max:       .RES 1
+bar_again:     .RES 1 ; 1 if the button is still down, 2: for more than BAR_WAIT
+bar_ticks:     .RES 1 ; When it was pressed
+scale_count:   .RES 1
+scale_add:     .RES 1
+scale_max:     .RES 1
+size_changed:  .RES 1 ; 1 if the screen has to be drawn after EVENT_SIZE
+radio_step:    .RES 1
+size_rest:     .RES 1
+pick_page:     .RES 1 ; For PICK_FILE
+pick_saving:   .RES 1
+pick_first:    .RES 1 ; Number of the first entry in the memory
+pick_wanted:   .RES 1
+pick_count:    .RES 1
+pick_last:     .RES 1
+pick_from:     .RES 2
+help_back:     .RES 1 ; The app that was in the front before Help, or NO_APP
+memory_1_end:
+  .RES $F900 - memory_1_end ; An error here means that it is too long
+.ORG $F9C8
+app_names: .RES MAX_APPS_OPEN * APP_NAME_BYTES ; Of the open apps, 0 if there is none
+.ORG $FAC8
+module_file:    .RES FILE_STATE_BYTES ; The open file: the app's while a module is loaded
+run_name:       .RES 2
+switch_from:    .RES 2
+switch_count:   .RES 1
+switch_place:   .RES 1
+switch_target:  .RES 1
+switch_back:    .RES 1
+switch_t:       .RES 1
 
 ; For each row of the screen
 rows_low  = $F800

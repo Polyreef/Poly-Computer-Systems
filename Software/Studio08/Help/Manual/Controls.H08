@@ -1,0 +1,88 @@
+= Controls
+Every control has a line in the list of its
+window. These four are in every program:
+|parts:
+|  CONTROL CONTROL_LABEL, 2, 8, 0, text_colour
+|  CONTROL CONTROL_CHECKBOX, 2, 20, 1, text_sound
+|  CONTROL CONTROL_RADIO, 2, 32, 1, text_red
+|  CONTROL CONTROL_RADIO, 2, 44, 0, text_blue
+|  CONTROL CONTROL_BUTTON, 2, 60, 9, text_ok
+|  .DEF CONTROL_END
+Type, column, row, width, and a text or other
+data. The system draws them, and it handles the
+mouse and these keys: Tab goes to the next one,
+Enter presses it.
+
+= CONTROL_LABEL - A text
+! BUTTON_HEIGHT
+= CONTROL_BUTTON - A button
+13 pixels high (BUTTON_HEIGHT).
+= CONTROL_CHECKBOX - A box with a text
+Its width is 1 if it is checked, the system
+changes it. For the second one:
+|  LOAD X, parts + CONTROL_BYTES + CONTROL_WIDTH
+! CHAR_RADIO CHAR_CHOSEN
+= CONTROL_RADIO - One of a few
+The ones after each other are a group, the width
+of the chosen one is 1.
+! CONTROL_END CONTROL_BYTES CONTROL_WIDTH
+= CONTROL_END - The end of the list
+A control has 6 bytes (CONTROL_BYTES).
+
+= CONTROL_FIELD - Writing a text
+! FIELD_DATA FIELD_MAX FIELD_CURSOR FIELD_TEXT
+|  CONTROL CONTROL_FIELD, 1, 4, 20, name_field
+FIELD_DATA has the longest length and the
+address of the text. One more byte is needed for
+the 0 at its end.
+|name_field:
+|  FIELD_DATA 24, name
+|name: .RES 25
+The field that is first in the window can be
+used at once. The bytes of the data: FIELD_MAX,
+FIELD_CURSOR, FIELD_TEXT.
+
+= CONTROL_LIST - A list with a scroll bar
+|  CONTROL CONTROL_LIST, 1, 4, 20, fruits
+Its height is 10 pixels for a line, and 2.
+! LIST_DATA LISTBOX_ROWS LISTBOX_COUNT LISTBOX_TOP
+! LISTBOX_SELECTED LISTBOX_ROUTINE NO_ITEM
+LIST_DATA has the visible lines, all items, and
+a routine. It gets an item in X, and returns its
+text in Y:Z and a small picture in X, or 0.
+|fruits:
+|  LIST_DATA 8, 12, fruit_text
+|
+|fruit_text:
+|  TEXT text_apple
+|  LDI X, CHAR_FILE
+|  RTS
+Fill in LISTBOX_COUNT before the window opens.
+LISTBOX_SELECTED is the selected item, NO_ITEM
+if there is none:
+|  LOAD X, fruits + LISTBOX_SELECTED
+LISTBOX_TOP is the first visible one. The others
+are LISTBOX_ROWS and LISTBOX_ROUTINE. After
+changing them call WINDOW_REDRAW.
+
+= CONTROL_SCROLL - A scroll bar
+|  CONTROL CONTROL_SCROLL, 20, 4, 1, bar
+! SCROLL_DATA SCROLL_HEIGHT SCROLL_VALUE
+! SCROLL_MAX SCROLL_PAGE
+SCROLL_DATA has its height, the value and the
+biggest value:
+|bar:
+|  SCROLL_DATA 64, 0, 200
+|
+|  LOAD X, bar + SCROLL_VALUE
+SCROLL_HEIGHT and SCROLL_MAX are the others.
+Page up and Page down go SCROLL_PAGE further.
+
+= When it is used
+There is an EVENT_CONTROL, Y is the number of
+the control. Z is 1 if an item of a list was
+clicked twice, or Enter was pressed.
+
+> Windows & menus
+> Events
+> Windows

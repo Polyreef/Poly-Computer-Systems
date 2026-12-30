@@ -1,0 +1,33 @@
+= Sheet
+Tables that calculate (.S08): 26 columns and 250
+rows. Write a number, a text, or a formula with
+= at the start.
+
+F2         Change the cell
+Delete     Empty it
+Shift      With the arrows: select more
+Ctrl X C V Cut, copy, paste
+
+= Formulas
+|=A1 + B1 * 2
+|=SUM(A1:A9)
+|=IF(C2 > 100, 1, 0)
+
++ - * / ( ) and < = > <= >= <>
+SUM AVERAGE MIN MAX COUNT of areas and values
+ABS(x) INT(x) ROUND(x, 2) IF(a, b, c)
+
+A1 follows when you copy the formula, $A$1 stays
+the same.
+
+Error      A mistake in the formula
+Loop       It needs its own result
+Div/0      Divided by nothing
+###        Make the column wider
+
+= Charts
+Select the names and the values, then use the
+menu Chart. Save picture is for Write and
+Slides.
+
+> Open and save

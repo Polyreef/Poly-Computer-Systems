@@ -25,6 +25,16 @@ windows for the services cannot be there. An app
 that needs it has to say so in its header:
 |  APP 16, APP_NO_FILES
 
+! SPARE_MEMORY SPARE_START SPARE_BYTES
+= SPARE_MEMORY - Memory of the system for the app
+X = 1 takes it, X = 0 gives it back. The app has
+SPARE_BYTES (1792) more bytes from SPARE_START.
+|  LDI X, 1
+|  INT SPARE_MEMORY
+
+Messages, menus, pictures and moving a window do
+not work while the app has it.
+
 ! SYSTEM_RAM
 = The memory of the systems
 E000 - EFFF has DOS, and their data starts at

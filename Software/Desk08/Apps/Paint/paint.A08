@@ -10,25 +10,23 @@
 ; A picture file is the number of columns (32) and rows (160), then the rows, 32
 ; bytes each: 1 = black, 0 = white.
 
-.OPT ; A shorter program
+.INC "../../../Library/Desk08/macros08.A08"
 
-.INC "../../../API/desk08.A08"
-
-canvas       = $7000 ; 8 rows on a page. The 2 bytes before it are for the file.
-undo_picture = $8400
+canvas       = $7300 ; 8 rows on a page. The 2 bytes before it are for the file.
+undo_picture = $8700
 UNDO_PAGES   = (undo_picture - canvas) >> 8
 
 ; Filled bytes, their neighbours are not checked yet: a ring of 256 addresses, and
 ; the new pixels in them
-queue_high = $9800
-queue_low  = $9900
-queue_bits = $9A00
+queue_high = line_bits ; The memory for files is not needed then
+queue_low  = queue_high + $100
+queue_bits = queue_high + $200
 QUEUE_MAX  = 250 ; A byte can add 4 more
 
-dirty_min = $9B00 ; First and last changed column of each row
-dirty_max = $9C00 ; Nothing has changed if the first is NO_COLUMN
-swatch    = $9D00 ; Picture of a pattern
-pick_memory = $9E00
+dirty_min = $9E00 ; First and last changed column of each row
+dirty_max = $9F00 ; Nothing has changed if the first is NO_COLUMN
+swatch    = dirty_max + ROWS ; Picture of a pattern
+pick_memory = queue_high
 
 COLUMNS    = 32
 ROWS       = 160
@@ -47,9 +45,10 @@ OP_NOT_Y = $2E
 CANVAS_COL = 6
 CANVAS_ROW = 4
 TOOLS_ROW  = 4
-INKS_ROW   = 84
+INKS_ROW   = 102
 SIZE       = 18 ; Rows of a tool or a pattern, with the space after it
-SAMPLE_ROW = 142
+SAMPLE_ROW = 156
+SAMPLE     = 8 ; Rows
 STATUS_ROW = 166
 
 ; The same on the screen, in pixels
@@ -64,7 +63,11 @@ FRAME  = 4
 FILLED = 5
 CIRCLE = 6
 FILL   = 7
-TOOLS  = 8
+SELECT = 8
+WRITER = 9
+TOOLS  = 10
+
+FLOATING = 2 ; In selected: it was pasted, the mouse can move it
 
 INKS  = 6
 WHITE = 5
@@ -94,7 +97,7 @@ colour:
   STORE addr, Z
 .CAM
 
-  APP 0, TYPE_PICTURE
+  APP KIND_ACCESSORY, TYPE_PICTURE
   .DEF $00, $00, $30
   .DEF $00, $00, $48
   .DEF $00, $00, $90
@@ -123,32 +126,57 @@ colour:
   STORE xor_mode, X
   STORE dotted, X
   STORE wide, X
+  STORE selected, X
   CALL clear_dirty
   CALL start_files
 
 loop:
+  CALL mark_selection
   INT WAIT_EVENT
+  PSH X
+  PSH Y
+  PSH Z
+  CALL mark_selection
+  POP Z
+  POP Y
+  POP X
   IFEQ X, EVENT_CLICK, click
   IFEQ X, EVENT_KEY, key
   IFEQ X, EVENT_MENU, @menu
   IFEQ X, EVENT_CLOSE, quit
   GOTO loop
 @menu:
-  IFEQ Y, 0, file_menu
+  IFEQ Y, 0, @file
   IFEQ Z, 0, undo
-  IFEQ Z, 1, invert
+  IFEQ Z, 2, cut
+  IFEQ Z, 3, copy
+  IFEQ Z, 4, paste
+  IFEQ Z, 5, select_all
+  IFEQ Z, 7, invert
   GOTO clear
+@file:
+  IFLT Z, 5, file_menu
+  IFEQ Z, 5, print_picture
+  GOTO quit
 
 key:
   IFEQ Y, 'u', undo
-  IFEQ Y, 'U', undo
   IFEQ Y, KEY_BACKSPACE, undo
-  SUI Y, '1' ; 1 - 8: tools
-  IFLT Y, TOOLS, @tool
-  GOTO loop
-@tool:
+  IFEQ Y, KEY_DELETE, @delete
+  LDI X, WRITER
+  IFEQ Y, '0', @key
+  SUI Y, '1' ; 1 - 9: tools
   LDR X, Y
+  IFLT X, WRITER, @key
+  LDI X, SELECT ; Without a selection
+  LOAD Y, selected
+  IFEQ Y, 0, loop
+@key:
   CALL select_tool
+  GOTO loop
+@delete:
+  LOAD X, selected
+  IFNZ X, clear_selected
   GOTO loop
 
 click: ; Column Y, row Z
@@ -163,10 +191,18 @@ click: ; Column Y, row Z
 @start:
   LOAD X, click_x + 1 ; The high byte is not needed, 0 - 255 is left
   SUI X, SCREEN_X
+  STORE now_x, X
+  STORE now_y, Z
+  LOAD Y, selected
+  IFEQ Y, FLOATING, @floating
+@new:
   STORE start_x, X
-  STORE shown_x, X
   STORE start_y, Z
-  STORE shown_y, Z
+  CALL take_mouse
+  PUT selected, 0
+  LOAD X, tool
+  IFEQ X, SELECT, select_area
+  IFEQ X, WRITER, write_letters
   CALL begin_change
   LOAD X, tool
   CALL use_ink
@@ -174,6 +210,16 @@ click: ; Column Y, row Z
   IFEQ X, FILL, fill
   IFLT X, LINE, freehand
   GOTO shape
+@floating: ; Is it in the pasted picture?
+  LOAD Y, start_x
+  IFLESS X, Y, @new
+  LOAD Y, shown_x
+  IFLESS Y, X, @new
+  LOAD Y, start_y
+  IFLESS Z, Y, @new
+  LOAD Y, shown_y
+  IFLESS Y, Z, @new
+  GOTO move_selection
 
 ; Clicks on the left side: 2 tools or patterns in a row
 palette:
@@ -216,6 +262,11 @@ palette:
 .INC "picture.A08"
 .INC "drawing.A08"
 .INC "files.A08"
+.INC "select.A08"
+
+.INC "../../../Library/General/clipboard.A08"
+.INC "../../../Library/Files/stream.A08"
+.INC "../../../Library/General/words.A08"
 
 .INC "../../../Library/Desk08/filemenu.A08"
 .INC "../../../Library/Desk08/filedata.A08"
@@ -223,33 +274,42 @@ palette:
 ;------------------------------------ Texts -----------------------------------
 
 menus:
-  .DEF "File", 0, "New", 0, "Open...", 0, "Save", 0, "Save as...", 0, "-", 0
-  .DEF "Quit", 0, 0
-  .DEF "Edit", 0, "Undo", 0, "Invert", 0, "Clear", 0, 0
+  .DEF "File", 0, "New", MENU_KEY, 'N', 0, "Open...", MENU_KEY, 'O', 0
+  .DEF "Save", MENU_KEY, 'S', 0, "Save as...", 0, "-", 0
+  .DEF "Print", MENU_KEY, 'P', 0, "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF "Edit", 0, "Undo", MENU_KEY, 'Z', 0, "-", 0, "Cut", MENU_KEY, 'X', 0
+  .DEF "Copy", MENU_KEY, 'C', 0, "Paste", MENU_KEY, 'V', 0
+  .DEF "Select all", MENU_KEY, 'A', 0, "-", 0, "Invert", 0, "Clear", 0, 0
   .DEF 0
 
 window:
   WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_new, draw, 0
 
 text_new:     .DEF "New picture", 0
-text_save_as: .DEF "Save it with this name:", 0
 text_discard: .DEF "The picture is not saved.\nContinue without saving it?", 0
 
 message_wrong: .DEF "This file is not a picture\nof Paint.", 0
 
 name_temporary: .DEF "Paint new.W08", 0
 
-NAME_LENGTH = 13 ; All of them, with the 0
+NAME_LENGTH = 9 ; All of them, with the 0
 tool_names:
-  .DEF "1 Pencil    ", 0
-  .DEF "2 Brush     ", 0
-  .DEF "3 Eraser    ", 0
-  .DEF "4 Line      ", 0
-  .DEF "5 Box       ", 0
-  .DEF "6 Filled box", 0
-  .DEF "7 Circle    ", 0
-  .DEF "8 Fill      ", 0
-text_filling: .DEF "Filling...  ", 0
+  .DEF "1 Pencil", 0
+  .DEF "2 Brush ", 0
+  .DEF "3 Eraser", 0
+  .DEF "4 Line  ", 0
+  .DEF "5 Box   ", 0
+  .DEF "6 Filled", 0
+  .DEF "7 Circle", 0
+  .DEF "8 Fill  ", 0
+  .DEF "9 Select", 0
+  .DEF "0 Text  ", 0
+text_filling:  .DEF "Filling ", 0
+text_printing: .DEF "Printing", 0
+
+text_write:        .DEF "Write this text:", 0
+text_no_clipboard: .DEF "There is no picture to paste.", 0
+name_clipboard:    .DEF "Clipboard.I08", 0
 
 ;----------------------------------- Pictures ---------------------------------
 
@@ -404,13 +464,48 @@ tool_icons:
   .DEF %00001110, %00000100
   .DEF %00000100, %00000000
   .DEF %00000000, %00000000
+  ; Select
+  .DEF %00000000, %00000000
+  .DEF %00000000, %00000000
+  .DEF %01100110, %01100110
+  .DEF %01000000, %00000010
+  .DEF %00000000, %00000000
+  .DEF %00000000, %00000000
+  .DEF %01000000, %00000010
+  .DEF %01000000, %00000010
+  .DEF %00000000, %00000000
+  .DEF %00000000, %00000000
+  .DEF %01000000, %00000010
+  .DEF %01100110, %01100110
+  .DEF %00000000, %00000000
+  .DEF %00000000, %00000000
+  .DEF %00000000, %00000000
+  .DEF %00000000, %00000000
+  ; Letters
+  .DEF %00000000, %00000000
+  .DEF %00000001, %10000000
+  .DEF %00000001, %10000000
+  .DEF %00000011, %11000000
+  .DEF %00000011, %11000000
+  .DEF %00000110, %01100000
+  .DEF %00000110, %01100000
+  .DEF %00001100, %00110000
+  .DEF %00001111, %11110000
+  .DEF %00011111, %11111000
+  .DEF %00011000, %00011000
+  .DEF %00110000, %00001100
+  .DEF %01111000, %00011110
+  .DEF %01111000, %00011110
+  .DEF %00000000, %00000000
+  .DEF %00000000, %00000000
 
 program_end:
   .RES canvas - 2 - program_end ; An error here means that the program is too long
 
 ;------------------------------------ Data ------------------------------------
 
-.ORG pick_memory + PICK_BYTES
+; After the 160 rows in the two pages
+.ORG dirty_min + ROWS
 tool: .RES 1
 ink: .RES 1
 xor_mode: .RES 1 ; put inverts the pixels
@@ -467,5 +562,20 @@ changed_last: .RES 1
 draw_index: .RES 1
 swatch_pattern: .RES 1
 pattern: .RES 4
+selected: .RES 1 ; 0, 1 or FLOATING
+grab_x: .RES 1 ; Where the mouse holds the selection
+grab_y: .RES 1
+size_x: .RES 1
+size_y: .RES 1
+shift: .RES 1 ; See split_x
+first_col: .RES 1
+wide_col: .RES 1
+wide_row: .RES 1
+wide_cols: .RES 1
+wide_rows: .RES 1
+wide_left: .RES 1
+wide_from: .RES 2
+part_1: .RES 1 ; See shift_pair
+part_2: .RES 1
 paint_end:
-  .RES APP_END - paint_end ; An error here means that it is too long
+  .RES dirty_max - paint_end ; An error here means that it is too long

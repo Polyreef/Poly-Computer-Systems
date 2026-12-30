@@ -1,0 +1,28 @@
+; Desk08 - Which types of files the installed apps open
+;
+; The desktop finds this out from the headers of the apps, and Files shows it. So the
+; system does not know any app, and a new app does not need a newer system.
+
+; Z = place of the byte in shell_types, Y = the bit for the type X. X is 0 if it is
+; not the letter of a type.
+type_bit:
+  SUI X, 'A'
+  IFLT X, 26, @letter
+  LDI X, 0
+  RTS
+@letter:
+  LDR Z, X
+  SHR Z
+  SHR Z
+  SHR Z
+  LDI Y, 7
+  AND X, Y
+  LDI Y, 1
+@shift:
+  IFEQ X, 0, @end
+  SHL Y
+  SUI X, 1
+  GOTO @shift
+@end:
+  LDI X, 1
+  RTS

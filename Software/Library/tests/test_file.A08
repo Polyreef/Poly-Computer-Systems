@@ -52,6 +52,7 @@ routines:
   ADDRESS file_delete
   ADDRESS file_rename
   ADDRESS file_space
+  ADDRESS file_move
   ADDRESS disk_format
   ADDRESS read_sector
   ADDRESS write_sector
@@ -81,3 +82,5 @@ file_data: .RES FILE_DATA_SIZE
 .ORG $9100
 file_table: .RES 512
 file_buffer: .RES 512
+
+format_buffer = $9800

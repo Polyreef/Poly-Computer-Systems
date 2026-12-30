@@ -7,10 +7,15 @@
 .INC "shell.A08"
 
 FONT_COLOUR = HIGH_RAM ; Bank 0, model 2 only
+FONT_COLOUR_2 = FONT_COLOUR + $800
 KEEP_BANK   = 1        ; What is under a menu, model 2 only
-KEEP_START  = $4B00    ; The same on model 1, until APP_START
-FONT_START  = $4780    ; Has to be in the middle of a page
-MOVED_BYTES = 126
+KEEP_START  = $4E00    ; The same on model 1, until APP_START
+MODULE_START   = $4A00 ; See modules.A08. The debugger of Studio08 is after it.
+MODULE_SECTORS = 2
+FONT_START  = $4670    ; Character 0 would be at the beginning of a page
+MOVED_BYTES = 80
+PROGRAM_START  = MAIN_RAM
+SCRATCH     = APP_END - 512 ; Only used at the start
 
 .MAC INTERRUPTS_OFF
   LDI X, $80
@@ -39,21 +44,18 @@ kernel:
 
 ; Drivers
 .INC "Drivers/Video/video.A08"
-.INC "Drivers/Video/picture.A08"
 .INC "Drivers/pointer.A08"
 .INC "Drivers/mouse.A08"
 .INC "Drivers/sound.A08"
 
 ; The system. The drivers change their own instructions, so this is only after them.
 .OPT ; A shorter program
+.INC "modules.A08"
 .INC "programs.A08"
 .INC "Windows/window.A08"
-.INC "Windows/move.A08"
 .INC "Windows/controls.A08"
-.INC "Windows/focus.A08"
 .INC "Windows/menu.A08"
 .INC "Windows/event.A08"
-.INC "Windows/dialog.A08"
 .INC "services.A08"
 
 ; New services can use the memory from here to the font
@@ -63,9 +65,13 @@ code_end:
 font_end:
 kernel_end:
 
-; This is only needed once. It is at the place where menus keep the picture under
-; them, so it can be overwritten.
-.ORG KEEP_START
+; The modules, they stay in the file. After the start, their memory is for the one that
+; is used, and for what is under a menu.
+.INC "Modules/modules.A08"
+
+; This is only needed once, the memory is for the apps after it
 .INC "Start/start.A08"
+start_end:
+  .RES SCRATCH - start_end ; An error here means that it is too long
 
 .INC "memory.A08"

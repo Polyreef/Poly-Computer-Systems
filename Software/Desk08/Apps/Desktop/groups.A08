@@ -1,0 +1,741 @@
+; Desktop - Groups and own icons
+;
+; Every app has a kind in its header, that is its group until the user moves it to
+; another one. What the user has changed is in the file Desktop.Z08 of the folder System:
+; first a sector with GROUPS_VERSION, the open group, how many apps were changed, and the
+; names of the groups from byte 16. Then OWN_SIZE bytes for each changed app.
+
+GROUPS_VERSION = 1
+GROUPS         = 6
+GROUP_BYTES    = 13
+
+OWN_NAME  = 0  ; The name of the app
+OWN_FLAGS = 32 ; OWN_...
+OWN_GROUP_NOW = 33
+OWN_PICTURE   = 40
+OWN_SIZE  = 128
+
+OWN_GROUP = 1 ; The user has chosen its group
+OWN_ICON  = 2 ; And its icon
+
+;------------------------------------ File ------------------------------------
+
+; The groups after the apps were loaded
+load_groups:
+  LDI Z, 0
+@app: ; The kind of the app
+  STORE item, Z
+  LOAD X, app_count
+  IFSAME X, Z, @file
+  LDR X, Z
+  CALL icon_address
+  LDR M, Y
+  LDR N, Z
+  LDI O, APP_BANKS
+  LDM X
+  LDI O, 0
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  IFLT X, GROUPS, @known
+  LDI X, 0
+@known:
+  LOAD Z, item
+  SET groups, Z, X
+  LDI X, 0
+  SET owned, Z, X
+  ADI Z, 1
+  GOTO @app
+
+@file:
+  CALL open_groups
+  IFNZ X, show_group
+  TEXT name_groups
+  INT FILE_OPEN
+  IFNZ X, show_group
+  CALL read_sector
+  IFNZ X, show_group
+  LOAD X, sector
+  IFEQ X, GROUPS_VERSION, @right
+  GOTO show_group
+@right:
+  COPY open_group, sector + 1
+  COPY own_count, sector + 2
+  LDI Z, 0
+@names:
+  GET X, sector + 16, Z
+  SET group_names, Z, X
+  ADI Z, 1
+  IFLT Z, GROUPS * GROUP_BYTES, @names
+  PUT own_number, 0
+@own:
+  LOAD X, own_number
+  LOAD Y, own_count
+  IFSAME X, Y, show_group
+  LDI Y, 3
+  AND X, Y
+  IFNZ X, @loaded
+  CALL read_sector
+  IFNZ X, show_group
+@loaded:
+  CALL use_own
+  INC own_number
+  GOTO @own
+
+read_sector:
+  PUT IO_ADDR_H, sector >> 8
+  PUT IO_ADDR_L, 0
+  LDI X, 1
+  INT FILE_READ
+  RTS
+
+; X = FILE_...
+open_groups:
+  INT DOS_HOME
+  TEXT name_system
+  INT FOLDER_OPEN
+  RTS
+
+; own_at = place of the changed app own_number in the sector
+own_place:
+  LOAD X, own_number
+  LDR Y, X
+  SHR Y
+  LDI Z, 1
+  AND Y, Z
+  ADI Y, sector >> 8
+  STORE own_at, Y
+  AND X, Z
+  LDI Y, 0
+  IFEQ X, 0, @even
+  LDI Y, OWN_SIZE
+@even:
+  STORE own_at + 1, Y
+  RTS
+
+; X = byte Z of the changed app
+own_get:
+  LOAD X, own_at + 1
+  LOAD M, own_at
+  LDR N, X
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  RTS
+
+; Byte Z = X
+own_set:
+  PSH X
+  LOAD X, own_at + 1
+  LOAD M, own_at
+  LDR N, X
+  LDR O, Z
+  POP X
+  STM X
+  LDI O, 0
+  RTS
+
+; Finds the app with the name in own_at, and changes it
+use_own:
+  CALL own_place
+  LDI X, 0
+@app:
+  STORE item, X
+  LOAD Y, app_count
+  IFLESS X, Y, @compare
+  RTS ; It is not installed any more
+@compare:
+  CALL name_address
+  STORE2 text_from
+  LDI Z, 0
+@letter:
+  CALL own_get
+  PSH X
+  CALL name_letter
+  POP Y
+  IFSAME X, Y, @same
+  LOAD X, item
+  ADI X, 1
+  GOTO @app
+@same:
+  ADI Z, 1
+  IFNZ X, @letter
+
+  LDI Z, OWN_FLAGS
+  CALL own_get
+  LOAD Z, item
+  SET owned, Z, X
+  LDI Y, OWN_GROUP
+  AND Y, X
+  IFEQ Y, 0, @no_group
+  PSH X
+  LDI Z, OWN_GROUP_NOW
+  CALL own_get
+  LOAD Z, item
+  SET groups, Z, X
+  POP X
+@no_group:
+  LDI Y, OWN_ICON
+  AND Y, X
+  IFEQ Y, 0, @end
+  CALL own_picture
+  LDI Z, OWN_PICTURE
+@byte:
+  CALL own_get
+  CALL picture_set
+  ADI Z, 1
+  IFLT Z, OWN_PICTURE + ICON_BYTES, @byte
+@end:
+  RTS
+
+; X = byte Z of the text at text_from
+name_letter:
+  LOAD X, text_from
+  LOAD N, text_from + 1
+  LDR M, X
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  RTS
+
+; picture_at = the icon of the app in item, less OWN_PICTURE: the same Z is for both
+own_picture:
+  LOAD X, item
+  CALL icon_address
+  ADI Z, APP_ICON
+  LDI X, OWN_PICTURE
+  POINT @no_borrow
+  JLR X, Z
+  JER X, Z
+  SUI Y, 1
+@no_borrow:
+  SUB Z, X
+  STORE2 picture_at
+  RTS
+
+picture_set:
+  PSH X
+  LOAD X, picture_at
+  LOAD N, picture_at + 1
+  LDR M, X
+  LDR O, Z
+  POP X
+  STM X
+  LDI O, 0
+  RTS
+
+picture_get:
+  LOAD X, picture_at
+  LOAD N, picture_at + 1
+  LDR M, X
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  RTS
+
+; Writes the file, X = FILE_...
+save_groups:
+  CALL open_groups
+  IFNZ X, @end
+  TEXT name_groups
+  INT FILE_DELETE
+  TEXT name_groups
+  INT FILE_CREATE
+  IFEQ X, 0, @start
+@end:
+  RTS
+@start:
+  LDI Z, 0
+  STORE own_count, Z
+@count:
+  LOAD X, app_count
+  IFSAME X, Z, @counted
+  GET X, owned, Z
+  ADI Z, 1
+  IFEQ X, 0, @count
+  INC own_count
+  GOTO @count
+@counted:
+  CALL @clear
+  PUT sector, GROUPS_VERSION
+  COPY sector + 1, open_group
+  COPY sector + 2, own_count
+  LDI Z, 0
+@names:
+  GET X, group_names, Z
+  SET sector + 16, Z, X
+  ADI Z, 1
+  IFLT Z, GROUPS * GROUP_BYTES, @names
+  CALL @write
+  IFNZ X, @failed
+  LDI X, 0
+  STORE item, X
+  STORE own_number, X
+@app:
+  LOAD Z, item
+  LOAD X, app_count
+  IFSAME X, Z, @last
+  GET X, owned, Z
+  IFEQ X, 0, @next
+  CALL own_place
+  LOAD X, item
+  CALL name_address
+  STORE2 text_from
+  LDI Z, 0
+@letter:
+  CALL name_letter
+  CALL own_set
+  ADI Z, 1
+  IFNZ X, @letter
+  LOAD Z, item
+  GET X, owned, Z
+  LDI Z, OWN_FLAGS
+  CALL own_set
+  LOAD Z, item
+  GET X, groups, Z
+  LDI Z, OWN_GROUP_NOW
+  CALL own_set
+  CALL own_picture
+  LDI Z, OWN_PICTURE
+@byte:
+  CALL picture_get
+  CALL own_set
+  ADI Z, 1
+  IFLT Z, OWN_PICTURE + ICON_BYTES, @byte
+  INC own_number
+  LDI Y, 3
+  AND X, Y
+  IFNZ X, @next
+  CALL @write
+  IFNZ X, @failed
+@next:
+  INC item
+  GOTO @app
+@last:
+  LOAD X, own_number
+  LDI Y, 3
+  AND X, Y
+  IFEQ X, 0, @close
+  CALL @write
+  IFNZ X, @failed
+@close:
+  INT FILE_CLOSE
+  RTS
+@failed:
+  PSH X
+  INT FILE_CLOSE
+  POP X
+  RTS
+@write: ; The sector, then it is empty
+  PUT IO_ADDR_H, sector >> 8
+  PUT IO_ADDR_L, 0
+  LDI Y, 2
+  LDI Z, 0
+  INT FILE_WRITE
+  PSH X
+  CALL @clear
+  POP X
+  RTS
+@clear:
+  LDI X, 0
+  LDI Z, 0
+@zero:
+  SET sector, Z, X
+  SET sector + 256, Z, X
+  ADI Z, 1
+  IFNZ Z, @zero
+  RTS
+
+;----------------------------------- Groups -----------------------------------
+
+; Collects the apps of the open group: 0 is all of them, others are the groups from 1
+show_group:
+  LDI X, 0
+  STORE shown_count, X
+  LDI Z, 0
+@app:
+  LOAD X, app_count
+  IFSAME X, Z, @end
+  LOAD Y, open_group
+  IFEQ Y, 0, @show
+  GET X, groups, Z
+  ADI X, 1
+  IFSAME X, Y, @show
+@next:
+  ADI Z, 1
+  GOTO @app
+@show:
+  LOAD Y, shown_count
+  LDR X, Z
+  SET shown, Y, X
+  ADI Y, 1
+  STORE shown_count, Y
+  GOTO @next
+@end:
+  RTS
+
+; Item Z of the menu
+group_menu:
+  IFLT Z, GROUPS + 1, @open
+  LOAD X, open_group
+  IFEQ X, 0, @no_group
+
+  ; A new name for the open group
+  CALL group_name
+  LDI Z, 0
+@old:
+  CALL name_letter
+  SET input_text, Z, X
+  ADI Z, 1
+  IFNZ X, @old
+  TEXT text_group_name
+  INT INPUT
+  IFEQ X, 0, loop
+  LOAD X, input_text
+  IFEQ X, 0, loop
+  LOAD X, open_group ; The desktop was drawn again after the question
+  CALL group_name
+  LDI Z, 0
+@new:
+  GET X, input_text, Z
+  IFLT Z, GROUP_BYTES - 1, @fits
+  LDI X, 0
+@fits:
+  PSH X
+  LDR Y, X
+  LOAD X, text_from
+  LOAD N, text_from + 1
+  LDR M, X
+  LDR O, Z
+  STM Y
+  LDI O, 0
+  POP X
+  ADI Z, 1
+  IFNZ X, @new
+  CALL make_menus
+  GOTO keep_groups
+@no_group:
+  TEXT text_no_group
+  GOTO tell
+@open:
+  STORE open_group, Z
+  CALL show_group
+  CALL make_menus
+  CALL save_groups ; It is not important enough for a message
+  GOTO first_page
+
+; text_from = the name of group X, from 1
+group_name:
+  LDI Z, 0
+@next:
+  SUI X, 1
+  IFEQ X, 0, @found
+  ADI Z, GROUP_BYTES
+  GOTO @next
+@found:
+  LDI Y, group_names >> 8
+  LDI X, group_names & $FF
+  ADD Z, X
+  POINT @carry
+  JLR Z, X
+@store:
+  STORE2 text_from
+  RTS
+@carry:
+  ADI Y, 1
+  GOTO @store
+
+; The menus, the open group has a tick
+make_menus:
+  PUT menu_place, 0
+  STORE item, X
+  TEXT text_all
+  STORE2 text_from
+  CALL @item
+@group:
+  LOAD X, item
+  CALL group_name
+  CALL @item
+  LOAD X, item
+  IFLT X, GROUPS + 1, @group
+  TEXT text_rename
+  STORE2 text_from
+  CALL @text
+  CALL @text_next ; The name of the item, after the line
+  LDI X, 0
+  CALL @put
+  CALL @put
+  TEXT menus
+  INT SET_MENUS
+  RTS
+@item: ; A tick, then the text
+  LOAD X, item
+  LOAD Y, open_group
+  EOR Y, X
+  LDI X, MENU_CHECKED
+  IFEQ Y, 0, @tick
+  LDI X, MENU_NORMAL
+@tick:
+  CALL @put
+  INC item
+@text:
+  LDI Z, 0
+@text_next:
+  CALL name_letter
+  CALL @put
+  ADI Z, 1
+  IFNZ X, @text_next
+  RTS
+@put:
+  LOAD Y, menu_place
+  SET menu_items, Y, X
+  ADI Y, 1
+  STORE menu_place, Y
+  RTS
+
+;-------------------------------- Changing apps -------------------------------
+
+; own_app = the selected app, X is 0 after a message if it is not one
+selected_app:
+  LOAD X, shell_selected
+  LOAD Y, shown_count
+  IFLESS X, Y, @app
+  TEXT text_no_app
+  LDI X, 0
+  INT ASK
+  LDI X, 0
+  RTS
+@app:
+  CALL item_app
+  STORE own_app, X
+  LDI X, 1
+  RTS
+
+; The user chooses another group for the app
+move_app:
+  CALL selected_app
+  IFEQ X, 0, loop
+  LOAD Z, own_app
+  GET Y, groups, Z
+  LDI Z, CONTROL_WIDTH
+  LDI X, 0
+@radio: ; The one that is chosen
+  STORE item, X
+  EOR X, Y
+  PSH Y
+  LDI Y, 0
+  IFNZ X, @other
+  LDI Y, 1
+@other:
+  LDR X, Y
+  SET move_controls, Z, X
+  POP Y
+  ADI Z, CONTROL_BYTES
+  LOAD X, item
+  ADI X, 1
+  IFLT X, GROUPS, @radio
+  TEXT move_window
+  INT WINDOW_OPEN
+@event:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_CLOSE, @cancel
+  IFEQ X, EVENT_KEY, @key
+  IFEQ X, EVENT_CONTROL, @control
+  GOTO @event
+@key:
+  IFEQ Y, KEY_ESCAPE, @cancel
+  GOTO @event
+@control:
+  IFLT Y, GROUPS, @event
+  IFEQ Y, GROUPS, @move
+@cancel:
+  TEXT move_window
+  INT WINDOW_CLOSE
+  GOTO loop
+@move:
+  TEXT move_window
+  INT WINDOW_CLOSE
+  LDI Y, 0
+  LDI Z, CONTROL_WIDTH
+@find:
+  GET X, move_controls, Z
+  IFNZ X, @found
+  ADI Z, CONTROL_BYTES
+  ADI Y, 1
+  GOTO @find
+@found:
+  LOAD Z, own_app
+  LDR X, Y
+  SET groups, Z, X
+  LDI Y, OWN_GROUP
+  CALL own_mark
+  CALL show_group
+  CALL save_groups
+  IFNZ X, not_kept
+  GOTO first_page
+
+; The user has changed Y of the app
+own_mark:
+  LOAD Z, own_app
+  GET X, owned, Z
+  IOR X, Y
+  SET owned, Z, X
+  RTS
+
+; Writes the changes, then draws the desktop again
+keep_groups:
+  CALL save_groups
+  IFEQ X, 0, redraw
+not_kept:
+  TEXT text_not_kept
+tell:
+  LDI X, 0
+  INT ASK
+  GOTO redraw
+
+; The picture on the clipboard is the icon of the app: its top left corner
+take_icon:
+  CALL selected_app
+  IFEQ X, 0, loop
+  CALL open_clipboard
+  IFNZ X, @nothing
+  TEXT name_picture
+  INT FILE_OPEN
+  IFNZ X, @nothing
+  CALL read_sector
+  IFNZ X, @nothing
+  LOAD X, FILE_SIZE ; The second sector, if there is one
+  LOAD Y, FILE_SIZE + 1
+  IOR X, Y
+  IFLT X, 2, @read
+  LDI X, 1
+  INT FILE_READ ; After the first one
+@read:
+  LOAD X, sector
+  IFEQ X, 0, @nothing
+  STORE wide, X
+  LOAD X, sector + 1
+  STORE high, X
+  COPY item, own_app
+  CALL own_picture
+  PUT picture_from, sector >> 8
+  PUT picture_from + 1, 2
+  LDI Z, OWN_PICTURE
+  LDI Y, 0
+@row:
+  LDI X, 0
+@column:
+  STORE column, X
+  PSH Y
+  PSH Z
+  LOAD Z, high
+  IFLESS Y, Z, @maybe
+  GOTO @empty
+@maybe:
+  LOAD Z, wide
+  IFLESS X, Z, @dots
+@empty:
+  LDI X, 0
+  GOTO @store
+@dots:
+  LDR Z, X
+  LOAD X, picture_from
+  LOAD N, picture_from + 1
+  LDR M, X
+  LDR O, Z
+  LDM X
+  LDI O, 0
+@store:
+  POP Z
+  CALL picture_set
+  ADI Z, 1
+  POP Y
+  LOAD X, column
+  ADI X, 1
+  IFLT X, 3, @column
+  PSH Z
+  LOAD X, picture_from + 1 ; The next row
+  LOAD Z, wide
+  ADD X, Z
+  STORE picture_from + 1, X
+  PSH Y
+  IFLESS X, Z, @carry
+  GOTO @same_page
+@carry:
+  INC picture_from
+@same_page:
+  POP Y
+  POP Z
+  ADI Y, 1
+  IFLT Y, ICON_HEIGHT, @row
+  LDI Y, OWN_ICON
+  CALL own_mark
+  GOTO keep_groups
+@nothing:
+  TEXT text_no_picture
+  GOTO tell
+
+; The icon that is in the app again
+normal_icon:
+  CALL selected_app
+  IFEQ X, 0, loop
+  LOAD Z, own_app
+  GET X, owned, Z
+  LDI Y, $FF - OWN_ICON
+  AND X, Y
+  SET owned, Z, X
+  CALL save_groups
+  IFNZ X, not_kept
+  CALL load_apps
+  GOTO redraw
+
+;------------------------------------ Data ------------------------------------
+
+move_window:
+  WINDOW 9, 46, 22, GROUPS * 12 + 40, FLAG_CLOSE + FLAG_MODAL, text_move, 0, move_controls
+move_controls:
+  CONTROL CONTROL_RADIO, 2, 6, 0, group_names
+  CONTROL CONTROL_RADIO, 2, 18, 0, group_names + GROUP_BYTES
+  CONTROL CONTROL_RADIO, 2, 30, 0, group_names + GROUP_BYTES * 2
+  CONTROL CONTROL_RADIO, 2, 42, 0, group_names + GROUP_BYTES * 3
+  CONTROL CONTROL_RADIO, 2, 54, 0, group_names + GROUP_BYTES * 4
+  CONTROL CONTROL_RADIO, 2, 66, 0, group_names + GROUP_BYTES * 5
+  CONTROL CONTROL_BUTTON, 2, 82, 8, text_ok
+  CONTROL CONTROL_BUTTON, 11, 82, 8, text_cancel
+  .DEF CONTROL_END
+
+group_names: ; The first ones, in the order of the kinds
+  .DEF "Main", 0, 0, 0, 0, 0, 0, 0, 0, 0
+  .DEF "Accessories", 0, 0
+  .DEF "Games", 0, 0, 0, 0, 0, 0, 0, 0
+  .DEF "Office", 0, 0, 0, 0, 0, 0, 0
+  .DEF "Programming", 0, 0
+  .DEF "My apps", 0, 0, 0, 0, 0, 0
+
+name_groups:  .DEF "Desktop.Z08", 0
+name_system:  .DEF "System", 0
+name_picture: .DEF "Clipboard.I08", 0
+text_all:     .DEF "All apps", 0
+text_rename:  .DEF "-", 0, "Rename group...", 0
+text_move:    .DEF "Move to group", 0
+text_ok:      .DEF "OK", 0
+text_cancel:  .DEF "Cancel", 0
+text_group_name: .DEF "New name of the group:", 0
+text_no_group:   .DEF "Open the group first.", 0
+text_no_app:     .DEF "Select an app first.", 0
+text_no_picture: .DEF "Select a picture in Paint\nand copy it first.", 0
+text_not_kept:   .DEF "This cannot be written on\nthe disk.", 0
+
+open_group:   .DEF 0 ; 0: all of them
+own_count:    .RES 1
+own_number:   .RES 1
+own_at:       .RES 2
+own_app:      .RES 1
+picture_at:   .RES 2
+picture_from: .RES 2
+menu_place:   .RES 1
+wide:         .RES 1
+high:         .RES 1
+column:       .RES 1

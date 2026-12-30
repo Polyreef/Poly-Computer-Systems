@@ -10,6 +10,8 @@
 
 .INC "../../Library/Desk08/macros08.A08"
 
+pick_memory = $9C00 ; For pick.A08, see macros08.A08
+
 DOCUMENT_TYPE   = TYPE_SLIDES
 DOCUMENT_TYPE_2 = TYPE_SLIDES
 DOCUMENT_SAVE   = DOCUMENT_TYPE
@@ -47,7 +49,7 @@ move_size = words + 4
 line_text  = bytes      ; The field that is drawn
 input_name = bytes + 32 ; Picture
 
-  APP 0, TYPE_SLIDES
+  APP KIND_OFFICE, TYPE_SLIDES
   .DEF $FF, $FF, $FF
   .DEF $80, $00, $01
   .DEF $FF, $FF, $FF
@@ -69,6 +71,9 @@ input_name = bytes + 32 ; Picture
   .DEF $01, $86, $00
   .DEF $03, $03, $00
   APP_BEGIN
+
+  LDI X, FONT_NARROW
+  INT SET_FONT
 
   CALL store_start
   IFEQ X, 0, @start
@@ -115,13 +120,16 @@ menu: ; Y = menu, Z = item
 ;------------------------------------ Texts -----------------------------------
 
 menus:
-  .DEF "File", 0, "New", 0, "Open...", 0, "Save", 0, "Save as...", 0, "-", 0
-  .DEF "Print", 0, "-", 0, "Quit", 0, 0
-  .DEF "Slide", 0, "New slide", 0, "Copy slide", 0, "Delete slide", 0, "-", 0
-  .DEF "Move up", 0, "Move down", 0, 0
+  .DEF "File", 0, "New", MENU_KEY, 'N', 0, "Open...", MENU_KEY, 'O', 0
+  .DEF "Save", MENU_KEY, 'S', 0, "Save as...", 0, "-", 0
+  .DEF "Print", MENU_KEY, 'P', 0, "-", 0, "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF "Slide", 0, "New slide", MENU_KEY, 'M', 0
+  .DEF "Copy slide", MENU_KEY, 'D', 0, "Delete slide", 0, "-", 0, "Move up", 0
+  .DEF "Move down", 0, 0
   .DEF "Layout", 0, "Title", 0, "List", 0, "Text", 0, "Picture...", 0, 0
-  .DEF "Show", 0, "From start", 0, "From here", 0, "-", 0, "No effect", 0
-  .DEF "Wipe", 0, "Curtain", 0, "Zoom", 0, "-", 0, "Dark/light", 0, 0
+  .DEF "Show", 0, "From start", MENU_KEY, KEY_F1 + 4, 0
+  .DEF "From here", MENU_KEY, KEY_F1 + 6, 0, "-", 0, "No effect", 0, "Wipe", 0
+  .DEF "Curtain", 0, "Zoom", 0, "-", 0, "Dark/light", 0, 0
   .DEF 0
 
 window: WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_new, draw_canvas, 0
@@ -152,7 +160,6 @@ text_of:         .DEF " of ", 0
 text_hint_title: .DEF "Title", 0
 text_hint_line:  .DEF "Text", 0
 text_missing:    .DEF "The picture is missing", 0
-text_save_as:    .DEF "Save them with this name:", 0
 text_discard:    .DEF "The slides are not saved.\nContinue without saving them?", 0
 text_wrong:      .DEF "These are not slides.", 0
 text_many:       .DEF "There can be 200 slides.", 0

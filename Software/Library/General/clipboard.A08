@@ -1,0 +1,14 @@
+; Library - The clipboard. It is the same for DOS08 and Desk08: a file in the folder of
+; DOS08, Clipboard.T08 for a text and Clipboard.I08 for a picture.
+
+; Selects its folder, X = FILE_...
+open_clipboard:
+  LOAD X, dos_system
+  INT FILE_MOUNT
+  IFNZ X, @end
+  TEXT name_dos
+  INT FOLDER_OPEN
+@end:
+  RTS
+
+name_dos: .DEF "DOS", 0

@@ -73,7 +73,10 @@ Folders:
     +---------+------------------------------------------------------+
     | 24 - 26 | Size in bytes, 0 for a folder                        |
     +---------+------------------------------------------------------+
-    | 27 - 31 | Reserved: 0                                          |
+    | 27, 28  | First block of the folder that it was moved from, 0  |
+    |         | if it was never moved: Files can put it back there   |
+    +---------+------------------------------------------------------+
+    | 29 - 31 | Reserved: 0                                          |
     +---------+------------------------------------------------------+
 
     An entry is free if its first byte is 0. The next entries can be used.
@@ -104,7 +107,7 @@ Types:
     | E08 | Program      | For DOS08, see DOS08.txt                          |
     | F08 |              | Free                                              |
     | G08 | App          | For Desk08, see Desk08.txt                        |
-    | H08 | Help         | A topic of the help in Studio08                   |
+    | H08 | Help         | A topic of the help in Desk08 or Studio08         |
     | I08 | Picture      | See below                                         |
     | J08 | Project      | Studio08: the name of the main source file        |
     | K08 | Disk image   | PC only: a floppy disk or a hard drive            |
@@ -113,7 +116,7 @@ Types:
     | N08 | Names        | Studio08: names and lines for the debugger        |
     | O08 | System       | PC only: the first sectors of a system disk       |
     | P08 | Slides       | Office08: Slides                                  |
-    | Q08 |              | Free                                              |
+    | Q08 | Tune         | Music for Desk08: a text with notes, see Desk08   |
     | R08 | ROM          | PC only: the ROM of the computer                  |
     | S08 | Sheet        | Office08: Sheet                                   |
     | T08 | Text         | Lines that end with $0A                           |

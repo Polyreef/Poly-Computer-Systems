@@ -52,6 +52,7 @@ static int usage(void) {
           "  folder DISK.K08 PATH                     Create a folder\n"
           "  delete DISK.K08 PATH                     Delete a file or folder\n"
           "  rename DISK.K08 PATH NAME                Rename a file or folder\n"
+          "  move DISK.K08 PATH FOLDER                Move it to a folder\n"
           "  boot DISK.K08 PROGRAM                    Make it a system disk\n"
           "  check DISK.K08                           Look for damage\n"
           "Every file needs an extension from .A08 to .Z08, see FS08.txt\n");
@@ -290,6 +291,8 @@ int main(int argc, char *argv[]) {
       result = FS08_create_folder(&fs, argv[0]);
     } else if (strcmp(command, "delete") == 0 && argc == 1) {
       result = FS08_delete(&fs, argv[0]);
+    } else if (strcmp(command, "move") == 0 && argc == 2) {
+      result = FS08_move(&fs, argv[0], argv[1]);
     } else if (strcmp(command, "rename") == 0 && argc == 2) {
       result = FS08_rename(&fs, argv[0], argv[1]);
     } else {

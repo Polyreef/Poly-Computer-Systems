@@ -1,0 +1,12 @@
+= Designer
+Makes a window for your program: buttons, texts,
+checkboxes and menus.
+
+Add puts a new one in the window, then drag it
+to its place. Enter changes its text, Delete
+removes it.
+
+It writes the source between two comments in the
+file, do not change that part by hand.
+
+> Studio

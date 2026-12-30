@@ -88,7 +88,7 @@ render_line:
 @next:
   LOAD X, with_cursor
   IFEQ X, 0, @letter
-  LOADW place ; Is the cursor here?
+  CALL load_place ; Is the cursor here?
   LOAD X, cursor
   EOR X, Y
   IFNZ X, @not_cursor
@@ -99,7 +99,7 @@ render_line:
   COPY cursor_bit, type_bit
   LOAD X, line_ended ; It can also be the start of the next line
   IFEQ X, LAST, @cursor
-  LOADW place
+  CALL load_place
   IFLESS2 line_next, @cursor
   GOTO @not_cursor
 @cursor:
@@ -107,7 +107,7 @@ render_line:
 @not_cursor:
   LOAD X, selecting
   IFEQ X, 0, @letter
-  LOADW place
+  CALL load_place
   LOAD X, mark_state
   IFNZ X, @letter
   IFLESS2 mark_from, @letter
@@ -122,7 +122,7 @@ render_line:
   LOAD X, mark_state
   IFEQ X, 1, @maybe_end
 @write:
-  LOADW place
+  CALL load_place
   IFLESS2 line_next, @more
   LOAD X, mark_state
   IFNZ X, @mark
@@ -160,7 +160,7 @@ render_line:
   STORE type_style, X
   GOTO @next
 @maybe_end:
-  LOADW place
+  CALL load_place
   IFLESS2 mark_to, @write
   CALL invert_mark
   PUT mark_state, 2
@@ -260,7 +260,7 @@ draw_object:
   LOAD Y, line_now_y
   CALL type_show
 @cursor: ; It is in a frame if the cursor is there
-  LOADW cursor
+  CALL load_cursor
   IFLESS2 line_from, @end
   IFLESS2 line_next, @frame
   LOAD X, line_ended
@@ -282,7 +282,7 @@ picture_name:
   LDI Z, 0
 @next:
   STORE name_index, Z
-  LOADW place
+  CALL load_place
   CALL text_next
   STOREW place
   LOAD Z, name_index
@@ -306,14 +306,14 @@ draw:
 
 ; The buttons, those are inverted that belong to the cursor
 draw_bar:
-  LOADW cursor
+  CALL load_cursor
   CALL letters_at
   SHL X
   SHL X
   SHL X
   SHL X
   STORE bar_state, X
-  LOADW cursor
+  CALL load_cursor
   CALL paragraph_style
   LDI Y, ALIGN + LARGE + LIST
   AND X, Y
@@ -321,46 +321,102 @@ draw_bar:
   IOR X, Y
   LOAD Y, shown_bar
   IFSAME X, Y, @end
-  STORE shown_bar, X
+  STORE bar_state, X
   LDI X, 0
-@next:
+@next: ; Only those that have changed
   STORE bar_index, X
-  LDR Y, X
-  GET Z, bar_masks, Y
-  LOAD X, shown_bar
-  AND X, Z
-  GET Z, bar_values, Y
-  EOR X, Z
-  LDI Y, STYLE_INVERSE
-  IFEQ X, 0, @style
-  LDI Y, STYLE_NORMAL
+  LOAD Y, shown_bar
+  LDI X, 1
+  IFEQ Y, $FF, @draw
+  CALL bar_active
+  STORE bar_was, X
+  LOAD Y, bar_state
+  CALL bar_active
+  LOAD Y, bar_was
+  EOR X, Y
+@draw:
+  IFEQ X, 0, @drawn
+  CALL draw_button
+@drawn:
+  LOAD X, bar_index
+  ADI X, 1
+  IFLT X, BUTTONS, @next
+  COPY shown_bar, bar_state
+  LDI X, STYLE_NORMAL
+  INT SET_STYLE
+@end:
+  RTS
+
+; X = 1 if button bar_index is down in the state Y
+bar_active:
+  LOAD Z, bar_index
+  GET X, bar_masks, Z
+  AND Y, X
+  GET X, bar_values, Z
+  EOR X, Y
+  IFEQ X, 0, @down
+  LDI X, 1
+@down:
+  LDI Y, 1
+  EOR X, Y
+  RTS
+
+draw_button:
+  LOAD Y, bar_state
+  CALL bar_active
+  STORE bar_was, X
+  CALL button_box
+  LDI X, FILL_BLACK
+  LOAD Y, bar_was
+  IFNZ Y, @fill
+  LDI X, FILL_WHITE
+@fill:
+  INT DRAW_FILL
+  LDI X, STYLE_INVERSE
+  LOAD Y, bar_was
+  IFNZ Y, @style
+  LDI X, STYLE_NORMAL
 @style:
-  LDR X, Y
   INT SET_STYLE
   LOAD X, bar_index
   GET X, bar_starts, X
-  LDI Y, 3
+  LDI Y, 2
   INT SET_CURSOR
+  LDI X, 1
+  INT SET_LETTER
   LOAD X, bar_index
   SHL X
   GET Y, bar_texts, X
   ADI X, 1
   GET Z, bar_texts, X
   INT DRAW_TEXT
-  LOAD X, bar_index
-  ADI X, 1
-  IFLT X, BUTTONS, @next
-  LDI X, STYLE_NORMAL
-  INT SET_STYLE
-@end:
+  CALL button_box
+  LOAD X, bar_was
+  IFNZ X, @down
+  INT DRAW_RAISED ; After the text, that has a background
+  RTS
+@down:
+  LDI X, $55 ; Blue on model 2
+  INT DRAW_TINT
+  RTS
+
+button_box:
+  LOAD Y, bar_index
+  GET X, bar_starts, Y
+  STORE box_col, X
+  GET X, bar_widths, Y
+  STORE box_w, X
+  PUT box_row, 1
+  PUT box_h, 11
   RTS
 
 BUTTONS = 7
 bar_codes:  .DEF CODE_BOLD, CODE_UNDERLINE, LARGE, 0, CENTRE, RIGHT, LIST
 bar_masks:  .DEF $10, $20, LARGE, ALIGN, ALIGN, ALIGN, LIST
 bar_values: .DEF $10, $20, LARGE, 0, CENTRE, RIGHT, LIST
-bar_starts: .DEF 1, 3, 5, 12, 17, 24, 31
-bar_ends:   .DEF 3, 5, 11, 16, 23, 30, 36
+bar_starts: .DEF 1, 3, 5, 11, 16, 22, 28
+bar_widths: .DEF 2, 2, 5, 5, 6, 5, 5
+bar_ends:   .DEF 3, 5, 10, 16, 22, 27, 33 ; For the mouse
 bar_texts:
   WORD text_b
   WORD text_u

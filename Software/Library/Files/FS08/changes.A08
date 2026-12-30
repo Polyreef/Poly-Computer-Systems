@@ -1,4 +1,4 @@
-; FS08 - Deleting and renaming, and the free space
+; FS08 - Deleting, renaming and moving, and the free space
 ;
 ; A part of file08.A08.
 
@@ -29,11 +29,7 @@ file_delete:
   CALL fs_return_to_place
 
 @delete:
-  CALL fs_point_entry
-  LDR M, Y
-  LDR N, Z
-  STM O
-  CALL fs_write_place
+  CALL fs_free_entry
 
   LOAD2 file_entry + ENTRY_FIRST
 @block:
@@ -104,6 +100,54 @@ file_rename:
   KEEP file_entry, fs_name, NAME_BYTES
   CALL fs_put_entry
   GOTO fs_done
+
+; Moves the file or folder with the name at Y:Z to another folder of the same disk:
+; file_new = its first block, like in fs_folder. That is the selected folder after it.
+file_move:
+  FS_START
+  CALL fs_begin
+  CALL fs_no_dots
+  CALL fs_find_existing
+  LOAD2 fs_place
+  PSH Y
+  PSH Z
+  LOAD2 fs_place_sec ; And fs_place_num
+  PSH Y
+  PSH Z
+  LOAD2 fs_folder ; The entry remembers where it was
+  STORE2 file_entry + ENTRY_BEFORE
+  LOAD2 file_new
+  STORE2 fs_folder
+  CALL fs_find
+  IFEQ X, 0, fs_exists
+  CALL fs_reserve
+  CALL fs_put_entry
+  POP Z
+  POP Y
+  STORE2 fs_place_sec
+  POP Z
+  POP Y
+  STORE2 fs_place
+  CALL fs_read_place
+  CALL fs_free_entry
+  LOAD X, file_entry + ENTRY_TYPE
+  IFEQ X, TYPE_FOLDER, @folder
+  GOTO fs_done
+@folder: ; Its first entry leads to the new one
+  LOAD2 file_entry + ENTRY_FIRST
+  CALL fs_open_place
+  LOAD2 fs_folder
+  STORE2 file_buffer + ENTRY_FIRST
+  CALL fs_write_place
+  GOTO fs_done
+
+; The entry can be used again
+fs_free_entry:
+  CALL fs_point_entry
+  LDR M, Y
+  LDR N, Z
+  STM O
+  GOTO fs_write_place
 
 fs_exists:
   FAIL FILE_EXISTS

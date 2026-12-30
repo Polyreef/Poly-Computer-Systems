@@ -1,0 +1,47 @@
+= Music
+Plays tunes (.Q08), with three voices. The bar
+shows where it is: click on it to go to another
+place. The black marks show the keys that are
+played now, and you can play on them with the
+mouse too.
+
+Space      Play or pause
+Ctrl O     Open a tune
+Ctrl E     Edit it in Notepad
+
+Five tunes are in Documents / Music.
+
+= Writing a tune
+A tune is a text. Copy one in Files, open the
+copy, then use Edit in Notepad. It plays again
+after you have saved it, and closed Notepad.
+This is the start of one:
+
+|My tune
+|; Anything after this sign is a comment
+|Speed 10
+|Voice 1 1 10 8
+|
+|1 C4 - E4 - | G4 - . .
+|2 C3 - -  - | C3 - - -
+
+The first line is the title. Speed is the length
+of a step: 60 is a second.
+
+A line of notes starts with the number of its
+voice. Then there is something for every step: a
+note with its octave (C4, F#4, Bb3), - to hold
+the last one, or . for silence. The line | is
+only there to see the bars. The next line of the
+same voice continues it.
+
+= Voices
+The numbers after Voice: which voice (1 - 3),
+its sound, how loud it is (0 - 15), and how
+slowly it fades (0 does not).
+
+0  Square       3  Triangle
+1  Thin         4  Saw
+2  Thinner      5  Noise
+
+> Notepad

@@ -1,0 +1,13 @@
+= Calculator
+Click on the buttons, or use the keys:
+
+0 - 9 .    The number
++ - * /    What to do, in the order of the keys:
+           2 + 3 * 4 is 20
+%          200 * 5 % is 10
+Enter, =   The result
+Backspace  Deletes the last digit
+Esc, C     Starts again
+
+Numbers have 8 digits before the point and 4
+after it.

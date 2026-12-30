@@ -210,7 +210,6 @@ write_sheet:
 .INC "../Shared/export.A08"
 .INC "../../Library/Desk08/filemenu.A08"
 
-text_save_as:  .DEF "Save it with this name:", 0
 text_discard:  .DEF "The sheet is not saved.\nContinue without saving it?", 0
 text_wrong:    .DEF "This file is not a sheet.", 0
 name_temporary: .DEF "Sheet new.W08", 0

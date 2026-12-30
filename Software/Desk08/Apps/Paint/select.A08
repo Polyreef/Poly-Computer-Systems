@@ -1,0 +1,530 @@
+; Paint - Selecting a part of the picture, the clipboard, and writing letters
+;
+; The selection is from start_x, start_y to shown_x, shown_y. Its dotted box is in the
+; picture only while Paint is waiting. The width is always a multiple of 8, because the
+; clipboard is a picture file, and those consist of bytes.
+
+; Shows or hides the box
+mark_selection:
+  LOAD X, selected
+  IFNZ X, @there
+  RTS
+@there:
+  CALL dots_on
+  CALL draw_shape
+  CALL dots_off
+  GOTO flush
+
+dots_on:
+  LDI X, 1
+  GOTO set_dots
+dots_off:
+  LDI X, 0
+set_dots:
+  STORE xor_mode, X
+  STORE dotted, X
+  RTS
+
+select_area:
+  CALL follow
+  CALL flush
+  LOAD X, start_x
+  LOAD Y, shown_x
+  EOR X, Y
+  LOAD Y, start_y
+  LOAD Z, shown_y
+  EOR Y, Z
+  IOR X, Y
+  IFEQ X, 0, loop ; Only a click
+  LOAD X, start_y
+  LOAD Y, shown_y
+  POINT @rows
+  JLR X, Y
+  STORE start_y, Y
+  STORE shown_y, X
+@rows:
+  LOAD X, start_x
+  LOAD Y, shown_x
+  POINT @columns
+  JLR X, Y
+  LSR X, Y
+@columns:
+  SUB Y, X
+  LDI Z, 7
+  IOR Y, Z
+  LDR Z, X
+  ADD Z, Y
+  POINT @inside
+  JLR X, Z
+  LDI Z, 255
+  LDI X, 255
+  SUB X, Y
+@inside:
+  STORE start_x, X
+  STORE shown_x, Z
+  PUT selected, 1
+  GOTO loop
+
+; Without a selection, it is the whole picture
+all_or_selected:
+  LOAD X, selected
+  IFNZ X, @end
+  LDI X, 0
+  STORE start_x, X
+  STORE start_y, X
+  PUT shown_x, 255
+  PUT shown_y, ROWS - 1
+@end:
+  RTS
+
+select_all:
+  LDI X, SELECT
+  CALL select_tool
+  CALL all_or_selected
+  PUT selected, 1
+  GOTO loop
+
+;---------------------------------- Clipboard ---------------------------------
+
+; part_1 = X >> shift, part_2 = X << (8 - shift)
+shift_pair:
+  STORE part_1, X
+  LOAD Z, shift
+  LDI Y, 8
+  SUB Y, Z
+@left:
+  IFEQ Y, 0, @shifted
+  SHL X
+  SUI Y, 1
+  GOTO @left
+@shifted:
+  STORE part_2, X
+  LOAD X, part_1
+@right:
+  IFEQ Z, 0, @end
+  SHR X
+  SUI Z, 1
+  GOTO @right
+@end:
+  STORE part_1, X
+  RTS
+
+; first_col = X >> 3, shift = X & 7
+split_x:
+  LDI Y, 7
+  AND Y, X
+  STORE shift, Y
+  SHR X
+  SHR X
+  SHR X
+  STORE first_col, X
+  RTS
+
+; The pixels X in row wide_row from wide_col and shift
+put_wide:
+  CALL shift_pair
+  LOAD Y, wide_row
+  IFLT Y, ROWS, @row
+  RTS
+@row:
+  LOAD X, part_1
+  LOAD Z, wide_col
+  IFLT Z, COLUMNS, @first
+  RTS
+@first:
+  CALL put
+  LOAD X, part_2
+  LOAD Z, wide_col
+  ADI Z, 1
+  LOAD Y, wide_row
+  IFEQ X, 0, @end
+  IFLT Z, COLUMNS, put
+@end:
+  RTS
+
+cut:
+  CALL copy_picture
+  IFEQ X, 0, clear_selected
+clip_problem:
+  CALL set_message
+  CALL show_message
+  GOTO loop
+copy:
+  CALL copy_picture
+  IFEQ X, 0, loop
+  GOTO clip_problem
+
+; X = FILE_...
+copy_picture:
+  CALL all_or_selected
+  CALL open_clipboard
+  IFNZ X, @end
+  TEXT name_clipboard
+  INT FILE_DELETE
+  TEXT name_clipboard
+  INT FILE_CREATE
+  IFEQ X, 0, @start
+@end:
+  RTS
+@start:
+  CALL write_start
+  LOAD X, start_x
+  CALL split_x
+  LDI X, 8
+  SUB X, Y
+  STORE shift, X
+  LOAD X, shown_x
+  LOAD Y, start_x
+  SUB X, Y
+  SHR X
+  SHR X
+  SHR X
+  ADI X, 1
+  STORE wide_cols, X
+  CALL write_byte
+  LOAD X, shown_y
+  LOAD Y, start_y
+  STORE wide_row, Y
+  SUB X, Y
+  ADI X, 1
+  CALL write_byte
+@row:
+  LOAD X, first_col
+  STORE wide_col, X
+  LOAD X, wide_cols
+@byte:
+  STORE wide_left, X
+  LOAD Y, wide_row
+  LOAD Z, wide_col
+  CALL canvas_address
+  LDM X
+  LOAD Y, shift
+  IFEQ Y, 8, @write
+  LDR Y, X
+  LDI X, 0
+  LOAD Z, wide_col
+  IFEQ Z, COLUMNS - 1, @last
+  PSH Y
+  ADI Z, 1
+  LOAD Y, wide_row
+  CALL canvas_address
+  LDM X
+  POP Y
+@last: ; The end of Y, then the start of X
+  PSH Y
+  CALL shift_pair
+  POP X
+  LOAD Y, part_1
+  PSH Y
+  CALL shift_pair
+  POP X
+  LOAD Y, part_2
+  IOR X, Y
+@write:
+  CALL write_byte
+  LOAD X, wide_col
+  ADI X, 1
+  STM X
+  LOAD X, wide_left
+  SUI X, 1
+  IFNZ X, @byte
+  LOAD Y, wide_row
+  LDR X, Y
+  ADI Y, 1
+  STM Y
+  LOAD Y, shown_y
+  POINT @row
+  JLR X, Y
+  CALL write_end
+  IFNZ X, @end
+  INT FILE_CLOSE
+  RTS
+
+; The pasted picture can be moved until something else changes: the one before it is in
+; undo_picture, and it is read again from the clipboard
+paste:
+  CALL all_or_selected
+  LDI X, SELECT
+  CALL select_tool
+paste_here:
+  CALL open_clipboard
+  IFNZ X, clip_problem
+  TEXT name_clipboard
+  INT FILE_OPEN
+  IFNZ X, @nothing
+  CALL read_start
+  CALL read_byte
+  STORE wide_cols, X
+  SUI X, 1
+  IFLT X, COLUMNS, @rows
+@nothing:
+  TEXT text_no_clipboard
+  STORE2 message
+  CALL show_message
+  GOTO loop
+@rows:
+  SHL X ; The last column and row of it
+  SHL X
+  SHL X
+  ADI X, 7
+  LOAD Y, start_x
+  ADD X, Y
+  POINT @wide
+  JLR X, Y
+  GOTO @right
+@wide:
+  LDI X, 255
+@right:
+  STORE shown_x, X
+  CALL read_byte
+  SUI X, 1
+  STORE wide_rows, X
+  IFLT X, ROWS, @good
+  GOTO @nothing
+@good:
+  LOAD Y, start_y
+  ADD X, Y
+  POINT @low
+  JLR X, Y
+  IFLT X, ROWS, @bottom
+@low:
+  LDI X, ROWS - 1
+@bottom:
+  STORE shown_y, X
+  CALL begin_change
+  LOAD X, start_y
+  STORE wide_row, X
+  LOAD X, start_x
+  CALL split_x
+@row:
+  LOAD X, first_col
+  STORE wide_col, X
+  LOAD X, wide_cols
+@byte:
+  STORE wide_left, X
+  CALL read_byte
+  IFNZ Y, @finished
+  CALL shift_pair ; put needs it in the place of a pattern
+  LOAD Y, part_2
+  IOR X, Y
+  LOAD Y, wide_row
+  LDI Z, 3
+  AND Y, Z
+  POINT pattern
+  LDR O, Y
+  STM X
+  LDI O, 0
+  LDI X, $FF
+  CALL put_wide
+  LOAD X, wide_col
+  ADI X, 1
+  STM X
+  LOAD X, wide_left
+  SUI X, 1
+  IFNZ X, @byte
+  LOAD X, wide_row
+  ADI X, 1
+  STM X
+  LOAD X, wide_rows
+  SUI X, 1
+  STM X
+  IFEQ X, $FF, @finished
+  LOAD X, wide_row
+  IFLT X, ROWS, @row
+@finished:
+  CALL flush
+  PUT selected, FLOATING
+  GOTO loop
+
+; Drags the pasted picture
+move_selection:
+  LOAD X, now_x
+  LOAD Y, start_x
+  SUB X, Y
+  STORE grab_x, X
+  LOAD X, shown_x
+  SUB X, Y
+  STORE size_x, X
+  LOAD X, now_y
+  LOAD Y, start_y
+  SUB X, Y
+  STORE grab_y, X
+  LOAD X, shown_y
+  SUB X, Y
+  STORE size_y, X
+  CALL dots_on
+  CALL draw_shape
+@next:
+  CALL flush
+@wait:
+  CALL read_mouse
+  LOAD X, now_x ; The new place, inside the picture
+  LOAD Y, grab_x
+  LOAD Z, size_x
+  NOT Z
+  CALL @limit
+  STORE now_x, X
+  LOAD X, now_y
+  LOAD Y, grab_y
+  LDI Z, ROWS - 1
+  LOAD M, size_y
+  SUB Z, M
+  CALL @limit
+  STORE now_y, X
+  LOAD Y, start_y
+  EOR X, Y
+  LOAD Y, now_x
+  LOAD Z, start_x
+  EOR Y, Z
+  IOR X, Y
+  IFNZ X, @moved
+  LOAD X, held
+  IFNZ X, @wait
+  CALL draw_shape
+  CALL dots_off
+  CALL flush
+  CALL swap_undo
+  GOTO paste_here
+@moved:
+  CALL draw_shape
+  LOAD X, now_x
+  STORE start_x, X
+  LOAD Y, size_x
+  ADD X, Y
+  STORE shown_x, X
+  LOAD X, now_y
+  STORE start_y, X
+  LOAD Y, size_y
+  ADD X, Y
+  STORE shown_y, X
+  CALL draw_shape
+  GOTO @next
+@limit: ; X = X - Y, from 0 to Z
+  POINT @zero
+  JLR X, Y
+  SUB X, Y
+  POINT @inside
+  JLR X, Z
+  LDR X, Z
+@inside:
+  RTS
+@zero:
+  LDI X, 0
+  RTS
+
+clear_selected:
+  CALL begin_change
+  LDI X, ERASER
+  CALL use_ink
+fill_selected:
+  CALL filled_box
+  CALL dots_off
+  CALL flush
+  GOTO loop
+invert_selected:
+  CALL begin_change
+  CALL dots_on
+  GOTO fill_selected
+
+;----------------------------------- Letters ----------------------------------
+
+; The letters of the system, their black pixels get the pattern
+write_letters:
+  PUT input_text, 0
+  TEXT text_write
+  INT INPUT
+  IFEQ X, 0, loop
+  CALL begin_change
+  LDI X, WRITER
+  CALL use_ink
+  LDI Z, 0
+@letter:
+  STORE wide_left, Z
+  POINT input_text
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  IFEQ X, 0, @end
+  INT GET_LETTER
+  STORE2 wide_from
+  LOAD X, start_x
+  CALL split_x
+  STORE wide_col, X
+  LOAD X, start_y
+  STORE wide_row, X
+  LDI X, 8
+@row:
+  STORE wide_rows, X
+  LOAD2 wide_from
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  ADI Z, 1 ; They are in one page
+  STORE wide_from + 1, Z
+  CALL put_wide
+  LOAD X, wide_row
+  ADI X, 1
+  STM X
+  LOAD X, wide_rows
+  SUI X, 1
+  IFNZ X, @row
+  LOAD Z, wide_left
+  ADI Z, 1
+  LOAD X, start_x
+  ADI X, 6
+  STM X
+  IFLT X, 250, @letter
+@end:
+  CALL flush
+  GOTO loop
+
+;----------------------------------- Printing ---------------------------------
+
+; In the middle of the page, the dots are twice as big
+print_picture:
+  TEXT text_printing
+  CALL status_text
+  CALL printer_ready
+  PUT PRINT_MODE, 1
+  PUT PRINT_FEED, 64
+  LDI Y, canvas >> 8
+  LDI Z, 0
+@row:
+  CALL printer_ready
+  CALL @margin
+@byte:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE PRINT_DATA, X
+  ADI Z, 1
+  LDR X, Z ; Until the end of the row
+  SHL X
+  SHL X
+  SHL X
+  IFNZ X, @byte
+  CALL @margin
+  IFNZ Z, @row
+  ADI Y, 1
+  IFLT Y, undo_picture >> 8, @row
+  CALL printer_ready
+  PUT PRINT_COMMAND, 3
+  CALL draw_status
+  GOTO loop
+@margin:
+  PSH Y
+  LDI X, 0
+  LDI Y, (48 - COLUMNS) / 2
+@next:
+  STORE PRINT_DATA, X
+  SUI Y, 1
+  IFNZ Y, @next
+  POP Y
+  RTS
+
+printer_ready:
+  LOAD X, PRINT_STATUS
+  IFLT X, $80, @end
+  GOTO printer_ready
+@end:
+  RTS

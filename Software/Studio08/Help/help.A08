@@ -25,7 +25,7 @@ RECORD_LINE  = 56
 from = words
 row_widths = bytes
 
-  APP 0, APP_NO_FILES
+  APP KIND_TOOL, APP_NO_FILES
   .DEF %00000000, %00000000, %00000000
   .DEF %00000011, %11111111, %11000000
   .DEF %00001100, %00000000, %00110000
@@ -47,6 +47,9 @@ row_widths = bytes
   .DEF %00000011, %11111111, %11000000
   .DEF %00000000, %00000000, %00000000
   APP_BEGIN
+
+  LDI X, FONT_NARROW
+  INT SET_FONT
 
   CALL glyph_start
   COPY has_tint, tint_on
@@ -136,8 +139,6 @@ key: ; Y = key
   IFEQ Y, KEY_RIGHT, next_link
   IFEQ Y, KEY_TAB, next_link
   IFEQ Y, KEY_LEFT, previous_link
-  IFEQ Y, KEY_F1, contents
-  IFEQ Y, 'F' - $40, find_text
   LOAD X, top
   IFEQ Y, KEY_DOWN, @down
   IFEQ Y, KEY_UP, @up
@@ -724,7 +725,7 @@ line_type: ; X = first character of line X
   LDM X
   RTS
 
-; The next example from the top of the window -> the file Clipboard
+; The next example from the top of the window -> the clipboard of the system
 copy_example:
   LOAD X, top
 @find:
@@ -741,7 +742,7 @@ copy_example:
   ADI X, 1
   GOTO @find
 @found:
-  CALL studio_folder
+  CALL open_clipboard
   IFNZ X, @problem
   TEXT name_clipboard
   INT FILE_DELETE
@@ -917,6 +918,7 @@ is_marked: ; X is not 0 if row is the chosen link
 .INC "../../Library/Files/stream.A08"
 .INC "../../Library/General/words.A08"
 .INC "../../Library/General/types.A08"
+.INC "../../Library/General/clipboard.A08"
 
 topic_file: .RES NAME_BYTES
 
@@ -925,16 +927,17 @@ topic_file: .RES NAME_BYTES
 window: WINDOW 0, 12, 40, 188, FLAG_CLOSE, topic, draw, 0
 
 menus:
-  .DEF "Help", 0, "Contents     F1", 0, "All words", 0, "-", 0
-  .DEF "Copy example", 0, "-", 0, "Quit        Esc", 0, 0
-  .DEF "Search", 0, "Word...", 0, "In this topic...", 0, "Next", 0, "-", 0
-  .DEF "Back", 0, 0
+  .DEF "Help", 0, "Contents", MENU_KEY, KEY_F1, 0, "All words", 0, "-", 0
+  .DEF "Copy example", MENU_KEY, 'C', 0, "-", 0, "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF "Search", 0, "Word...", MENU_KEY, 'W', 0
+  .DEF "In this topic...", MENU_KEY, 'F', 0, "Next", MENU_KEY, KEY_F1 + 2, 0
+  .DEF "-", 0, "Back", MENU_KEY, 'B', 0, 0
   .DEF 0
 
 name_studio:    .DEF "Studio", 0
 name_topics:    .DEF "Topics", 0
 name_index:     .DEF "Index.X08", 0
-name_clipboard: .DEF "Clipboard.A08", 0
+name_clipboard: .DEF "Clipboard.T08", 0
 name_contents:  .DEF "Contents", 0
   .RES NAME_BYTES - 9
 name_words:     .DEF "Words", 0

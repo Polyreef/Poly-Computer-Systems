@@ -144,13 +144,8 @@ layout_menu: ; Z = layout
   STORE modified, S ; Not 0
   GOTO slide_changed
 @picture:
-  PUT pick_type + 5, TYPE_PICTURE
-  PUT pick_type_2 + 5, TYPE_PICTURE
-  LDI X, 0
-  CALL pick
+  CALL pick_picture
   PSH X
-  PUT pick_type + 5, DOCUMENT_TYPE
-  PUT pick_type_2 + 5, DOCUMENT_TYPE_2
   CALL pick_restore
   POP X
   IFEQ X, 0, loop

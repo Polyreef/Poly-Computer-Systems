@@ -15,9 +15,6 @@ key: ; Y = key
   LOAD Y, pressed
   IFEQ Y, KEY_BACKSPACE, clear
   IFEQ Y, KEY_DELETE, clear
-  IFEQ Y, 'C' - $40, copy
-  IFEQ Y, 'X' - $40, cut
-  IFEQ Y, 'V' - $40, paste
   GOTO loop
 @down:
   PUT pressed, KEY_DOWN

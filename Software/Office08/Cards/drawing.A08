@@ -53,6 +53,9 @@ draw: ; The system also calls it
   LDI X, ROW_HEIGHT
   LDI Y, HEADER_TOP
   CALL type_show
+  BOX 1, HEADER_TOP, LINE_BYTES, ROW_HEIGHT
+  LDI X, $55
+  INT DRAW_TINT
 
   LOAD X, top
 @row:
@@ -167,8 +170,24 @@ draw_row:
   SUI X, 1
   GOTO @place
 @found:
+  STORE row_place, Y
   LDI X, ROW_HEIGHT
-  GOTO type_show
+  CALL type_show
+  LOAD X, row
+  LOAD Y, cur
+  IFSAME X, Y, @tint
+  RTS
+@tint: ; The current one is blue on model 2
+  LOAD Y, row_place
+  STORE box_row, Y
+  PUT box_col, 1
+  PUT box_w, LINE_BYTES
+  PUT box_h, ROW_HEIGHT
+  LDI X, $55
+  INT DRAW_TINT
+  RTS
+
+row_place: .RES 1
 
 ; Draws the letters of edit that start before limit
 draw_edit:

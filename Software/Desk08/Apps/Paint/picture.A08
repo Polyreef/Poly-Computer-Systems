@@ -114,7 +114,7 @@ clear_dirty:
   STM X
   LDI O, 0
   ADI Z, 1
-  IFNZ Z, @next
+  IFLT Z, ROWS, @next
   RTS
 
 ; Shows what put has changed
@@ -184,9 +184,18 @@ mark_all:
   PUT changed_last, ROWS - 1
   RTS
 
+; The pasted picture stays where it is
+fix_selection:
+  LOAD X, selected
+  IFEQ X, 0, @end
+  PUT selected, 1
+@end:
+  RTS
+
 ; Used before every change
 begin_change:
   PUT modified, 1
+  CALL fix_selection
 
 ; undo_picture = the picture now
 keep_picture:
@@ -220,6 +229,11 @@ keep_picture:
 
 ; Swaps the changed rows, so the second one brings back the change
 undo:
+  CALL fix_selection
+  CALL swap_undo
+  GOTO loop
+
+swap_undo:
   LOAD Y, changed_first
 @row:
   LOAD X, changed_last
@@ -250,10 +264,11 @@ undo:
   ADI Y, 1
   GOTO @row
 @end:
-  CALL draw_changed
-  GOTO loop
+  GOTO draw_changed
 
 invert:
+  LOAD X, selected
+  IFNZ X, invert_selected
   CALL begin_change
   LDI X, $FF
   LDI Y, canvas >> 8
@@ -276,6 +291,8 @@ all_changed:
   GOTO loop
 
 clear:
+  LOAD X, selected
+  IFNZ X, clear_selected
   CALL begin_change
   CALL clear_canvas
   GOTO all_changed

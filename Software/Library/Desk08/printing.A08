@@ -1,0 +1,172 @@
+; Printing a text from an app, 80 letters in a row and 60 rows on a page. The letters are
+; those of the graphics chip, like PRINT of DOS08.
+;
+; The app contains these:
+;
+;   print_byte   X = the next character of the text, 0 at the end
+;   print_line   81 free bytes in one page
+;
+; The pointer is not visible while it is printing.
+
+PRINT_FONT    = $10 ; Bank of the graphics chip
+PRINT_COLUMNS = 80
+PRINT_ROWS    = 60
+PRINT_TOP     = 64 ; Empty rows of the printer
+
+print_text:
+  TEXT print_window
+  INT WINDOW_OPEN
+  INT DRAW_BEGIN
+  LOAD X, GPU_BANK
+  PSH X
+  PUT GPU_BANK, PRINT_FONT
+  LDI X, 0
+  STORE PRINT_MODE, X
+  STORE print_row, X
+@next:
+  CALL print_read
+  PSH X
+  LOAD X, print_row
+  IFLT X, PRINT_ROWS, @same_page
+  CALL print_ready
+  PUT PRINT_COMMAND, 2
+  LDI X, 0
+@same_page:
+  IFNZ X, @started
+  STORE print_row, X
+  CALL print_ready
+  PUT PRINT_FEED, PRINT_TOP
+@started:
+  CALL print_letters
+  LOAD X, print_row
+  ADI X, 1
+  STM X
+  POP X
+  IFNZ X, @next
+  CALL print_ready
+  PUT PRINT_COMMAND, 3
+  CALL print_ready
+  POP X
+  STORE GPU_BANK, X
+  INT DRAW_END
+  TEXT print_window
+  INT WINDOW_CLOSE
+  RTS
+
+; Reads a row to print_line, X is 0 if it is the last one
+print_read:
+  LDI Z, 0
+@next:
+  IFEQ Z, PRINT_COLUMNS, @full
+  PSH Z
+  CALL print_byte
+  POP Z
+  IFEQ X, 0, @end
+  IFEQ X, '\n', @end
+  POINT print_line
+  LDR O, Z
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  GOTO @next
+@full:
+  LDI X, 1
+@end:
+  LDI Y, 0
+  POINT print_line
+  LDR O, Z
+  STM Y
+  LDI O, 0
+  RTS
+
+print_ready:
+  LOAD X, PRINT_STATUS
+  IFLT X, $80, @end
+  GOTO print_ready
+@end:
+  RTS
+
+; Prints print_line
+print_letters:
+  PUT print_scan, 0
+@scan:
+  CALL print_ready
+  CALL @margin
+  LDI Z, 0
+@letter:
+  POINT print_line
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  IFEQ X, 0, @rest
+  PSH Z
+  LOAD Y, SYS_MODEL
+  IFEQ Y, 1, @small
+  LDR Y, X ; 16 bytes for each letter
+  SHR Y
+  SHR Y
+  SHR Y
+  SHR Y
+  LDI Z, 7
+  AND Y, Z
+  LOAD Z, print_scan
+  GOTO @byte
+@small: ; 8 bytes, each is 2 rows
+  LDR Y, X
+  SHR Y
+  SHR Y
+  SHR Y
+  SHR Y
+  SHR Y
+  LDI Z, 3
+  AND Y, Z
+  LOAD Z, print_scan
+  SHR Z
+  GOTO @half
+@byte:
+  SHL X
+@half:
+  SHL X
+  SHL X
+  SHL X
+  ADD Z, X
+  ADI Y, VIDEO >> 8
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE PRINT_DATA, X
+  POP Z
+  ADI Z, 1
+  GOTO @letter
+@rest:
+  LDI X, 0
+@empty:
+  IFEQ Z, PRINT_COLUMNS, @end
+  STORE PRINT_DATA, X
+  ADI Z, 1
+  GOTO @empty
+@end:
+  CALL @margin
+  LOAD X, print_scan
+  ADI X, 1
+  STM X
+  IFLT X, 16, @scan
+  RTS
+@margin:
+  LDI X, 0
+  LDI Y, 8
+@next:
+  STORE PRINT_DATA, X
+  SUI Y, 1
+  IFNZ Y, @next
+  RTS
+
+print_window: WINDOW 10, 80, 20, 40, 0, print_title, 0, print_labels
+print_labels:
+  CONTROL CONTROL_LABEL, 3, 10, 0, print_label
+  .DEF CONTROL_END
+print_title: .DEF "Printer", 0
+print_label: .DEF "Printing...", 0
+
+print_row:  .RES 1
+print_scan: .RES 1

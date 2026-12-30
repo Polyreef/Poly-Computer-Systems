@@ -1,4 +1,12 @@
-; Desk08 - Labels, buttons and checkboxes in windows
+; Desk08 - Labels, buttons, checkboxes and choices in windows: how they look. The module
+; Modules/using.A08 is about using them. Lists, scroll bars and text fields have their own
+; modules.
+
+CONTROL_DATA_BYTES = 6 ; The longest is LIST
+
+; Instead of the number of the control that the keyboard uses
+FOCUS_NONE  = $FF
+FOCUS_FIRST = $FE ; Not chosen yet
 
 ; Loads control X of the loaded window to control_type - control_text, its
 ; position will be on the screen. X = its type, 0 after the last one.
@@ -41,6 +49,47 @@ control_load:
   ADD X, Y
   STORE control_row, X
   LOAD X, control_type
+  IFLT X, CONTROL_FIELD, data_loaded
+
+; control_data = the bytes of the list, scroll bar or field
+data_load:
+  LDI Z, 0
+@next:
+  LOAD X, control_text
+  LOAD N, control_text + 1
+  LDR M, X
+  LDR O, Z
+  LDM X
+  POINT control_data
+  LDR O, Z
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, CONTROL_DATA_BYTES, @next
+  LOAD X, control_type
+data_loaded:
+  RTS
+
+; The app sees the changes: only the bytes before an address can change
+data_store:
+  LDI Z, 1
+@next:
+  POINT control_data
+  LDR O, Z
+  LDM Y
+  LDI O, 0
+  LOAD X, control_text
+  LOAD N, control_text + 1
+  LDR M, X
+  LDR O, Z
+  STM Y
+  LDI O, 0
+  ADI Z, 1
+  LOAD X, control_type
+  IFEQ X, CONTROL_LIST, @list
+  RTS
+@list:
+  IFLT Z, LISTBOX_ROUTINE, @next
   RTS
 
 controls_draw:
@@ -68,31 +117,31 @@ control_style:
   GOTO set_style
 
 control_draw:
+  LOAD X, control_type
+  IFLT X, CONTROL_FIELD, @simple
+  GOTO extra_draw
+@simple:
   LOAD X, control_col
-  STORE text_col, X
-  STORE text_left, X
+  CALL text_start
   LOAD X, control_row
   STORE text_row, X
   LOAD X, control_type
   IFEQ X, CONTROL_BUTTON, @button
-  IFEQ X, CONTROL_CHECKBOX, @checkbox
   LDI X, STYLE_NORMAL
   CALL set_style
+  LOAD X, control_type
+  IFEQ X, CONTROL_LABEL, @text
+  LDI Y, CHAR_RADIO ; CHAR_CHOSEN is the next one
+  IFEQ X, CONTROL_RADIO, @box
+  LDI Y, CHAR_UNCHECKED ; CHAR_CHECKED is the next one
+@box:
+  LOAD X, control_w
+  ADD X, Y
+  CALL draw_picture_char
+  CALL control_style
 @text:
   LOAD2 control_text
   GOTO draw_text
-
-@checkbox:
-  LDI X, STYLE_NORMAL
-  CALL set_style
-  LOAD X, control_w
-  ADI X, CHAR_UNCHECKED ; CHAR_CHECKED is the next one
-  CALL draw_char
-  LOAD X, text_col
-  ADI X, 1
-  STORE text_col, X
-  CALL control_style
-  GOTO @text
 
 @button:
   CALL control_box
@@ -106,18 +155,19 @@ control_draw:
   LDI X, FILL_BLUE
 @fill:
   CALL draw_fill
-  CALL draw_frame
+  CALL draw_raised
   CALL control_style
 
   ; The text is in the middle
   LOAD2 control_text
   CALL string_end
+  CALL text_columns
   LOAD Y, control_w
   SUB Y, X
   SHR Y
   LOAD X, control_col
   ADD X, Y
-  STORE text_col, X
+  CALL text_start
   LOAD X, control_row
   ADI X, 3
   STORE text_row, X
@@ -151,125 +201,4 @@ string_end:
   GOTO @next
 @end:
   LOAD X, string_length
-  RTS
-
-; Is Y, Z on the loaded control? X is not 0 if it is. Only for buttons and
-; checkboxes.
-control_hit:
-  STORE hit_col, Y
-  STORE hit_row, Z
-  LOAD X, control_type
-  IFEQ X, CONTROL_LABEL, @no
-  CALL control_box
-  LOAD X, control_type
-  IFEQ X, CONTROL_BUTTON, @check
-  LOAD2 control_text
-  CALL string_end
-  ADI X, 2
-  STORE box_w, X
-  LOAD X, box_row
-  SUI X, 2
-  STORE box_row, X
-@check:
-  LOAD X, hit_col
-  LOAD Y, box_col
-  POINT @no
-  JLR X, Y
-  SUB X, Y
-  LOAD Y, box_w
-  POINT @column
-  JLR X, Y
-@no:
-  LDI X, 0
-  RTS
-@column:
-  LOAD X, hit_row
-  LOAD Y, box_row
-  POINT @no
-  JLR X, Y
-  SUB X, Y
-  LOAD Y, box_h
-  POINT @yes
-  JLR X, Y
-  GOTO @no
-@yes:
-  LDI X, 1
-  RTS
-
-; X = control at click_col, click_row, or FOCUS_NONE
-control_find:
-  LDI X, 0
-@next:
-  CALL control_load
-  IFEQ X, 0, @none
-  LOAD Y, click_col
-  LOAD Z, click_row
-  CALL control_hit
-  IFNZ X, @found
-  LOAD X, control_index
-  ADI X, 1
-  GOTO @next
-@found:
-  LOAD X, control_index
-  RTS
-@none:
-  LDI X, FOCUS_NONE
-  RTS
-
-; Inverts the loaded control
-control_invert:
-  CALL pointer_hide
-  LOAD Y, control_col
-  LOAD Z, control_row
-  CALL control_hit ; Sets the box
-  CALL draw_invert
-  GOTO pointer_show
-
-; The button is held down on the loaded control. X is not 0 if it was released
-; there.
-control_press:
-  PUT press_inside, 0
-@loop:
-  LOAD X, mouse_buttons
-  LDI Y, BUTTON_LEFT
-  AND X, Y
-  STORE press_button, X
-  LOAD Y, mouse_col
-  LOAD Z, mouse_row
-  CALL control_hit
-  LOAD Y, press_inside
-  POINT @same
-  JER X, Y
-  STORE press_inside, X
-  CALL control_invert
-@same:
-  LOAD X, press_button
-  IFNZ X, @loop
-  LOAD X, press_inside
-  IFEQ X, 0, @outside
-  CALL control_invert
-  GOTO control_use
-@outside:
-  RTS
-
-; Uses the loaded control, X is not 0
-control_use:
-  LOAD X, control_type
-  IFEQ X, CONTROL_CHECKBOX, @checkbox
-  RTS
-@checkbox: ; Also changes it in the memory of the program
-  LOAD X, control_w
-  LDI Y, 1
-  EOR X, Y
-  STORE control_w, X
-  LOAD2 control_address
-  LDR M, Y
-  LDR N, Z
-  LDI O, 3
-  STM X
-  LDI O, 0
-  CALL pointer_hide
-  CALL control_draw
-  CALL pointer_show
-  LDI X, 1
   RTS

@@ -2,7 +2,7 @@
 ; from 0.
 ;
 ;   Model 2   It is in the high memory.
-;   Model 1   It is in the file "Office swap" in the folder of the system. The
+;   Model 1   It is in the file "Swap 1.W08" (for app 1) in the folder of the system. The
 ;             parts that are used are in the memory, 512 bytes each: as many as
 ;             there is space for after the app. The one that was not used for the
 ;             longest time is replaced by a new one.

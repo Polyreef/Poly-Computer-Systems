@@ -12,8 +12,9 @@
 
 ; The end of the app area. The app and store.A08 can use what is before it.
 line_bits   = $9B00 ; Text that is drawn, also for reading and writing files
-pick_memory = $9D00 ; For pick.A08: line_bits is not needed while that is open,
-                    ; only its last 168 bytes, from $9E00, have to be kept
+                    ; There is place for the memory of pick.A08 after it, at $9C00:
+                    ; line_bits is not needed while that is open, only what is
+                    ; from $9E00 has to be kept after it
 words       = $9F00 ; Variables with 2 bytes, for LOADW, STOREW and IFLESS2
 bytes       = $9F40 ; Other variables of the app
 

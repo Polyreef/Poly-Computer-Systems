@@ -1,0 +1,49 @@
+; Library - Random numbers. It uses words.A08.
+
+; X is something that nobody can know, for example the time when the user does something. The
+; numbers after it depend on every X since the program has started.
+random_start:
+  LOAD Y, random_seed + 1
+  EOR X, Y
+  STORE random_seed + 1, X
+  RTS
+
+; X = 0 - Y - 1. Y does not change.
+random:
+  PSH Y
+  LOAD2 random_seed ; * 5 + 13849
+  LDR X, Y
+  PSH Z
+  SHL Y
+  SHL Y
+  IFLT Z, $40, @shifted ; The top 2 bits of Z go to Y
+  PSH Z
+  SHR Z
+  SHR Z
+  SHR Z
+  SHR Z
+  SHR Z
+  SHR Z
+  ADD Y, Z
+  POP Z
+@shifted:
+  SHL Z
+  SHL Z
+  ADD Y, X
+  POP X
+  CALL add2
+  LDI X, 13849 & $FF
+  CALL add2
+  ADI Y, 13849 >> 8
+  STORE2 random_seed
+  LDR X, Y
+  POP Y
+@divide:
+  POINT @end
+  JLR X, Y
+  SUB X, Y
+  GOTO @divide
+@end:
+  RTS
+
+random_seed: .RES 2

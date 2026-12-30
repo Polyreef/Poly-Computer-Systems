@@ -32,30 +32,13 @@ entry_address:
 
 ; Y:Z = the selected entry, X = its type
 selected_entry:
-  GET X, PANE_SELECTED
+  PANE_GET X, PANE_SELECTED
   CALL entry_address
   LDR M, Y
   LDR N, Z
   LDI O, ENTRY_TYPE
   LDM X
   LDI O, 0
-  RTS
-
-; The same, but only if it can be changed. X is NONE if there is no window, no
-; entry, or it is "..".
-usable_entry:
-  LOAD X, pane
-  IFEQ X, 0, @none
-  GET X, PANE_COUNT
-  IFEQ X, 0, @none
-  CALL selected_entry
-  STORE entry_type, X
-  CALL is_back
-  IFNZ X, @none
-  LOAD X, entry_type
-  RTS
-@none:
-  LDI X, NONE
   RTS
 
 ; X is not 0 if the name at Y:Z is ".."
@@ -127,58 +110,70 @@ text_end:
   IFNZ X, text_end
   RTS
 
-; Reads the names of the folder, X = FILE_...
+; Reads the names of the folder, X = FILE_... The first one is selected.
 load_pane:
   CALL select_folder
   IFNZ X, @end
   LDI X, 0
-  SET PANE_COUNT, X
-  SET PANE_TOP, X
-  SET PANE_SELECTED, X
+  PANE_SET PANE_COUNT, X
+  PANE_SET PANE_TOP, X
+  PANE_SET PANE_SELECTED, X
+  PANE_SET PANE_ANCHOR, X
   INT FOLDER_FIRST
 @next:
   IFEQ X, FILE_END, @complete
   IFNZ X, @end
-  GET X, PANE_COUNT
+  PANE_GET X, PANE_COUNT
   IFEQ X, MAX_ENTRIES, @complete
   CALL entry_address
   STORE2 put_to
+  LDI X, 0
+  STORE FILE_ENTRY + ENTRY_MARK, X
   TEXT FILE_ENTRY
   LDI X, ENTRY_BYTES
   CALL copy
-  GET X, PANE_COUNT
+  PANE_GET X, PANE_COUNT
   ADI X, 1
-  SET PANE_COUNT, X
+  PANE_SET PANE_COUNT, X
   INT FOLDER_NEXT
   GOTO @next
 @complete:
   CALL make_title
+  CALL pane_shape
+  CALL mark_selected
   LDI X, 0
 @end:
   RTS
 
-; Reads the folder of an open window again, the selection stays at the same
-; place
-reload_pane:
-  GET X, PANE_SELECTED
-  STORE old_selected, X
-  GET X, PANE_TOP
-  STORE old_top, X
+; Reads the folder of an open window again, the selection stays at the same place. It is
+; not drawn. X = FILE_...
+load_again:
+  PANE_GET X, PANE_SELECTED
+  PSH X
+  PANE_GET X, PANE_TOP
+  PSH X
   CALL load_pane
-  IFNZ X, error_message
-  GET Y, PANE_COUNT
-  IFEQ Y, 0, redraw_pane
-  LOAD X, old_selected
-  POINT @possible
-  JLR X, Y
+  STORE result, X
+  POP X
+  PANE_SET PANE_TOP, X
+  POP X
+  PANE_GET Y, PANE_COUNT
+  IFEQ Y, 0, @ready
+  IFLESS X, Y, @possible
   LDR X, Y
   SUI X, 1
 @possible:
-  SET PANE_SELECTED, X
-  LOAD X, old_top
-  SET PANE_TOP, X
+  PANE_SET PANE_SELECTED, X
+  PANE_SET PANE_ANCHOR, X
+  CALL mark_selected
   CALL make_visible
-  GOTO redraw_pane
+@ready:
+  LOAD X, result
+  RTS
+
+reload_pane:
+  CALL load_again
+  IFNZ X, error_message
 
 redraw_pane:
   LOAD Y, pane
@@ -261,41 +256,157 @@ folder_up:
 @end:
   RTS
 
-; Selects entry X, the window scrolls if it is not visible
-select:
-  STORE new_selected, X
-  GET Y, PANE_SELECTED
-  POINT @same
-  JER X, Y
-  LDR X, Y ; The old one is not inverted any more
-  CALL invert_entry
-  LOAD X, new_selected
-  SET PANE_SELECTED, X
-  GET Y, PANE_TOP
-  STORE old_top, Y
-  CALL make_visible
-  GET X, PANE_TOP
-  LOAD Y, old_top
-  POINT @not_scrolled
-  JER X, Y
-  GOTO draw_again
-@not_scrolled:
-  LOAD X, new_selected
-  GOTO invert_entry
-@same:
+; PANE_COLS, PANE_ROWS and the scroll bar for the size of the window
+pane_shape:
+  PANE_GET X, WINDOW_HEIGHT
+  SUI X, FRAME_ROWS
+  PANE_SET PANE_BAR + SCROLL_HEIGHT, X
+  LDI Y, ROW_HEIGHT
+  LOAD Z, shell_view
+  IFEQ Z, 0, @rows
+  LDI Y, ICON_ROWS
+@rows:
+  CALL divide
+  PANE_SET PANE_ROWS, Y
+  PANE_GET X, WINDOW_WIDTH
+  SUI X, 2
+  PANE_SET PANE_CONTROLS + 1, X
+  LDI Y, 1
+  IFEQ Z, 0, @cols
+  SUI X, FRAME_COLS - 2
+  LDI Y, ICON_COLS
+  CALL divide
+@cols:
+  PANE_SET PANE_COLS, Y
+
+; The scroll bar for the entries
+pane_bar:
+  PANE_GET X, PANE_COUNT
+  CALL row_of
+  IFEQ Z, 0, @whole
+  ADI Y, 1
+@whole: ; Y rows, PANE_ROWS are visible
+  PANE_GET Z, PANE_ROWS
+  LDI X, 0
+  IFLESS Y, Z, @max
+  LDR X, Y
+  SUB X, Z
+@max:
+  PANE_SET PANE_BAR + SCROLL_MAX, X
+  PSH X
+  PANE_GET X, PANE_TOP
+  CALL row_of
+  POP X
+  IFLESS X, Y, @last
+  LDR X, Y
+@last:
+  PANE_SET PANE_BAR + SCROLL_VALUE, X
+  CALL times_cols
+  PANE_SET PANE_TOP, X
   RTS
 
-; Changes PANE_TOP if the selected entry is not visible
-make_visible:
-  GET X, PANE_SELECTED
-  GET Y, PANE_TOP
-  POINT @up
-  JLR X, Y
-  LDR Z, X
-  SUB Z, Y
-  IFLT Z, ROWS, @end
-  SUI X, ROWS - 1
-@up:
-  SET PANE_TOP, X
+; Y = X / Y, the rest is X, Z does not change
+divide:
+  PSH Z
+  LDR Z, Y
+  LDI Y, 0
+@next:
+  IFLESS X, Z, @end
+  SUB X, Z
+  ADI Y, 1
+  GOTO @next
 @end:
+  POP Z
   RTS
+
+; Y = row of entry X, Z = its place in the row
+row_of:
+  PANE_GET Y, PANE_COLS
+  IFEQ Y, 1, @list
+  CALL divide
+  LDR Z, X
+  RTS
+@list:
+  LDR Y, X
+  LDI Z, 0
+  RTS
+
+; X = X * PANE_COLS
+times_cols:
+  PANE_GET Y, PANE_COLS
+  LDR Z, X
+  LDI X, 0
+@next:
+  ADD X, Z
+  SUI Y, 1
+  IFNZ Y, @next
+  RTS
+
+; Y = the entries in the window, X does not change
+page_entries:
+  PSH X
+  PANE_GET X, PANE_ROWS
+  CALL times_cols
+  LDR Y, X
+  POP X
+  RTS
+
+; Scrolls until the selected entry is visible, X is not 0 if it has scrolled
+make_visible:
+  PANE_GET X, PANE_TOP
+  STORE old_top, X
+  CALL row_of
+  PSH Y
+  PANE_GET X, PANE_SELECTED
+  CALL row_of
+  POP X
+  IFLESS Y, X, @up
+  PANE_GET Z, PANE_ROWS
+  SUB Y, Z
+  ADI Y, 1 ; The first row that is possible, if it is more than X
+  IFLT Y, $80, @below
+  GOTO @set
+@below:
+  IFLESS X, Y, @up
+  GOTO @set
+@up:
+  LDR X, Y
+@set:
+  CALL times_cols
+  PANE_SET PANE_TOP, X
+  CALL pane_bar
+  PANE_GET X, PANE_TOP
+  LOAD Y, old_top
+  EOR X, Y
+  RTS
+
+; Selects the folder of file X, X = FILE_...
+entries_file:
+  ADI X, '1'
+  STORE name_entries + 6, X
+  INT DOS_HOME
+  TEXT name_system
+  INT FOLDER_OPEN
+  RTS
+
+; Y:Z = entry X in the block, 0 - 15
+entry_in_block:
+  LDI Y, block >> 8
+  IFLT X, 8, @first
+  ADI Y, 1
+@first:
+  LDR Z, X
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  RTS
+
+block_address:
+  PUT IO_ADDR_H, block >> 8
+  PUT IO_ADDR_L, 0
+  RTS
+
+name_entries: .DEF "Files 1.W08", 0
+name_system: .DEF "System", 0

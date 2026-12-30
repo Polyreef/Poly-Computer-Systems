@@ -5,6 +5,8 @@ file	Read me.T08	Read me.T08
 folder	Desk08
 folder	Desk08/Apps
 folder	Desk08/Documents
+folder	Desk08/Help
+files	Help	Desk08/Help
 file	@Office08/Write.G08	Desk08/Apps/Write.G08
 file	@Office08/Sheet.G08	Desk08/Apps/Sheet.G08
 file	@Office08/Slides.G08	Desk08/Apps/Slides.G08

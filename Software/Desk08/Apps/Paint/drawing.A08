@@ -33,12 +33,15 @@ draw:
   LDI Y, TOOLS_ROW
   CALL place
   LOAD X, draw_index
-  SHL X
-  SHL X
-  SHL X
-  SHL X
-  SHL X
   TEXT tool_icons
+  IFLT X, 8, @first_page
+  ADI Y, 1
+@first_page:
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  SHL X
   ADD Z, X
   POINT @same_page
   JER Z, X
@@ -104,6 +107,8 @@ select_tool:
   CALL invert_tool
   POP X
   STORE tool, X
+  PUT selected, 0
+  LOAD X, tool
   CALL invert_tool
   CALL draw_status
   INT DRAW_END
@@ -114,10 +119,10 @@ select_ink:
 
 ; The selected pattern
 draw_sample:
-  BOX 1, SAMPLE_ROW, 4, 20
+  BOX 1, SAMPLE_ROW, 4, SAMPLE
   LOAD X, ink
   CALL draw_swatch
-  BOX 1, SAMPLE_ROW, 4, 20
+  BOX 1, SAMPLE_ROW, 4, SAMPLE
   INT DRAW_FRAME
   RTS
 
@@ -158,11 +163,6 @@ draw_swatch:
 
 ; The name of the tool
 draw_status:
-  LDI X, STYLE_NORMAL
-  INT SET_STYLE
-  LDI X, 1
-  LDI Y, STATUS_ROW
-  INT SET_CURSOR
   TEXT tool_names
   LOAD X, tool
 @next:
@@ -175,5 +175,15 @@ draw_status:
   ADI Y, 1
   GOTO @next
 @found:
+status_text: ; Shows the text at Y:Z there
+  PSH Y
+  PSH Z
+  LDI X, STYLE_NORMAL
+  INT SET_STYLE
+  LDI X, 1
+  LDI Y, STATUS_ROW
+  INT SET_CURSOR
+  POP Z
+  POP Y
   INT DRAW_TEXT
   RTS

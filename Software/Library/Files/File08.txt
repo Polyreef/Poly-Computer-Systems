@@ -1,14 +1,19 @@
 File08 - Using files on the Poly P08
 
     file08.A08 and its parts in the folder FS08 contain routines for files and
-    folders on FS08 disks, and format08.A08 can make a new FS08 disk. A program includes them after its
-    own code, and reserves these in the RAM:
+    folders on FS08 disks. A program includes them after its own code, and
+    reserves these in the RAM:
 
         file_data:      .RES FILE_DATA_SIZE
         file_table:     .RES 512    ; At the beginning of a page (0x..00)
         file_buffer:    .RES 512    ; At the beginning of a page
 
-    They take about 3.4K, format08.A08 0.4K more.
+    They take about 3.4K. Programs of DOS08 and Desk08 do not need this, they
+    use the services.
+
+    Two more modules are for any program, they do not need file08.A08:
+    format08.A08 makes a new FS08 disk, check08.A08 finds and repairs mistakes on
+    one. The comments at their start say what they need.
 
 Calling them:
 
@@ -56,8 +61,6 @@ Disks and folders:
     folder_next     Copies the next one. No other routine can be used between
                     them. The order is the order on the disk.
     file_space      Y:Z = free space in K.
-    disk_format     Deletes everything from the disk in drive X, and makes it
-                    an empty one. Y:Z is its label, 12 characters at most.
 
     file_entry has the format of the entries in FS08.txt, for example the type
     is at file_entry + ENTRY_TYPE.
@@ -79,6 +82,10 @@ Files:
     file_rename     Renames a file or a folder, file_new (2 bytes) is the
                     address of the new name. Another extension changes the
                     type of the file.
+    file_move       Moves a file or a folder to another folder of the same
+                    disk, file_new is the first block of that folder: what
+                    fs_folder is while it is selected. After it, that is the
+                    selected one. A folder must not be moved into itself.
     file_swap       Swaps the open file with the other one.
 
     Only 1 file is open at a time, but file_swap keeps another one. To copy a

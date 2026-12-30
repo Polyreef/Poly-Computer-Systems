@@ -1,0 +1,955 @@
+; Solitaire - A card game for Desk08
+;
+; A click chooses a pile, and a click on another one moves cards there: the program finds how
+; many of them fit. The second click on the same pile puts its last card on one of the four
+; piles at the top, which have to be complete at the end.
+
+.INC "../../Library/Desk08/macros08.A08"
+
+; The piles: the cards that are not used yet (stock), those that were turned from it (waste),
+; the four suits, and seven columns
+STOCK   = 0
+WASTE   = 1
+SUITS   = 2
+COLUMNS = 6
+PILES   = 13
+NONE    = $FF
+
+; A card is suit * 16 + rank. Suits 1 and 3 are red.
+KING = 13
+
+CARD_COLS  = 4
+CARD_ROWS  = 28
+HEAD_ROWS  = 9  ; The part with the letter, it can be visible under another card
+BACK_ROWS  = 4  ; The same for a card that is not turned yet
+CLOSE_ROWS = 7  ; Instead of HEAD_ROWS in a long column
+FIRST_COL  = 1
+PILE_COLS  = 5
+TOP_ROW    = 5
+COLUMN_ROW = 38
+BOTTOM_ROW = 173
+
+; Everything about a game is in these two pages, so UNDO can keep a copy
+GAME_PAGES = 2
+game    = $7000 ; 32 bytes for each pile
+counts  = game + PILES * 32 ; Cards in the piles
+hidden  = counts + PILES    ; How many of them are not turned yet
+old     = $7200
+
+  APP KIND_GAME, APP_NO_FILES
+  .DEF $00, $00, $00
+  .DEF $07, $FF, $80
+  .DEF $08, $00, $40
+  .DEF $7A, $00, $40
+  .DEF $8A, $00, $40
+  .DEF $8D, $10, $40
+  .DEF $88, $38, $40
+  .DEF $88, $7C, $40
+  .DEF $88, $FE, $40
+  .DEF $89, $FF, $40
+  .DEF $89, $FF, $40
+  .DEF $88, $D6, $40
+  .DEF $88, $10, $40
+  .DEF $88, $38, $40
+  .DEF $88, $00, $40
+  .DEF $87, $FF, $80
+  .DEF $80, $04, $00
+  .DEF $7F, $F8, $00
+  .DEF $00, $00, $00
+  .DEF $00, $00, $00
+  APP_BEGIN
+
+  LDI X, FONT_NARROW
+  INT SET_FONT
+  LDI X, 0
+  STORE cursor_on, X
+  PUT cursor, COLUMNS
+  CALL deal
+  TEXT menus
+  INT SET_MENUS
+  TEXT window
+  INT WINDOW_OPEN
+
+loop:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_CLICK, click
+  IFEQ X, EVENT_KEY, key
+  IFEQ X, EVENT_MENU, menu
+  IFEQ X, EVENT_CLOSE, quit
+  GOTO loop
+quit:
+  RTS
+
+menu: ; Item Z
+  IFEQ Z, 0, @new
+  IFEQ Z, 1, undo
+  GOTO quit
+@new:
+  CALL deal
+redraw:
+  TEXT window
+  INT WINDOW_REDRAW
+  GOTO loop
+
+undo: ; It can be undone too
+  LOAD X, can_undo
+  IFEQ X, 0, loop
+  LDI Z, 0
+@next: ; Both pages change places with the copy
+  LDR N, Z
+  LDI M, game >> 8
+  LDM X
+  LDI M, old >> 8
+  LDM Y
+  STM X
+  LDI M, game >> 8
+  STM Y
+  LDI M, (game >> 8) + 1
+  LDM X
+  LDI M, (old >> 8) + 1
+  LDM Y
+  STM X
+  LDI M, (game >> 8) + 1
+  STM Y
+  ADI Z, 1
+  IFNZ Z, @next
+  PUT chosen, NONE
+  GOTO redraw
+
+click: ; Column Y, row Z
+  LOAD X, cursor_on
+  IFEQ X, 0, @find
+  PSH Y
+  PSH Z
+  CALL hide_cursor
+  POP Z
+  POP Y
+@find:
+  SUI Y, FIRST_COL
+  LDI X, 0
+@pile:
+  IFLT Y, PILE_COLS, @found
+  SUI Y, PILE_COLS
+  ADI X, 1
+  IFLT X, 7, @pile
+  GOTO loop
+@found:
+  IFEQ Y, CARD_COLS, loop ; Between two of them
+  IFLT Z, COLUMN_ROW - 2, @top
+  ADI X, COLUMNS
+  GOTO use_pile
+@top:
+  IFLT X, SUITS, use_pile
+  IFEQ X, SUITS, loop ; Nothing is there
+  SUI X, 1
+
+; The user has chosen pile X
+use_pile:
+  STORE pile, X
+  IFEQ X, STOCK, @stock
+  LOAD Y, chosen
+  IFEQ Y, NONE, @choose
+  IFSAME X, Y, @same
+  CALL try_move
+  IFNZ X, @moved
+  LOAD X, chosen ; It cannot go there, so this is the new one
+  CALL unchoose
+@choose:
+  LOAD X, pile
+  GET Y, counts, X
+  IFEQ Y, 0, loop
+  STORE chosen, X
+  CALL draw_pile
+  GOTO loop
+@same: ; The second click: to the top
+  PUT pile, SUITS
+@suit:
+  CALL try_move
+  IFNZ X, @moved
+  INC pile
+  IFLT X, COLUMNS, @suit
+  LOAD X, chosen
+  CALL unchoose
+  GOTO loop
+@moved:
+  PUT chosen, NONE
+  LOAD X, from
+  CALL draw_pile
+  LOAD X, pile
+  CALL draw_pile
+  TEXT sound_card
+  CALL play_sound
+  CALL is_won
+  IFEQ X, 0, loop
+  TEXT sound_won
+  CALL play_sound
+  TEXT text_won
+  LDI X, 1
+  INT ASK
+  IFEQ X, 0, loop
+  CALL deal
+  GOTO redraw
+
+@stock:
+  LOAD X, chosen
+  IFEQ X, NONE, @turn
+  CALL unchoose
+@turn:
+  CALL keep_old
+  LOAD X, counts + STOCK
+  IFEQ X, 0, @again
+  SUI X, 1
+  STORE counts + STOCK, X
+  LDR Y, X
+  LDI X, STOCK
+  CALL get_card
+  LDR Z, X
+  LDI X, WASTE
+  CALL add_card
+@drawn:
+  LDI X, STOCK
+  CALL draw_pile
+  LDI X, WASTE
+  CALL draw_pile
+  TEXT sound_card
+  CALL play_sound
+  GOTO loop
+@again: ; The turned cards are used again
+  LOAD X, counts + WASTE
+  IFEQ X, 0, loop
+  SUI X, 1
+  STORE counts + WASTE, X
+  LDR Y, X
+  LDI X, WASTE
+  CALL get_card
+  LDR Z, X
+  LDI X, STOCK
+  CALL add_card
+  LOAD X, counts + WASTE
+  IFNZ X, @again
+  GOTO @drawn
+
+unchoose: ; X = chosen
+  LDI Y, NONE
+  STORE chosen, Y
+  GOTO draw_pile
+
+;---------------------------------- The keyboard ------------------------------
+
+; The arrows move the mark, Enter is like a click there, Space turns a card
+key:
+  IFEQ Y, KEY_ESCAPE, quit
+  IFEQ Y, ' ', @turn
+  LOAD X, cursor_on ; The first key only shows it
+  IFEQ X, 0, @show
+  LOAD X, cursor
+  IFEQ Y, KEY_ENTER, use_pile
+  IFEQ Y, KEY_LEFT, @left
+  IFEQ Y, KEY_RIGHT, @right
+  IFEQ Y, KEY_UP, @up
+  IFEQ Y, KEY_DOWN, @down
+  GOTO loop
+@turn:
+  LDI X, STOCK
+  GOTO use_pile
+@show:
+  PUT cursor_on, 1
+  CALL draw_cursor
+  GOTO loop
+@left:
+  IFEQ X, 0, loop
+  SUI X, 1
+  GOTO @move
+@right:
+  IFEQ X, PILES - 1, loop
+  ADI X, 1
+  GOTO @move
+@up: ; Column 2 is under the gap
+  IFLT X, COLUMNS, loop
+  SUI X, COLUMNS
+  IFLT X, 2, @move
+  SUI X, 1
+  IFLT X, SUITS, @first_suit
+  GOTO @move
+@first_suit:
+  LDI X, SUITS
+  GOTO @move
+@down:
+  IFLT X, SUITS, @same_place
+  IFLT X, COLUMNS, @under
+  GOTO loop
+@under:
+  ADI X, 1
+@same_place:
+  ADI X, COLUMNS
+@move:
+  PSH X
+  CALL hide_cursor
+  POP X
+  STORE cursor, X
+  GOTO @show
+
+hide_cursor:
+  PUT cursor_on, 0
+draw_cursor: ; A line over the pile
+  LOAD X, cursor
+  CALL pile_place
+  LOAD X, box_row
+  SUI X, 4
+  STORE box_row, X
+  PUT box_h, 2
+  LDI X, FILL_BLACK
+  LOAD Y, cursor_on
+  IFNZ Y, @fill
+  LDI X, FILL_WHITE
+@fill:
+  INT DRAW_FILL
+  RTS
+
+;------------------------------------ Game ------------------------------------
+
+; A new game
+deal:
+  PUT chosen, NONE
+  LDI X, 0
+  STORE can_undo, X
+  LDI Z, 0
+@clear:
+  SET counts, Z, X
+  ADI Z, 1
+  IFLT Z, PILES * 2, @clear
+  LOAD X, ticks ; The player decides when, so this is random
+  CALL random_start
+
+  LDI Z, 1 ; Every card
+@card:
+  STORE index, Z
+  LDI X, STOCK
+  CALL add_card
+  LOAD Z, index
+  ADI Z, 1
+  LDI Y, $0F
+  AND Y, Z
+  IFLT Y, KING + 1, @card
+  ADI Z, 16 - KING
+  IFLT Z, 4 * 16, @card
+
+  LDI Y, 52 ; Each one changes its place with one of those before it
+@mix:
+  CALL random
+  SUI Y, 1
+  STORE index, Y
+  STORE place, X
+  LDR Y, X
+  LDI X, STOCK
+  CALL get_card
+  PSH X
+  LOAD Y, index
+  LDI X, STOCK
+  CALL get_card
+  LDR Z, X
+  LOAD Y, place
+  LDI X, STOCK
+  CALL set_card
+  POP Z
+  LOAD Y, index
+  LDI X, STOCK
+  CALL set_card
+  LOAD Y, index
+  IFNZ Y, @mix
+
+  LDI X, 0 ; Column X gets X + 1 cards, the last one is turned
+@column:
+  STORE index, X
+  LDI Y, 0
+@down:
+  STORE place, Y
+  DEC counts + STOCK
+  LDR Y, X
+  LDI X, STOCK
+  CALL get_card
+  LDR Z, X
+  LOAD X, index
+  ADI X, COLUMNS
+  CALL add_card
+  LOAD Y, place
+  ADI Y, 1
+  LOAD X, index
+  ADI X, 1
+  IFLESS Y, X, @down
+  LOAD X, index
+  LDR Y, X
+  SET hidden + COLUMNS, X, Y
+  ADI X, 1
+  IFLT X, 7, @column
+  RTS
+
+; Copies the game for UNDO
+keep_old:
+  PUT can_undo, 1
+  LDI Z, 0
+@next:
+  LDR N, Z
+  LDI M, game >> 8
+  LDM X
+  LDI M, (game >> 8) + 1
+  LDM Y
+  LDI M, old >> 8
+  STM X
+  LDI M, (old >> 8) + 1
+  STM Y
+  ADI Z, 1
+  IFNZ Z, @next
+  RTS
+
+; Moves cards from chosen to pile. X is not 0 if some of them fit, from = chosen.
+try_move:
+  LOAD X, chosen
+  STORE from, X
+  GET Y, counts, X
+  IFEQ Y, 0, @no
+  LOAD Z, pile
+  IFLT Z, SUITS, @no ; Nothing can go to the turned ones
+  GET Z, hidden, X
+  IFLT X, COLUMNS, @last ; Only one card
+  LOAD X, pile
+  IFLT X, COLUMNS, @last
+  GOTO @next
+@last:
+  LDR Z, Y
+  SUI Z, 1
+@next: ; Does card Z fit?
+  STORE first, Z
+  LDR Y, Z
+  LOAD X, from
+  CALL get_card
+  CALL fits
+  IFNZ X, @move
+  LOAD Z, first
+  ADI Z, 1
+  LOAD X, from
+  GET Y, counts, X
+  IFLESS Z, Y, @next
+@no:
+  LDI X, 0
+  RTS
+@move:
+  CALL keep_old
+  LOAD Y, first
+@card:
+  STORE place, Y
+  LOAD X, from
+  CALL get_card
+  LDR Z, X
+  LOAD X, pile
+  CALL add_card
+  LOAD Y, place
+  ADI Y, 1
+  LOAD X, from
+  GET Z, counts, X
+  IFLESS Y, Z, @card
+  LOAD Y, first
+  SET counts, X, Y
+  GET Z, hidden, X ; The last one is always turned
+  IFEQ Z, 0, @end
+  IFSAME Y, Z, @turn
+@end:
+  LDI X, 1
+  RTS
+@turn:
+  SUI Z, 1
+  SET hidden, X, Z
+  LDI X, 1
+  RTS
+
+; X is not 0 if card X can go to pile
+fits:
+  STORE card, X
+  LOAD X, pile
+  GET Y, counts, X
+  IFEQ Y, 0, @empty
+  SUI Y, 1
+  CALL get_card
+  STORE under, X
+  LOAD Y, card
+  LOAD Z, pile
+  IFLT Z, COLUMNS, @suit
+  EOR X, Y ; Black on red, or red on black
+  LDI Z, $10
+  AND X, Z
+  IFEQ X, 0, @no
+  LDI X, $0F ; One less than the last one
+  AND Y, X
+  LOAD Z, under
+  AND X, Z
+  ADI Y, 1
+  IFSAME X, Y, @yes
+@no:
+  LDI X, 0
+  RTS
+@suit: ; The next one of the same suit
+  ADI X, 1
+  IFSAME X, Y, @yes
+  GOTO @no
+@empty: ; An ace goes to the top, a king into a column
+  LOAD Y, card
+  LDI Z, $0F
+  AND Y, Z
+  IFLT X, COLUMNS, @ace
+  IFEQ Y, KING, @yes
+  GOTO @no
+@ace:
+  IFEQ Y, 1, @yes
+  GOTO @no
+@yes:
+  LDI X, 1
+  RTS
+
+is_won: ; X is not 0 if every suit is complete
+  LDI X, SUITS
+@next:
+  GET Y, counts, X
+  IFLT Y, KING, @no
+  ADI X, 1
+  IFLT X, COLUMNS, @next
+  RTS
+@no:
+  LDI X, 0
+  RTS
+
+play_sound:
+  LDI X, 0
+  INT PLAY_SOUND
+  RTS
+
+; X = card Y of pile X
+get_card:
+  CALL card_address
+  LDM X
+  RTS
+
+; Pile X gets the card Z
+add_card:
+  GET Y, counts, X
+  ADI Y, 1
+  SET counts, X, Y
+  SUI Y, 1
+
+; Card Y of pile X = Z
+set_card:
+  PSH Z
+  CALL card_address
+  POP Z
+  STM Z
+  RTS
+
+; M:N = card Y of pile X, 32 bytes for each pile
+card_address:
+  LDR Z, X
+  SHR Z
+  SHR Z
+  SHR Z
+  ADI Z, game >> 8
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  ADD X, Y
+  LDR M, Z
+  LDR N, X
+  RTS
+
+;----------------------------------- Drawing ----------------------------------
+
+draw:
+  LDI X, 0
+@next:
+  PSH X
+  CALL draw_pile
+  POP X
+  ADI X, 1
+  IFLT X, PILES, @next
+  LOAD X, cursor_on
+  IFNZ X, draw_cursor
+  RTS
+
+; The box = the first card of pile X
+pile_place:
+  LDI Z, COLUMN_ROW
+  IFLT X, COLUMNS, @top
+  SUI X, COLUMNS
+  GOTO @column
+@top:
+  LDI Z, TOP_ROW
+  IFLT X, SUITS, @column
+  ADI X, 1
+@column:
+  LDR Y, X ; * PILE_COLS
+  SHL Y
+  SHL Y
+  ADD Y, X
+  ADI Y, FIRST_COL
+  STORE box_col, Y
+  STORE box_row, Z
+  PUT box_w, CARD_COLS
+  PUT box_h, CARD_ROWS
+  RTS
+
+draw_pile:
+  STORE drawn, X
+  CALL pile_place
+  COPY card_col, box_col
+  COPY card_row, box_row
+  LOAD X, drawn
+  GET Y, counts, X
+  IFEQ Y, 0, @empty
+  STORE drawn_count, Y
+  IFLT X, COLUMNS, @one
+  GOTO @column
+@one:
+  SUI Y, 1
+  STORE drawn_card, Y
+  IFEQ X, STOCK, @back
+  CALL draw_card
+  GOTO @chosen
+@back:
+  TEXT picture_back
+  GOTO draw_part
+@empty:
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+  LOAD X, drawn
+  CALL pile_place
+  INT DRAW_FRAME
+  LOAD X, card_row
+  ADI X, CARD_ROWS
+  STORE card_row, X
+  LOAD X, drawn
+  IFLT X, COLUMNS, @end
+  GOTO clear_under
+@end:
+  RTS
+
+@column:
+  GET Z, hidden, X ; The rows between two cards that are turned
+  SUB Y, Z
+  LDI X, HEAD_ROWS
+  IFLT Y, 11, @rows_ready
+  LDI X, CLOSE_ROWS
+@rows_ready:
+  STORE head_rows, X
+  LDI Y, 0
+@next:
+  STORE drawn_card, Y
+  LOAD X, drawn
+  GET Z, hidden, X
+  IFLESS Y, Z, @hidden
+  IFSAME Y, Z, @first
+@turned:
+  LOAD X, drawn_card
+  ADI X, 1
+  LOAD Y, drawn_count
+  IFSAME X, Y, @last
+  CALL draw_head
+  LOAD X, head_rows
+@down:
+  LOAD Y, card_row
+  ADD Y, X
+  STORE card_row, Y
+  LOAD Y, drawn_card
+  ADI Y, 1
+  GOTO @next
+@first:
+  COPY chosen_row, card_row
+  GOTO @turned
+@hidden:
+  LDI X, BACK_ROWS
+  TEXT picture_back
+  CALL draw_rows
+  LDI X, BACK_ROWS
+  GOTO @down
+@last:
+  CALL draw_card
+  LOAD X, card_row
+  ADI X, CARD_ROWS
+  STORE card_row, X
+  CALL clear_under
+  LOAD X, chosen
+  LOAD Y, drawn
+  IFSAME X, Y, @invert
+  RTS
+@invert: ; The cards that can move
+  LOAD X, chosen_row
+  LOAD Y, card_row
+  SUB Y, X
+  STORE box_h, Y
+  STORE box_row, X
+  COPY box_col, card_col
+  PUT box_w, CARD_COLS
+  INT DRAW_INVERT
+  RTS
+@chosen:
+  LOAD X, chosen
+  LOAD Y, drawn
+  IFSAME X, Y, @invert_one
+  RTS
+@invert_one:
+  LOAD X, drawn
+  CALL pile_place
+  INT DRAW_INVERT
+  RTS
+
+clear_under: ; What was a longer column is white
+  LOAD X, card_row
+  STORE box_row, X
+  LDI Y, BOTTOM_ROW
+  SUB Y, X
+  STORE box_h, Y
+  COPY box_col, card_col
+  PUT box_w, CARD_COLS
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+  RTS
+
+; Draws the picture at Y:Z as a card, or only its first X rows
+draw_part:
+  LDI X, CARD_ROWS
+draw_rows:
+  STORE box_h, X
+  PSH Y
+  COPY box_col, card_col
+  COPY box_row, card_row
+  PUT box_w, CARD_COLS
+  POP Y
+  INT DRAW_PICTURE
+  RTS
+
+; Draws drawn_card of the pile, or only its first X rows
+draw_card:
+  CALL make_head
+  LDI Z, HEAD_ROWS * CARD_COLS
+@under:
+  LDI X, $80
+  CALL @byte
+  LDI X, 0
+  CALL @byte
+  CALL @byte
+  LDI X, $01
+  CALL @byte
+  IFLT Z, (CARD_ROWS - 1) * CARD_COLS, @under
+  CALL card_line
+  LDI Y, 0 ; The suit is in the middle too
+@suit:
+  STORE place, Y
+  LOAD X, suit
+  ADD X, Y
+  GET X, suits, X
+  SHL Y
+  SHL Y
+  LDR Z, X
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  SET picture + (HEAD_ROWS + 5) * CARD_COLS + 1, Y, X
+  SET picture + (HEAD_ROWS + 5) * CARD_COLS + 2, Y, Z
+  LOAD Y, place
+  ADI Y, 1
+  IFLT Y, 8, @suit
+  LDI X, CARD_ROWS
+  GOTO draw_made
+@byte:
+  SET picture, Z, X
+  ADI Z, 1
+  RTS
+
+draw_head:
+  PSH X
+  CALL make_head
+  POP X
+draw_made: ; The picture is ready
+  PSH X
+  TEXT picture
+  CALL draw_rows
+  POP X
+  LOAD Y, card ; Red is blue here
+  LDI Z, $10
+  AND Y, Z
+  IFEQ Y, 0, @end
+  STORE box_h, X
+  COPY box_col, card_col
+  COPY box_row, card_row
+  PUT box_w, CARD_COLS
+  LDI X, $55
+  INT DRAW_TINT
+@end:
+  RTS
+
+; The first line of a card at Z in the picture, it is also the last one
+card_line:
+  LDI X, $7F
+  SET picture, Z, X
+  LDI X, $FF
+  SET picture + 1, Z, X
+  SET picture + 2, Z, X
+  LDI X, $FE
+  SET picture + 3, Z, X
+  RTS
+
+; The rank and the suit
+make_head:
+  LOAD X, drawn
+  LOAD Y, drawn_card
+  CALL get_card
+  STORE card, X
+  LDI Y, $0F
+  AND Y, X
+  SHR X
+  LDI Z, $18
+  AND X, Z
+  STORE suit, X
+  STORE rank, Y
+  LDI Z, 0
+  CALL card_line
+  LOAD Y, rank
+  GET X, ranks, Y
+  INT GET_LETTER
+  STORE2 letter
+  LDI Z, 0
+@row:
+  STORE place, Z
+  LOAD X, rank
+  IFEQ X, 10, @ten
+  LOAD X, letter
+  LOAD Y, letter + 1
+  LDR M, X
+  LDR N, Y
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  LDR Y, X
+  SHR X
+  SHR X
+  SHR X
+  SHL Y
+  SHL Y
+  SHL Y
+  SHL Y
+  SHL Y
+  GOTO @bytes
+@ten:
+  SHL Z
+  GET X, ten, Z
+  GET Y, ten + 1, Z
+@bytes: ; X, Y, then the suit
+  LDI Z, $80
+  IOR X, Z
+  LOAD Z, place
+  SHL Z
+  SHL Z
+  SET picture + CARD_COLS, Z, X
+  SET picture + CARD_COLS + 1, Z, Y
+  LDI X, $01
+  SET picture + CARD_COLS + 3, Z, X
+  LOAD X, place
+  LOAD Y, suit
+  ADD X, Y
+  GET X, suits, X
+  SET picture + CARD_COLS + 2, Z, X
+  LOAD Z, place
+  ADI Z, 1
+  IFLT Z, 8, @row
+  RTS
+
+.INC "../../Library/General/words.A08"
+.INC "../../Library/General/random.A08"
+
+;------------------------------------ Texts -----------------------------------
+
+window: WINDOW 1, 14, 37, 186, FLAG_CLOSE, text_title, draw, 0
+
+menus:
+  .DEF "Game", 0, "New game", MENU_KEY, KEY_F1 + 1, 0, "Undo", MENU_KEY, 'Z', 0
+  .DEF "-", 0, "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF 0
+
+text_title: .DEF "Solitaire", 0
+text_won:   .DEF "You have won!\nPlay again?", 0
+ranks:      .DEF " A234567890JQK"
+
+sound_card: SOUND 900, WAVE_NOISE, 8, 1, 4, 0
+sound_won:  SOUND 500, WAVE_TRIANGLE, 14, 6, 70, 10
+
+; Suits, 8 x 8 pixels: spade, heart, club, diamond
+suits:
+  .DEF $10, $38, $7C, $FE, $FE, $28, $38, $00
+  .DEF $6C, $92, $82, $82, $44, $28, $10, $00
+  .DEF $38, $38, $D6, $FE, $D6, $10, $38, $00
+  .DEF $10, $28, $44, $82, $44, $28, $10, $00
+
+; 10 is wider than a letter
+ten:
+  .DEF $23, $00, $64, $80, $24, $80, $24, $80, $24, $80, $24, $80, $73, $00, $00, $00
+
+picture_back:
+  .DEF $7F, $FF, $FF, $FE
+  .DEF $80, $00, $00, $01
+  .DEF $88, $88, $88, $89
+  .DEF $95, $55, $55, $55
+  .DEF $A2, $22, $22, $21
+  .DEF $95, $55, $55, $55
+  .DEF $88, $88, $88, $89
+  .DEF $95, $55, $55, $55
+  .DEF $A2, $22, $22, $21
+  .DEF $95, $55, $55, $55
+  .DEF $88, $88, $88, $89
+  .DEF $95, $55, $55, $55
+  .DEF $A2, $22, $22, $21
+  .DEF $95, $55, $55, $55
+  .DEF $88, $88, $88, $89
+  .DEF $95, $55, $55, $55
+  .DEF $A2, $22, $22, $21
+  .DEF $95, $55, $55, $55
+  .DEF $88, $88, $88, $89
+  .DEF $95, $55, $55, $55
+  .DEF $A2, $22, $22, $21
+  .DEF $95, $55, $55, $55
+  .DEF $88, $88, $88, $89
+  .DEF $95, $55, $55, $55
+  .DEF $A2, $22, $22, $21
+  .DEF $95, $55, $55, $55
+  .DEF $80, $00, $00, $01
+  .DEF $7F, $FF, $FF, $FE
+
+;------------------------------------ Data ------------------------------------
+
+pile:        .RES 1 ; Where the user has clicked
+chosen:      .RES 1 ; The pile that was chosen before that, or NONE
+from:        .RES 1
+first:       .RES 1 ; The first card that moves
+card:        .RES 1
+under:       .RES 1
+can_undo:    .RES 1
+cursor:      .RES 1 ; Pile
+cursor_on:   .RES 1 ; The keyboard is used
+index:       .RES 1
+place:       .RES 1
+drawn:       .RES 1 ; Pile
+drawn_card:  .RES 1
+drawn_count: .RES 1
+card_col:    .RES 1
+card_row:    .RES 1
+chosen_row:  .RES 1
+head_rows:   .RES 1
+suit:        .RES 1 ; * 8
+rank:        .RES 1
+letter:      .RES 2
+picture:     .RES CARD_ROWS * CARD_COLS
+
+program_end:
+  .RES game - program_end ; An error here means that the program is too long

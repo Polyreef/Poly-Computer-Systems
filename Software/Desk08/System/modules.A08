@@ -1,0 +1,296 @@
+; Desk08 - The modules: parts of the system that are only in the memory when they
+; are needed
+;
+; They are in Desk08.E08 after the part that always stays, and all of them are
+; loaded to the same place, MODULE_START. A module can use another one, for example
+; when a window is moved while a question is open: the first one is loaded again
+; after that.
+;
+; Modules forget their variables, so these are in memory.A08. The system can only
+; call a module with MODULE.
+
+MODULE_BYTES   = MODULE_SECTORS * 512
+MODULES        = 13  ; How many there are, see Modules/modules.A08
+MODULE_TAKEN   = $FF ; In module_loaded: an app uses their memory
+
+; Goes to a routine of a module, X, Y and Z are the same there and also after it
+.MAC MODULE number, routine
+  PSH X
+  PUT module_wanted, number
+  POP X
+  POINT routine
+  PSH M
+  PSH N
+  GOTO module_call
+.CAM
+
+; What is different in FILE_STATE for each of them, start.A08 finds it
+module_places: .RES MODULES * 6
+
+module_call:
+  STORE module_x, X
+  STORE2 module_y
+  POP Z
+  POP Y
+  STORE2 module_routine
+  LOAD X, module_loaded
+  IFEQ X, MODULE_TAKEN, @taken
+  LOAD X, module_active
+  PSH X
+  LOAD X, module_wanted
+  STORE module_active, X
+  CALL module_load
+  CALL @routine
+
+  STORE module_x, X
+  STORE2 module_y
+  POP X ; The one that has called it, or 0
+  STORE module_active, X
+  STORE module_wanted, X
+  IFEQ X, 0, @end
+  CALL module_load
+@end:
+  LOAD X, module_x
+  LOAD2 module_y
+  RTS
+@taken:
+  LDI X, 0
+  RTS
+
+@routine:
+  LOAD2 module_routine
+  PSH Y
+  PSH Z
+  LOAD X, module_x
+  LOAD2 module_y
+  RTS
+
+; Loads module_wanted if it is not there. The file that an app has opened stays open.
+module_load:
+  LOAD X, module_wanted
+  LOAD Y, module_loaded
+  POINT @end
+  JER X, Y
+  LOAD Y, IO_ADDR_H
+  PSH Y
+  LOAD Y, IO_ADDR_L
+  PSH Y
+  CALL module_swap
+@again:
+  LOAD X, module_wanted ; Its place in the file: 6 bytes for each
+  SHL X
+  LDR Z, X
+  SHL X
+  ADD Z, X
+  LDI X, 0
+@place:
+  POINT module_places - 6
+  LDR O, Z
+  LDM Y
+  POINT FILE_STATE + MODULE_PLACE
+  LDR O, X
+  STM Y
+  LDI O, 0
+  ADI Z, 1
+  ADI X, 1
+  IFLT X, 6, @place
+  PUT IO_ADDR_H, MODULE_START >> 8
+  PUT IO_ADDR_L, MODULE_START & $FF
+  LDI X, MODULE_SECTORS
+  INT FILE_READ
+  IFNZ X, @again ; Until the disk is there again
+  CALL module_swap
+  POP Y
+  STORE IO_ADDR_L, Y
+  POP Y
+  STORE IO_ADDR_H, Y
+  LOAD X, module_wanted
+  STORE module_loaded, X
+@end:
+  RTS
+
+; Swaps the open file of the app with the file of the system
+module_swap:
+  LDI Z, 0
+@next:
+  POINT FILE_STATE
+  LDR O, Z
+  LDM X
+  POINT module_file
+  LDR O, Z
+  LDM Y
+  STM X
+  POINT FILE_STATE
+  LDR O, Z
+  STM Y
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, FILE_STATE_BYTES, @next
+  RTS
+
+; X = 1: the app takes the memory of the modules, X = 0: it gives it back
+service_spare:
+  IFEQ X, 0, @store
+  LDI X, MODULE_TAKEN
+@store:
+  STORE module_loaded, X
+  RTS
+
+; The routines of the modules that others use
+
+; The user writes a text, see ASK
+input:
+  LDI X, 2
+; Shows the message at Y:Z in a window. X = 0: only OK, 1: OK and Cancel. X is
+; 1 if the answer is OK. The screen under it is drawn again after that.
+ask:
+  MODULE MODULE_DIALOG, dialog_ask
+
+; The window of ASK can be drawn while another module is there
+ask_draw:
+  MODULE MODULE_DIALOG, dialog_draw
+
+window_drag:
+  MODULE MODULE_MOVE, move_drag
+
+window_size:
+  MODULE MODULE_MOVE, move_size
+
+; The menus, see show.A08 and choose.A08
+menu_bar:
+  MODULE MODULE_SHOW, show_bar
+
+menu_show:
+  MODULE MODULE_SHOW, show_menu
+
+menu_key:
+  MODULE MODULE_CHOOSE, choose_key
+
+menu_click:
+  MODULE MODULE_CHOOSE, choose_click
+
+menu_shortcut:
+  MODULE MODULE_SHOW, show_shortcut
+
+; The open apps, see apps.A08 and switch.A08
+system_menu:
+  MODULE MODULE_APPS, apps_item
+
+system_switch:
+  MODULE MODULE_SWITCH, switch_to
+
+app_started:
+  MODULE MODULE_APPS, apps_started
+
+app_ended:
+  MODULE MODULE_APPS, apps_ended
+
+apps_list:
+  MODULE MODULE_APPS, apps_names
+
+; For the controls of the top window, see using.A08
+control_click:
+  MODULE MODULE_USING, using_click
+
+control_enter:
+  MODULE MODULE_USING, using_enter
+
+; The controls that have more data, see list.A08, bar.A08 and field.A08
+extra_draw:
+  LOAD X, control_type
+  IFEQ X, CONTROL_FIELD, @field
+  IFEQ X, CONTROL_SCROLL, @scroll
+  MODULE MODULE_LIST, list_draw
+@scroll:
+  MODULE MODULE_BAR, scroll_draw
+@field:
+  MODULE MODULE_FIELD, field_draw
+
+extra_click:
+  LOAD X, control_type
+  IFEQ X, CONTROL_FIELD, @field
+  IFEQ X, CONTROL_SCROLL, @scroll
+  MODULE MODULE_LIST, list_click
+@scroll:
+  MODULE MODULE_BAR, scroll_click
+@field:
+  MODULE MODULE_FIELD, field_click
+
+extra_key:
+  LOAD X, control_type
+  IFEQ X, CONTROL_FIELD, @field
+  IFLT X, CONTROL_FIELD, @simple
+  IFEQ X, CONTROL_SCROLL, @scroll
+  MODULE MODULE_LIST, list_key
+@scroll:
+  MODULE MODULE_BAR, scroll_key
+@field:
+  MODULE MODULE_FIELD, field_key
+@simple:
+  MODULE MODULE_USING, using_key
+
+; For the bar of a list
+bar_show:
+  MODULE MODULE_BAR, bar_draw
+
+bar_key:
+  MODULE MODULE_BAR, value_key
+
+bar_press:
+  MODULE MODULE_BAR, bar_click
+
+focus_first:
+  LOAD2 window_controls ; Many windows do not have any
+  IOR Y, Z
+  IFNZ Y, @controls
+  PUT focus, FOCUS_NONE
+  RTS
+@controls:
+  MODULE MODULE_USING, using_first
+
+focus_next:
+  MODULE MODULE_USING, using_next
+
+; The window for files, see pick.A08 and folder.A08
+pick_file_service:
+  MODULE MODULE_PICK, pick_file
+
+pick_prepare:
+  MODULE MODULE_FOLDER, prepare_pick
+
+pick_folder:
+  MODULE MODULE_FOLDER, start_folder
+
+pick_fetch:
+  MODULE MODULE_FOLDER, fetch_items
+
+; For its list: Y:Z = name of entry X, X = its picture. 8 of them are in the memory.
+pick_item:
+  STORE pick_wanted, X
+  LOAD Y, pick_first
+  POINT @read
+  JLR X, Y
+  SUB X, Y
+  IFLT X, 8, @here
+@read:
+  CALL pick_fetch
+  LOAD X, pick_wanted
+  LOAD Y, pick_first
+  SUB X, Y
+@here:
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  LDR Z, X
+  LOAD Y, pick_page
+  LDR M, Y
+  LDR N, Z
+  LDI O, ENTRY_BYTES - 1
+  LDM X
+  LDI O, 0
+  RTS
+
+draw_picture:
+  MODULE MODULE_PICTURE, picture_draw

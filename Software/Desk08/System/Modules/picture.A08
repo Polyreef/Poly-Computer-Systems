@@ -4,7 +4,7 @@
 ;
 ; The addresses are written into the loops, so they only have to be found once
 ; for a row
-draw_picture:
+picture_draw:
   LOAD Z, box_col
   CALL column_bytes
   LOAD Y, box_row
@@ -48,7 +48,7 @@ picture_row: ; The next row
   LOAD X, box_h
   SUI X, 1
   STM X
-  IFNZ X, draw_picture
+  IFNZ X, picture_draw
   RTS
 
 picture_colour: ; 2 bytes for each

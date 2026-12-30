@@ -2,7 +2,7 @@
 
 close:
   LDI X, 0
-  SET PANE_OPEN, X
+  PANE_SET PANE_OPEN, X
   LOAD Y, pane
   LDI Z, 0
   INT WINDOW_CLOSE
@@ -13,136 +13,135 @@ quit: ; The desktop is next
   PUT shell_files, 0
   RTS
 
-click: ; Column Y, row Z of the top window
-  IFEQ Y, 28, @arrow
-  IFLT Z, LIST_ROW, loop
-  SUI Z, LIST_ROW
-  LDI X, 0
-@next:
-  IFLT Z, ROW_HEIGHT, @found
-  SUI Z, ROW_HEIGHT
-  ADI X, 1
-  GOTO @next
-@found:
-  IFLT X, ROWS, @row
-  GOTO loop
-@row:
-  GET Y, PANE_TOP
-  ADD X, Y
-  GET Y, PANE_COUNT
-  POINT @entry
-  JLR X, Y
+; Selects the pane of the top window
+top_pane:
+  INT WINDOW_TOP
+  IFNZ X, @open
+  STORE pane, X
+  RTS
+@open:
+  LDR X, Y
+  SUI X, panes >> 8
+  CALL select_pane
+  LDI Z, 0 ; It will be the first one in the order
+  LOAD X, pane
+@next: ; X = the one for place Z
+  GET Y, order, Z
+  SET order, Z, X
+  LDR X, Y
+  ADI Z, 1
+  LOAD Y, pane
+  EOR Y, X
+  IFNZ Y, @next
+  RTS
+
+; The scroll bar was used
+scroll:
+  LDI X, NONE ; The keys are not for the bar
+  PANE_SET WINDOW_FOCUS, X
+  PANE_GET X, PANE_BAR + SCROLL_VALUE
+  CALL times_cols
+  PANE_SET PANE_TOP, X
+  CALL redraw_pane
   GOTO loop
 
-@entry: ; The second click soon after the first one opens it
-  STORE index, X
-  LOAD X, ticks
-  LOAD Y, ticks_high
-  LOAD Z, click_time + 1
-  STORE click_time + 1, X
-  STORE click_length, Y
-  POINT @no_borrow
-  JLR Z, X
-  JER Z, X
-  SUI Y, 1
-@no_borrow:
-  SUB X, Z
-  LOAD Z, click_time
-  SUB Y, Z
-  LOAD Z, click_length
-  STORE click_time, Z
-  IFNZ Y, @single
-  LOAD Y, double_click
-  POINT @fast
-  JLR X, Y
-@single:
-  LOAD X, index
-  STORE click_index, X
-  LOAD Y, pane
-  STORE click_pane, Y
-  CALL select
+resize: ; The system draws it after this
+  CALL pane_shape
+  CALL make_visible
   GOTO loop
-@fast:
-  LOAD X, index
-  LOAD Y, click_index
-  EOR X, Y
-  LOAD Y, pane
-  LOAD Z, click_pane
-  EOR Y, Z
-  IOR X, Y
-  IFNZ X, @single
-  PUT click_index, NONE
-  CALL open_entry
-  GOTO loop
-
-@arrow:
-  IFLT Z, 50, page_up
-  GOTO page_down
 
 key: ; Y = key
   LOAD X, pane
   IFEQ X, 0, loop
   IFEQ Y, KEY_BACKSPACE, @back
-  GET X, PANE_COUNT
+  PANE_GET X, PANE_COUNT
   IFEQ X, 0, loop
+  PANE_GET X, PANE_SELECTED
   IFEQ Y, KEY_UP, @up
   IFEQ Y, KEY_DOWN, @down
-  IFEQ Y, KEY_LEFT, page_up
-  IFEQ Y, KEY_PAGE_UP, page_up
-  IFEQ Y, KEY_PAGE_DOWN, page_down
-  IFEQ Y, KEY_RIGHT, page_down
+  IFEQ Y, KEY_LEFT, @left
+  IFEQ Y, KEY_PAGE_UP, @page_up
+  IFEQ Y, KEY_PAGE_DOWN, @page_down
+  IFEQ Y, KEY_RIGHT, @right
   IFEQ Y, KEY_ENTER, @enter
   IFEQ Y, KEY_DELETE, @delete
+  IFLT Y, '!', loop
+  IFLT Y, KEY_DELETE, @letter
   GOTO loop
-@up:
-  GET X, PANE_SELECTED
+@left: ; A list has nothing there, so it goes further
+  LOAD Y, shell_view
+  IFEQ Y, 0, @page_up
   IFEQ X, 0, loop
   SUI X, 1
+  GOTO @select
+@right:
+  LOAD Y, shell_view
+  IFEQ Y, 0, @page_down
+  LDI Y, 1
+  GOTO @forward
+@up:
+  PANE_GET Y, PANE_COLS
+  IFLESS X, Y, loop
+  SUB X, Y
+  GOTO @select
+@down:
+  PANE_GET Y, PANE_COLS
+@forward:
+  ADD X, Y
+  PANE_GET Y, PANE_COUNT
+  IFLESS X, Y, @select
+  GOTO loop
+@page_up:
+  CALL page_entries
+  IFLESS X, Y, @first
+  SUB X, Y
+  GOTO @select
+@first:
+  LDI X, 0
+  GOTO @select
+@page_down:
+  CALL page_entries
+  ADD X, Y
+  PANE_GET Y, PANE_COUNT
+  IFLESS X, Y, @select
+  LDR X, Y
+  SUI X, 1
 @select:
+  LOAD Y, KEY_LAST
+  LDI Z, MOD_SHIFT
+  AND Y, Z
+  IFNZ Y, @range
   CALL select
   GOTO loop
-@down:
-  GET X, PANE_SELECTED
-  ADI X, 1
-  GET Y, PANE_COUNT
-  POINT @select
-  JLR X, Y
+@range:
+  CALL select_to
+  GOTO loop
+@letter: ; The next name that starts with it
+  NEED 0
+  CALL find_letter
   GOTO loop
 @enter:
+  NEED 0
   CALL open_entry
   GOTO loop
 @delete:
-  CALL delete_entry
+  NEED 1
+  CALL delete_entries
   GOTO loop
 @back:
   CALL folder_up
   GOTO loop
 
-page_up:
-  GET X, PANE_COUNT
-  IFEQ X, 0, loop
-  GET X, PANE_SELECTED
-  IFLT X, ROWS, @first
-  SUI X, ROWS
-  CALL select
-  GOTO loop
-@first:
-  LDI X, 0
-  CALL select
+; The mouse has moved the selected entries
+drop_now:
+  NEED 1
+  CALL drop_entries
   GOTO loop
 
-page_down:
-  GET Y, PANE_COUNT
-  IFEQ Y, 0, loop
-  GET X, PANE_SELECTED
-  ADI X, ROWS
-  POINT @select
-  JLR X, Y
-  LDR X, Y
-  SUI X, 1
-@select:
-  CALL select
-  GOTO loop
+; The job is ready, part 1 is not needed any more
+run_job:
+  NEED 2
+  GOTO do_job
 
 menu: ; Menu Y, item Z
   IFNZ Y, @routine
@@ -152,62 +151,29 @@ menu: ; Menu Y, item Z
   SHL Y
   SHL Y
   ADD Y, Z
+  GET X, menu_parts, Y
+  CALL need_part
   SHL Y
-  POINT menu_routines
-  LDR O, Y
-  LDM X
-  ADI O, 1
-  LDM Z
-  LDI O, 0
+  GET X, menu_routines, Y
+  ADI Y, 1
+  GET Z, menu_routines, Y
   LDR M, X
   LDR N, Z
   JSR
   GOTO loop
 
-about:
-  TEXT text_about
-  GOTO message
+; The message for result X
+error_message:
+  IFLT X, ERRORS, @known
+  LDI X, 1
+@known:
+  SHL X
+  GET Y, error_texts, X
+  ADI X, 1
+  GET Z, error_texts, X
 
 ; Shows the text at Y:Z
 message:
   LDI X, 0
   INT ASK
-  RTS
-
-open_a:
-  LDI X, 0
-  GOTO open_drive
-open_b:
-  LDI X, 1
-  GOTO open_drive
-open_c:
-  LDI X, 2
-
-; Opens the window of drive X, or brings it to the top
-open_drive:
-  CALL select_pane
-  GET X, PANE_OPEN
-  IFNZ X, show_pane
-  LDI X, 0
-  SET PANE_PATH, X
-
-; Reads the folder and shows the window. If the disk was changed and the folder
-; does not exist, the main folder is opened.
-show_pane:
-  CALL load_pane
-  IFEQ X, 0, @loaded
-  LDI X, 0
-  SET PANE_PATH, X
-  CALL load_pane
-  IFEQ X, 0, @loaded
-  GOTO error_message
-@loaded:
-  LOAD Y, pane
-  LDI Z, 0
-  INT WINDOW_CLOSE
-  LDI X, 1
-  SET PANE_OPEN, X
-  LOAD Y, pane
-  LDI Z, 0
-  INT WINDOW_OPEN
   RTS

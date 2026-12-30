@@ -28,6 +28,7 @@ Usage:
         Deletes a file or an empty folder.
 
     polydisk rename DISK.K08 PATH NAME
+    polydisk move DISK.K08 PATH FOLDER
         Renames a file or a folder.
 
     polydisk boot DISK.K08 PROGRAM

@@ -6,12 +6,25 @@
 ; Starting with the computer is not in that memory: it is a line in the batch
 ; file Startup of DOS.
 
-.INC "../../API/desk08.A08"
+.INC "../../Library/Desk08/macros08.A08"
 
 COLOURS  = 7
 PATTERNS = 4
 SPEEDS   = 3
 VOLUMES  = 4
+
+; Numbers of the controls
+LOOK    = 1
+SPEED   = LOOK + COLOURS + 1 ; There is a label before each group
+SOUNDS  = SPEED + SPEEDS + 1
+START   = SOUNDS + VOLUMES
+SAVING  = START + 1
+
+; Clicks here try the speed
+TRY_COL  = 27
+TRY_ROW  = 45
+TRY_COLS = 7
+TRY_ROWS = 20
 
 startup_buffer = $7000
 startup_drive  = dos_system
@@ -39,8 +52,27 @@ startup_drive  = dos_system
   .DEF $00, $3C, $00
   APP_BEGIN
 
+  LDI X, FONT_NARROW
+  INT SET_FONT
+  LOAD X, SYS_MODEL
+  IFEQ X, 1, @model_1
+  GOTO @values
+
+  ; It has patterns instead of colours, those are at the end of the place of the colours
+@model_1:
+  LDI Z, 0
+@copy:
+  GET X, pattern_controls, Z
+  SET look_controls + SHORTER, Z, X
+  ADI Z, 1
+  IFLT Z, pattern_controls_end - pattern_controls, @copy
+  PUT2 window + WINDOW_CONTROLS, look_controls + SHORTER
+
   ; The settings that are used now
+@values:
   LDI X, 0
+  STORE last_try, X
+  STORE opened, X
   STORE colour, X
   STORE pattern, X
   STORE sound, X
@@ -51,13 +83,9 @@ startup_drive  = dos_system
 @saved:
   LDI Z, 0
 @find_colour:
-  POINT colours
-  LDR O, Z
-  LDM X
-  LDI O, 0
+  GET X, colours, Z
   LOAD Y, SETTINGS_COLOUR
-  POINT @colour
-  JER X, Y
+  IFSAME X, Y, @colour
   ADI Z, 1
   IFLT Z, COLOURS, @find_colour
   LDI Z, 0
@@ -70,13 +98,9 @@ startup_drive  = dos_system
   STORE pattern, X
   LDI Z, 0
 @find_speed:
-  POINT speeds
-  LDR O, Z
-  LDM X
-  LDI O, 0
+  GET X, speeds, Z
   LOAD Y, SETTINGS_DOUBLE
-  POINT @speed
-  JER X, Y
+  IFSAME X, Y, @speed
   ADI Z, 1
   IFLT Z, SPEEDS, @find_speed
   LDI Z, 1
@@ -92,25 +116,38 @@ startup_drive  = dos_system
   LOAD X, startup_found
   STORE start, X
   STORE old_start, X
+  LDI Z, 0 ; To return to these with Cancel
+@keep:
+  GET X, colour, Z
+  SET old_values, Z, X
+  ADI Z, 1
+  IFLT Z, 4, @keep
 
-  ; To return to these with Cancel
-  LOAD X, colour
-  STORE old_colour, X
-  LOAD X, pattern
-  STORE old_pattern, X
-  LOAD X, speed
-  STORE old_speed, X
-  LOAD X, sound
-  STORE old_sound, X
-
+  ; The controls that show them
   LOAD X, SYS_MODEL
-  IFEQ X, 1, @model_1
-  GOTO @open
-@model_1: ; It has patterns instead of colours
-  PUT look_label, text_pattern >> 8
-  PUT look_label + 1, text_pattern & $FF
+  IFEQ X, 1, @pattern_radio
+  LOAD X, colour
+  GOTO @look
+@pattern_radio:
+  LOAD X, pattern
+  ADI X, COLOURS - PATTERNS
+@look:
+  ADI X, LOOK
+  CALL choose
+  LOAD X, speed
+  ADI X, SPEED
+  CALL choose
+  LOAD X, sound ; High is the first value, and the last one on the screen
+  SUI X, 1
+  LDI Y, 3
+  AND X, Y
+  ADI X, SOUNDS
+  CALL choose
+  LOAD X, start
+  IFEQ X, 0, @open
+  LDI X, START
+  CALL choose
 @open:
-  CALL set_texts
   TEXT window
   INT WINDOW_OPEN
 
@@ -118,17 +155,24 @@ loop:
   INT WAIT_EVENT
   IFEQ X, EVENT_CONTROL, @control
   IFEQ X, EVENT_CLOSE, cancel
+  IFEQ X, EVENT_CLICK, try
   IFEQ X, EVENT_KEY, @key
   GOTO loop
 @key:
   IFEQ Y, KEY_ESCAPE, cancel
   GOTO loop
 @control:
-  IFEQ Y, 1, @look
-  IFEQ Y, 3, @speed
-  IFEQ Y, 5, @sound
-  IFEQ Y, 7, @with
-  IFEQ Y, 8, save
+  LOAD X, SYS_MODEL
+  IFEQ X, 1, @model_1
+  GOTO @number
+@model_1:
+  ADI Y, COLOURS - PATTERNS
+@number: ; Y
+  IFLT Y, SPEED, @look
+  IFLT Y, SOUNDS, @speed
+  IFLT Y, START, @sound
+  IFEQ Y, START, @with
+  IFEQ Y, SAVING, save
   GOTO cancel
 
 @with:
@@ -136,19 +180,13 @@ loop:
   LDI Y, 1
   EOR X, Y
   STORE start, X
-  CALL set_texts
-  TEXT window
-  INT WINDOW_REDRAW
   GOTO loop
 
 @sound:
-  LOAD X, sound
-  ADI X, 1
-  IFLT X, VOLUMES, @sound_ok
-  LDI X, 0
-@sound_ok:
+  SUI Y, SOUNDS - 1
+  LDI X, 3
+  AND X, Y
   STORE sound, X
-  CALL set_texts
   CALL apply
   TEXT sound_test ; It is only audible if the sound is on
   LDI X, 0
@@ -157,43 +195,78 @@ loop:
 
 @look:
   LOAD X, SYS_MODEL
-  IFEQ X, 1, @next_pattern
-  LOAD X, colour
-  ADI X, 1
-  IFLT X, COLOURS, @colour_ok
-  LDI X, 0
-@colour_ok:
-  STORE colour, X
+  IFEQ X, 1, @pattern
+  SUI Y, LOOK
+  STORE colour, Y
   GOTO @changed
-@next_pattern:
-  LOAD X, pattern
-  ADI X, 1
-  IFLT X, PATTERNS, @pattern_ok
-  LDI X, 0
-@pattern_ok:
-  STORE pattern, X
+@pattern:
+  SUI Y, LOOK + COLOURS - PATTERNS
+  STORE pattern, Y
   GOTO @changed
 @speed:
-  LOAD X, speed
-  ADI X, 1
-  IFLT X, SPEEDS, @speed_ok
-  LDI X, 0
-@speed_ok:
-  STORE speed, X
+  SUI Y, SPEED
+  STORE speed, Y
 @changed:
-  CALL set_texts
   CALL apply
   GOTO loop
 
+; The text changes with a double click
+try:
+  IFLT Y, TRY_COL, loop
+  IFLT Z, TRY_ROW, loop
+  IFLT Z, TRY_ROW + TRY_ROWS, @inside
+  GOTO loop
+@inside:
+  LOAD X, ticks
+  LOAD Y, last_try
+  STORE last_try, X
+  SUB X, Y ; Frames since the last click
+  LOAD Y, double_click
+  IFLESS X, Y, @double
+  GOTO loop
+@double:
+  PUT last_try, 0
+  LOAD X, opened
+  LDI Y, 1
+  EOR X, Y
+  STORE opened, X
+  INT DRAW_BEGIN
+  CALL draw_try
+  INT DRAW_END
+  GOTO loop
+
+draw:
+  BOX TRY_COL, TRY_ROW, TRY_COLS, TRY_ROWS
+  INT DRAW_FRAME
+draw_try:
+  LDI X, TRY_COL + 1
+  LDI Y, TRY_ROW + 6
+  INT SET_CURSOR
+  TEXT text_try
+  LOAD X, opened
+  IFEQ X, 0, @text
+  TEXT text_opened
+@text:
+  INT DRAW_TEXT
+  RTS
+
+; Control X is the chosen one of its group
+choose:
+  LDR Y, X
+  SHL Y
+  ADD Y, X
+  SHL Y
+  LDI X, 1
+  SET controls + CONTROL_WIDTH, Y, X
+  RTS
+
 cancel:
-  LOAD X, old_colour
-  STORE colour, X
-  LOAD X, old_pattern
-  STORE pattern, X
-  LOAD X, old_speed
-  STORE speed, X
-  LOAD X, old_sound
-  STORE sound, X
+  LDI Z, 0
+@back:
+  GET X, old_values, Z
+  SET colour, Z, X
+  ADI Z, 1
+  IFLT Z, 4, @back
   GOTO apply ; Its RTS ends the program
 
 save:
@@ -229,104 +302,71 @@ apply:
   CALL get_values
   INT SET_SETTINGS
   LOAD X, sound
-  POINT volumes
-  LDR O, X
-  LDM Y
-  LDI O, 0
+  GET Y, volumes, X
   STORE SND_MAIN, Y
   RTS
 
 ; X = colour, Y = pattern, Z = frames for a double click
 get_values:
   LOAD Y, speed
-  POINT speeds
-  LDR O, Y
-  LDM Z
-  LDI O, 0
+  GET Z, speeds, Y
   LOAD Y, colour
-  POINT colours
-  LDR O, Y
-  LDM X
-  LDI O, 0
+  GET X, colours, Y
   LOAD Y, pattern
-  RTS
-
-; The texts of the buttons are the values
-set_texts:
-  LOAD X, SYS_MODEL
-  IFEQ X, 1, @model_1
-  LOAD X, colour
-  SHL X
-  POINT colour_names
-  LDR O, X
-  LDM Y
-  ADI O, 1
-  LDM Z
-  LDI O, 0
-  GOTO @look
-@model_1:
-  LOAD X, pattern
-  SHL X
-  POINT pattern_names
-  LDR O, X
-  LDM Y
-  ADI O, 1
-  LDM Z
-  LDI O, 0
-@look:
-  STORE2 look_value
-  LOAD X, speed
-  SHL X
-  POINT speed_names
-  LDR O, X
-  LDM Y
-  ADI O, 1
-  LDM Z
-  LDI O, 0
-  STORE2 speed_value
-  LOAD X, sound
-  SHL X
-  POINT volume_names
-  LDR O, X
-  LDM Y
-  ADI O, 1
-  LDM Z
-  LDI O, 0
-  STORE2 sound_value
-  TEXT name_no
-  LOAD X, start
-  IFEQ X, 0, @no
-  TEXT name_yes
-@no:
-  STORE2 start_value
   RTS
 
 colours: .DEF 1, 2, 3, 4, 5, 6, 8
 speeds:  .DEF 45, 30, 18
 volumes: .DEF 15, 0, 5, 10
 
-colour_names:
-  WORD name_blue
-  WORD name_green
-  WORD name_cyan
-  WORD name_red
-  WORD name_magenta
-  WORD name_brown
-  WORD name_grey
-pattern_names:
-  WORD name_dots
-  WORD name_light
-  WORD name_dark
-  WORD name_black
-volume_names:
-  WORD name_high
-  WORD name_off
-  WORD name_low
-  WORD name_medium
-speed_names:
-  WORD name_slow
-  WORD name_normal
-  WORD name_fast
+sound_test: SOUND 800, WAVE_PULSE_4, 8, 0, 10, 0
+
+window: WINDOW 2, 24, 36, 158, FLAG_CLOSE, title, draw, controls
+controls:
+look_controls:
+  CONTROL CONTROL_LABEL, 2, 4, 0, text_colour
+  CONTROL CONTROL_RADIO, 3, 16, 0, name_blue
+  CONTROL CONTROL_RADIO, 11, 16, 0, name_green
+  CONTROL CONTROL_RADIO, 19, 16, 0, name_cyan
+  CONTROL CONTROL_RADIO, 27, 16, 0, name_red
+  CONTROL CONTROL_RADIO, 3, 28, 0, name_magenta
+  CONTROL CONTROL_RADIO, 11, 28, 0, name_brown
+  CONTROL CONTROL_RADIO, 19, 28, 0, name_grey
+  CONTROL CONTROL_LABEL, 2, 44, 0, text_speed
+  CONTROL CONTROL_RADIO, 3, 56, 0, name_slow
+  CONTROL CONTROL_RADIO, 11, 56, 0, name_normal
+  CONTROL CONTROL_RADIO, 19, 56, 0, name_fast
+  CONTROL CONTROL_LABEL, 2, 72, 0, text_sound
+  CONTROL CONTROL_RADIO, 3, 84, 0, name_off
+  CONTROL CONTROL_RADIO, 11, 84, 0, name_low
+  CONTROL CONTROL_RADIO, 19, 84, 0, name_medium
+  CONTROL CONTROL_RADIO, 27, 84, 0, name_high
+  CONTROL CONTROL_CHECKBOX, 2, 104, 0, text_start
+  CONTROL CONTROL_BUTTON, 7, 124, 9, text_save
+  CONTROL CONTROL_BUTTON, 20, 124, 9, text_cancel
+  .DEF CONTROL_END
+
+SHORTER = (COLOURS - PATTERNS) * CONTROL_BYTES
+
+pattern_controls:
+  CONTROL CONTROL_LABEL, 2, 10, 0, text_pattern
+  CONTROL CONTROL_RADIO, 3, 22, 0, name_dots
+  CONTROL CONTROL_RADIO, 11, 22, 0, name_light
+  CONTROL CONTROL_RADIO, 19, 22, 0, name_dark
+  CONTROL CONTROL_RADIO, 27, 22, 0, name_black
+pattern_controls_end:
+
+title:        .DEF "Settings", 0
+text_colour:  .DEF "Colour", 0
+text_pattern: .DEF "Desktop", 0
+text_speed:   .DEF "Double click", 0
+text_sound:   .DEF "Sound", 0
+text_start:   .DEF "Start Desk08 with the computer", 0
+text_failed:  .DEF "Startup cannot be changed,\nis the disk of DOS there?", 0
+text_save:    .DEF "Save", 0
+text_cancel:  .DEF "Cancel", 0
+text_try:     .DEF "Try it", 0
+text_opened:  .DEF "Good! ", 0
 
 name_blue:    .DEF "Blue", 0
 name_green:   .DEF "Green", 0
@@ -342,59 +382,19 @@ name_black:   .DEF "Black", 0
 name_slow:    .DEF "Slow", 0
 name_normal:  .DEF "Normal", 0
 name_fast:    .DEF "Fast", 0
-name_high:    .DEF "High", 0
+name_off:     .DEF "Off", 0
 name_low:     .DEF "Low", 0
 name_medium:  .DEF "Medium", 0
-name_yes:     .DEF "Yes", 0
-name_no:      .DEF "No", 0
-name_off:     .DEF "Off", 0
+name_high:    .DEF "High", 0
 
-sound_test: SOUND 800, WAVE_PULSE_4, 8, 0, 10, 0
-
-window:
-  WINDOW 4, 30, 30, 140, FLAG_CLOSE, title, 0, controls
-controls:
-  .DEF CONTROL_LABEL, 2, 11, 0
-look_label:
-  WORD text_colour
-  .DEF CONTROL_BUTTON, 18, 8, 10
-look_value:
-  .RES 2
-  CONTROL CONTROL_LABEL, 2, 33, 0, text_speed
-  .DEF CONTROL_BUTTON, 18, 30, 10
-speed_value:
-  .RES 2
-  CONTROL CONTROL_LABEL, 2, 55, 0, text_sound
-  .DEF CONTROL_BUTTON, 18, 52, 10
-sound_value:
-  .RES 2
-  CONTROL CONTROL_LABEL, 2, 77, 0, text_start
-  .DEF CONTROL_BUTTON, 18, 74, 10
-start_value:
-  .RES 2
-  CONTROL CONTROL_BUTTON, 6, 106, 8, text_save
-  CONTROL CONTROL_BUTTON, 16, 106, 9, text_cancel
-  .DEF CONTROL_END
-
-title:        .DEF "Settings", 0
-text_colour:  .DEF "Colour", 0
-text_pattern: .DEF "Desktop", 0
-text_speed:   .DEF "Double click", 0
-text_sound:   .DEF "Sound", 0
-text_start:   .DEF "Start with P08", 0
-text_failed:  .DEF "Startup cannot be changed,\nis the disk of DOS there?", 0
-text_save:    .DEF "Save", 0
-text_cancel:  .DEF "Cancel", 0
-
-colour:      .RES 1 ; Places in the lists
-pattern:     .RES 1
-speed:       .RES 1
-old_colour:  .RES 1
-old_pattern: .RES 1
-old_speed:   .RES 1
-sound:       .RES 1 ; See SETTINGS_SOUND
-old_sound:   .RES 1
-start:       .RES 1 ; 1 if Desk08 starts with the computer
-old_start:   .RES 1
+colour:     .RES 1 ; Places in the lists
+pattern:    .RES 1
+speed:      .RES 1
+sound:      .RES 1 ; See SETTINGS_SOUND
+old_values: .RES 4
+start:      .RES 1 ; 1 if Desk08 starts with the computer
+old_start:  .RES 1
+last_try:   .RES 1 ; Time of the last click
+opened:     .RES 1
 
 .INC "../../Library/Setup/startup.A08"

@@ -1,0 +1,83 @@
+; Files - Selecting entries
+;
+; ENTRY_MARK of an entry is not 0 if it is selected. PANE_SELECTED is the one that was
+; used last, the keys go on from there.
+
+; Selects only entry X, the window scrolls if it is not visible
+select:
+  PANE_SET PANE_ANCHOR, X
+  STORE mark_low, X
+  STORE mark_high, X
+  GOTO select_marks
+
+; Selects the entries from the one where it has started to X
+select_to:
+  PANE_GET Y, PANE_ANCHOR
+  STORE mark_low, X
+  STORE mark_high, Y
+  IFLESS X, Y, select_marks
+  STORE mark_low, Y
+  STORE mark_high, X
+
+select_marks:
+  PANE_SET PANE_SELECTED, X
+  CALL set_marks
+  CALL make_visible
+  IFNZ X, redraw_pane
+  RTS
+
+; Marks the entries from mark_low to mark_high and no other, and draws what changes
+set_marks:
+  LOAD X, list
+  STORE mark_at, X
+  LDI X, 0
+  STORE mark_at + 1, X
+@entry:
+  STORE drawn_index, X
+  PANE_GET Y, PANE_COUNT
+  IFLESS X, Y, @more
+  RTS
+@more:
+  LDI Z, 0
+  LOAD Y, mark_low
+  IFLESS X, Y, @wanted
+  LOAD Y, mark_high
+  IFLESS Y, X, @wanted
+  LDI Z, 1
+@wanted: ; Z = the new state
+  LOAD X, mark_at
+  LOAD N, mark_at + 1
+  LDR M, X
+  LDI O, ENTRY_MARK
+  LDM X
+  STM Z
+  LDI O, 0
+  IFSAME X, Z, @same
+  LOAD X, mark_quiet
+  IFNZ X, @same
+  LOAD X, drawn_index
+  CALL invert_entry
+@same:
+  LOAD X, mark_at + 1
+  ADI X, ENTRY_BYTES
+  STORE mark_at + 1, X
+  IFNZ X, @same_page
+  INC mark_at
+@same_page:
+  LOAD X, drawn_index
+  ADI X, 1
+  GOTO @entry
+
+; Marks PANE_SELECTED in a list that was just loaded, nothing is drawn
+mark_selected:
+  PANE_GET X, PANE_SELECTED
+  STORE mark_low, X
+  STORE mark_high, X
+  PUT mark_quiet, 1
+  CALL set_marks
+  PUT mark_quiet, 0
+  RTS
+
+nothing_selected:
+  LDI X, ERROR_NO_FILES
+  GOTO error_message

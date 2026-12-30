@@ -17,8 +17,9 @@ Installing it:
 
     Setup asks everything first, and writes to the hard drive only after that:
 
-        - Complete, or custom without Notepad, Paint, the Calculator or the
-          examples. The system, Files and Settings are always installed.
+        - Complete, or custom without Notepad, Paint, the Calculator, Music,
+          Disk tools or the examples. The system, Files, Help and Settings are
+          always installed.
         - Whether Desk08 starts with the computer. If yes, it adds the line
           DESK08 to C:\Startup.B08, Settings can change this later.
 
@@ -26,7 +27,8 @@ Installing it:
     remove it. The documents always stay.
 
     Office08 and Studio08 have their own disks and setups too, see
-    Software/Office08 and Software/Studio08.
+    Software/Office08 and Software/Studio08. The setup of an app never changes
+    Desk08 itself.
 
     More apps come on their own disks, such as "Desk08 apps". Insert it, open
     the drive on the desktop, then open Install. The new icons are on the desktop
@@ -36,9 +38,12 @@ Installing it:
 
     +---------------+--------------------------------------------------------+
     | Desk08.E08    | The system, a program for DOS                          |
-    | System        | The desktop                                            |
+    | System        | The desktop, the apps that wait (App 1.W08...), and    |
+    |               | the groups and own icons of the apps (Desktop.Z08)     |
     | Apps          | Every app in this folder has an icon on the desktop    |
-    | Documents     | Texts and pictures                                     |
+    | Help          | The topics of Help (.H08)                              |
+    | Documents     | Texts, pictures and tunes                              |
+    | Trash         | What was deleted from the hard drive in Files          |
     +---------------+--------------------------------------------------------+
 
 Apps for DOS08 and for Desk08:
@@ -68,105 +73,84 @@ Apps for DOS08 and for Desk08:
 
 Using it:
 
+    Help has everything about using Desk08 and its apps: press F1 in any app.
+    This is only a summary.
+
     +-------------------+----------------------------------------------------+
     | MOUSE             |                                                    |
     +-------------------+----------------------------------------------------+
     | Menus             | Click on the title, then on an item. Or hold the   |
     |                   | button down, and release it on an item.            |
-    +-------------------+----------------------------------------------------+
     | Windows           | A click brings them to the top. They can be moved  |
-    |                   | by the title, and closed by the box in it.         |
+    |                   | by the title, and closed by the box in it. If      |
+    |                   | there is a grey corner, it changes the size.       |
     +-------------------+----------------------------------------------------+
     | KEYBOARD          |                                                    |
     +-------------------+----------------------------------------------------+
-    | F10               | Menus, then the arrows, Enter or Esc               |
-    +-------------------+----------------------------------------------------+
+    | F1                | Help for the app                                   |
     | F6                | Next window                                        |
-    +-------------------+----------------------------------------------------+
-    | Tab               | Next button or checkbox                            |
-    +-------------------+----------------------------------------------------+
-    | Enter             | Presses the button that has the focus              |
-    +-------------------+----------------------------------------------------+
+    | F10               | Menus, then the arrows, Enter or Esc               |
+    | Ctrl + a letter   | The item of a menu that has it: ^S is Ctrl and S   |
+    | Ctrl + Tab        | Next open app                                      |
+    | Tab               | Next field or button                               |
+    | Space             | Changes a checkbox, or chooses a round button.     |
+    |                   | The arrows go between the round ones.              |
+    | Enter             | Presses the button with the thick frame            |
     | Esc               | Cancels a question                                 |
     +-------------------+----------------------------------------------------+
 
+Open apps:
+
+    4 apps can be open. The menu at the right side of the bar shows them, and
+    the desktop. The computer has no memory for more than one, so only the front
+    one is there: the others wait in a file on the hard drive, on both models.
+    Changing to another one takes about 1.5 seconds. An app that waits does not
+    do anything, for example Music does not play.
+
+    Some apps cannot wait, such as the debugger of Studio08, then the menu says
+    so. If the computer is turned off, the open apps are lost.
+
 The desktop:
 
-    The apps are on the left side, the drives on the right side. A click
-    selects an app, a double click opens it. A drive is opened with Files. If
-    there are more than 15 apps, the menu Desk08 / Next page shows the others.
-    Refresh reads the folder of the apps again.
+    The apps are on the left side, the drives and the trash on the right side. A
+    click selects an app, a double click opens it. There are 15 apps on a page.
 
-    +-------------------+----------------------------------------------------+
-    | Arrows            | Select an icon                                     |
-    +-------------------+----------------------------------------------------+
-    | Enter             | Opens it                                           |
-    +-------------------+----------------------------------------------------+
-    | A, B, C           | Open the drive                                     |
-    +-------------------+----------------------------------------------------+
-    | Page up, Page down| Other pages of the apps                            |
-    +-------------------+----------------------------------------------------+
-
-    One app runs at a time. The desktop comes back when it ends.
+    The menu Groups shows one kind of apps: Main, Accessories, Games, Office,
+    Programming and My apps. The header of an app says where it starts, the user
+    can move it, and rename the groups. An app can get another icon: a part of a
+    picture that was copied in Paint.
 
 Files:
 
-    Every drive has its own window. A click selects a file, and a double click
-    opens it: a folder, an app, a program or batch file of DOS, or a document. The
-    arrows on the right side scroll 10 files. ".." is the folder above.
+    Every drive has its own window, as a list or with icons. Documents open with
+    the app that knows their type. Files and folders can be copied and moved with
+    the clipboard, or by dragging them: inside a drive they move, to another one
+    they are copied. Files are never overwritten, the copy gets another name.
 
-    +-------------------+----------------------------------------------------+
-    | Up, Down          | Selects a file                                     |
-    +-------------------+----------------------------------------------------+
-    | Left, Right       | Goes 10 files back or forward, Page up and Page    |
-    |                   | down do the same                                   |
-    +-------------------+----------------------------------------------------+
-    | Enter             | Opens the file                                     |
-    +-------------------+----------------------------------------------------+
-    | Backspace         | Goes to the folder above                           |
-    +-------------------+----------------------------------------------------+
-    | Delete            | Deletes the file or folder, after a question       |
-    +-------------------+----------------------------------------------------+
-
-    To copy a file, or a folder with everything in it, select it and use File /
-    Copy, then open the place for it, and use File / Paste. If the name is used
-    there, the copy needs a new one, files are never overwritten. After
-    changing a disk, open its drive again from the menu Disk.
+    Deleted files of the hard drive go to the trash, and can be put back.
 
     Limits: a window shows the first 96 files of a folder. About 7 folders can
     be inside each other, more if their names are short.
 
 Notepad:
 
-    Opens the text that was selected in Files, or starts a new one. Open and
-    Save as show the folders: Drive changes the drive, a double click on a
-    folder opens it. The limit for a text is 10.5K, EDIT in DOS has 20K.
-
-    The arrows, Home, End, Page up, Page down and a click move the cursor.
-    Backspace and Delete delete a character. Long lines are divided between
-    words, only on the screen. Characters that the font does not have are
+    Texts (.T08) and batch files (.B08), and it can open every other type that is
+    a text. The limit is 8.7K, EDIT in DOS has 20K. Long lines are divided
+    between words, only on the screen. Characters that the font does not have are
     shown as "?", but they stay in the text.
 
-    Edit / Cut line, Copy line and Paste line work with the whole line of the
-    cursor. Find does not care about capital letters, and it continues from the
-    beginning after the end of the text.
+    Every app writes a file with another name first ("Notepad new.W08"), so the
+    old one is not lost if the disk is full. A name without an extension gets the
+    right one.
 
-    Save writes the text with another name first ("Notepad new.W08"), so the
-    old one is not lost if the disk is full. A name without an extension gets
-    .T08.
+    The clipboard is a file, DOS\Clipboard.T08 for texts and DOS\Clipboard.I08
+    for pictures, so EDIT and Studio08 have the same one.
 
 Paint:
 
-    Draws black and white pictures of 256x160 pixels, they are the same on
-    both models. A tool or a pattern is selected with a click, or a tool with
-    the keys 1 - 8. Every tool draws with the pattern, except the eraser.
-
-    A line, a box or a circle starts where the button is pressed, a dotted one
-    follows the mouse until it is released. Fill changes the area that has the
-    same colour, an empty picture takes 3 seconds.
-
-    Undo (U or Backspace) takes back the last change, the second one brings it
-    back. The files work the same way as in Notepad.
+    Black and white pictures of 256x160 pixels, they are the same on both models.
+    Pen, brush, eraser, lines, boxes, circles, filling, texts, and selecting a
+    part for moving or copying it. All of them draw with the pattern.
 
 Calculator:
 
@@ -174,12 +158,36 @@ Calculator:
     counts in the order of the keys, so 2 + 3 * 4 is 20. 200 * 5 % is 10. C
     clears it, Backspace deletes the last digit, Enter is the same as =.
 
+Music:
+
+    Plays tunes (.Q08) with three voices of the A040, and its piano can be played
+    with the mouse. A tune is a text, 2047 steps at most:
+
+    | My tune             | The first line is the title                      |
+    | ; text              | Comment                                          |
+    | Speed 10            | Frames for a step, 60 are a second               |
+    | Voice 1 1 10 8      | Voice (1 - 3), wave (0 - 5), volume (0 - 15),    |
+    |                     | fade (0 - 15). See A040.txt.                     |
+    | 1 C4 - F#4 . | Bb3  | Notes of voice 1, one for each step: - holds the |
+    |                     | last one, . is silence, | is only for reading.   |
+    |                     | The next line of the voice continues it.         |
+
+Disk tools:
+
+    Checks and repairs a disk like CHKDSK, formats it like FORMAT, and copies a
+    whole floppy disk. The drive with Desk08 cannot be formatted.
+
+Games (on the disk "Desk08 apps"):
+
+    Snake, Mines and Solitaire. Their rules are in Help. Demo is there too: it
+    shows what a window can have, its source is an example.
+
 Settings:
 
     Colour of the desktop and the titles on model 2, pattern of the desktop on
     model 1, the speed of the double click, the volume, and whether Desk08
     starts with the computer. A change is visible at once, Save keeps it, Cancel
-    and Esc go back to the old one.
+    and Esc go back to the old one. Try it is for the double click.
 
     Except the last one, they are in the setup memory, after the settings of
     AUTO, so they belong to the computer and not to the disk:
@@ -193,30 +201,36 @@ Settings:
     | C515 | Sound: 0 = high, 1 = off, 2 = low, 3 = medium                   |
     +------+-----------------------------------------------------------------+
 
-Snake (on the disk of apps):
-
-    Enter starts a game, the arrows turn the snake, Space is a pause, Esc ends
-    the game. The snake gets faster after every 6 apples.
-
 Source files:
 
     +----------------+---------------------------------------------------------+
     | System         | The system, a program for DOS:                          |
-    |  kernel.A08    | Its start, and the list of its modules                  |
+    |  kernel.A08    | Its start, and the list of its parts                    |
+    |  modules.A08   | Loads the modules when they are needed                  |
+    |  Modules       | Parts that are not always in the memory, modules.A08    |
+    |                | there is their list:                                    |
+    |                | dialog, move   Questions, moving windows                |
+    |                | picture        Pictures                                 |
+    |                | show, choose   Menus                                    |
+    |                | using, field,  Controls                                 |
+    |                | list, bar                                               |
+    |                | apps, switch   Open apps                                |
+    |                | pick, folder   The window for opening and saving        |
     |  programs.A08  | Loads and ends apps                                     |
     |  services.A08  | What is around the drivers for the services             |
     |  memory.A08    | Private memory of the system                            |
     |  shell.A08     | What the desktop and Files remember                     |
     |  Drivers       | What knows the hardware: Video (address, fill, lines,   |
-    |                | blocks, text, picture, font), pointer, mouse, sound     |
-    |  Windows       | What the user sees: window, move, controls, focus,      |
-    |                | menu, event, dialog                                     |
-    |  Start         | Runs only once, menus use its memory after that: start, |
+    |                | blocks, text, font), pointer, mouse, sound              |
+    |  Windows       | What the user sees: window, controls, menu, event       |
+    |  Start         | Runs only once, apps use its memory after that: start,   |
     |                | settings, video, pointer, texts, and the table of the   |
     |                | services                                                |
     +----------------+---------------------------------------------------------+
-    | Apps           | The desktop and the apps. Files and Paint have their    |
-    |                | own folders with more modules.                          |
+    | Apps           | The desktop and the apps. The desktop, Files and Paint  |
+    |                | have their own folders with more files.                 |
+    +----------------+---------------------------------------------------------+
+    | Help           | The topics of Help, "More help" is for the other disk   |
     +----------------+---------------------------------------------------------+
     | Setup          | INSTALL on the disk                                     |
     +----------------+---------------------------------------------------------+
@@ -234,21 +248,50 @@ Source files:
     number in API/desk08.A08. The model matters only in Drivers and Start: a
     third graphics chip would need changes there.
 
-    The desktop (System/Desktop.G08) is an app like the others. The system starts
+    The desktop (System\Desktop.G08) is an app like the others. The system starts
     it first, and again when an app ends.
 
     Files looks for the app of a text or a picture in the headers of the apps,
     so a new app can also open them.
 
+    The desktop and Files remember things in the names of System/shell.A08 while
+    an app is running.
+
+Letters:
+
+    A letter is 6x8 pixels. With FONT_NARROW they are next to each other: 53 fit
+    in a row of the screen, and 4 of them are exactly 3 columns. The system draws
+    its own texts this way. With FONT_WIDE, each has a column of 8 pixels: apps
+    start with that, SET_FONT changes it. The end of a narrow letter shares a byte
+    with the next one, so changed text has to be drawn in groups of 4.
+    INVERT_LETTERS is for cursors. A page of 16 rows takes about 0.3 seconds.
+
+Modules:
+
+    Only a part of the system is always in the memory. The others are modules of
+    1K: they are in Desk08.E08 after that part, and the system loads them to the
+    same place when they are needed. This takes about 20 ms from the hard drive.
+    A module can use another one, it is loaded again after that.
+
+    A new one needs a file in System/Modules, a number and a place in the list
+    there, and a routine in System/modules.A08 that calls it with MODULE. It must
+    keep its variables in memory.A08, and a window that it opens must be drawn by a
+    routine that is always there. ASK is a module too, so a text for it must be
+    copied first, see KEEP_TEXTS. tests/test_modules.sh checks that nothing uses a
+    module without MODULE.
+
 Memory:
 
     +-------------+----------------------------------------------------------+
-    | 2000 - 4AFF | The system, about 380 bytes before the font (4780) are   |
-    |             | free for new things                                      |
-    | 4B00 - 51FF | Model 1: what is under an open menu                      |
+    | 2000 - 49FF | The system. The font is at its end, new things can use   |
+    |             | the memory before that.                                  |
+    | 4A00 - 4DFF | The module that was used last                            |
+    | 4E00 - 51FF | Model 1: what is under an open menu. On both models:     |
+    |             | the state of an app while it is changed for another one. |
+    |             | An app can take 4B00 - 51FF, see SPARE_MEMORY.           |
     | 5200 - 9FFF | App, 19.5K. Its first 64 bytes are the header.           |
-    | A000 - BFFF | Model 2: bank 0 is the coloured font, bank 1 is for the  |
-    |             | menus. Apps can use banks 2 - 15, but texts cannot       |
+    | A000 - BFFF | Model 2: bank 0 has the coloured fonts, bank 1 is for    |
+    |             | the menus. Apps can use banks 2 - 15, but texts cannot   |
     |             | be in them, because services switch to bank 0.           |
     | E000 - EFFF | DOS08: file routines, and what it needs to continue      |
     | F000 - F1FF | AUTO                                                     |
@@ -293,14 +336,16 @@ Writing an app:
 
     +----+-------------------------------------------------------------------+
     |  0 | "G", then the version of Desk08: $10 is 1.0                       |
-    |  2 | 16 if it needs the high memory, so model 2, or 0                  |
+    |  2 | 16 if it needs the high memory, so model 2, or 0. Added to this:  |
+    |    | KIND_..., its group on the desktop.                               |
     |  3 | Type of the files that it opens: TYPE_TEXT, TYPE_PICTURE...       |
     |    | or APP_NO_FILES                                                   |
     |  4 | Icon: 24x20 pixels, 3 bytes for a row, 1 = black                  |
     | 64 | The first instruction                                             |
     +----+-------------------------------------------------------------------+
 
-    An app ends with RTS, and the desktop starts again. O must be 0 when a
+    An app ends with RTS, and the desktop starts again. The topic for F1 is in the
+    folder Help, with the name of the app, for example "Paint.H08". O must be 0 when a
     service is called. The result is in X, the other registers can change.
 
     To install it from its own disk, put it in Desk08/Apps, next to the program
@@ -344,7 +389,7 @@ Services:
     | NO | NAME          | DESCRIPTION                                       |
     +----+---------------+---------------------------------------------------+
     | 1A | DOS_HOME      | Selects the folder of Desk08, see DOS08.txt       |
-    | 20 | FILE_MOUNT... | Files and folders, 20 - 2E, see File08.txt        |
+    | 20 | FILE_MOUNT... | Files and folders, 20 - 2F, see File08.txt        |
     +----+---------------+---------------------------------------------------+
     | 30 | DRAW_BEGIN    | Hides the pointer until DRAW_END. The others do   |
     |    |               | this too, but it is faster once for more of them. |
@@ -360,7 +405,12 @@ Services:
     | 3A | DRAW_PICTURE  | Picture at Y:Z in the BOX, row by row. 8 pixels   |
     |    |               | in a byte, 1 = black, 0 = white.                  |
     | 3B | DRAW_TINT     | Model 2: black in the BOX becomes blue (X = $55)  |
-    |    |               | or grey (X = $AA)                                 |
+    |    |               | or grey (X = $AA). Nothing happens on model 1.    |
+    | 3C | SET_FONT      | X = FONT_WIDE or FONT_NARROW, see Letters         |
+    | 3D | SET_LETTER    | After SET_CURSOR: the text starts X narrow        |
+    |    |               | letters after that column                         |
+    | 3E | INVERT_LETTERS| Inverts X narrow letters from there               |
+    | 3F | DRAW_RAISED   | DRAW_FRAME with a shadow, it looks like a button  |
     +----+---------------+---------------------------------------------------+
     | 40 | WAIT_EVENT    | Waits, X = event, see below                       |
     | 41 | WINDOW_OPEN   | Opens the window at Y:Z on the top, at most 6,    |
@@ -372,7 +422,7 @@ Services:
     |    |               | 1: OK and Cancel. The result is 1 for OK.         |
     | 46 | RUN           | Starts the app with the name at Y:Z from the      |
     |    |               | selected folder. Only returns if that is not      |
-    |    |               | possible, X = FILE_...                            |
+    |    |               | possible, X = FILE_... or APPS_FULL               |
     | 47 | INPUT         | ASK with a text that can be changed: input_text,  |
     |    |               | 20 characters at most, then 0. It has to be set   |
     |    |               | before.                                           |
@@ -390,6 +440,11 @@ Services:
     |    |               | system uses voice 3 for the questions.            |
     | 4D | KEEP_VECTOR   | Not a service: its place in the interrupt table   |
     |    |               | has an address for the debugger of Studio08       |
+    | 4E | SPARE_MEMORY  | X = 1: the app gets 1.75K at SPARE_START, but no  |
+    |    |               | menus and questions work until X = 0              |
+    | 4F | GET_LETTER    | Y:Z = the pixels of letter X, 8 rows              |
+    | 50 | PICK_FILE     | The window for opening (X = 0) or saving (X = 1)  |
+    |    |               | a file. Library/Desk08/pick.A08 uses it.          |
     +----+---------------+---------------------------------------------------+
 
     The macro BOX column, row, width, height sets the area for 32 - 34. The
@@ -414,20 +469,31 @@ Events:
     | X | NAME          | DESCRIPTION                                        |
     +---+---------------+----------------------------------------------------+
     | 1 | EVENT_KEY     | Y = key that the system does not use               |
-    | 2 | EVENT_MENU    | Y = menu, Z = item, both from 0, lines count too   |
-    | 3 | EVENT_CONTROL | Y = number of the button or checkbox, from 0,      |
-    |   |               | labels count too                                   |
+    | 2 | EVENT_MENU    | Y = menu, Z = item, both from 0, lines count too.  |
+    |   |               | The key of the item gives the same event.          |
+    | 3 | EVENT_CONTROL | Y = number of the control, from 0, labels count    |
+    |   |               | too. Z = 1: a double click or Enter in a list or a |
+    |   |               | field.                                             |
     | 4 | EVENT_CLICK   | Y = column, Z = row in the top window              |
     | 5 | EVENT_CLOSE   | Close box. The program decides what happens.       |
     | 6 | EVENT_DESKTOP | Y = column, Z = row on the screen                  |
+    | 8 | EVENT_SIZE    | The top window has a new size, it is drawn after   |
+    |   |               | this                                               |
     +---+---------------+----------------------------------------------------+
+
+    While an app waits for an event, the user can change to another one. When
+    WAIT_EVENT or POLL_EVENT returns, everything is there again: the memory, the
+    open file, the windows, and app_banks banks of the high memory. If an app
+    cannot be put away, it sets app_fixed to 1. If it keeps data in a file, the
+    name needs app_slot, because the same app can be open twice.
 
 Windows, controls and menus:
 
     WINDOW column, row, width, height, flags, title, draw, controls
 
-    FLAG_CLOSE is a close box. FLAG_MODAL makes it a dialog: while it is the top
-    window, the menus and the other windows do not work.
+    FLAG_CLOSE is a close box. With FLAG_SIZE the user can change the size.
+    FLAG_MODAL makes it a dialog: while it is the top window, the menus and the
+    other windows do not work.
 
     The height contains the title. The routine at draw draws the inside, the
     background is already white. The system changes the position when the
@@ -435,13 +501,31 @@ Windows, controls and menus:
 
     CONTROL type, column, row, width, text
 
-    CONTROL_LABEL, CONTROL_BUTTON or CONTROL_CHECKBOX. The width is only for
-    buttons, for a checkbox it is 1 if it is checked, the system changes it.
-    The list ends with CONTROL_END.
+    +------------------+-----------------------------------------------------+
+    | TYPE             | WIDTH AND TEXT                                      |
+    +------------------+-----------------------------------------------------+
+    | CONTROL_LABEL    | Only a text                                         |
+    | CONTROL_BUTTON   | Width in columns, 13 pixels high                    |
+    | CONTROL_CHECKBOX | The width is 1 if it is checked                     |
+    | CONTROL_RADIO    | The width is 1 if it is chosen. Those after each    |
+    |                  | other are a group, only one of them can be chosen.  |
+    | CONTROL_FIELD    | The user writes in it. FIELD_DATA is instead of the |
+    |                  | text: the limit, and the address of the text.       |
+    | CONTROL_LIST     | LIST_DATA: rows, items, and a routine that gives    |
+    |                  | the text of an item                                 |
+    | CONTROL_SCROLL   | SCROLL_DATA: height, value, the biggest value       |
+    +------------------+-----------------------------------------------------+
+
+    The system does everything with them, and changes their bytes, then the app
+    gets EVENT_CONTROL. The list ends with CONTROL_END. The focus starts on the
+    first field, or on the first button: WINDOW_FOCUS can change it.
 
     The menus are texts that end with 0: the title of a menu, then its items.
-    An empty text ends the menu, another one ends the list. "-" is a line.
+    An empty text ends the menu, another one ends the list. "-" is a line. The
+    first byte of an item can be MENU_GREY or MENU_CHECKED. After the text there
+    can be a key, "Save", MENU_KEY, 'S', 0 is Ctrl and S. Not H, I or J: they are
+    Backspace, Tab and Enter. The menu at the right side belongs to the system.
 
-    On model 1 there are 1792 bytes for the picture under an open menu: 15
-    items can be 5 characters wide, 8 items can be 13. If a menu is bigger,
-    the windows under it are drawn again when it is closed.
+    On model 1 there is 1K for the picture under an open menu: 7 items can be 11
+    columns wide. If a menu is bigger, the windows under it are drawn again when
+    it is closed.

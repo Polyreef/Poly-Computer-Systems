@@ -4,13 +4,10 @@
 ; X = type
 export:
   STORE exporting, X
+  PUT input_text, 0 ; The same name would replace the document
   LDI X, 1
   CALL pick
   IFEQ X, 0, @end
-  PUT input_text, 0 ; The same name would replace the document
-  TEXT text_save_as
-  INT INPUT
-  IFEQ X, 0, @restore
   LOAD X, exporting
   TEXT input_text
   CALL set_type

@@ -1,0 +1,26 @@
+= Disk tools
+Choose a drive first. The bar shows how much of
+the disk is used.
+
+Check      Looks for mistakes, and repairs them
+Format     Deletes everything, and makes an
+           empty disk with a new title
+Copy       Copies a whole floppy disk to the
+           other floppy drive
+
+The disk of Desk08 cannot be formatted, only
+checked. If you insert another disk, use Disk /
+Other disk or press F5.
+
+A, B, C    Choose the drive
+
+= Mistakes
+They happen when the computer is turned off
+while something is written. Blocks that belong
+to no file are free again after a repair. A file
+with a missing part keeps what is still there.
+
+The programs CHKDSK and FORMAT do the same in
+DOS.
+
+> Files

@@ -31,7 +31,7 @@
 static struct {
   uint16_t wait_event, wait_end, pointer_busy, window_count, window_list;
   uint16_t tool, ink, queue_full;
-  uint16_t pick_entries, pick_count, pick_selected;
+  uint16_t pick_entries, pick_data, pick_first;
 } at;
 
 static P08 p08;
@@ -142,6 +142,8 @@ static void turn_on(P08_Model model) {
   P08_init(&p08, model);
   P08_load_rom(&p08, rom, size);
   P08_insert_disk(&p08, 0, image, sizeof(image), false);
+  /* Desk08 is always on the hard drive, so this has its speed */
+  p08.drives[0].sector_cycles = P08_HARD_SECTOR_CYCLES;
   P08_set_mouse(&p08, 319, 199, 0);
   frames(400); /* AUTO and DOS */
   settle();
@@ -171,17 +173,15 @@ static void open_program(int position) {
 
 /* Selects the name in the window for opening files */
 static bool pick(const char *name) {
-  for (int page = 0; page < 5; page++) {
-    int count = *ram(at.pick_count);
-    for (int i = 0; i < count; i++) {
-      if (strcmp((char *)ram(at.pick_entries + i * 32), name) == 0) {
-        for (int j = 0; j < count && *ram(at.pick_selected) < i; j++) {
-          press(P08_KEY_DOWN);
-        }
-        return *ram(at.pick_selected) == i;
-      }
+  const uint8_t *list = ram(at.pick_data);
+  press(P08_KEY_HOME);
+  for (int i = 0; i < list[1]; i++) {
+    int place = list[3] - *ram(at.pick_first);
+    if (place >= 0 && place < 8 &&
+        strcmp((char *)ram(at.pick_entries + place * 32), name) == 0) {
+      return true;
     }
-    press(P08_KEY_PAGE_DOWN);
+    press(P08_KEY_DOWN);
   }
   return false;
 }
@@ -193,7 +193,6 @@ static void open_name(const char *name) {
 
 /* Save as: in this folder, with this name */
 static void save_name(const char *name) {
-  press(P08_KEY_ENTER);
   write_text(name);
   press(P08_KEY_ENTER);
 }
@@ -205,7 +204,7 @@ static void save_name(const char *name) {
 #define SCREEN_X 48
 #define SCREEN_Y 28
 #define FILE_BYTES (WIDTH / 8 * HEIGHT + 2)
-#define CANVAS 0x7000
+#define CANVAS 0x7300
 
 enum { PENCIL, BRUSH, ERASER, LINE, FRAME, FILLED, CIRCLE, FILL };
 
@@ -381,7 +380,7 @@ static void use_tool(int tool) {
 
 static void use_ink(int number) {
   click(8 + number % 2 * 16 + rand() % 16,
-        24 + 84 + number / 2 * 18 + rand() % 16);
+        24 + 102 + number / 2 * 18 + rand() % 16);
   ink = number;
   CHECK(*ram(at.ink) == number);
 }
@@ -466,13 +465,13 @@ static void test_tools(P08_Model model, int steps) {
   }
 
   /* The other menu items */
-  menu(1, 1);
+  menu(1, 5);
   for (int i = 0; i < WIDTH * HEIGHT; i++) {
     picture[i / WIDTH][i % WIDTH] ^= 1;
   }
   CHECK(right_picture());
   memcpy(old, picture, sizeof(old));
-  menu(1, 2);
+  menu(1, 6);
   memset(picture, 0, sizeof(picture));
   CHECK(right_picture());
   menu(1, 0);
@@ -520,8 +519,8 @@ static void test_fill(P08_Model model) {
     uint8_t bytes[WIDTH / 8 * HEIGHT];
     pack(bytes);
     memcpy(ram(CANVAS), bytes, sizeof(bytes));
-    menu(1, 1); /* Invert twice: the undo picture is right too */
-    menu(1, 1);
+    menu(1, 5); /* Invert twice: the undo picture is right too */
+    menu(1, 5);
     CHECK(right_picture());
     use_tool(FILL);
     use_ink(kind == 0 ? 2 : kind % 5);
@@ -598,7 +597,7 @@ static void test_files(P08_Model model) {
   CHECK(right_picture());
 
   /* A double click on the desktop */
-  menu(0, 4);
+  menu(0, 5);
   CHECK(windows() == 0);
   FS08_open(&fs, p08.floppy_data[0], P08_DISK_SIZE);
   CHECK(FS08_check(&fs, report) == 0);
@@ -647,7 +646,7 @@ static void test_files(P08_Model model) {
 static void test_speed(P08_Model model) {
   start_paint(model);
   uint64_t start = p08.cycles;
-  menu(1, 1);
+  menu(1, 5);
   printf("Invert takes %d ms\n", (int)((p08.cycles - start) / 1000) - 480);
   use_tool(LINE);
   mouse(SCREEN_X, SCREEN_Y, false);
@@ -685,9 +684,9 @@ int main(int argc, char *argv[]) {
   at.pointer_busy = ADDRESS(desk08_kernel, pointer_busy);
   at.window_count = ADDRESS(desk08_kernel, window_count);
   at.window_list = ADDRESS(desk08_kernel, window_list);
-  at.pick_entries = 0x9E00;
-  at.pick_count = ADDRESS(paint, pick_count);
-  at.pick_selected = ADDRESS(paint, pick_selected);
+  at.pick_entries = 0x9B00;
+  at.pick_data = at.pick_entries + ADDRESS(desk08_kernel, pick_list);
+  at.pick_first = ADDRESS(desk08_kernel, pick_first);
   at.tool = ADDRESS(paint, tool);
   at.ink = ADDRESS(paint, ink);
   at.queue_full = ADDRESS(paint, queue_full);

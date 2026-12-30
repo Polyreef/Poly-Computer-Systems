@@ -36,6 +36,7 @@ kernel_start:
 @right_dos:
   TEXT moved_from
   COPY_TO moved, MOVED_BYTES
+  CALL find_modules
   CALL draw_start
   CALL pointer_start
 
@@ -56,6 +57,9 @@ kernel_start:
 
   LDI X, 0
   STORE click_new, X
+  STORE control_twice, X
+  STORE bar_again, X
+  STORE size_changed, X
   STORE window_count, X
   STORE menu_texts, X
   STORE menu_texts + 1, X
@@ -63,8 +67,21 @@ kernel_start:
   STORE desktop_routine + 1, X
   STORE desktop_state, X
   STORE shell_files, X
+  STORE shell_view, X
   STORE shell_page, X
   STORE shell_selected, X
+  STORE shell_types, X
+  STORE shell_types + 1, X
+  STORE shell_types + 2, X
+  STORE shell_types + 3, X
+  STORE shell_open, X
+  STORE app_names, X
+  STORE app_names + APP_NAME_BYTES, X
+  STORE app_names + APP_NAME_BYTES * 2, X
+  STORE app_names + APP_NAME_BYTES * 3, X
+  STORE module_loaded, X
+  PUT app_slot, NO_APP
+  STORE help_back, X
   LDI Z, 0 ; DESK08 NAME: this app is the first one
 @argument:
   POINT dos_arguments
@@ -101,7 +118,27 @@ kernel_start:
   PUT GPU_CTRL, 1
   STORE MOUSE_CTRL, X
   INTERRUPTS_ON
+  CALL forget_apps
   GOTO desktop
+
+; If the computer was turned off while apps were waiting, their files are still there
+forget_apps:
+  INT DOS_HOME
+  TEXT @system
+  INT FOLDER_OPEN
+  IFNZ X, @end
+@next:
+  TEXT @file
+  INT FILE_DELETE
+  LOAD X, @number
+  ADI X, 1
+  STORE @number, X
+  IFLT X, '1' + MAX_APPS_OPEN, @next
+@end:
+  RTS
+@system: .DEF "System", 0
+@file:   .DEF "App "
+@number: .DEF "1.W08", 0
 
 text_old_dos:
   .DEF "Desk08 needs DOS08 "

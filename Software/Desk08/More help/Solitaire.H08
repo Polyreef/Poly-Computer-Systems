@@ -1,0 +1,25 @@
+= Solitaire
+Put all the cards on the four places at the top:
+each one gets a suit, from the ace to the king.
+
+Click on the closed cards to turn one. When all
+of them are turned, a click starts them again.
+
+= Moving
+Click on a card, then on the place where it has
+to go. The right number of cards moves. A second
+click on the same place puts its last card to
+the top.
+
+In a column, every card is one less than the one
+over it, with the other colour. Hearts and
+diamonds are blue on a colour screen, and empty
+on the other one. Only a king can go to an empty
+column.
+
+= Keys
+Space      Turns a card
+Arrows     Move the line over the cards
+Enter      Like a click there
+Ctrl Z     Undo the last move
+F2         New game

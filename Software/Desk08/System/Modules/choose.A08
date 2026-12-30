@@ -1,0 +1,287 @@
+; Desk08 - Choosing from the menus with the mouse or the keyboard
+
+; F10 was pressed
+choose_key:
+  PUT menu_held, 0
+  LDI X, 0
+  GOTO menu_run
+
+; There was a click on the bar, X = 0 if it was not on a title
+choose_click:
+  LOAD X, click_col ; menu_at uses mouse_col
+  STORE mouse_col, X
+  CALL menu_at
+  IFEQ X, NOTHING, @none
+  PSH X
+  PUT menu_held, 1
+  POP X
+  GOTO menu_run
+@none:
+  LDI X, 0
+  RTS
+
+; X = menu at column mouse_col of the bar, or NOTHING
+menu_at:
+  LDI X, 0
+@next:
+  STORE menu_index, X
+  CALL menu_seek
+  IFEQ X, 0, @none
+  CALL string_end
+  CALL text_columns
+  ADI X, 2
+  LOAD Y, mouse_col
+  LOAD Z, menu_col
+  SUI Z, 1
+  POINT @none
+  JLR Y, Z
+  SUB Y, Z
+  POINT @found
+  JLR Y, X
+  LOAD X, menu_index
+  ADI X, 1
+  GOTO @next
+@found:
+  LOAD X, menu_index
+  RTS
+@none:
+  LDI X, NOTHING
+  RTS
+
+; X = item under the mouse, or NOTHING
+menu_item_at:
+  LOAD X, mouse_col
+  LOAD Y, menu_left
+  POINT @none
+  JLR X, Y
+  SUB X, Y
+  LOAD Y, menu_width
+  POINT @column
+  JLR X, Y
+  GOTO @none
+@column:
+  LOAD Y, mouse_row
+  IFLT Y, MENU_HEIGHT, @none
+  SUI Y, MENU_HEIGHT
+  LDI X, 0
+@divide:
+  IFLT Y, ITEM_HEIGHT, @divided
+  SUI Y, ITEM_HEIGHT
+  ADI X, 1
+  GOTO @divide
+@divided:
+  LOAD Y, menu_length
+  POINT @item
+  JLR X, Y
+@none:
+  LDI X, NOTHING
+  RTS
+@item:
+  PSH X
+  CALL menu_item_text
+  LDR Y, X
+  POP X
+  IFNZ Y, @none
+  RTS
+
+; Item X will be the inverted one
+menu_select:
+  LOAD Y, menu_item
+  POINT @same
+  JER X, Y
+  STORE menu_item, X
+  PSH X
+  PSH Y
+  CALL pointer_hide
+  POP X
+  CALL @invert
+  POP X
+  CALL @invert
+  GOTO pointer_show
+@invert:
+  IFEQ X, NOTHING, @same
+  CALL menu_item_box
+  GOTO draw_invert
+@same:
+  RTS
+
+; Lets the user choose from the menus, menu X is the first that is opened.
+; menu_held is 1 if the button is down. X = EVENT_MENU, Y = menu and Z = item,
+; or X = 0. EVENT_SYSTEM is the same from the menu of the system.
+menu_run:
+  CALL menu_show
+  PUT menu_last_col, NOTHING
+  LOAD X, menu_held
+  IFNZ X, @loop
+  LOAD X, mouse_col ; Opened by a key: the pointer only counts when it moves
+  STORE menu_last_col, X
+  LOAD X, mouse_row
+  STORE menu_last_row, X
+@loop:
+  LOAD X, KEY_DATA
+  IFNZ X, @key
+  LOAD X, click_new
+  IFNZ X, @press
+  LOAD X, mouse_buttons ; Before the position, so the last one is not lost
+  LDI Y, BUTTON_LEFT
+  AND X, Y
+  STORE menu_button, X
+  LOAD X, mouse_col
+  LOAD Y, menu_last_col
+  EOR Y, X
+  STORE menu_last_col, X
+  LOAD X, mouse_row
+  LOAD Z, menu_last_row
+  EOR Z, X
+  STORE menu_last_row, X
+  IOR Y, Z
+  IFNZ Y, @moved
+@checked:
+  LOAD X, menu_held
+  IFEQ X, 0, @loop
+  LOAD X, menu_button
+  IFNZ X, @loop
+
+  ; The button was released
+  STORE menu_held, X
+  LOAD X, menu_item
+  IFEQ X, NOTHING, @no_item
+  GOTO @choose
+@no_item:
+  LOAD X, mouse_row
+  IFLT X, MENU_HEIGHT, @loop
+  GOTO @cancel
+
+@moved:
+  LOAD X, mouse_row
+  IFLT X, MENU_HEIGHT, @bar
+  CALL menu_item_at
+  CALL menu_select
+  GOTO @checked
+@bar:
+  LDI X, NOTHING
+  CALL menu_select
+  CALL menu_at
+  IFEQ X, NOTHING, @checked
+  LOAD Y, menu_open
+  POINT @checked
+  JER X, Y
+  CALL menu_change
+  GOTO @checked
+
+@press:
+  PUT click_new, 0
+  PUT menu_held, 1
+  LOAD X, click_row
+  IFLT X, MENU_HEIGHT, @press_bar
+  LOAD X, menu_item
+  IFEQ X, NOTHING, @cancel
+  GOTO @loop
+@press_bar: ; The title of the open menu closes it
+  CALL menu_at
+  LOAD Y, menu_open
+  POINT @cancel
+  JER X, Y
+  GOTO @loop
+
+@choose:
+  CALL menu_hide
+  LOAD X, menu_open
+  CALL menu_seek
+  LOAD X, menu_system
+  IFNZ X, @system
+  LDI X, EVENT_MENU
+@result:
+  LOAD Y, menu_open
+  LOAD Z, menu_item
+  RTS
+@system:
+  LDI X, EVENT_SYSTEM
+  GOTO @result
+@cancel:
+  CALL menu_hide
+  LDI X, 0
+  RTS
+
+@key:
+  IFEQ X, KEY_ESCAPE, @cancel
+  IFEQ X, KEY_F10, @cancel
+  IFEQ X, KEY_ENTER, @enter
+  IFEQ X, KEY_DOWN, @down
+  IFEQ X, KEY_UP, @up
+  IFEQ X, KEY_RIGHT, @right
+  IFEQ X, KEY_LEFT, @left
+  GOTO @loop
+@enter:
+  LOAD X, menu_item
+  IFEQ X, NOTHING, @loop
+  GOTO @choose
+
+@down:
+  LOAD X, menu_item
+@down_next:
+  ADI X, 1
+  LOAD Y, menu_length
+  POINT @down_ok
+  JLR X, Y
+  LDI X, 0
+@down_ok:
+  PSH X
+  CALL menu_item_text
+  LDR Y, X
+  POP X
+  IFNZ Y, @down_next
+  CALL menu_select
+  GOTO @loop
+
+@up:
+  LOAD X, menu_item
+  IFEQ X, NOTHING, @up_last
+@up_next:
+  IFNZ X, @up_ok
+@up_last:
+  LOAD X, menu_length
+@up_ok:
+  SUI X, 1
+  PSH X
+  CALL menu_item_text
+  LDR Y, X
+  POP X
+  IFNZ Y, @up_next
+  CALL menu_select
+  GOTO @loop
+
+@right:
+  LOAD X, menu_open
+  ADI X, 1
+  PSH X
+  CALL menu_seek
+  LDR Y, X
+  POP X
+  IFNZ Y, @change
+  LDI X, 0
+@change:
+  CALL menu_change
+  LDI X, 0
+  CALL menu_select
+  GOTO @loop
+@left:
+  LOAD X, menu_open
+  IFNZ X, @not_first
+  ; The last one
+@count:
+  ADI X, 1
+  PSH X
+  CALL menu_seek
+  LDR Y, X
+  POP X
+  IFNZ Y, @count
+@not_first:
+  SUI X, 1
+  GOTO @change
+
+menu_change:
+  PSH X
+  CALL menu_hide
+  POP X
+  GOTO menu_show

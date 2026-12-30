@@ -59,6 +59,8 @@ polyasm=build/Release/Tools/polyasm
 $polyasm Software/Library/tests/test_file.A08 -o build/Tests/File.E08 > /dev/null
 $polyasm Software/DOS08/tests/big.A08 -o build/Tests/Big.E08 > /dev/null
 $polyasm Software/DOS08/tests/run.A08 -o build/Tests/Run.E08 > /dev/null
+$polyasm Software/Desk08/Apps/Desktop/desktop.A08 -p -o build/Tests/Desktop.G08 > /dev/null
+$polyasm Software/Desk08/Apps/settings.A08 -p -o build/Tests/Settings.G08 > /dev/null
 
 # Disks that start Desk08 from DOS, one with the desktop, the others with Files or
 # Demo instead of it. Desk08 is in the main folder here, test_system has the
@@ -74,12 +76,19 @@ run test_file08 "Software/Library/tests/test_file.c Tools/PolyDisk/src/fs08.c -I
 DISK="Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src"
 for model in 1 2; do
   run test_desk08_$model "Software/Desk08/tests/test_desk08.c $MACHINE" "build $model"
+  run test_files_${model}_4 "Software/Desk08/tests/test_files.c $DISK $MACHINE" "build $model 4"
   for part in 1 2 3; do
     run test_files_${model}_$part "Software/Desk08/tests/test_files.c $DISK $MACHINE" "build $model $part"
     run test_apps_${model}_$part "Software/Desk08/tests/test_apps.c $DISK $MACHINE" "build $model $part"
   done
   for part in 1 2; do
     run test_paint_${model}_$part "Software/Desk08/tests/test_paint.c $DISK $MACHINE" "build $model $part"
+  done
+  for part in 1 2 3 4; do
+    run test_more_${model}_$part "Software/Desk08/tests/test_more.c $DISK $MACHINE" "build $model $part"
+  done
+  for part in 5 6 7 8; do
+    run test_system_${model}_$part "Software/Desk08/tests/test_system.c $DISK $MACHINE" "build $model $part"
   done
   for part in 1 2 3 4; do
     run test_system_${model}_$part "Software/Desk08/tests/test_system.c $DISK $MACHINE" "build $model $part"
@@ -119,6 +128,9 @@ run test_g020 "$G020/tests/test_g020.c $G020/src/g020.c -I $G020/src"
 run test_g160 "$G160/tests/test_g160.c $G160/src/g160.c -I $G160/src"
 run test_a040 "$A040/tests/test_a040.c $A040/src/a040.c -I $A040/src"
 start test_api Software/API/tests/test_api.sh
+start test_disks Software/API/tests/test_disks.sh
+start test_modules Software/Desk08/tests/test_modules.sh
+start test_help Software/Desk08/tests/test_help.sh
 start test_manual Software/Studio08/tests/test_manual.sh
 start test_polyasm Tools/PolyASM/tests/test_polyasm.sh build/Release/Tools/polyasm
 start test_polydisk Tools/PolyDisk/tests/test_polydisk.sh build/Release/Tools/polydisk

@@ -1,0 +1,272 @@
+; Desk08 - Lists in windows: CONTROL_LIST
+;
+; control_data has the bytes at the text of the loaded control, see LIST_DATA in desk08.A08.
+; The bar is in bar.A08.
+
+list_draw:
+  CALL list_box
+  LDI X, FILL_WHITE
+  CALL draw_fill
+  CALL draw_frame
+  LDI X, 0
+@row:
+  STORE list_line, X
+  LOAD Y, control_data + LISTBOX_ROWS
+  POINT @bar
+  JER X, Y
+  CALL list_item
+  IFEQ X, 0, @bar
+  LOAD X, list_line
+  ADI X, 1
+  GOTO @row
+@bar:
+  LOAD X, control_col
+  LOAD Y, control_w
+  ADD X, Y
+  SUI X, 1
+  STORE bar_col, X
+  CALL list_box
+  LOAD X, box_h
+  STORE bar_h, X
+  LOAD X, control_data + LISTBOX_TOP
+  STORE bar_value, X
+  CALL list_max
+  GOTO bar_show
+
+; The box is the whole list
+list_box:
+  CALL control_box
+  LOAD X, control_data + LISTBOX_ROWS
+  SHL X
+  LDR Y, X
+  SHL X
+  SHL X
+  ADD X, Y
+  ADI X, 2
+  STORE box_h, X
+  RTS
+
+; bar_max = the last item that can be at the top
+list_max:
+  LOAD X, control_data + LISTBOX_COUNT
+  LOAD Y, control_data + LISTBOX_ROWS
+  POINT @short
+  JLR X, Y
+  SUB X, Y
+  STORE bar_max, X
+  RTS
+@short:
+  PUT bar_max, 0
+  RTS
+
+; The box is line list_line
+list_line_box:
+  LOAD X, list_line
+  SHL X
+  LDR Y, X
+  SHL X
+  SHL X
+  ADD X, Y
+  LOAD Y, control_row
+  ADD X, Y
+  ADI X, 1
+  STORE box_row, X
+  PUT box_h, LINE_HEIGHT
+  LOAD X, control_col
+  ADI X, 1
+  STORE box_col, X
+  LOAD X, control_w
+  SUI X, 2
+  STORE box_w, X
+  RTS
+
+; Draws line list_line, X = 0 if there is no such item
+list_item:
+  LOAD X, list_line
+  LOAD Y, control_data + LISTBOX_TOP
+  ADD X, Y
+  LOAD Y, control_data + LISTBOX_COUNT
+  POINT @exists
+  JLR X, Y
+  LDI X, 0
+  RTS
+@exists:
+  LOAD2 control_data + LISTBOX_ROUTINE
+  LDR M, Y
+  LDR N, Z
+  JSR ; X = picture or 0, Y:Z = text
+  PSH Y
+  PSH Z
+  PSH X
+  LDI X, STYLE_NORMAL
+  CALL set_style
+  CALL list_line_box
+  LOAD X, box_row
+  ADI X, 1
+  STORE text_row, X
+  LOAD X, box_col
+  CALL text_start
+  POP X
+  IFEQ X, 0, @text
+  CALL draw_picture_char
+  PUT text_font, FONT_NARROW
+  LOAD X, control_col
+  ADI X, 2
+  CALL text_start
+  LDI X, ' '
+  CALL draw_char
+@text:
+  POP Z
+  POP Y
+  CALL draw_text
+  LOAD X, list_line
+  LOAD Y, control_data + LISTBOX_TOP
+  ADD X, Y
+  LOAD Y, control_data + LISTBOX_SELECTED
+  POINT list_invert
+  JER X, Y
+  LDI X, 1
+  RTS
+
+list_invert:
+  CALL list_line_box
+  CALL draw_invert
+  LDI X, 1
+  RTS
+
+; Inverts the selected item if it can be seen
+list_mark:
+  LOAD X, control_data + LISTBOX_SELECTED
+  LOAD Y, control_data + LISTBOX_TOP
+  POINT @hidden
+  JLR X, Y
+  SUB X, Y
+  LOAD Y, control_data + LISTBOX_ROWS
+  POINT @visible
+  JLR X, Y
+@hidden:
+  RTS
+@visible:
+  STORE list_line, X
+  GOTO list_invert
+
+; Item X is selected. X = 2
+list_select:
+  STORE list_new, X
+  CALL pointer_hide
+  CALL list_mark
+  LOAD X, list_new
+  STORE control_data + LISTBOX_SELECTED, X
+  LOAD Y, control_data + LISTBOX_TOP
+  POINT @above
+  JLR X, Y
+  SUB X, Y
+  LOAD Y, control_data + LISTBOX_ROWS
+  POINT @visible
+  JLR X, Y
+  LOAD X, list_new
+  SUB X, Y
+  ADI X, 1
+  GOTO @scroll
+@above:
+@scroll:
+  STORE control_data + LISTBOX_TOP, X
+  CALL data_store ; The app can need it for the texts
+  CALL list_draw
+  GOTO @store
+@visible:
+  CALL list_mark
+@store:
+  CALL pointer_show
+  CALL data_store
+  LDI X, 2
+  RTS
+
+; Key Y for the loaded control. X = 0: it is not for this, 1: nothing has changed, 2: an
+; event
+list_key:
+  LOAD X, control_data + LISTBOX_COUNT
+  IFEQ X, 0, list_no
+  SUI X, 1
+  STORE bar_max, X
+  LOAD X, control_data + LISTBOX_SELECTED
+  STORE bar_value, X
+  LOAD Z, control_data + LISTBOX_ROWS
+  CALL bar_key
+  IFEQ X, 0, list_no
+  LOAD X, bar_value
+  GOTO list_select
+list_no:
+  LDI X, 0
+  RTS
+
+; A click on the loaded control, X is the same as after list_key
+list_click:
+  LOAD X, control_col
+  LOAD Y, control_w
+  ADD X, Y
+  SUI X, 1
+  STORE bar_col, X
+  LOAD Y, click_col
+  POINT click_bar
+  JER X, Y
+  LOAD X, click_row
+  LOAD Y, control_row
+  SUB X, Y
+  SUI X, 1
+  LDI Y, 0
+@line:
+  IFLT X, LINE_HEIGHT, @found
+  SUI X, LINE_HEIGHT
+  ADI Y, 1
+  GOTO @line
+@found:
+  LOAD X, control_data + LISTBOX_ROWS
+  POINT @inside
+  JLR Y, X
+  GOTO list_nothing
+@inside:
+  LOAD X, control_data + LISTBOX_TOP
+  ADD X, Y
+  LOAD Y, control_data + LISTBOX_COUNT
+  POINT click_item
+  JLR X, Y
+list_nothing:
+  LDI X, 1
+  RTS
+click_item: ; The second click on the same one in a short time
+  LOAD Y, list_last
+  STORE list_last, X
+  EOR Y, X
+  PSH X
+  LOAD X, ticks
+  LOAD Z, list_ticks
+  STORE list_ticks, X
+  SUB X, Z
+  LOAD Z, double_click
+  POINT @fast
+  JLR X, Z
+  GOTO @once
+@fast:
+  IFNZ Y, @once
+  PUT control_twice, 1
+  PUT list_last, NOTHING
+@once:
+  POP X
+  GOTO list_select
+
+click_bar:
+  CALL list_box
+  LOAD X, box_h
+  STORE bar_h, X
+  CALL list_max
+  LOAD X, control_data + LISTBOX_TOP
+  CALL bar_press
+  IFEQ X, 0, list_nothing
+  LOAD X, bar_value
+  STORE control_data + LISTBOX_TOP, X
+  CALL data_store
+  CALL pointer_hide
+  CALL list_draw
+  CALL pointer_show
+  GOTO list_nothing

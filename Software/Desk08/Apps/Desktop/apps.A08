@@ -1,0 +1,175 @@
+; Desktop - The installed apps
+
+; Files is always the first one, a newer version can be anywhere in the folder
+files_first:
+  LDI X, 0
+@next:
+  STORE item, X
+  LOAD Y, app_count
+  POINT @compare
+  JLR X, Y
+  RTS
+@compare:
+  CALL name_address
+  STORE2 text_from
+  LDI Z, 0
+@letter:
+  CALL @load
+  POINT name_files
+  LDR O, Z
+  LDM Y
+  LDI O, 0
+  EOR Y, X
+  IFNZ Y, @other
+  ADI Z, 1
+  IFNZ X, @letter
+@move: ; It changes places with the one before it until it is the first
+  LOAD X, item
+  IFEQ X, 0, @end
+  CALL name_address
+  STORE2 text_from
+  LOAD X, item
+  SUI X, 1
+  STORE item, X
+  CALL name_address
+  STORE2 name_before
+  LDI Z, 0
+@exchange:
+  CALL @load
+  PSH X
+  LOAD X, name_before
+  LOAD N, name_before + 1
+  LDR M, X
+  LDR O, Z
+  LDM Y
+  POP X
+  STM X
+  LDI O, 0
+  LOAD X, text_from
+  LOAD N, text_from + 1
+  LDR M, X
+  LDR O, Z
+  STM Y
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, ENTRY_BYTES, @exchange
+  GOTO @move
+@end:
+  RTS
+@other:
+  LOAD X, item
+  ADI X, 1
+  GOTO @next
+@load: ; X = byte Z of the name
+  LOAD X, text_from
+  LOAD N, text_from + 1
+  LDR M, X
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  RTS
+
+; Reads the names and the headers of the apps
+load_apps:
+  LDI X, 0
+  STORE app_count, X
+  STORE shell_types, X
+  STORE shell_types + 1, X
+  STORE shell_types + 2, X
+  STORE shell_types + 3, X
+  CALL open_apps
+  IFNZ X, load_groups
+  INT FOLDER_FIRST
+@next:
+  IFNZ X, @headers
+  LOAD X, FILE_ENTRY + ENTRY_TYPE
+  IFEQ X, TYPE_APP, @add
+@skip:
+  INT FOLDER_NEXT
+  GOTO @next
+@add:
+  LOAD X, app_count
+  IFEQ X, MAX_APPS, @headers
+  CALL name_address
+  STORE2 text_from
+  LDI Z, 0
+@copy:
+  POINT FILE_ENTRY
+  LDR O, Z
+  LDM Y
+  LDI O, 0
+  LOAD X, text_from
+  LOAD N, text_from + 1
+  LDR M, X
+  LDR O, Z
+  STM Y
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, ENTRY_BYTES, @copy
+  LOAD X, app_count
+  ADI X, 1
+  STORE app_count, X
+  GOTO @skip
+
+@headers:
+  CALL files_first
+  LDI X, 0
+@app:
+  STORE item, X
+  LOAD Y, app_count
+  POINT @read
+  JLR X, Y
+  GOTO load_groups
+@read:
+  CALL name_address
+  INT FILE_OPEN
+  IFNZ X, @unknown
+  PUT IO_ADDR_H, sector >> 8
+  PUT IO_ADDR_L, 0
+  LDI X, 1
+  INT FILE_READ
+  IFNZ X, @unknown
+  LOAD2 sector
+  IFEQ Y, TYPE_APP, @maybe
+@unknown: ; An empty icon
+  TEXT picture_unknown - APP_ICON
+  GOTO @store
+@maybe: ; The same rule as in System/programs.A08
+  IFLT Z, VERSION_DESK08 & $F0, @unknown
+  IFLT Z, VERSION_DESK08 + 1, @known
+  GOTO @unknown
+@known: ; Files will know that there is an app for this type
+  LOAD X, sector + APP_TYPE
+  CALL type_bit
+  IFEQ X, 0, @no_type
+  POINT shell_types
+  LDR O, Z
+  LDM X
+  IOR X, Y
+  STM X
+  LDI O, 0
+@no_type:
+  TEXT sector
+@store:
+  STORE2 text_from
+  LOAD X, item
+  CALL icon_address
+  STORE @to + 1, Y
+  STORE @to + 3, Z
+  LDI Z, 0
+@byte:
+  LOAD X, text_from
+  LOAD N, text_from + 1
+  LDR M, X
+  LDR O, Z
+  LDM X
+@to:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, APP_HEADER, @byte
+  LOAD X, item
+  ADI X, 1
+  GOTO @app

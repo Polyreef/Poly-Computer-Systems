@@ -21,72 +21,101 @@ draw_pane:
   LOAD Y, list
   PSH Y
   CALL select_pane
-  CALL draw_list
+  CALL draw_entries
   POP Y
   STORE list, Y
   POP Y
   STORE pane, Y
   RTS
 
-draw_again:
-  BOX 1, LIST_ROW, 27, ROWS * ROW_HEIGHT
-  LDI X, FILL_WHITE
-  INT DRAW_FILL
-
-draw_list:
+draw_entries:
   INT DRAW_BEGIN
   LDI X, STYLE_NORMAL
   INT SET_STYLE
-  LDI X, 28
-  LDI Y, LIST_ROW
-  INT SET_CURSOR
-  LDI X, CHAR_UP
-  INT DRAW_CHAR
-  LDI X, 28
-  LDI Y, LIST_ROW + ROWS * ROW_HEIGHT - 9
-  INT SET_CURSOR
-  LDI X, CHAR_DOWN
-  INT DRAW_CHAR
-
-  GET X, PANE_COUNT
+  LDI X, FONT_NARROW
+  INT SET_FONT
+  PANE_GET X, PANE_COUNT
   IFNZ X, @not_empty
   WRITE 2, LIST_ROW + 1, text_empty
   INT DRAW_END
   RTS
 @not_empty:
-  LDI X, 0
+  PANE_GET X, PANE_TOP
 @next:
-  STORE line, X
-  GET Y, PANE_TOP
-  ADD X, Y
-  GET Y, PANE_COUNT
-  POINT @draw
-  JLR X, Y
+  STORE drawn_index, X
+  PANE_GET Y, PANE_COUNT
+  IFLESS X, Y, @draw
   GOTO @end
 @draw:
+  CALL entry_box
+  IFEQ X, 0, @end
   CALL draw_entry
-  LOAD X, line
+  LOAD X, drawn_index
   ADI X, 1
-  IFLT X, ROWS, @next
+  GOTO @next
 @end:
-  GET X, PANE_SELECTED
-  CALL invert_entry
   INT DRAW_END
   RTS
 
-; Y = row of the entry in line
-line_row:
-  LOAD X, line
-  SHL X
-  LDR Y, X
-  SHL X
-  SHL X
+; The box is entry X, X is 0 if it is not visible
+entry_box:
+  PANE_GET Y, PANE_TOP
+  IFLESS X, Y, @no
+  SUB X, Y
+  CALL row_of
+  PANE_GET X, PANE_ROWS
+  IFLESS Y, X, @visible
+@no:
+  LDI X, 0
+  RTS
+@visible:
+  LOAD X, shell_view
+  IFNZ X, @icon
+  PUT box_col, 1
+  PANE_GET X, WINDOW_WIDTH
+  SUI X, FRAME_COLS
+  STORE box_w, X
+  SHL Y ; * 10
+  LDR X, Y
+  SHL Y
+  SHL Y
   ADD Y, X
   ADI Y, LIST_ROW
+  STORE box_row, Y
+  PUT box_h, ROW_HEIGHT
+  RTS
+@icon:
+  LDR X, Z ; * 9 + 1
+  SHL Z
+  SHL Z
+  SHL Z
+  ADD X, Z
+  ADI X, 1
+  STORE box_col, X
+  PUT box_w, ICON_COLS
+  SHL Y ; * 32
+  SHL Y
+  SHL Y
+  SHL Y
+  SHL Y
+  ADI Y, LIST_ROW
+  STORE box_row, Y
+  PUT box_h, ICON_ROWS
   RTS
 
-; Draws entry X in line
+; Inverts entry X if it is visible
+invert_entry:
+  CALL entry_box
+  IFEQ X, 0, @end
+  INT DRAW_INVERT
+@end:
+  RTS
+
+; Draws entry drawn_index, the box is its place
 draw_entry:
+  COPY list_row, box_row
+  COPY list_col, box_col
+  LOAD X, drawn_index
   CALL entry_address
   STORE2 drawn_entry
   LDR M, Y
@@ -95,27 +124,150 @@ draw_entry:
   LDM X
   LDI O, 0
   STORE drawn_type, X
-  CALL line_row
-  ADI Y, 1
-  LDI X, 1
-  INT SET_CURSOR
-  LOAD2 drawn_entry
   CALL is_back
   IFNZ X, @back
   LOAD X, drawn_type
   CALL type_icon
+  IFEQ X, CHAR_DOCUMENT, @document
+  GOTO @icon
+@document: ; Only if one of the installed apps opens it
+  LOAD X, drawn_type
+  CALL type_bit
+  GET X, shell_types, Z
+  AND X, Y
+  LDI Y, CHAR_DOCUMENT
+  IFNZ X, @opens
+  LDI Y, CHAR_FILE
+@opens:
+  LDR X, Y
   GOTO @icon
 @back:
   LDI X, CHAR_BACK
 @icon:
+  LOAD Y, shell_view
+  IFEQ Y, 0, @list
+  CALL draw_big
+  GOTO @mark
+@list:
+  PSH X
+  CALL list_cursor
+  LDI X, FONT_WIDE
+  INT SET_FONT
+  POP X
   INT DRAW_CHAR
-  LDI X, ' '
-  INT DRAW_CHAR
-  LOAD2 drawn_entry
+  LDI X, FONT_NARROW
+  INT SET_FONT
+  PANE_GET X, WINDOW_WIDTH ; Letters in the line: 4 are 3 columns
+  SUI X, FRAME_COLS
+  SHL X
+  SHL X
+  LDI Y, 3
+  CALL divide
+  SUI Y, 1
+  STORE drawn_right, Y
+  SUI Y, 2
+  IFLT Y, NAME_BYTES, @cut
+  LDI Y, NAME_BYTES - 1
+@cut:
+  CALL make_label
+  CALL list_cursor
+  LDI X, 3
+  INT SET_LETTER
+  TEXT label
   INT DRAW_TEXT
+  LOAD X, drawn_right
+  IFLT X, 29, @mark ; There is no place for the size
   LOAD X, drawn_type
-  IFEQ X, TYPE_FOLDER, @end
+  IFEQ X, TYPE_FOLDER, @mark
+  CALL draw_size
+@mark:
+  LOAD2 drawn_entry
+  LDR M, Y
+  LDR N, Z
+  LDI O, ENTRY_MARK
+  LDM X
+  LDI O, 0
+  IFEQ X, 0, @end
+  LOAD X, drawn_index
+  GOTO invert_entry
+@end:
+  RTS
 
+list_cursor:
+  LOAD X, list_col
+  LOAD Y, list_row
+  ADI Y, 1
+  INT SET_CURSOR
+  RTS
+list_row: .RES 1
+list_col: .RES 1
+
+; label = the first Y letters of the name, copy_count = its length
+make_label:
+  STORE copy_count, Y
+  LDI Z, 0
+@next:
+  LOAD X, copy_count
+  IFSAME X, Z, @end
+  LOAD X, drawn_entry
+  LOAD N, drawn_entry + 1
+  LDR M, X
+  LDR O, Z
+  LDM X
+  SET label, Z, X
+  IFEQ X, 0, @end
+  ADI Z, 1
+  GOTO @next
+@end:
+  STORE copy_count, Z
+  LDI X, 0
+  SET label, Z, X
+  RTS
+
+; The big icon for the character X, and the name in the middle under it
+draw_big:
+  CALL big_icon
+  LOAD X, list_col
+  ADI X, 3
+  STORE box_col, X
+  INC box_row
+  PUT box_w, 3
+  PUT box_h, ICON_HEIGHT
+  INT DRAW_PICTURE
+  LDI Y, ICON_LETTERS
+  CALL make_label
+  LOAD X, list_col
+  LOAD Y, list_row
+  ADI Y, ICON_HEIGHT + 2
+  INT SET_CURSOR
+  LDI X, ICON_LETTERS + 2
+  LOAD Y, copy_count
+  SUB X, Y
+  SHR X
+  INT SET_LETTER
+  TEXT label
+  INT DRAW_TEXT
+  RTS
+
+; Y:Z = the icon for CHAR_FILE - CHAR_DOCUMENT
+big_icon:
+  SUI X, CHAR_FILE
+  LDI Y, big_icons >> 8
+  LDI Z, big_icons & $FF
+@next:
+  IFEQ X, 0, @end
+  ADI Z, ICON_BYTES
+  IFLT Z, ICON_BYTES, @carry
+@same_page:
+  SUI X, 1
+  GOTO @next
+@carry:
+  ADI Y, 1
+  GOTO @same_page
+@end:
+  RTS
+
+draw_size:
   ; The size in K, rounded up
   LOAD2 drawn_entry
   LDR M, Y
@@ -142,7 +294,7 @@ draw_entry:
   CALL half
   STORE2 drawn_size
 
-  LDI X, 27 ; The numbers end in the same column
+  LOAD X, drawn_right ; The numbers end at the same place, before the K
   IFNZ Y, @four_digits
   IFLT Z, 10, @1
   IFLT Z, 100, @2
@@ -165,10 +317,9 @@ draw_entry:
 @1:
   SUI X, 1
   PSH X
-  CALL line_row
-  ADI Y, 1
+  CALL list_cursor
   POP X
-  INT SET_CURSOR
+  INT SET_LETTER
   LOAD2 drawn_size
   INT DRAW_NUMBER
   LDI X, 'K'
@@ -189,23 +340,4 @@ half:
   SHR Y
   SHR Z
   IOR Z, X
-  RTS
-
-; Inverts entry X if it is visible
-invert_entry:
-  GET Y, PANE_TOP
-  POINT @end
-  JLR X, Y
-  SUB X, Y
-  IFLT X, ROWS, @visible
-@end:
-  RTS
-@visible:
-  STORE line, X
-  CALL line_row
-  STORE box_row, Y
-  PUT box_col, 1
-  PUT box_w, 27
-  PUT box_h, ROW_HEIGHT
-  INT DRAW_INVERT
   RTS

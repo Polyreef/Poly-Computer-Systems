@@ -1,7 +1,7 @@
 ; The memory of file08.A08 at file_data. system08.A08 has the names that programs
 ; can use.
 
-file_new   = file_data      ; 2 bytes: address of the new name for file_rename
+file_new   = file_data      ; 2 bytes: address of the new name for file_rename, or a folder for file_move
 file_entry = file_data + 2  ; 32 bytes: the last entry that was found
 
 ; The open file

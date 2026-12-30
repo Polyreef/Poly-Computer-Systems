@@ -17,8 +17,8 @@ Installing:
     remove it. An upgrade does not change the documents, not even the
     examples, and documents are never removed.
 
-    The disk also contains the system files of Desk08, because Office08 needs
-    the version that came out together with it.
+    Setup checks the version of Desk08, and stops if it is too old. It never
+    changes the system.
 
     The apps are on the desktop. Files opens a document with its app.
 
@@ -26,6 +26,7 @@ All of them:
 
     | File menu     | New, Open, Save, Save as, Print, Quit                    |
     | Print         | A4 pages on the printer. The emulator saves them as PDF. |
+    | F1            | Help                                                     |
     | F10           | Menus, then the arrows, Enter or Esc                     |
     | Ctrl + letter | Shortcuts, see at the apps                               |
 
@@ -95,7 +96,8 @@ Slides:
     | Up, Down, Enter           | Another line of the slide                    |
     | Page up, Page down        | Another slide                                |
     | Slide                     | New, copy, delete, move                      |
-    | F5                        | Show from the start                          |
+    | Ctrl + M, Ctrl + D        | New slide, copy of the slide                 |
+    | F5, F7                    | Show from the start, or from this slide      |
 
     In the show, Space, Enter, the arrows and the mouse go on, Left goes back,
     Esc ends it. Two slides are printed on a page. The window does not show the
@@ -106,7 +108,7 @@ Cards:
     220 cards with 8 fields at most. The list shows three fields, Left and Right
     go to the others. Enter or a second click opens a card, Esc goes back.
 
-    | Ctrl + N                  | New card                                     |
+    | Ctrl + M                  | New card                                     |
     | Ctrl + F                  | Only the cards that contain a text. Show all |
     |                           | ends it.                                     |
     | Delete                    | Deletes the selected card                    |
@@ -121,7 +123,7 @@ Cards:
 Memory:
 
     A document can use 56K on both models. Model 2 has it in the high memory.
-    Model 1 does not have so much, so the document is in Office swap.W08 on the
+    Model 1 does not have so much, so the document is in Swap 1.W08 on the
     hard drive, and the parts that are used are in the main memory. The
     first app that is started makes this file, that takes a few seconds. Some
     commands are slower there, for example inserting a row.

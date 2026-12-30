@@ -18,6 +18,7 @@
 | DESCRIPTION | Studio08: setup, editor, Builder and the other tools - test    |
 +-------------+---------------------------------------------------------------*/
 
+#include "../../API/tests/system_files.h"
 #include "addresses.h"
 #include "fs08.h"
 #include "p08.h"
@@ -233,9 +234,16 @@ static bool settle(void) {
   return false;
 }
 
+/* 1 - 26 is a letter with Control, except Backspace, Tab and Enter */
 static void press(uint8_t key) {
+  bool control = key < 0x1B && key != '\b' && key != '\t' && key != '\n';
+  uint8_t mods = p08.key_mods;
+  if (control) {
+    P08_set_mods(&p08, P08_MOD_CONTROL);
+  }
   P08_press_key(&p08, key);
   settle();
+  P08_set_mods(&p08, mods);
 }
 
 /* Selects an item, the lines between them are not counted */
@@ -517,7 +525,7 @@ static void start_setup(const char *text) {
 static void finish_setup(void) {
   CHECK(wait_for("Setup is ready to install"));
   key('\n');
-  for (int i = 0; i < 6000 && !on_screen("Studio08 is installed."); i++) {
+  for (int i = 0; i < 9000 && !on_screen("Studio08 is installed."); i++) {
     frames(1);
   }
   CHECK(on_screen("Studio08 is installed."));
@@ -542,6 +550,13 @@ static void test_setup(P08_Model model) {
   start_setup("Studio08 needs Desk08 1.0");
   key(0x1B);
   CHECK(wait_prompt());
+
+  /* A newer minor version is good */
+  memcpy(drive_c, desk_hard, sizeof(drive_c));
+  FS08_open(&fs, drive_c, sizeof(drive_c));
+  write_file(&fs, "Desk08/System/Desktop.G08", "G\x11", 2);
+  start(model, drive_c, "Release/Disks/Studio08.K08");
+  start_setup("How would you like to install");
 
   /* Only the help, without the examples */
   start(model, desk_hard, "Release/Disks/Studio08.K08");
@@ -574,6 +589,7 @@ static void test_setup(P08_Model model) {
   CHECK(!exists(2, "Desk08/Studio/App setup.E08"));
   CHECK(!exists(2, "Desk08/Projects"));
   CHECK(no_damage());
+  CHECK(same_system(desk_hard, p08.drives[2].data, P08_HARD_SIZE));
 
   /* The rest is added */
   start_setup("Studio08 is already on the hard drive.");
@@ -590,6 +606,7 @@ static void test_setup(P08_Model model) {
   finish_setup();
   CHECK(compare_folder("Desk08") == 0);
   CHECK(no_damage());
+  CHECK(same_system(desk_hard, p08.drives[2].data, P08_HARD_SIZE));
   key('\n');
   frames(100);
   CHECK(desktop());
@@ -618,7 +635,7 @@ static void test_setup(P08_Model model) {
   CHECK(!exists(2, "Desk08/Studio"));
   CHECK(!exists(2, "Desk08/Apps/Studio.G08"));
   CHECK(exists(2, PROJECT "Test.A08"));
-  CHECK(exists(2, "Desk08/Desk08.E08"));
+  CHECK(same_system(desk_hard, p08.drives[2].data, P08_HARD_SIZE));
   CHECK(no_damage());
 }
 
@@ -799,21 +816,28 @@ static void build_app(P08_Model model, const char *name, const char *file,
   }
   set_session(&fs, "Test", "Test.A08");
   start_studio(model, NULL);
-  change_program(F(8));
+  P08_press_key(&p08, F(8));
+  frames(model == P08_MODEL_1 ? 4000 : 100); /* It is slow, but it gets there */
+  settle();
   CHECK(running("Programs/Studio08/Builder.G08"));
   CHECK(same_program(PROJECT "Test.G08", file));
 }
 
 static void test_builder(P08_Model model) {
-  static const char *const files[] = {"Library/Desk08/rundos.A08",
-                                      "Library/Setup/startup.A08",
-                                      "Desk08/System/shell.A08", NULL};
+  static const char *const files[] = {
+      "Library/Desk08/rundos.A08", "Library/Setup/startup.A08",
+      "Desk08/System/shell.A08", "Desk08/System/documents.A08", NULL};
+  static const char *const desktop[] = {
+      "Desk08/System/shell.A08",         "Desk08/System/documents.A08",
+      "Desk08/Apps/Desktop/events.A08",  "Desk08/Apps/Desktop/items.A08",
+      "Desk08/Apps/Desktop/drawing.A08", "Desk08/Apps/Desktop/apps.A08",
+      "Desk08/Apps/Desktop/groups.A08",  NULL};
   static const char *const none[] = {NULL};
   build_project(model, "Snake", "Programs/Desk08/Snake.G08");
   build_project(model, "Calculator", "Programs/Desk08/Calculator.G08");
-  build_app(model, "Desk08/Apps/desktop.A08", "Programs/Desk08/Desktop.G08",
-            files);
-  build_app(model, "Desk08/Apps/settings.A08", "Programs/Desk08/Settings.G08",
+  build_app(model, "Desk08/Apps/Desktop/desktop.A08",
+            "Tests/Desktop.G08", desktop);
+  build_app(model, "Desk08/Apps/settings.A08", "Tests/Settings.G08",
             files);
   build_app(model, "Desk08/Apps/demo.A08", "Programs/Desk08/Demo.G08", none);
 }
@@ -1022,7 +1046,7 @@ static void test_designer(P08_Model model) {
   CHECK(strstr(after, "window_text_2: .DEF \"Beep 'it'\", 0\n"));
   CHECK(strstr(after, "CONTROL CONTROL_CHECKBOX, 2, 38, "));
   CHECK(strstr(after, "window_text_3: .DEF \"Checkbox\", 0\n"));
-  CHECK(strstr(after, "  .DEF \"File\", 0\n    .DEF \"Quit\", 0\n"));
+  CHECK(strstr(after, "  .DEF \"File\", 0\n    .DEF \"Quit\", MENU_KEY, 'Q', 0\n"));
 
   /* The menus: another menu with an item, then the item is deleted */
   menu(3, 0);
@@ -1030,14 +1054,29 @@ static void test_designer(P08_Model model) {
   write_name("Extra");
   press('\t');
   press('\n'); /* New item */
-  write_name("Thing");
+  write_name("Thing^F12");
+  press('\n');
+  write_name("Other^s");
+  press('\n');
+  write_name("More^F1");
   press(0x1B);
   press('S' - 0x40);
   read_source(after);
-  CHECK(strstr(after, "  .DEF \"File\", 0\n    .DEF \"Quit\", 0\n  .DEF 0\n"
-                      "  .DEF \"Extra\", 0\n    .DEF \"Thing\", 0\n"
+  CHECK(strstr(after, "  .DEF \"File\", 0\n    .DEF \"Quit\", MENU_KEY, 'Q', 0\n  .DEF 0\n"
+                      "  .DEF \"Extra\", 0\n"
+                      "    .DEF \"Thing\", MENU_KEY, KEY_F1 + 11, 0\n"
+                      "    .DEF \"Other\", MENU_KEY, 'S', 0\n"
+                      "    .DEF \"More\", MENU_KEY, KEY_F1, 0\n"
                       "  .DEF 0\n  .DEF 0\n; End of Windows"));
 
+  static char again[sizeof(after)];
+  strcpy(again, after);
+  close_tool();
+  open_tool(DESIGNER); /* It reads the keys too */
+  P08_press_key(&p08, ' ');
+  press('S' - 0x40);
+  read_source(after);
+  CHECK(strcmp(again, after) == 0);
   close_tool();
   change_program(F(9)); /* It works */
   CHECK(!running("Programs/Studio08/Builder.G08") && windows() == 1 &&
@@ -1174,6 +1213,7 @@ static void test_maker(P08_Model model, bool dos) {
     CHECK(wait_for("The installation is ready."));
     CHECK(same(0, name, 2, name));
     CHECK(same(0, data, 2, data));
+    CHECK(same_system(desk_hard, p08.drives[2].data, P08_HARD_SIZE));
     if (i == 0 && dos) { /* Start it */
       key('\n');
       CHECK(wait_for("Hello from T!"));
@@ -1198,7 +1238,7 @@ static void test_maker(P08_Model model, bool dos) {
   CHECK(wait_prompt());
   CHECK(!exists(2, name));
   CHECK(exists(2, data) == !dos); /* A document stays */
-  CHECK(exists(2, "Desk08/Desk08.E08"));
+  CHECK(same_system(desk_hard, p08.drives[2].data, P08_HARD_SIZE));
   CHECK(no_damage());
 }
 

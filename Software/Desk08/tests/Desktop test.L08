@@ -11,8 +11,11 @@ file	@Desk08/Demo.G08	Apps/Demo.G08
 file	@Desk08/Paint.G08	Apps/Paint.G08
 file	@Desk08/Files.G08	Apps/Files.G08
 file	@Desk08/Calculator.G08	Apps/Calculator.G08
+file	@Desk08/Help.G08	Apps/Help.G08
 file	../Read me.T08	Read me.T08
 file	@Desk08/Desk08.E08	Desk08.E08
 folder	DOS
 file	@DOS08/Command.E08	DOS/Command.E08
 file	Startup.B08	Startup.B08
+folder	Help
+files	../Help	Help

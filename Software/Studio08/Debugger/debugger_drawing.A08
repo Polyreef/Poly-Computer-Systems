@@ -190,16 +190,16 @@ draw_registers:
   BOX 1, STATUS_ROW - 3, 38, 1
   LDI X, FILL_BLACK
   INT DRAW_FILL
-  WRITE 2, STATUS_ROW, text_registers
   LDI Z, 0
 @register:
   STORE index, Z
-  GET X, register_columns, Z
-  LDI Y, STATUS_ROW
-  IFLT Z, 5, @row
-  LDI Y, STATUS_ROW + 10
-@row:
-  INT SET_CURSOR
+  LDI X, 0 ; Its name is 2 columns before it
+  CALL register_place
+  LOAD Z, index
+  GET X, text_registers, Z
+  INT DRAW_CHAR
+  LDI X, 2
+  CALL register_place
   LOAD Z, index
   GET X, register_order, Z
   GET X, app_regs, X
@@ -217,8 +217,19 @@ draw_registers:
   LOAD X, app_pc + 1
   GOTO draw_hex
 
+register_place: ; X columns after the name of register index
+  LOAD Z, index
+  GET Y, register_columns, Z
+  ADD X, Y
+  LDI Y, STATUS_ROW
+  IFLT Z, 5, @row
+  LDI Y, STATUS_ROW + 10
+@row:
+  INT SET_CURSOR
+  RTS
+
 register_order:   .DEF 5, 6, 7, 0, 1, 2, 3, 4 ; X Y Z M N, O S T
-register_columns: .DEF 4, 10, 16, 22, 28, 4, 10, 16
+register_columns: .DEF 2, 8, 14, 20, 26, 2, 8, 14
 
 draw_hex: ; X
   PSH X

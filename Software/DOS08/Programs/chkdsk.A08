@@ -3,23 +3,22 @@
 ; Goes through every folder of a disk, and checks that each block belongs to one file.
 ; /F repairs what is wrong, else it is only shown. See FS08.txt.
 ;
-; The table of the disk is in the memory, and the marks show the blocks that belong to
-; something. The folders wait in a queue.
 
 .INC "../Shared/tool.A08"
 
-table      = $4000 ; 10K: 2 bytes for each block
-marks      = $6800 ; 5K: 1 byte for each block, not 0 if it is used
-sector     = $7C00 ; Of a folder
-queue      = $7E00 ; 4 bytes for each folder: its first block, and that of the one above
-FS_HEADER  = $1E0  ; In the first sector
-MAX_BLOCKS = (marks - table) / 2
+table  = $4000 ; For check08.A08
+marks  = $6800
+sector = $7C00
+queue  = $7E00
+QUEUE_PAGES = PROGRAM_END >> 8
 
 DOS_PROGRAM 32, 0
 
   CALL tool_start
   CALL line_drive
   IFNZ X, end
+  LOAD X, path_drive
+  STORE check_drive, X
   LOAD X, options + 'F' - 'A'
   STORE repairing, X
   LOAD Y, dos_output ; That file would be changed too
@@ -30,618 +29,28 @@ DOS_PROGRAM 32, 0
   TEXT text_output
   GOTO say_line
 @start:
-  LOAD X, path_drive
-  INT FILE_MOUNT
+  CALL check_disk
   IFNZ X, error
-  CALL load_table
-  IFNZ X, error
-  SAY text_disk
-  LOAD X, path_drive
-  ADI X, 'A'
-  INT PUT_CHAR
-  SAY text_colon
-  TEXT sector + $1EC
-  CALL say_line
-  CALL new_line
-
-  CALL clear_marks
-  TEXT queue
-  STORE2 queue_end
-  STORE2 queue_place
-  LDI Y, $FF ; The main folder
-  LDI Z, $FF
-  STORE2 needed
-  LDI Y, 0
-  LDI Z, 1
-  STORE2 first
-  CALL follow
-  LDI Y, 0
-  LDI Z, 0
-  STORE2 folder
-  CALL add_folder
-@folder:
-  LOAD2 queue_place
-  LOAD X, queue_end
-  IFSAME X, Y, @maybe_end
-@check:
-  CALL check_folder
-  IFNZ X, error
-  GOTO @folder
-@maybe_end:
-  LOAD X, queue_end + 1
-  IFSAME X, Z, @folders_done
-  GOTO @check
-@folders_done:
-  CALL free_lost
-  LOAD X, repairing
-  IFEQ X, 0, @show
-  LOAD2 problems
-  IOR Y, Z
-  IFEQ Y, 0, @show
-  CALL save_table
-  IFNZ X, error
-  LOAD X, path_drive
-  INT FILE_MOUNT
-@show:
   GOTO show_result
 end:
   RTS
 
-;---------------------------------- The disk ----------------------------------
+check_started: ; The label
+  SAY text_disk
+  LOAD X, check_drive
+  ADI X, 'A'
+  INT PUT_CHAR
+  SAY text_colon
+  TEXT sector + CHECK_LABEL
+  CALL say_line
+  GOTO new_line
 
-; Loads the header and the table, X = FILE_...
-load_table:
-  LDI Y, 0
-  LDI Z, 0
-  CALL sector_place
-  INT READ_SECTOR
-  IFNZ X, @end
-  LOAD X, sector + FS_HEADER + 5
-  STORE block_sectors, X
-  LOAD2 sector + FS_HEADER + 6
-  STORE2 blocks
-  IFLT Y, MAX_BLOCKS >> 8, @size_ok
-  LDI X, FILE_NO_FS
-@end:
-  RTS
-@size_ok:
-  LOAD2 sector + FS_HEADER + 8
-  STORE2 table_sector
-  LOAD2 sector + FS_HEADER + 10
-  STORE2 data_sector
-  CALL table_place
-@next:
-  INT READ_SECTOR
-  IFNZ X, @end
-  LOAD X, left
-  SUI X, 1
-  STM X
-  IFNZ X, @next
-  RTS
-
-save_table:
-  CALL table_place
-@next:
-  INT WRITE_SECTOR
-  IFNZ X, @end
-  LOAD X, left
-  SUI X, 1
-  STM X
-  IFNZ X, @next
-@end:
-  RTS
-
-table_place:
-  LOAD2 table_sector
-  CALL sector_place
-  PUT IO_ADDR_H, table >> 8
-  LOAD X, data_sector + 1
-  LOAD Y, table_sector + 1
-  SUB X, Y
-  STORE left, X
-  RTS
-
-; The next sector is Y:Z
-sector_place:
-  STORE2 IO_SECTOR_H
-  LOAD X, path_drive
-  STORE IO_DRIVE, X
-  PUT IO_ADDR_H, sector >> 8
-  PUT IO_ADDR_L, 0
-  RTS
-
-clear_marks:
-  TEXT marks
-@next:
-  LDR M, Y
-  LDR N, Z
-  STM O
-  ADI Z, 1
-  IFNZ Z, @next
-  ADI Y, 1
-  IFLT Y, sector >> 8, @next
-  RTS
-
-; Y:Z = the table at block Y:Z
-get_next:
-  CALL table_address
-  LDR M, Y
-  LDR N, Z
-  LDM Y
-  ADI N, 1
-  LDM Z
-  RTS
-
-; The table at block Y:Z = value
-set_next:
-  CALL table_address
-  LOAD X, value
-  LDR M, Y
-  LDR N, Z
-  STM X
-  LOAD X, value + 1
-  LDR M, Y
-  LDR N, Z
-  ADI N, 1
-  STM X
-  RTS
-
-table_address:
-  SHL Y
-  IFLT Z, $80, @low
-  ADI Y, 1
-@low:
-  SHL Z
-  ADI Y, table >> 8
-  RTS
-
-; X is not 0 if block Y:Z can be the next one of a file: it exists, it is not free,
-; and nothing else uses it
-is_good:
-  LDR X, Y
-  IOR X, Z
-  IFEQ X, 0, @end
-  LOAD X, blocks
-  IFLESS X, Y, @no
-  IFSAME X, Y, @low
-@marked:
-  LDR M, Y
-  ADI M, marks >> 8
-  LDR N, Z
-  LDM X
-  IFNZ X, @no
-  CALL get_next
-  LDR X, Y
-  IOR X, Z
-@end:
-  RTS
-@low:
-  LOAD X, blocks + 1
-  IFLESS X, Z, @no
-  GOTO @marked
-@no:
-  LDI X, 0
-  RTS
-
-; Marks the blocks from first, needed at most. The rest of the chain is cut.
-; walked = how many there are, X is not 0 if the chain was wrong
-follow:
-  LDI Y, 0
-  LDI Z, 0
-  STORE2 walked
-  LOAD2 first
-  CALL is_good
-  IFEQ X, 0, @wrong
-  LOAD2 first
-@next:
-  STORE2 block
-  LDR M, Y
-  ADI M, marks >> 8
-  LDR N, Z
-  LDI X, 1
-  STM X
-  LOAD2 walked
-  CALL next_byte
-  STORE2 walked
-  LOAD2 block
-  CALL get_next
-  LDR X, Y
-  AND X, Z
-  IFEQ X, $FF, @end
-  STORE2 value
-  LOAD2 walked ; Is it longer than the file?
-  LOAD X, needed
-  EOR Y, X
-  LOAD X, needed + 1
-  EOR Z, X
-  IOR Y, Z
-  IFEQ Y, 0, @cut
-  LOAD2 value
-  CALL is_good
-  IFEQ X, 0, @cut
-  LOAD2 value
-  GOTO @next
-@cut:
-  LDI Y, $FF
-  LDI Z, $FF
-  STORE2 value
-  LOAD2 block
-  CALL set_next
-@wrong:
-  LDI X, 1
-  RTS
-@end:
-  LDI X, 0
-  RTS
-
-;--------------------------------- The folders --------------------------------
-
-; Adds the folder at first to the queue, the one above it is folder
-add_folder:
-  LOAD2 queue_end
-  IFEQ Y, PROGRAM_END >> 8, @end
-  LOAD X, first
-  CALL @put
-  LOAD X, first + 1
-  CALL @put
-  LOAD X, folder
-  CALL @put
-  LOAD X, folder + 1
-  CALL @put
-  STORE2 queue_end
-  LOAD2 folder_count
-  CALL next_byte
-  STORE2 folder_count
-  LOAD2 walked
-  LOAD X, folder_blocks + 1
-  ADD Z, X
-  IFLESS Z, X, @carry
-@high:
-  LOAD X, folder_blocks
-  ADD Y, X
-  STORE2 folder_blocks
-@end:
-  RTS
-@carry:
-  ADI Y, 1
-  GOTO @high
-@put:
-  LDR M, Y
-  LDR N, Z
-  STM X
-  GOTO next_byte
-
-; Checks the next folder of the queue, X = FILE_...
-check_folder:
-  LOAD2 queue_place
-  CALL @get
-  STORE folder, X
-  STORE block_now, X
-  CALL @get
-  STORE folder + 1, X
-  STORE block_now + 1, X
-  CALL @get
-  STORE above, X
-  CALL @get
-  STORE above + 1, X
-  STORE2 queue_place
-@block:
-  LOAD2 block_now ; data_sector + (block - 1) * block_sectors
-  IFNZ Z, @no_borrow
-  SUI Y, 1
-@no_borrow:
-  SUI Z, 1
-  LOAD X, block_sectors
-@double:
-  IFEQ X, 1, @doubled
-  SHR X
-  SHL Y
-  IFLT Z, $80, @low
-  ADI Y, 1
-@low:
-  SHL Z
-  GOTO @double
-@doubled:
-  LOAD X, data_sector + 1
-  CALL add
-  LOAD X, data_sector
-  ADD Y, X
-  STORE2 sector_now
-  LOAD X, block_sectors
-  STORE sectors_left, X
-@sector:
-  LOAD2 sector_now
-  CALL sector_place
-  INT READ_SECTOR
-  IFNZ X, @end
-  STORE changed, X
-  TEXT sector
-@entry:
-  STORE2 entry
-  CALL check_entry
-  LOAD2 entry
-  LDI X, ENTRY_BYTES
-  CALL add
-  IFLT Y, (sector >> 8) + 2, @entry
-  LOAD X, changed
-  LOAD Y, repairing
-  AND X, Y
-  IFEQ X, 0, @written
-  LOAD2 sector_now
-  CALL sector_place
-  INT WRITE_SECTOR
-  IFNZ X, @end
-@written:
-  LOAD2 sector_now
-  CALL next_byte
-  STORE2 sector_now
-  LOAD X, sectors_left
-  SUI X, 1
-  STM X
-  IFNZ X, @sector
-  LOAD2 block_now
-  CALL get_next
-  STORE2 block_now
-  LDR X, Y
-  AND X, Z
-  IFEQ X, $FF, @last
-  GOTO @block
-@last:
-  LDI X, 0
-@end:
-  RTS
-@get:
-  LDR M, Y
-  LDR N, Z
-  LDM X
-  GOTO next_byte
-
-; X = byte Z of the entry
-get_byte:
-  LOAD X, entry
-  LOAD N, entry + 1
-  LDR M, X
-  LDR O, Z
-  LDM X
-  LDI O, 0
-  RTS
-
-; Byte Z of the entry = X, the sector has to be written
-set_byte:
-  LOAD Y, entry
-  LOAD N, entry + 1
-  LDR M, Y
-  LDR O, Z
-  STM X
-  LDI O, 0
-  PUT changed, 1
-  RTS
-
-check_entry:
-  LDI Z, 0
-  CALL get_byte
-  IFNZ X, @used
-  RTS
-@used:
-  LDI Z, ENTRY_FIRST
-  CALL get_byte
-  STORE first, X
-  LDI Z, ENTRY_FIRST + 1
-  CALL get_byte
-  STORE first + 1, X
-  LDI Z, ENTRY_TYPE
-  CALL get_byte
-  IFEQ X, TYPE_FOLDER, check_inner
-
-  ; A file: how many blocks does it need?
-  LOAD2 file_count
-  CALL next_byte
-  STORE2 file_count
-  LDI Z, ENTRY_SIZE
-  CALL get_byte
-  STORE needed, X
-  LDI Z, ENTRY_SIZE + 1
-  CALL get_byte
-  STORE needed + 1, X
-  LDI Z, ENTRY_SIZE + 2
-  CALL get_byte
-  LOAD2 needed
-  IFEQ X, 0, @even
-  CALL next_byte
-@even: ; 256 bytes -> sectors -> blocks
-  LOAD X, block_sectors
-@half:
-  PSH X
-  LDI X, 1
-  AND X, Z
-  IFEQ X, 0, @no_rest
-  CALL next_byte
-@no_rest:
-  LDI X, 1
-  AND X, Y
-  SHR Y
-  SHR Z
-  IFEQ X, 0, @shifted
-  LDI X, $80
-  IOR Z, X
-@shifted:
-  POP X
-  IFEQ X, 1, @found
-  SHR X
-  GOTO @half
-@found:
-  STORE2 needed
-  LOAD2 first
-  IOR Y, Z
-  IFEQ Y, 0, @empty
-  LOAD2 needed
-  IOR Y, Z
-  IFEQ Y, 0, @no_size
-  CALL follow
-  STORE wrong, X
-  LOAD2 walked ; file_blocks += walked
-  LOAD X, file_blocks + 1
-  ADD Z, X
-  IFLESS Z, X, @carry
-@high:
-  LOAD X, file_blocks
-  ADD Y, X
-  STORE2 file_blocks
-  LOAD2 walked
-  LOAD X, needed
-  EOR Y, X
-  LOAD X, needed + 1
-  EOR Z, X
-  IOR Y, Z
-  IFNZ Y, @shorter
-  LOAD X, wrong
-  IFNZ X, @report
-  RTS
-@carry:
-  ADI Y, 1
-  GOTO @high
-@empty: ; Without a block, the size has to be 0
-  LOAD2 needed
-  IOR Y, Z
-  IFNZ Y, @clear_size
-  RTS
-@no_size:
-  LDI X, 0
-@clear_first:
-  LDI Z, ENTRY_FIRST
-  CALL set_byte
-  LDI X, 0
-  LDI Z, ENTRY_FIRST + 1
-  CALL set_byte
-@clear_size:
-  LDI Y, 0
-  LDI Z, 0
-  GOTO @size
-@shorter: ; What is there can be kept
-  LOAD2 walked
-  LDR X, Y
-  IOR X, Z
-  IFEQ X, 0, @clear_first
-  LOAD X, block_sectors
-  SHL X ; Units of 256 bytes
-@times:
-  SHL Y
-  IFLT Z, $80, @small
-  ADI Y, 1
-@small:
-  SHL Z
-  SHR X
-  IFEQ X, 1, @size
-  GOTO @times
-@size: ; Y:Z:0
-  STORE2 value
-  LDR X, Y
-  LDI Z, ENTRY_SIZE
-  CALL set_byte
-  LOAD X, value + 1
-  LDI Z, ENTRY_SIZE + 1
-  CALL set_byte
-  LDI X, 0
-  LDI Z, ENTRY_SIZE + 2
-  CALL set_byte
-@report:
-  TEXT text_file
-  GOTO report
-
-; A folder in the folder
-check_inner:
-  LOAD2 entry
-  CALL is_dots
-  IFNZ X, @dots
-  LDI Y, $FF
-  LDI Z, $FF
-  STORE2 needed
-  CALL follow
-  STORE wrong, X
-  LOAD2 walked
-  IOR Y, Z
-  IFEQ Y, 0, @lost
-  CALL add_folder
-  LOAD X, wrong
-  IFEQ X, 0, @end
-  TEXT text_folder
-  GOTO report
-@lost: ; There is nothing in it
-  TEXT text_no_folder
-  CALL report
-  LDI X, 0
-  LDI Z, 0
-  GOTO set_byte
-@dots: ; It has to lead to the one above
-  LOAD2 first
-  LOAD X, above
-  EOR Y, X
-  LOAD X, above + 1
-  EOR Z, X
-  IOR Y, Z
-  IFEQ Y, 0, @end
-  LOAD X, above
-  LDI Z, ENTRY_FIRST
-  CALL set_byte
-  LOAD X, above + 1
-  LDI Z, ENTRY_FIRST + 1
-  CALL set_byte
-  TEXT text_above
-  GOTO report
-@end:
-  RTS
-
-; Blocks that are not free, and do not belong to anything
-free_lost:
-  LDI Y, 0
-  LDI Z, 1
-@next:
-  STORE2 block
-  CALL get_next
-  LDR X, Y
-  IOR X, Z
-  IFEQ X, 0, @free
-  LOAD2 block
-  LDR M, Y
-  ADI M, marks >> 8
-  LDR N, Z
-  LDM X
-  IFNZ X, @used
-  STORE value, X
-  STORE value + 1, X
-  CALL set_next
-  LOAD2 lost_blocks
-  CALL next_byte
-  STORE2 lost_blocks
-@used:
-  LOAD2 block
-  LOAD X, blocks
-  IFSAME X, Y, @maybe_last
-@more:
-  CALL next_byte
-  GOTO @next
-@maybe_last:
-  LOAD X, blocks + 1
-  IFSAME X, Z, @last
-  GOTO @more
-@free:
-  LOAD2 free_blocks
-  CALL next_byte
-  STORE2 free_blocks
-  GOTO @used
-@last:
-  LOAD2 lost_blocks
-  IOR Y, Z
-  IFEQ Y, 0, @end
+report_lost:
   LOAD2 lost_blocks
   CALL say_size
   TEXT text_lost
   CALL say_line
   GOTO add_problem
-@end:
-  RTS
-
-;---------------------------------- The result --------------------------------
 
 ; Prints the text at Y:Z after the name of the entry
 report:
@@ -655,12 +64,7 @@ report:
   POP Z
   POP Y
   CALL say_line
-  CALL count_line
-add_problem:
-  LOAD2 problems
-  CALL next_byte
-  STORE2 problems
-  RTS
+  GOTO count_line
 
 show_result:
   LOAD2 problems
@@ -742,14 +146,11 @@ say_number:
 .INC "../Shared/paths.A08"
 .INC "../Shared/screen.A08"
 .INC "../../Library/General/text.A08"
+.INC "../../Library/Files/check08.A08"
 
 text_output:    .DEF "It cannot repair a disk while its text goes to a file.", 0
 text_disk:      .DEF "Disk in drive ", 0
 text_colon:     .DEF ": ", 0
-text_file:      .DEF "a part of this file is missing or belongs to another one", 0
-text_folder:    .DEF "a part of this folder is missing", 0
-text_no_folder: .DEF "the content of this folder does not exist", 0
-text_above:     .DEF "it does not lead to the folder above", 0
 text_lost:      .DEF "K does not belong to anything", 0
 text_size:      .DEF "K on the disk", 0
 text_in:        .DEF "K in", 0
@@ -761,34 +162,6 @@ text_found:     .DEF " problem(s) found, CHKDSK /F repairs them.", 0
 text_repaired:  .DEF " problem(s) repaired.", 0
 
 repairing:     .RES 1
-problems:      .RES 2
-blocks:        .RES 2 ; On the disk, the last one has this number
-block_sectors: .RES 1
-table_sector:  .RES 2
-data_sector:   .RES 2
-queue_place:   .RES 2
-queue_end:     .RES 2
-file_count:    .RES 2
-file_blocks:   .RES 2
-folder_count:  .RES 2
-folder_blocks: .RES 2
-free_blocks:   .RES 2
-lost_blocks:   .RES 2
-
-folder:       .RES 2 ; First block of the one that is checked
-above:        .RES 2 ; And of the one that contains it
-block_now:    .RES 2
-sector_now:   .RES 2
-sectors_left: .RES 1
-changed:      .RES 1
-
-entry:  .RES 2
-first:  .RES 2
-needed: .RES 2
-walked: .RES 2
-block:  .RES 2
-value:  .RES 2
-wrong:  .RES 1
-left:   .RES 1
+check_drive:   .RES 1
 
 TOOL_END

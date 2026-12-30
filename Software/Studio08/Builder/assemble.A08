@@ -107,14 +107,13 @@ ERROR_FILES         = 28
 
 ;----------------------------------- Memory -----------------------------------
 
-; There are no menus while a program is made, so the memory for the picture under
-; them is free: $4B00 - $51FF
-line       = $4B00
-heads      = $4C00 ; 2 pages
-classes    = $4E00
-args       = $4F00
-arg_texts  = $5000
-includes   = $5100
+; Only while a program is made, see SPARE_MEMORY
+line       = SPARE_START
+heads      = SPARE_START + $100 ; 2 pages
+classes    = SPARE_START + $300
+args       = SPARE_START + $400
+arg_texts  = SPARE_START + $500
+includes   = SPARE_START + $600
 taken      = args      ; These are only for .MAC
 params     = arg_texts
 

@@ -65,7 +65,7 @@ static void settle(void) {
                                (prg >= ADDRESS(auto, text_get_key) &&
                                 prg < ADDRESS(auto, text_read_line)));
     waiting = waits ? waiting + 1 : 0;
-    if (waiting == 3) {
+    if (waiting == 10) {
       return;
     }
   }
@@ -74,8 +74,14 @@ static void settle(void) {
 }
 
 static bool in_shell(void) {
-  settle();
-  return strncmp(row(24), "F1 Help", 7) == 0 && strstr(row(0), " SHELL");
+  for (int i = 0; i < 10; i++) { /* Reading a full floppy disk takes seconds */
+    settle();
+    if (strncmp(row(24), "F1 Help", 7) == 0 && strstr(row(0), " SHELL")) {
+      return true;
+    }
+    frames(60);
+  }
+  return false;
 }
 
 static void press_key(uint8_t code) {

@@ -1,0 +1,9 @@
+= Disk maker
+Makes a floppy disk with your program and an
+Install, so others can install it too.
+
+Select the files that belong to the program,
+give the disk a title, then press F8. Everything
+on that disk is deleted.
+
+> Studio

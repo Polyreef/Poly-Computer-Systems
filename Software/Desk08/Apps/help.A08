@@ -1,0 +1,991 @@
+; Help - Shows the help of Desk08 and its apps
+;
+; Every topic is a file with the type TYPE_HELP. The first character of a line is:
+;
+;   =   A heading
+;   >   A link: the name of another topic in the same folder
+;   |   An example
+;
+; F1 opens the topic with the name of the app in the folder Help of Desk08. An app only has
+; to put its topic there: the contents are the names of all the files in it. Files can open
+; other topics.
+
+.INC "../../Library/Desk08/macros08.A08"
+
+ROWS       = 17
+ROW_HEIGHT = 10
+FIRST_ROW  = 4
+COLUMNS    = 48
+BAR_COL    = 38
+SCROLL     = 3 ; Lines for Up and Down
+MAX_LINES  = 254
+NONE       = $FF
+PAST       = 8 ; Topics for Back
+PAST_SIZE  = NAME_BYTES + 1
+MAX_TOPICS = 64
+
+  APP KIND_MAIN, TYPE_HELP
+  .DEF $00, $00, $00
+  .DEF $1F, $FF, $E0
+  .DEF $30, $00, $10
+  .DEF $50, $00, $10
+  .DEF $50, $7C, $10
+  .DEF $50, $C6, $10
+  .DEF $50, $C6, $10
+  .DEF $50, $06, $10
+  .DEF $50, $0C, $10
+  .DEF $50, $18, $10
+  .DEF $50, $30, $10
+  .DEF $50, $30, $10
+  .DEF $50, $00, $10
+  .DEF $50, $30, $10
+  .DEF $50, $30, $10
+  .DEF $5F, $FF, $F0
+  .DEF $60, $00, $20
+  .DEF $7F, $FF, $E0
+  .DEF $00, $00, $00
+  .DEF $00, $00, $00
+  APP_BEGIN
+
+  LDI X, FONT_NARROW
+  INT SET_FONT
+  LDI X, 0
+  STORE past_count, X
+  STORE lines, X
+  STORE top, X
+  STORE topic, X
+  STORE searched, X
+  PUT chosen, NONE
+  TEXT menus
+  INT SET_MENUS
+
+  LOAD X, app_message
+  PUT home, 1 ; The folder is Help
+  LOAD X, app_message
+  IFEQ X, HELP_SIGN, @key
+  LOAD X, document
+  IFEQ X, 0, @contents
+  PUT home, 0 ; Files has opened a topic
+@key:
+  LDI X, 0
+  STORE app_message, X
+  LOAD X, document
+  IFNZ X, @app
+  TEXT name_desktop
+  CALL set_wanted
+  GOTO @open
+@app:
+  TEXT document
+  CALL cut_type
+  TEXT document
+  CALL set_wanted
+@open:
+  CALL open_topic
+  IFEQ X, 0, @window
+@contents:
+  CALL make_contents
+@window:
+  TEXT window
+  INT WINDOW_OPEN
+
+loop:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_KEY, key
+  IFEQ X, EVENT_CLICK, click
+  IFEQ X, EVENT_MENU, menu
+  IFEQ X, EVENT_CONTROL, scrolled
+  IFEQ X, EVENT_CLOSE, quit
+  GOTO loop
+quit:
+  RTS
+
+menu: ; Menu Y, item Z
+  IFEQ Z, 0, contents
+  IFEQ Z, 1, back
+  IFEQ Z, 3, find_text
+  IFEQ Z, 4, find_next
+  GOTO quit
+
+contents:
+  CALL keep_past
+  CALL make_contents
+show_topic:
+  TEXT window
+  INT WINDOW_REDRAW
+  GOTO loop
+
+key: ; Y = key
+  IFEQ Y, KEY_ESCAPE, quit
+  IFEQ Y, KEY_BACKSPACE, back
+  IFEQ Y, KEY_ENTER, follow
+  IFEQ Y, KEY_RIGHT, next_link
+  IFEQ Y, KEY_LEFT, previous_link
+  LOAD X, top
+  IFEQ Y, KEY_DOWN, @down
+  IFEQ Y, KEY_UP, @up
+  IFEQ Y, KEY_PAGE_DOWN, @page_down
+  IFEQ Y, KEY_PAGE_UP, @page_up
+  IFEQ Y, KEY_HOME, @home
+  IFEQ Y, KEY_END, @end
+  GOTO loop
+@down:
+  ADI X, SCROLL
+  GOTO scroll
+@up:
+  LDI Z, SCROLL
+  GOTO @before
+@page_down:
+  ADI X, ROWS - 1
+  GOTO scroll
+@page_up:
+  LDI Z, ROWS - 1
+@before:
+  IFLESS X, Z, @home
+  SUB X, Z
+  GOTO scroll
+@home:
+  LDI X, 0
+  GOTO scroll
+@end:
+  LOAD X, last_top
+
+scroll: ; To line X, it can be too much
+  LOAD Y, last_top
+  IFLESS X, Y, @inside
+  LDR X, Y
+@inside:
+  LOAD Y, top
+  IFSAME X, Y, loop
+  STORE top, X
+  STORE bar + SCROLL_VALUE, X
+  CALL first_link
+  GOTO show_topic
+
+scrolled: ; With the mouse
+  PUT window + WINDOW_FOCUS, NONE ; The keys are still for the links
+  COPY top, bar + SCROLL_VALUE
+  CALL first_link
+  GOTO show_topic
+
+click: ; Row Z
+  IFLT Z, FIRST_ROW, loop
+  SUI Z, FIRST_ROW
+  LOAD X, top
+@row:
+  IFLT Z, ROW_HEIGHT, @found
+  SUI Z, ROW_HEIGHT
+  ADI X, 1
+  GOTO @row
+@found:
+  LOAD Y, lines
+  IFLESS X, Y, @line
+  GOTO loop
+@line:
+  STORE line, X
+  CALL line_type
+  IFEQ X, '>', @link
+  GOTO loop
+@link:
+  LOAD X, line
+  CALL choose
+  GOTO follow
+
+;------------------------------------ Links -----------------------------------
+
+; chosen = the first link in the window, or NONE
+first_link:
+  LOAD X, top
+@next:
+  LOAD Y, lines
+  IFLESS X, Y, @there
+@none:
+  LDI X, NONE
+  GOTO @set
+@there:
+  LOAD Y, top
+  LDR Z, X
+  SUB Z, Y
+  IFLT Z, ROWS, @visible
+  GOTO @none
+@visible:
+  STORE line, X
+  CALL line_type
+  LDR Y, X
+  LOAD X, line
+  IFEQ Y, '>', @set
+  ADI X, 1
+  GOTO @next
+@set:
+  STORE chosen, X
+  RTS
+
+next_link:
+  LOAD X, chosen
+  IFLT X, NONE, @after
+  LOAD X, top
+  SUI X, 1
+@after:
+  ADI X, 1
+  LOAD Y, lines
+  IFLESS X, Y, @there
+  GOTO loop
+@there:
+  STORE line, X
+  CALL line_type
+  LDR Y, X
+  LOAD X, line
+  IFEQ Y, '>', choose_visible
+  GOTO @after
+
+previous_link:
+  LOAD X, chosen
+  IFLT X, NONE, @before
+  LOAD X, top
+@before:
+  IFEQ X, 0, loop
+  SUI X, 1
+  STORE line, X
+  CALL line_type
+  LDR Y, X
+  LOAD X, line
+  IFEQ Y, '>', choose_visible
+  GOTO @before
+
+; The link in line X, it has to be in the window
+choose_visible:
+  LOAD Y, top
+  IFLESS X, Y, @scroll
+  LDR Z, X
+  SUB Z, Y
+  IFLT Z, ROWS, @ready
+  SUI X, ROWS - 1
+@scroll:
+  STORE chosen, X
+  STORE top, X
+  STORE bar + SCROLL_VALUE, X
+  COPY chosen, line
+  GOTO show_topic
+@ready:
+  CALL choose
+  GOTO loop
+
+choose: ; The old one is not inverted any more
+  PSH X
+  LOAD X, chosen
+  CALL invert_link
+  POP X
+  STORE chosen, X
+invert_link: ; Line X, or NONE
+  IFEQ X, NONE, @end
+  LOAD Y, top
+  SUB X, Y
+  CALL row_place
+  STORE box_row, Y
+  PUT box_col, 1
+  PUT box_w, 24
+  PUT box_h, ROW_HEIGHT - 1
+  INT DRAW_BEGIN
+  INT DRAW_INVERT
+  INT DRAW_END
+@end:
+  RTS
+
+follow:
+  LOAD X, chosen
+  IFEQ X, NONE, loop
+  CALL line_start
+  LDI X, 2 ; After "> "
+  CALL add2
+  CALL set_wanted
+  CALL keep_past
+  CALL open_topic
+  IFEQ X, 0, show_topic
+  DEC past_count
+  TEXT text_missing
+  LDI X, 0
+  INT ASK
+  GOTO loop
+
+;----------------------------------- History ----------------------------------
+
+; Keeps the topic and its place for Back, the oldest one is lost if there are too many
+keep_past:
+  LOAD X, past_count
+  IFLT X, PAST, @free
+  LDI Z, 0
+@move:
+  GET X, past + PAST_SIZE, Z
+  SET past, Z, X
+  ADI Z, 1
+  IFLT Z, PAST_SIZE * (PAST - 1), @move
+  DEC past_count
+@free:
+  CALL past_place
+  LDI Y, 0
+@name:
+  GET X, topic, Y
+  SET past, Z, X
+  ADI Y, 1
+  ADI Z, 1
+  IFLT Y, NAME_BYTES, @name
+  LOAD X, top
+  SET past, Z, X
+  INC past_count
+  RTS
+
+past_place: ; Z = place of past_count
+  LOAD X, past_count
+  LDI Z, 0
+@next:
+  IFEQ X, 0, @end
+  ADI Z, PAST_SIZE
+  SUI X, 1
+  GOTO @next
+@end:
+  RTS
+
+back:
+  LOAD X, past_count
+  IFEQ X, 0, loop
+  DEC past_count
+  CALL past_place
+  LDI Y, 0
+@name:
+  GET X, past, Z
+  SET wanted, Y, X
+  ADI Y, 1
+  ADI Z, 1
+  IFLT Y, NAME_BYTES, @name
+  GET X, past, Z
+  PSH X
+  LOAD X, wanted
+  IFEQ X, 0, @contents
+  CALL open_topic
+  IFEQ X, 0, @opened
+@contents:
+  CALL make_contents
+@opened:
+  POP X
+  LOAD Y, last_top
+  IFLESS X, Y, @inside
+  LDR X, Y
+@inside:
+  STORE top, X
+  STORE bar + SCROLL_VALUE, X
+  CALL first_link
+  GOTO show_topic
+
+;----------------------------------- Search -----------------------------------
+
+find_text:
+  LDI Z, 0
+@copy:
+  GET X, searched, Z
+  SET input_text, Z, X
+  ADI Z, 1
+  IFLT Z, INPUT_LENGTH + 1, @copy
+  TEXT text_find
+  INT INPUT
+  IFEQ X, 0, loop
+  LDI Z, 0
+@keep:
+  GET X, input_text, Z
+  SET searched, Z, X
+  ADI Z, 1
+  IFLT Z, INPUT_LENGTH + 1, @keep
+  LOAD X, top
+  GOTO search
+find_next:
+  LOAD X, top
+  ADI X, 1
+
+; The first line from X that contains searched, then from the start
+search:
+  STORE line, X
+  LOAD X, searched
+  IFEQ X, 0, find_text
+  COPY left_lines, lines
+@line:
+  LOAD X, left_lines
+  IFEQ X, 0, @nothing
+  SUI X, 1
+  STORE left_lines, X
+  LOAD X, line
+  LOAD Y, lines
+  IFLESS X, Y, @inside
+  LDI X, 0
+  STORE line, X
+@inside:
+  CALL line_start
+  STOREW from
+@place: ; Is it at from?
+  LDI X, 0
+@letter:
+  STORE index, X
+  LOADW from
+  CALL add2
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL capital
+  LDR Y, X
+  LOAD Z, index
+  GET X, searched, Z
+  IFEQ X, 0, @found
+  CALL capital
+  IFSAME X, Y, @same
+  IFEQ Z, 0, @first
+@no:
+  INC2 from
+  GOTO @place
+@first:
+  IFEQ Y, '\n', @line_end
+  GOTO @no
+@line_end:
+  INC line
+  GOTO @line
+@same:
+  LDR X, Z
+  ADI X, 1
+  GOTO @letter
+@found:
+  LOAD X, line
+  LOAD Y, last_top
+  IFLESS X, Y, @top
+  LDR X, Y
+@top:
+  STORE top, X
+  STORE bar + SCROLL_VALUE, X
+  CALL first_link
+  GOTO show_topic
+@nothing:
+  TEXT text_not_here
+  LDI X, 0
+  INT ASK
+  GOTO loop
+
+capital: ; X, no other register changes except M and N
+  IFLT X, 'a', @end
+  IFLT X, 'z' + 1, @small
+@end:
+  RTS
+@small:
+  SUI X, 32
+  RTS
+
+;------------------------------------ Topics ----------------------------------
+
+; wanted = the name at Y:Z, until 0 or the end of the line
+set_wanted:
+  STOREW from
+  LDI Z, 0
+@next:
+  STORE index, Z
+  LOADW from
+  LOAD X, index
+  CALL add2
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LOAD Z, index
+  IFEQ X, '\n', @end
+  SET wanted, Z, X
+  IFEQ X, 0, @end
+  ADI Z, 1
+  IFLT Z, NAME_BYTES - 1, @next
+@end:
+  LDI X, 0
+  SET wanted, Z, X
+  RTS
+
+; Selects the folder of the topics, X = FILE_...
+help_folder:
+  LOAD X, home
+  IFEQ X, 0, select_folder ; The current one, see document.A08
+  INT DOS_HOME
+  TEXT name_folder
+  INT FOLDER_OPEN
+  RTS
+
+; Loads wanted, X is not 0 if it is not possible
+open_topic:
+  CALL help_folder
+  IFNZ X, @end
+  LDI Z, 0
+@copy:
+  GET X, wanted, Z
+  SET topic_file, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @copy
+  TEXT topic_file
+  LDI X, TYPE_HELP
+  CALL add_type
+  TEXT topic_file
+  INT FILE_OPEN
+  IFNZ X, @end
+  LOAD X, FILE_SIZE
+  IFNZ X, @long
+  LOAD X, FILE_SIZE + 1
+  IFLT X, TEXT_PAGES - 1, @fits
+@long:
+  LDI X, FILE_DENIED
+@end:
+  RTS
+@fits:
+  PUT IO_ADDR_H, text >> 8
+  PUT IO_ADDR_L, 0
+  LDI X, TEXT_PAGES / 2
+  INT FILE_READ
+  IFNZ X, @end
+  LDI Z, 0
+@name:
+  GET X, wanted, Z
+  SET topic, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @name
+  LOAD2 FILE_SIZE + 1
+  ADI Y, text >> 8
+
+; The text ends at Y:Z: finds its lines, then shows the start
+topic_ready:
+  LDR M, Y
+  LDR N, Z
+  LDI X, '\n'
+  STM X
+  LDI O, 1
+  LDI X, 0
+  STM X
+  LDI O, 0
+  LDI X, 0
+  STORE top, X
+  STORE bar + SCROLL_VALUE, X
+  TEXT text
+@line: ; Line X starts at Y:Z
+  STORE lines, X
+  IFEQ X, MAX_LINES, @ready
+  SET starts_high, X, Y
+  SET starts_low, X, Z
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @ready
+@letter:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFNZ Z, @same_page
+  ADI Y, 1
+@same_page:
+  IFEQ X, '\n', @line_end
+  GOTO @letter
+@line_end:
+  LOAD X, lines
+  ADI X, 1
+  GOTO @line
+@ready:
+  LDI Y, 0
+  LOAD X, lines
+  IFLT X, ROWS, @limit
+  LDR Y, X
+  SUI Y, ROWS
+@limit:
+  STORE last_top, Y
+  STORE bar + SCROLL_MAX, Y
+  CALL first_link
+  LDI X, 0
+  RTS
+
+line_start: ; Y:Z = line X
+  GET Y, starts_high, X
+  GET Z, starts_low, X
+  RTS
+
+line_type: ; X = first character of line X
+  CALL line_start
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  RTS
+
+;---------------------------------- Contents ----------------------------------
+
+; The contents are links to every topic in the folder Help, sorted. X = 0.
+make_contents:
+  PUT home, 1
+  LDI X, 0
+  STORE topic, X
+  STORE names_count, X
+  PUT2 put_to, text
+  TEXT text_contents
+  CALL put_text
+  CALL help_folder
+  IFNZ X, @listed
+  INT FOLDER_FIRST
+@entry:
+  IFNZ X, @listed
+  LOAD X, FILE_ENTRY + ENTRY_TYPE
+  IFEQ X, TYPE_HELP, @topic
+@next_entry:
+  LOAD X, names_count
+  IFEQ X, MAX_TOPICS, @listed
+  INT FOLDER_NEXT
+  GOTO @entry
+@topic:
+  LOAD X, names_count
+  CALL name_place
+  STOREW from
+  LDI X, 0
+@letter:
+  STORE index, X
+  LOADW from
+  CALL add2
+  LOAD X, index
+  GET X, FILE_ENTRY + ENTRY_NAME, X
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LOAD X, index
+  ADI X, 1
+  IFLT X, NAME_BYTES, @letter
+  INC names_count
+  GOTO @next_entry
+
+@listed:
+  LOAD X, names_count
+  IFNZ X, @sorted
+  TEXT text_no_topics
+  CALL put_text
+  GOTO @end
+@sorted: ; The first name of all, until every name is taken
+  PUT best, NONE
+  LDI X, 0
+@name:
+  STORE number, X
+  CALL name_place
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @not_better
+  LOAD X, best
+  IFEQ X, NONE, @better
+  CALL is_before
+  IFEQ X, 0, @not_better
+@better:
+  COPY best, number
+@not_better:
+  LOAD X, number
+  ADI X, 1
+  LOAD Y, names_count
+  IFLESS X, Y, @name
+  LOAD X, best
+  IFEQ X, NONE, @end
+  TEXT text_link
+  CALL put_text
+  LOAD X, best
+  CALL name_place
+  PSH Y
+  PSH Z
+  CALL cut_type
+  POP Z
+  POP Y
+  PSH Y
+  PSH Z
+  CALL put_text
+  POP Z
+  POP Y
+  LDR M, Y
+  LDR N, Z
+  LDI X, 0
+  STM X
+  TEXT text_line
+  CALL put_text
+  GOTO @sorted
+@end:
+  LOADW put_to
+  GOTO topic_ready
+
+; Y:Z = name X in the list
+name_place:
+  LDR Z, X
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  SHR X
+  SHR X
+  SHR X
+  LDR Y, X
+  ADI Y, names >> 8
+  RTS
+
+; X is not 0 if name number is before name best
+is_before:
+  LDI X, 0
+@next:
+  STORE index, X
+  LOAD X, number
+  CALL @letter
+  STORE letter, X
+  LOAD X, best
+  CALL @letter
+  LOAD Y, letter
+  IFLESS Y, X, @yes
+  IFSAME X, Y, @same
+@no:
+  LDI X, 0
+  RTS
+@same:
+  IFEQ X, 0, @no
+  LOAD X, index
+  ADI X, 1
+  GOTO @next
+@yes:
+  LDI X, 1
+  RTS
+@letter:
+  CALL name_place
+  LOAD X, index
+  ADD Z, X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  GOTO capital
+
+; Adds the text at Y:Z to the contents
+put_text:
+  STOREW from
+@next:
+  LOADW from
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @end
+  LOADW put_to
+  LDR M, Y
+  LDR N, Z
+  STM X
+  INC2 from
+  INC2 put_to
+  GOTO @next
+@end:
+  RTS
+
+;----------------------------------- Drawing ----------------------------------
+
+draw: ; The window is white now
+  LDI X, 0
+@row:
+  STORE row, X
+  LOAD Y, top
+  ADD X, Y
+  LOAD Y, lines
+  IFLESS X, Y, @line
+  GOTO @end
+@line:
+  STORE drawn_line, X
+  CALL draw_row
+  LOAD X, row
+  ADI X, 1
+  IFLT X, ROWS, @row
+@end:
+  LOAD X, chosen
+  GOTO invert_link
+
+row_place: ; Y = pixel row of row X
+  LDR Y, X
+  SHL Y
+  SHL Y
+  ADD Y, X
+  SHL Y
+  ADI Y, FIRST_ROW
+  RTS
+
+; Draws the line drawn_line of the text at row
+draw_row:
+  CALL line_start
+  STOREW from
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE kind, X
+  LDI Y, 1 ; The mark is not shown
+  IFEQ X, '|', @skip
+  LDI Y, 2
+  IFEQ X, '=', @skip
+  IFEQ X, '>', @skip
+  LDI Y, 0
+@skip:
+  LDR X, Y
+  LOADW from
+  CALL add2
+  STORE @from + 1, Y
+  STORE @from + 3, Z
+  LDI Z, 0
+@letter:
+@from:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  IFEQ X, '\n', @text_end
+  SET line_text, Z, X
+  ADI Z, 1
+  IFLT Z, COLUMNS, @letter
+@text_end:
+  LDI X, 0
+  SET line_text, Z, X
+  IFEQ Z, 0, @end
+  STORE length, Z
+  LOAD X, row
+  CALL row_place
+  LDI X, 1
+  INT SET_CURSOR
+  LOAD X, kind
+  IFEQ X, '>', @link
+@draw:
+  TEXT line_text
+  INT DRAW_TEXT
+  LOAD X, kind
+  IFEQ X, '=', @heading
+  IFEQ X, '|', @example
+  RTS
+@link: ; After a small arrow
+  LDI X, 0
+  INT SET_LETTER
+  LDI X, FONT_WIDE
+  INT SET_FONT
+  LDI X, CHAR_DOCUMENT
+  INT DRAW_CHAR
+  LDI X, FONT_NARROW
+  INT SET_FONT
+  LOAD X, row
+  CALL row_place
+  LDI X, 3
+  INT SET_CURSOR
+  TEXT line_text
+  INT DRAW_TEXT
+  RTS
+@heading: ; With a line under it
+  LDI X, FILL_BLUE
+  LDI Y, ROW_HEIGHT - 2
+  LDI Z, 1
+  GOTO @fill
+@example: ; In blue letters
+  LDI X, $55
+  LDI Y, 0
+  LDI Z, ROW_HEIGHT - 1
+  CALL @box
+  INT DRAW_TINT
+@end:
+  RTS
+@fill:
+  CALL @box
+  INT DRAW_FILL
+  RTS
+@box: ; From row Y of the line, Z rows
+  PSH X
+  STORE box_h, Z
+  PSH Y
+  LOAD X, row
+  CALL row_place
+  POP X
+  ADD Y, X
+  STORE box_row, Y
+  PUT box_col, 1
+  PUT box_w, 36
+  POP X
+  RTS
+
+.INC "../../Library/General/words.A08"
+.INC "../../Library/General/types.A08"
+
+; Selects the folder that was open in Files, X = FILE_...
+select_folder:
+  LOAD X, desktop_state
+  SUI X, 1
+  INT FILE_MOUNT
+  IFNZ X, @end
+  LDI Z, 1
+@folder:
+  GET X, desktop_state, Z
+  IFEQ X, 0, @end
+  STORE index, Z
+  LDI Y, desktop_state >> 8
+  ADI Z, desktop_state & $FF
+  INT FOLDER_OPEN
+  IFNZ X, @end
+  LOAD Z, index
+@letter:
+  GET X, desktop_state, Z
+  ADI Z, 1
+  IFNZ X, @letter
+  GOTO @folder
+@end:
+  RTS
+
+;------------------------------------ Texts -----------------------------------
+
+window: WINDOW 0, 12, 40, 188, FLAG_CLOSE, title, draw, controls
+controls:
+  CONTROL CONTROL_SCROLL, BAR_COL, 3, 1, bar
+  .DEF CONTROL_END
+bar: SCROLL_DATA 170, 0, 0
+title: .DEF "Help", 0
+
+menus:
+  .DEF "Help", 0, "Contents", MENU_KEY, KEY_F1, 0, "Back", MENU_KEY, 'B', 0
+  .DEF "-", 0, "Find...", MENU_KEY, 'F', 0, "Find next", MENU_KEY, KEY_F1 + 2, 0
+  .DEF "-", 0, "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF 0
+
+name_folder:  .DEF "Help", 0
+name_desktop: .DEF "Desktop", 0
+
+text_contents:  .DEF "= Contents\nChoose a topic with the arrows and Enter, or\nwith the mouse. F1 in an app opens its topic.\n\n", 0
+text_no_topics: .DEF "There are no topics on the disk.\n", 0
+text_link:      .DEF "> ", 0
+text_line:      .DEF "\n", 0
+text_find:      .DEF "Text in this topic:", 0
+text_not_here:  .DEF "It is not in this topic.", 0
+text_missing:   .DEF "This topic is not on the\ndisk.", 0
+
+;------------------------------------ Data ------------------------------------
+
+home:       .RES 1 ; 1: the folder is Help, 0: the one of Files
+top:        .RES 1 ; First visible line
+last_top:   .RES 1
+lines:      .RES 1
+chosen:     .RES 1 ; Line of a link, or NONE
+line:       .RES 1
+row:        .RES 1
+drawn_line: .RES 1
+kind:       .RES 1
+length:     .RES 1
+index:      .RES 1
+letter:     .RES 1
+left_lines: .RES 1
+past_count: .RES 1
+names_count: .RES 1
+number:     .RES 1
+best:       .RES 1
+
+topic:      .RES NAME_BYTES ; Empty for the contents
+wanted:     .RES NAME_BYTES
+topic_file: .RES NAME_BYTES
+searched:   .RES INPUT_LENGTH + 1
+line_text:  .RES COLUMNS + 1
+past:       .RES PAST_SIZE * PAST
+
+from   = words
+put_to = words + 2
+
+pages:
+  .ORG ((pages + $FF) >> 8) * $100
+starts_high: .RES 256
+starts_low:  .RES 256
+text:
+names = $9700 ; MAX_TOPICS * 32
+TEXT_PAGES = (line_bits - text) >> 9 << 1

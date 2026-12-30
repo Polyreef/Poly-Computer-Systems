@@ -19,6 +19,21 @@ X is STYLE_NORMAL, STYLE_INVERSE (white on
 black), STYLE_TITLE (white on blue) or STYLE_BAR
 (black on grey).
 
+! FONT_WIDE FONT_NARROW
+= SET_FONT - Width of the letters
+X = FONT_WIDE: each is a column of the screen.
+An app starts with this. X = FONT_NARROW: 4 of
+them are 3 columns, so 53 fit in a row.
+= SET_LETTER - Goes to letter X of the line
+After SET_CURSOR, for narrow letters. The place
+of the new text has to be empty, or draw groups
+of 4 letters: those are whole columns.
+= INVERT_LETTERS - Inverts X narrow letters
+From the place of the next text, for a cursor.
+= GET_LETTER - The pixels of the letter X
+Y:Z = address of 8 rows, 6 pixels from bit 7.
+For letters in a picture, or bigger ones.
+
 ! box_col box_row box_w box_h
 = The box
 The next ones need an area: BOX, or box_col,
@@ -34,6 +49,7 @@ FILL_BLACK, FILL_BLUE, FILL_GREY, FILL_WHITE,
 FILL_DESKTOP, FILL_BAR. On model 1, blue is
 black and grey is dots.
 = DRAW_FRAME - A black frame in the box
+= DRAW_RAISED - A frame that looks like a button
 = DRAW_INVERT - Inverts the box
 Twice is the original.
 = DRAW_PICTURE - A picture at Y:Z in the box
@@ -49,13 +65,14 @@ Do not use ASK or INPUT between them.
 
 ! CHAR_CLOSE CHAR_UNCHECKED CHAR_CHECKED
 ! CHAR_UP CHAR_DOWN CHAR_LEFT CHAR_RIGHT
-! CHAR_FILE CHAR_BACK CHAR_OFFICE CHAR_FOLDER
+! CHAR_TICK CHAR_APPS
+! CHAR_FILE CHAR_BACK CHAR_DOCUMENT CHAR_FOLDER
 ! CHAR_PROGRAM CHAR_TEXT CHAR_PICTURE
 = Special characters
 CHAR_UP, CHAR_DOWN, CHAR_LEFT and CHAR_RIGHT are
 arrows, CHAR_UNCHECKED and CHAR_CHECKED are
 boxes, CHAR_CLOSE is the close box. CHAR_FILE,
-CHAR_BACK and CHAR_OFFICE are the pictures in
+CHAR_BACK and CHAR_DOCUMENT are the pictures in
 Files.
 
 > Icons

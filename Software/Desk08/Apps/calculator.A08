@@ -14,7 +14,7 @@ KEYS_COL   = 1
 KEYS_ROW   = 26
 SHOWN      = 14 ; Characters on the display
 
-  APP 0, APP_NO_FILES
+  APP KIND_ACCESSORY, APP_NO_FILES
   .DEF $1F, $FF, $F8
   .DEF $10, $00, $08
   .DEF $17, $FF, $E8
@@ -324,7 +324,7 @@ draw:
 @next:
   STORE drawn, X
   CALL key_box
-  INT DRAW_FRAME
+  INT DRAW_RAISED
   LOAD X, drawn
   CALL key_box
   LOAD X, box_col
@@ -479,7 +479,8 @@ keys:
 text_error: .DEF "Not possible  "
 
 menus:
-  .DEF "Calculator", 0, "Clear", 0, "-", 0, "Quit", 0, 0
+  .DEF "Calculator", 0, "Clear", MENU_KEY, 'N', 0, "-", 0
+  .DEF "Quit", MENU_KEY, 'Q', 0, 0
   .DEF 0
 
 window:

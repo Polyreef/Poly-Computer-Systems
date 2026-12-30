@@ -28,7 +28,7 @@ snake_cols = $8000
 snake_rows = $8100
 board      = $8200 ; 32 bytes for a row
 
-  APP 0, APP_NO_FILES
+  APP KIND_GAME, APP_NO_FILES
   .DEF $00, $00, $00
   .DEF $0F, $FC, $00
   .DEF $10, $02, $00
@@ -51,6 +51,8 @@ board      = $8200 ; 32 bytes for a row
   .DEF $00, $00, $00
   APP_BEGIN
 
+  LDI X, FONT_NARROW
+  INT SET_FONT
   LDI X, 0
   STORE best, X
   STORE playing, X
@@ -535,7 +537,7 @@ draw_score:
   RTS
 
 menus:
-  .DEF "Game", 0, "New game", 0, "Quit", 0, 0
+  .DEF "Game", 0, "New game", MENU_KEY, 'N', 0, "Quit", MENU_KEY, 'Q', 0, 0
   .DEF 0
 
 window:

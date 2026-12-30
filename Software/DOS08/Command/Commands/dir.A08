@@ -229,6 +229,7 @@ text_types: ; 11 bytes for each: type and name, the last one is for the others
   .DEF TYPE_MODULE, "Module   ", 0
   .DEF TYPE_NAMES, "Names    ", 0
   .DEF TYPE_SLIDES, "Slides   ", 0
+  .DEF TYPE_TUNE, "Tune     ", 0
   .DEF TYPE_SHEET, "Sheet    ", 0
   .DEF TYPE_TEXT, "Text     ", 0
   .DEF TYPE_TABLE, "Table    ", 0

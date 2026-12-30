@@ -3,6 +3,7 @@
 
 ; Y:Z = the problem, or Y = 0
 prepare:
+  PUT app_fixed, 1 ; The memory of the app and the stub cannot wait on the disk
   LDI Z, 0
 @name: ; The app must not open its own file as a document
   GET X, document, Z

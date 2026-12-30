@@ -10,6 +10,7 @@
 
 ; Black in the box becomes blue (X = $55) or grey ($AA), only for model 2
 tint_part:
+  RTS ; Model 2: NOP
   LOAD Y, draw_n
 tint_bits:
   LDI Z, 0 ; Patched
@@ -25,6 +26,12 @@ tint_bits:
   LDI O, 0
   IFNZ Y, @next
   RTS
+
+; The same for the box on the screen
+tint_box:
+  STORE tint_bits + 1, X
+  TEXT tint_part
+  GOTO each_part
 
 service_tint:
   STORE tint_bits + 1, X
@@ -60,6 +67,10 @@ service_frame:
   CALL box_origin
   WITHOUT_POINTER draw_frame
 
+service_raised:
+  CALL box_origin
+  WITHOUT_POINTER draw_raised
+
 service_invert:
   CALL box_origin
   WITHOUT_POINTER draw_invert
@@ -71,19 +82,75 @@ service_picture:
   WITHOUT_POINTER draw_picture
 
 service_text:
+  CALL use_app_font
   WITHOUT_POINTER draw_text
 
 service_char:
+  CALL use_app_font
   WITHOUT_POINTER draw_char
 
 service_number:
+  CALL use_app_font
   WITHOUT_POINTER draw_number
+
+use_app_font:
+  PSH X
+  LOAD X, app_font
+  STORE text_font, X
+  POP X
+  RTS
+
+; X = FONT_WIDE or FONT_NARROW, for the texts of the app
+service_font:
+  STORE app_font, X
+  RTS
+
+; The next letter is letter X of the line that starts at SET_CURSOR. Only for narrow
+; ones, and there has to be paper at its place.
+service_letter:
+  LDR Y, X
+  SHR Y
+  SHR Y ; 4 letters are 3 columns
+  LDR Z, Y
+  SHL Z
+  ADD Z, Y
+  LDI Y, 3
+  AND X, Y
+  STORE text_letter, X
+  IFLT X, 2, @first
+  SUI X, 1
+  ADD Z, X
+@first:
+  LOAD X, text_left
+  ADD X, Z
+  STORE text_col, X
+  RTS
+
+service_invert_letters:
+  WITHOUT_POINTER invert_letters
+
+; The driver has the same for model 1 only
+; Y:Z = the 8 bytes of character X
+service_get_letter:
+  LDR Y, X
+  SHR Y
+  SHR Y
+  SHR Y
+  SHR Y
+  SHR Y
+  ADI Y, font >> 8
+  SHL X
+  SHL X
+  SHL X
+  LDR Z, X
+  RTS
 
 service_cursor:
   LOAD Z, origin_col
   ADD X, Z
   STORE text_col, X
   STORE text_left, X
+  PUT text_letter, 0
   LOAD Z, origin_row
   ADD Y, Z
   STORE text_row, Y

@@ -11,6 +11,8 @@
 
 .INC "../../Library/Desk08/macros08.A08"
 
+pick_memory = $9C00 ; For pick.A08, see macros08.A08
+
 DOCUMENT_TYPE   = TYPE_DOCUMENT
 DOCUMENT_TYPE_2 = TYPE_TEXT
 DOCUMENT_SAVE   = DOCUMENT_TYPE
@@ -48,6 +50,7 @@ old_length  = words + 42 ; Before a change
 change_from = words + 44 ; The first place that changes
 change_to   = words + 46 ; The text after this only moves
 asked     = words + 48
+clip_plain = words + 50 ; Letters in the clipboard of the system
 move_from = words + 6
 move_to   = words + 8
 move_size = words + 10
@@ -117,6 +120,7 @@ bar_index     = bytes + 161
 loaded_type   = bytes + 162
 exporting     = bytes + 163 ; Type of the file, or 0
 found_name    = bytes + 164
+bar_was       = bytes + 185
 
 line_pos_h = bytes      ; For every visible line, and the one after them
 line_pos_l = bytes + 16
@@ -126,7 +130,7 @@ line_y     = bytes + 64
 line_left  = bytes + 80 ; Place of the first letter: byte * 8 + bit, / 2
 line_dirty = bytes + 96
 
-  APP 0, TYPE_DOCUMENT
+  APP KIND_OFFICE, TYPE_DOCUMENT
   .DEF $7F, $FF, $FE
   .DEF $40, $00, $02
   .DEF $58, $C6, $02
@@ -148,6 +152,9 @@ line_dirty = bytes + 96
   .DEF $7F, $FF, $FE
   .DEF $00, $00, $00
   APP_BEGIN
+
+  LDI X, FONT_NARROW
+  INT SET_FONT
 
   CALL store_start
   IFEQ X, 0, @start
@@ -221,6 +228,7 @@ insert_menu:
 .INC "text.A08"
 .INC "selection.A08"
 .INC "clipboard.A08"
+.INC "../../Library/General/clipboard.A08"
 .INC "insert.A08"
 .INC "find.A08"
 .INC "mouse.A08"
@@ -240,11 +248,15 @@ insert_menu:
 ;------------------------------------ Texts -----------------------------------
 
 menus:
-  .DEF "File", 0, "New", 0, "Open...", 0, "Save", 0, "Save as...", 0, "-", 0
-  .DEF "Print", 0, "Save as text", 0, "-", 0, "Quit", 0, 0
-  .DEF "Edit", 0, "Cut", 0, "Copy", 0, "Paste", 0, "-", 0, "Select all", 0
-  .DEF "-", 0, "Find...", 0, "Find next", 0, 0
-  .DEF "Style", 0, "Bold", 0, "Underline", 0, "-", 0, "Large", 0, "-", 0
+  .DEF "File", 0, "New", MENU_KEY, 'N', 0, "Open...", MENU_KEY, 'O', 0
+  .DEF "Save", MENU_KEY, 'S', 0, "Save as...", 0, "-", 0
+  .DEF "Print", MENU_KEY, 'P', 0, "Save as text", 0, "-", 0
+  .DEF "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF "Edit", 0, "Cut", MENU_KEY, 'X', 0, "Copy", MENU_KEY, 'C', 0
+  .DEF "Paste", MENU_KEY, 'V', 0, "-", 0, "Select all", MENU_KEY, 'A', 0
+  .DEF "-", 0, "Find...", MENU_KEY, 'F', 0, "Find next", MENU_KEY, KEY_F1 + 2, 0, 0
+  .DEF "Style", 0, "Bold", MENU_KEY, 'B', 0, "Underline", MENU_KEY, 'U', 0
+  .DEF "-", 0, "Large", 0, "-", 0
   .DEF "Left", 0, "Centre", 0, "Right", 0, "-", 0, "List", 0, 0
   .DEF "Insert", 0, "Picture...", 0, "Page break", 0, 0
   .DEF 0
@@ -260,7 +272,6 @@ text_right:  .DEF "Right", 0
 text_list:   .DEF "List", 0
 
 text_new:      .DEF "New document", 0
-text_save_as:  .DEF "Save it with this name:", 0
 text_discard:  .DEF "The document is not saved.\nContinue without saving it?", 0
 text_find:     .DEF "Find this text:", 0
 text_nothing:  .DEF "It is not in the text.", 0
@@ -273,6 +284,7 @@ text_folder:   .DEF "The picture has to be in the\nfolder of the document.", 0
 text_missing:  .DEF "Picture is missing: ", 0
 text_page:     .DEF "- - - Page break - - -", 0
 name_temporary: .DEF "Write new.W08", 0
+name_clipboard: .DEF "Clipboard.T08", 0
 
 find_text:  .DEF 0
             .RES NAME_BYTES - 1

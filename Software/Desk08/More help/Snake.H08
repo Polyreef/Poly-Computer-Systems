@@ -1,0 +1,10 @@
+= Snake
+Eat, and do not touch the walls or yourself.
+Every bite makes you longer.
+
+Enter      Start
+Arrows     Turn
+Space      Pause
+Esc        Ends the game
+
+It gets faster after every 6 apples.

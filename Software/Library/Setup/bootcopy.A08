@@ -21,7 +21,7 @@ copy_boot:
   IFNZ X, @end
 
   ; The FS08 header of the other disk stays
-  LDI Z, FS_HEADER & $FF
+  LDI Z, $E0 ; Until the end of the sector
 @header:
   LDI M, (boot_header >> 8) + 1
   LDR N, Z

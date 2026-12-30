@@ -1,0 +1,20 @@
+= Cards
+Lists such as addresses (.C08): up to 220 cards
+with 8 fields.
+
+Enter      Opens a card
+Esc        Back to the list
+Ctrl M     A new card
+Ctrl D     A copy of the card
+Delete     Deletes it
+Left       Shows another field in the list
+Page down  In a card: the next one
+
+Ctrl F shows only the cards that contain a word,
+Find / Show all ends that. Field / Sort by it
+puts the list in order.
+
+Save as CSV makes a table that Sheet can open.
+
+> Sheet
+> Open and save

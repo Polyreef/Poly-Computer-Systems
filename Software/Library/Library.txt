@@ -7,7 +7,8 @@ names of the systems and their services are in the folder API instead.
     | Files          | File08.txt describes the routines, FS08.txt the disks  |
     |  file08.A08    | Files and folders, its parts are in the folder FS08.   |
     |                | DOS08 has it, programs use it through the services.    |
-    |  format08.A08  | Making a new disk                                      |
+    |  format08.A08  | Making a new disk: FORMAT, Setup, Disk tools           |
+    |  check08.A08   | Checking and repairing one: CHKDSK, Disk tools         |
     |  copying.A08   | Copying a folder with everything in it                 |
     |  deltree.A08   | Deleting a folder with everything in it                |
     |  chain.A08     | The sectors of a file, for reading them in any order   |
@@ -17,9 +18,11 @@ names of the systems and their services are in the folder API instead.
     |  text.A08      | Copying a text, capital letters                        |
     |  edit08.A08    | Editing a text: EDIT and Notepad                       |
     |  edit08_blocks | Selecting, copying, finding and replacing for it       |
+    |  clipboard.A08 | The clipboard, it is the same for DOS and Desk08       |
     |  types.A08     | Extensions of files                                    |
     |  decimal.A08   | Decimal numbers: Calculator and Sheet                  |
     |  words.A08     | Arithmetic with 2 bytes                                |
+    |  random.A08    | Random numbers: Mines and Solitaire                    |
     |  small_font.A08| Small letters                                          |
     +----------------+--------------------------------------------------------+
     | Console        | Full screen programs of DOS: EDIT and SHELL            |
@@ -29,7 +32,8 @@ names of the systems and their services are in the folder API instead.
     | Desk08         | Only for apps                                          |
     |  document.A08  | Selects the folder that is open in Files               |
     |  filemenu.A08  | The File menu: New, Open, Save...                      |
-    |  pick.A08      | The window with the folders                            |
+    |  pick.A08      | The window for opening and saving, see PICK_FILE       |
+    |  printing.A08  | A text on the printer                                  |
     |  icons.A08     | The icon of a type in a list of files                  |
     |  rundos.A08    | Leaves Desk08 for a program of DOS                     |
     |  store.A08     | 56K memory for a document on both models               |

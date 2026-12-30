@@ -29,6 +29,7 @@
 /* Addresses in the programs */
 static struct {
   uint16_t event, answer, count, window_test, window_about, controls;
+  uint16_t window_more, more, more_list, more_scroll, more_field, field_text;
   uint16_t menu_texts, window_list, window_count, pointer_busy, kernel_end;
 } at;
 
@@ -135,10 +136,12 @@ static void turn_on(P08_Model model) {
   load("Release/AUTO.R08", rom, sizeof(rom), &size);
   P08_load_rom(&p08, rom, size);
   P08_insert_disk(&p08, 0, image, sizeof(image), false);
+  /* Desk08 is always on the hard drive, so this has its speed */
+  p08.drives[0].sector_cycles = P08_HARD_SECTOR_CYCLES;
   P08_set_mouse(&p08, 300, 190, 0);
   mouse_x = 300;
   mouse_y = 190;
-  frames(400);
+  frames(500);
 }
 
 /* The screen, with the pointer out of the way */
@@ -181,7 +184,7 @@ static void test_start(P08_Model model) {
   CHECK(ready());
   CHECK(window_count() == 2);
   CHECK(top_window() == at.window_test);
-  CHECK(at.kernel_end <= 0x4B00); /* The menus need the memory after it */
+  CHECK(at.kernel_end <= 0x4A00); /* The modules need the memory after it */
   CHECK(pixel(0, 0) == 3 && pixel(319, 0) == 3 && pixel(0, 11) == 0);
 
   /* The pointer: black corner, white inside, black at the end of the arrow */
@@ -310,6 +313,7 @@ static void test_menus(P08_Model model) {
   press(P08_KEY_RIGHT);
   press(P08_KEY_LEFT);
   press(P08_KEY_UP);
+  press(P08_KEY_UP);
   press(P08_KEY_ENTER);
   CHECK(event(2, 1, 1));
   press(P08_KEY_F1 + 9);
@@ -344,7 +348,7 @@ static void test_menu_sizes(P08_Model model) {
       int width = (length + 4) * model;
       int row = width + (width + 15) / 16 * 2;
       int lines = items * 10 + 2;
-      if (lines > 255 / row * (model == P08_MODEL_1 ? 7 : 32)) {
+      if (lines > 255 / row * (model == P08_MODEL_1 ? 4 : 32)) {
         break;
       }
       uint8_t *text = ram(place);
@@ -568,6 +572,167 @@ static void test_random(P08_Model model, int steps) {
   }
 }
 
+/* Lists, scroll bars, choices, text fields, shortcuts and the size of a window */
+static void test_more_controls(P08_Model model) {
+  turn_on(model);
+  uint8_t before[16000];
+  memcpy(before, screen(0), sizeof(before));
+  P08_set_mods(&p08, P08_MOD_CONTROL);
+  press('M' - 0x40); /* The shortcut of the third item */
+  P08_set_mods(&p08, 0);
+  CHECK(event(2, 1, 2) && top_window() == at.window_more);
+  uint8_t *list = ram(at.more_list);
+  uint8_t *scroll = ram(at.more_scroll);
+  uint8_t *controls = ram(at.more);
+  const char *text = (char *)ram(at.field_text);
+  const int x = 32, y = 42; /* The inside of the window */
+
+  /* The field has the keys from the start */
+  uint8_t opened[16000];
+  memcpy(opened, screen(0), sizeof(opened));
+  press('A');
+  press(P08_KEY_END);
+  for (const char *c = " 12"; *c; c++) {
+    press(*c);
+  }
+  CHECK(strcmp(text, "AWrite here 12") == 0);
+  press(P08_KEY_BACKSPACE);
+  press(P08_KEY_LEFT);
+  press(P08_KEY_LEFT);
+  press(P08_KEY_DELETE);
+  CHECK(strcmp(text, "AWrite here1") == 0);
+  press(P08_KEY_LEFT);
+  press('-');
+  CHECK(strcmp(text, "AWrite her-e1") == 0);
+  press(P08_KEY_HOME);
+  press(P08_KEY_BACKSPACE); /* Nothing is before it */
+  CHECK(strcmp(text, "AWrite her-e1") == 0);
+  press(P08_KEY_END);
+  for (int i = 0; i < 20; i++) { /* At most 24 letters */
+    press('a' + i);
+  }
+  CHECK(strcmp(text, "AWrite her-e1abcdefghijk") == 0);
+  click(x + 16 + 3 * 6 + 2, y + 10); /* A click moves the cursor */
+  press('?');
+  CHECK(strlen(text) == 24);
+  press(P08_KEY_DELETE);
+  press('?');
+  CHECK(strcmp(text, "AWr?te her-e1abcdefghijk") == 0);
+  CHECK(event(0, 0, 0));
+  press(P08_KEY_ENTER);
+  CHECK(event(3, 0, 1));
+  strcpy((char *)ram(at.field_text), "Write here"); /* The app changes it */
+  ram(at.more_field)[1] = 0;
+
+  /* Only one of the choices */
+  click(x + 20, y + 52);
+  CHECK(event(3, 3, 0));
+  CHECK(controls[1 * 6 + 3] == 0 && controls[2 * 6 + 3] == 0 &&
+        controls[3 * 6 + 3] == 1);
+  press(P08_KEY_TAB); /* The scroll bar */
+  press(P08_KEY_UP);
+  CHECK(event(3, 4, 0) && scroll[1] == 49);
+  press(P08_KEY_PAGE_DOWN);
+  CHECK(event(3, 4, 0) && scroll[1] == 59);
+  press(P08_KEY_END);
+  press(P08_KEY_DOWN);
+  CHECK(scroll[1] == 200);
+  press(P08_KEY_HOME);
+  press(P08_KEY_PAGE_UP);
+  CHECK(scroll[1] == 0);
+
+  /* The mouse holds the bar, it stays between its ends */
+  move(x + 26 * 8 + 3, y + 4 + 30);
+  button(true);
+  frames(20);
+  CHECK(scroll[1] > 60 && scroll[1] < 120);
+  move(x + 26 * 8 + 3, 199);
+  frames(40);
+  CHECK(scroll[1] == 200);
+  move(x + 26 * 8 + 3, 0);
+  frames(40);
+  CHECK(scroll[1] == 0);
+  button(false);
+  frames(30);
+  move(x + 26 * 8 + 3, y + 4 + 60); /* The arrow, more while it is held */
+  button(true);
+  frames(60);
+  button(false);
+  frames(20);
+  CHECK(scroll[1] >= 3 && scroll[1] < 30);
+  int value = scroll[1];
+  frames(60);
+  CHECK(scroll[1] == value);
+
+  /* The list */
+  click(x + 100, y + 24 + 1 + 25);
+  CHECK(event(3, 5, 0) && list[3] == 2 && list[2] == 0);
+  frames(60);
+  click(x + 100, y + 24 + 1 + 35);
+  CHECK(list[3] == 3);
+  move(x + 100, y + 24 + 1 + 45);
+  for (int i = 0; i < 2; i++) {
+    button(true);
+    button(false);
+  }
+  frames(30);
+  CHECK(event(3, 5, 1) && list[3] == 4); /* A double click */
+  press(P08_KEY_PAGE_DOWN);
+  CHECK(list[3] == 11 && list[2] == 4);
+  press(P08_KEY_DOWN);
+  CHECK(list[3] == 11 && list[2] == 4);
+  press(P08_KEY_UP);
+  CHECK(list[3] == 10 && list[2] == 4);
+  press(P08_KEY_HOME);
+  CHECK(list[3] == 0 && list[2] == 0);
+  for (int i = 0; i < 8; i++) {
+    press(P08_KEY_DOWN);
+  }
+  CHECK(list[3] == 8 && list[2] == 1);
+  press(P08_KEY_ENTER);
+  CHECK(event(3, 5, 1));
+  move(x + 21 * 8 + 3, y + 24 + 78); /* Its bar does not select anything */
+  button(true);
+  frames(60);
+  button(false);
+  CHECK(list[3] == 8 && list[2] == 4);
+  press(P08_KEY_HOME);
+
+  /* Everything is drawn right after the changes too */
+  scroll[1] = 50;
+  click(x + 20, y + 28);
+  click(x + 10, y + 10);
+  ram(at.more_field)[1] = 0;
+  memset(ram(at.event), 0, 3);
+
+  /* Its size: smaller, then the same again */
+  int right = x + 30 * 8, bottom = 30 + 140;
+  move(right - 4, bottom - 3);
+  button(true);
+  move(5, 5);
+  button(false);
+  frames(60);
+  uint8_t *window = ram(at.window_more);
+  CHECK(event(8, -1, -1) && window[2] == 12 && window[3] == 60);
+  move(x + 12 * 8 - 4, 30 + 60 - 3);
+  button(true);
+  move(right - 4, bottom - 3);
+  button(false);
+  frames(60);
+  CHECK(window[2] == 30 && window[3] == 140);
+  CHECK(same_screen(opened, screen(1)));
+  move(right - 4, bottom - 3); /* No change, no event */
+  memset(ram(at.event), 0, 3);
+  button(true);
+  button(false);
+  frames(30);
+  CHECK(event(0, 0, 0));
+
+  click(x + 11, 36);
+  CHECK(event(5, -1, -1));
+  CHECK(ready() && same_screen(before, screen(1)));
+}
+
 int main(int argc, char *argv[]) {
   if (argc < 2 || argc > 3) {
     printf("Usage: %s BUILD_FOLDER [MODEL]\n", argv[0]);
@@ -584,6 +749,12 @@ int main(int argc, char *argv[]) {
   at.window_test = ADDRESS(demo, window_test);
   at.window_about = ADDRESS(demo, window_about);
   at.controls = ADDRESS(demo, controls);
+  at.window_more = ADDRESS(demo, window_more);
+  at.more = ADDRESS(demo, more);
+  at.more_list = ADDRESS(demo, more_list);
+  at.more_scroll = ADDRESS(demo, more_scroll);
+  at.more_field = ADDRESS(demo, more_field);
+  at.field_text = ADDRESS(demo, field_text);
   at.window_list = ADDRESS(desk08_kernel, window_list);
   at.window_count = ADDRESS(desk08_kernel, window_count);
   at.menu_texts = ADDRESS(desk08_kernel, menu_texts);
@@ -601,6 +772,7 @@ int main(int argc, char *argv[]) {
     test_menus(model);
     test_menu_sizes(model);
     test_controls(model);
+    test_more_controls(model);
     test_windows(model);
     test_random(model, 1500);
   }

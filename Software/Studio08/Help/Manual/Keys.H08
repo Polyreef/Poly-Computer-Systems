@@ -21,14 +21,19 @@ With Control, a letter is 1 - 26:
 
 ! KEY_MODS
 = KEY_MODS - What is held down now
-1: Shift, 2: Control, 4: Alt. They can be added.
+! MOD_SHIFT MOD_CONTROL MOD_ALT
+MOD_SHIFT, MOD_CONTROL and MOD_ALT, added
+together.
 |  LOAD X, KEY_MODS
+|  LDI Y, MOD_SHIFT
+|  AND X, Y
+|  IFNZ X, with_shift
 
 ! KEY_DATA KEY_STATUS KEY_CTRL KEY_LAST
 = The chip
 KEY_STATUS is not 0 if there is a key in
 KEY_DATA. KEY_CTRL turns its interrupt on,
-KEY_LAST is the time of the last key. In Desk08
-the system reads them.
+KEY_LAST has the modifiers of the last key that
+was read. In Desk08 the system reads them.
 
 > Events

@@ -185,6 +185,7 @@ in_block:
   CALL add2
   CALL line_string
   IFEQ X, 0, @zero
+  CALL read_key
   LOAD X, entries
   CALL entry_place
   LDI X, 2
@@ -205,6 +206,165 @@ in_block:
 @yes:
   LDI X, 1
 end_block:
+  RTS
+
+; The key of an item is after its text in the list: "Quit^Q" or "Find next^F3". This
+; reads it after the text that is at copied_to.
+read_key:
+  TEXT text_menu_key
+  CALL line_is
+  IFEQ X, 0, @end
+  CALL line_comma
+  LDI Y, 0
+@letter: ; The end of the text
+  LOAD X, copied_to
+  LOAD N, copied_to + 1
+  LDR M, X
+  LDR O, Y
+  LDM X
+  LDI O, 0
+  IFEQ X, 0, @found
+  ADI Y, 1
+  GOTO @letter
+@found:
+  STORE index, Y
+  LDI X, '^'
+  CALL @add
+  TEXT text_key_f1
+  CALL line_is
+  IFNZ X, @function
+  CALL line_char ; 'Q'
+  INC line_place
+  LDR Z, X
+  GET X, text_line, Z
+@add:
+  LOAD Y, index
+  IFLT Y, LABEL_BYTES - 1, @fits
+  RTS
+@fits:
+  CALL copy_put
+  ADI Y, 1
+  STORE index, Y
+  LDI X, 0
+  GOTO copy_put
+@function:
+  LDI X, 'F'
+  CALL @add
+  PUT number + 1, 0
+  CALL line_char
+  IFEQ X, '+', @plus
+@digits:
+  LOAD X, number + 1
+  ADI X, 1
+  IFLT X, 10, @last
+  SUI X, 10
+  STORE number + 1, X
+  LDI X, '1'
+  CALL @add
+  LOAD X, number + 1
+@last:
+  ADI X, '0'
+  GOTO @add
+@plus:
+  INC line_place
+  CALL line_number
+  GOTO @digits
+@end:
+  RTS
+
+; Writes the text at Y:Z and its key
+write_entry:
+  STOREW from
+  LDI Z, 1 ; It cannot start with the key
+@next:
+  STORE index, Z
+  CALL @letter
+  IFEQ X, 0, @no_key
+  IFEQ X, '^', @key
+  LOAD Z, index
+  ADI Z, 1
+  GOTO @next
+@no_key:
+  LOADW from
+  GOTO write_string
+@key: ; ^ at the end belongs to the text
+  LOAD Z, index
+  ADI Z, 1
+  CALL @letter
+  IFEQ X, 0, @no_key
+  LDI X, 0
+  CALL @put
+  LOADW from
+  CALL write_string
+  LDI X, '^'
+  CALL @put
+  TEXT text_comma_key
+  CALL write_text
+  LOAD Z, index
+  ADI Z, 2
+  CALL @letter
+  SUI X, '0'
+  IFLT X, 10, @function
+@character:
+  LDI X, 39
+  CALL write_byte
+  LOAD Z, index
+  ADI Z, 1
+  CALL @letter
+  IFLT X, 'a', @capital
+  IFLT X, 'z' + 1, @small
+  GOTO @capital
+@small:
+  SUI X, 'a' - 'A'
+@capital:
+  CALL write_byte
+  LDI X, 39
+  GOTO write_byte
+@function: ; X = its first digit
+  STORE letter, X
+  LOAD Z, index
+  ADI Z, 3
+  CALL @letter
+  LDR Y, X
+  LOAD X, letter
+  SUI Y, '0'
+  IFLT Y, 10, @two
+  GOTO @number
+@two:
+  ADI Y, 10
+  LDR X, Y
+@number:
+  SUI X, 1
+  PSH X
+  TEXT text_key_f1
+  CALL write_text
+  POP X
+  IFEQ X, 0, @end
+  PSH X
+  TEXT text_plus
+  CALL write_text
+  POP X
+  GOTO write_small
+@end:
+  RTS
+@letter: ; X = letter Z
+  LOAD X, from
+  LOAD N, from + 1
+  LDR M, X
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  RTS
+@put:
+  LOAD Z, index
+  PSH X
+  LOAD X, from
+  LOAD N, from + 1
+  LDR M, X
+  LDR O, Z
+  POP X
+  STM X
+  LDI O, 0
   RTS
 
 write_header:
@@ -345,7 +505,7 @@ write_block:
   LOADW from
   LDI X, MENU_TEXT
   CALL add2
-  CALL write_string
+  CALL write_entry
   TEXT text_zero
   CALL write_line
   LOAD X, item_index

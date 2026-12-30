@@ -1,0 +1,253 @@
+; Desk08 - The window for opening and saving files: PICK_FILE. Its data and the folder
+; are in folder.A08.
+
+; reg = byte at place in the memory of the app, see PICK_... in desk08.A08
+.MAC PICK_GET reg, place
+  LOAD M, pick_page
+  ADI M, (place) >> 8
+  LDI N, (place) & $FF
+  LDM reg
+.CAM
+
+.MAC PICK_SET place, reg
+  LOAD M, pick_page
+  ADI M, (place) >> 8
+  LDI N, (place) & $FF
+  STM reg
+.CAM
+
+; Y:Z = its address
+.MAC PICK_TEXT place
+  LOAD Y, pick_page
+  ADI Y, (place) >> 8
+  LDI Z, (place) & $FF
+.CAM
+
+; X = 0: opens, 1: saves. Y = page of the memory.
+pick_file:
+  STORE pick_saving, X
+  STORE pick_page, Y
+  LDI Z, 0
+@keep:
+  POINT desktop_state
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  LOAD M, pick_page
+  ADI M, PICK_OLD >> 8
+  LDR N, Z
+  STM X
+  ADI Z, 1
+  IFLT Z, DESKTOP_STATE_BYTES, @keep
+  CALL pick_prepare
+  LOAD X, desktop_state
+  IFNZ X, @known
+  LOAD X, dos_home
+  ADI X, 1
+  CALL pick_drive
+@known:
+  CALL pick_folder
+  LOAD X, pick_saving
+  IFEQ X, 0, @open_window
+  CALL pick_to_end
+@open_window:
+  PICK_TEXT pick_window
+  CALL window_open
+
+@loop:
+  CALL wait_event
+  IFEQ X, EVENT_CONTROL, @control
+  IFEQ X, EVENT_KEY, @key
+  IFEQ X, EVENT_CLOSE, @cancel
+  GOTO @loop
+@key: ; The list uses the others
+  IFEQ Y, KEY_BACKSPACE, @up
+  IFEQ Y, KEY_LEFT, @up
+  IFEQ Y, KEY_RIGHT, @open
+  IFEQ Y, KEY_ESCAPE, @cancel
+  GOTO @loop
+@control:
+  IFEQ Y, 0, @list
+  IFEQ Y, 1, @ok
+  IFLT Y, 3, @cancel
+  IFLT Y, 6, @drive
+@named:
+  LOAD X, input_text
+  IFEQ X, 0, @loop
+@done:
+  LDI X, 1
+  GOTO @close
+@cancel:
+  LDI Z, 0
+@old:
+  LOAD M, pick_page
+  ADI M, PICK_OLD >> 8
+  LDR N, Z
+  LDM X
+  POINT desktop_state
+  LDR O, Z
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, DESKTOP_STATE_BYTES, @old
+  LDI X, 0
+@close:
+  PSH X
+  PICK_TEXT pick_window
+  CALL window_close
+  POP X
+  RTS
+@ok:
+  LOAD X, pick_saving
+  IFNZ X, @named
+  GOTO @open
+
+@drive:
+  LDR X, Y
+  SUI X, 2
+  CALL pick_drive
+@new_folder:
+  CALL pick_folder
+@redraw:
+  PICK_TEXT pick_window
+  CALL window_redraw
+  GOTO @loop
+@up:
+  CALL pick_end
+  LOAD Z, pick_last
+  LDI X, 0
+  POINT desktop_state
+  LDR O, Z
+  STM X
+  LDI O, 0
+  GOTO @new_folder
+
+@list: ; A file was selected, or opened
+  IFNZ Z, @open
+  LOAD X, pick_saving
+  IFEQ X, 0, @loop
+  CALL pick_selected
+  IFEQ X, TYPE_FOLDER, @loop
+  IFEQ X, 0, @loop
+  CALL pick_copy
+  GOTO @redraw
+@open:
+  CALL pick_selected
+  IFEQ X, 0, @loop
+  IFEQ X, TYPE_FOLDER, @folder
+  CALL pick_copy
+  GOTO @done
+@folder: ; ".." is the one above
+  LOAD2 pick_from
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LDI O, 1
+  LDM Y
+  LDI O, 2
+  LDM Z
+  LDI O, 0
+  IFEQ X, '.', @dots
+@down:
+  CALL pick_enter
+  GOTO @new_folder
+@dots:
+  IFEQ Y, '.', @up_or_down
+  GOTO @down
+@up_or_down:
+  IFEQ Z, 0, @up
+  GOTO @down
+
+; pick_from = the selected entry, X = its type, or 0 if there is none
+pick_selected:
+  PICK_GET X, pick_list + LISTBOX_COUNT
+  IFEQ X, 0, @end
+  PICK_GET X, pick_list + LISTBOX_SELECTED
+  CALL pick_item
+  STORE2 pick_from
+  LDR M, Y
+  LDR N, Z
+  LDI O, ENTRY_TYPE
+  LDM X
+  LDI O, 0
+@end:
+  RTS
+
+; input_text = the name of the selected entry
+pick_copy:
+  LDI Z, 0
+@name:
+  LOAD X, pick_from
+  LOAD N, pick_from + 1
+  LDR M, X
+  LDR O, Z
+  LDM X
+  POINT input_text
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @name
+
+; The cursor is at the end of the name
+pick_to_end:
+  TEXT input_text
+  CALL string_end
+  PICK_SET pick_field + FIELD_CURSOR, X
+  RTS
+
+; The main folder of drive X
+pick_drive:
+  STORE desktop_state, X
+  PUT desktop_state + 1, 0
+  RTS
+
+; Adds the name at pick_from to the path, if it is not too long
+pick_enter:
+  CALL pick_end
+  IFLT Z, DESKTOP_STATE_BYTES - NAME_BYTES - 1, @fits
+  RTS
+@fits:
+  LDI Y, 0
+@next:
+  LOAD X, pick_from
+  LOAD N, pick_from + 1
+  LDR M, X
+  LDR O, Y
+  LDM X
+  POINT desktop_state
+  LDR O, Z
+  STM X
+  LDI O, 0
+  ADI Y, 1
+  ADI Z, 1
+  IFNZ X, @next
+  POINT desktop_state
+  LDR O, Z
+  STM X
+  LDI O, 0
+  RTS
+
+; Z = place of the end of the path in desktop_state, pick_last = the last name
+.MAC PICK_END
+  LDI Z, 1
+  STORE pick_last, Z
+@next:
+  CALL @byte
+  IFEQ X, 0, @end
+  STORE pick_last, Z
+@skip:
+  CALL @byte
+  ADI Z, 1
+  IFNZ X, @skip
+  GOTO @next
+@byte:
+  POINT desktop_state
+  LDR O, Z
+  LDM X
+  LDI O, 0
+@end:
+  RTS
+.CAM
+
+pick_end:
+  PICK_END

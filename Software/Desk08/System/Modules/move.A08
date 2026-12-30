@@ -1,8 +1,11 @@
-; Desk08 - Moving a window with the mouse
+; Desk08 - Moving a window with the mouse, and changing its size
+
+MIN_WIDTH  = 12
+MIN_HEIGHT = 60
 
 ; Moves the top window while the button is held down. It started at click_col,
 ; click_row, and the window is loaded.
-window_drag:
+move_drag:
   LOAD X, window_col
   STORE drag_col, X
   LOAD X, window_row
@@ -130,3 +133,99 @@ drag_outline:
   STORE box_row, X
   CALL draw_invert
   GOTO pointer_show
+
+; The corner of the top window was clicked, so its size changes while the button is held
+; down. X is not 0 if it is different, then the box is the old window.
+move_size:
+  LOAD X, window_col
+  STORE drag_col, X
+  LOAD X, window_row
+  STORE drag_row, X
+  LOAD X, window_w
+  STORE limit_min, X
+  LOAD X, window_h
+  STORE limit_max, X
+  LOAD Y, window_row
+  ADD X, Y
+  LOAD Y, click_row
+  SUB X, Y
+  STORE size_rest, X ; From the mouse to its end
+  CALL drag_outline
+@loop:
+  LOAD X, mouse_buttons
+  LDI Y, BUTTON_LEFT
+  AND X, Y
+  STORE drag_button, X
+  LOAD X, mouse_col
+  ADI X, 1
+  LOAD Y, window_col
+  LDI Z, MIN_WIDTH
+  CALL size_from
+  STORE drag_new_col, X
+  LOAD X, mouse_row
+  LOAD Y, size_rest
+  ADD X, Y
+  IFLT X, 200, @row
+  LDI X, 200
+@row:
+  LOAD Y, window_row
+  LDI Z, MIN_HEIGHT
+  CALL size_from
+  STORE drag_new_row, X
+  LOAD Y, window_h
+  EOR X, Y
+  LOAD Y, window_w
+  LOAD Z, drag_new_col
+  EOR Y, Z
+  IOR X, Y
+  IFEQ X, 0, @same
+  CALL drag_outline
+  LOAD X, drag_new_col
+  STORE window_w, X
+  LOAD X, drag_new_row
+  STORE window_h, X
+  CALL drag_outline
+@same:
+  LOAD X, drag_button
+  IFNZ X, @loop
+  CALL drag_outline
+
+  LOAD2 window_address
+  PSH Y
+  PSH Z
+  LOAD X, window_w
+  LOAD Y, window_h
+  POP N
+  POP M
+  LDI O, WINDOW_WIDTH
+  STM X
+  ADI O, WINDOW_HEIGHT - WINDOW_WIDTH
+  STM Y
+  LDI O, 0
+  LOAD Z, limit_min
+  EOR X, Z
+  LOAD Z, limit_max
+  EOR Y, Z
+  IOR X, Y
+  IFEQ X, 0, @end
+  STORE size_changed, X
+  CALL window_box
+  LOAD X, limit_min
+  STORE box_w, X
+  LOAD X, limit_max
+  STORE box_h, X
+  LDI X, 1
+@end:
+  RTS
+
+; X -= Y, but at least Z
+size_from:
+  POINT @min
+  JLR X, Y
+  SUB X, Y
+  POINT @min
+  JLR X, Z
+  RTS
+@min:
+  LDR X, Z
+  RTS

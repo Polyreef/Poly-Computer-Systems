@@ -1,0 +1,922 @@
+; Mines - A game for Desk08: find every mine without opening it
+;
+; It uses POLL_EVENT, because there is a clock, and the right button of the mouse is not an
+; event.
+
+.INC "../../Library/Desk08/macros08.A08"
+
+BOARD_COL   = 1  ; In the window
+BOARD_ROW   = 17
+CELL_COLS   = 2
+CELL_ROWS   = 12
+WINDOW_ROWS = TITLE_HEIGHT + BOARD_ROW + 4
+LEVELS      = 3
+
+; A place is row * 16 + column
+MINE = 1
+OPEN = 2
+FLAG = 4
+board  = $8000 ; These bits
+counts = $8100 ; Mines around each place
+queue  = $8200 ; Empty places, what is around them has to be opened
+
+; What is happening
+NEW     = 0 ; There are no mines before the first place is opened
+PLAYING = 1
+WON     = 2
+LOST    = 3
+
+  APP KIND_GAME, APP_NO_FILES
+  .DEF $00, $00, $00
+  .DEF $00, $10, $00
+  .DEF $00, $10, $00
+  .DEF $06, $7C, $C0
+  .DEF $07, $FF, $C0
+  .DEF $03, $FF, $80
+  .DEF $07, $FF, $C0
+  .DEF $07, $9F, $C0
+  .DEF $0F, $1F, $E0
+  .DEF $0F, $1F, $E0
+  .DEF $7F, $BF, $FC
+  .DEF $0F, $FF, $E0
+  .DEF $0F, $FF, $E0
+  .DEF $07, $FF, $C0
+  .DEF $07, $FF, $C0
+  .DEF $03, $FF, $80
+  .DEF $07, $FF, $C0
+  .DEF $06, $7C, $C0
+  .DEF $00, $10, $00
+  .DEF $00, $10, $00
+  APP_BEGIN
+
+  LDI X, FONT_NARROW
+  INT SET_FONT
+  LDI X, 0
+  STORE level, X
+  STORE right_old, X
+  CALL clear_game
+  TEXT menus
+  INT SET_MENUS
+  TEXT window
+  INT WINDOW_OPEN
+
+loop:
+  LOAD X, state
+  IFEQ X, PLAYING, @playing
+  INT WAIT_EVENT
+  GOTO @event
+@playing:
+  CALL clock
+  INT POLL_EVENT
+@event:
+  IFEQ X, EVENT_CLICK, click
+  IFEQ X, EVENT_KEY, key
+  IFEQ X, EVENT_MENU, menu
+  IFEQ X, EVENT_CLOSE, quit
+  LOAD X, mouse_buttons
+  LDI Y, BUTTON_RIGHT
+  AND X, Y
+  LOAD Y, right_old
+  STORE right_old, X
+  IFEQ X, 0, loop
+  IFSAME X, Y, loop
+  LOAD Y, mouse_col ; The right button was pressed now
+  LOAD X, window + WINDOW_COL
+  SUB Y, X
+  LOAD Z, mouse_row
+  LOAD X, window + WINDOW_ROW
+  SUB Z, X
+  SUI Z, TITLE_HEIGHT
+  CALL find_place
+  IFEQ X, 0, loop
+  CALL hide_cursor
+flag:
+  CALL change_flag
+  GOTO loop
+quit:
+  RTS
+
+menu: ; Item Z
+  IFEQ Z, 0, new_game
+  IFEQ Z, LEVELS + 3, quit
+  SUI Z, 2 ; Another level, its window has another size
+  STORE level, Z
+  TEXT window
+  INT WINDOW_CLOSE
+  CALL clear_game
+  TEXT window
+  INT WINDOW_OPEN
+  GOTO loop
+
+new_game:
+  CALL clear_game
+  TEXT window
+  INT WINDOW_REDRAW
+  GOTO loop
+
+click: ; Column Y, row Z
+  CALL find_place
+  IFEQ X, 0, loop
+  CALL hide_cursor
+  CALL open_place
+  GOTO loop
+
+; The arrows move the cursor, Space opens the place there, and F puts a flag on it
+key:
+  IFEQ Y, KEY_ESCAPE, quit
+  LOAD X, cursor_on ; The first key only shows it
+  IFEQ X, 0, @show
+  LOAD X, cursor_col
+  STORE new_col, X
+  LOAD X, cursor_row
+  STORE new_row, X
+  IFEQ Y, ' ', @open
+  IFEQ Y, KEY_ENTER, @open
+  IFEQ Y, 'f', @flag
+  IFEQ Y, 'F', @flag
+  IFEQ Y, KEY_LEFT, @left
+  IFEQ Y, KEY_RIGHT, @right
+  IFEQ Y, KEY_UP, @up
+  IFEQ Y, KEY_DOWN, @down
+  GOTO loop
+@show:
+  PUT cursor_on, 1
+  CALL draw_cursor
+  GOTO loop
+@open:
+  CALL cursor_index
+  CALL open_place
+  GOTO loop
+@flag:
+  CALL cursor_index
+  GOTO flag
+@left:
+  DEC new_col
+  GOTO @move
+@right:
+  INC new_col
+  GOTO @move
+@up:
+  DEC new_row
+  GOTO @move
+@down:
+  INC new_row
+@move:
+  LOAD X, new_col ; One less than 0 is $FF
+  LOAD Y, columns
+  IFLESS X, Y, @column
+  GOTO loop
+@column:
+  LOAD X, new_row
+  LOAD Y, rows
+  IFLESS X, Y, @row
+  GOTO loop
+@row:
+  CALL hide_cursor
+  COPY cursor_col, new_col
+  COPY cursor_row, new_row
+  GOTO @show
+
+cursor_index:
+  COPY col, cursor_col
+  LOAD Y, cursor_row
+  STORE row, Y
+  CALL place_of
+  STORE index, Z
+  RTS
+
+; The mouse is used instead of the keys
+hide_cursor:
+  LOAD X, cursor_on
+  IFNZ X, @hide
+  RTS
+@hide:
+  PUT cursor_on, 0
+draw_cursor:
+  LOAD X, cursor_col
+  LOAD Y, cursor_row
+  CALL place_of
+  GOTO draw_place
+
+;------------------------------------ Game ------------------------------------
+
+; Everything is closed, and the window has the right size
+clear_game:
+  LDI X, 0
+  LDI Z, 0
+@clear:
+  SET board, Z, X
+  SET counts, Z, X
+  ADI Z, 1
+  IFNZ Z, @clear
+  STORE state, X
+  STORE flags, X
+  STORE seconds, X
+  STORE seconds + 1, X
+  STORE cursor_on, X
+  LOAD Z, level
+  GET X, level_columns, Z
+  STORE columns, X
+  GET Y, level_rows, Z
+  STORE rows, Y
+  GET Z, level_mines, Z
+  STORE mines, Z
+  SHR X ; The cursor starts in the middle
+  SHR Y
+  STORE cursor_col, X
+  STORE cursor_row, Y
+
+  LDI Z, 0 ; left = the places without a mine
+  LOAD X, columns
+  LOAD Y, rows
+@add:
+  ADD Z, X
+  SUI Y, 1
+  IFNZ Y, @add
+  LOAD X, mines
+  SUB Z, X
+  STORE left, Z
+
+  LOAD X, columns
+  SHL X
+  ADI X, BOARD_COL * 2
+  STORE window + WINDOW_WIDTH, X
+  LDI Y, 40 ; In the middle of the screen
+  SUB Y, X
+  SHR Y
+  STORE window + WINDOW_COL, Y
+  LOAD X, rows
+  LDI Y, WINDOW_ROWS
+@height:
+  ADI Y, CELL_ROWS
+  SUI X, 1
+  IFNZ X, @height
+  STORE window + WINDOW_HEIGHT, Y
+  LDI X, 210
+  SUB X, Y
+  SHR X
+  STORE window + WINDOW_ROW, X
+  RTS
+
+; The mines are not next to the first place, index
+place_mines:
+  COPY left_mines, mines
+  LOAD X, ticks ; The player decides when, so this is random
+  CALL random_start
+@next:
+  LOAD Y, columns
+  CALL random
+  STORE new_col, X
+  LOAD Y, rows
+  CALL random
+  STORE new_row, X
+  LOAD Y, row ; Is the distance more than 1?
+  SUB X, Y
+  ADI X, 1
+  IFLT X, 3, @near
+  GOTO @far
+@near:
+  LOAD X, new_col
+  LOAD Y, col
+  SUB X, Y
+  ADI X, 1
+  IFLT X, 3, @next
+@far:
+  LOAD X, new_col
+  LOAD Y, new_row
+  CALL place_of
+  GET X, board, Z
+  IFNZ X, @next
+  LDI X, MINE
+  SET board, Z, X
+  LDI X, 0
+@around:
+  STORE around, X
+  LOAD X, new_col
+  LOAD Y, new_row
+  CALL neighbour
+  IFEQ X, 0, @no
+  GET X, counts, Z
+  ADI X, 1
+  SET counts, Z, X
+@no:
+  LOAD X, around
+  ADI X, 1
+  IFLT X, 8, @around
+  DEC left_mines
+  IFNZ X, @next
+  RTS
+
+; Z = the place in column X of row Y
+place_of:
+  LDR Z, Y
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  ADD Z, X
+  RTS
+
+; Z = the place around column X, row Y in the direction around, X = 0 if there is not any
+neighbour:
+  PSH X
+  LOAD Z, around
+  GET X, down_steps, Z
+  ADD Y, X
+  GET Z, right_steps, Z
+  POP X
+  ADD X, Z
+  LOAD Z, columns ; One less than 0 is $FF
+  IFLESS X, Z, @column
+@none:
+  LDI X, 0
+  RTS
+@column:
+  LOAD Z, rows
+  IFLESS Y, Z, @row
+  GOTO @none
+@row:
+  CALL place_of
+  LDI X, 1
+  RTS
+
+; Opens index. If it is open already, and there are enough flags around it, it opens the
+; others there.
+open_place:
+  LOAD X, state
+  IFLT X, WON, @playing
+  RTS
+@playing:
+  LDI X, 0
+  STORE queue_start, X
+  STORE queue_end, X
+  LOAD Z, index
+  GET X, board, Z
+  LDI Y, FLAG
+  AND Y, X
+  IFNZ Y, @end
+  LDI Y, OPEN
+  AND Y, X
+  IFNZ Y, open_around
+  LOAD X, state
+  IFNZ X, @started
+  CALL place_mines
+  PUT state, PLAYING
+  COPY last_second, ticks
+@started:
+  LOAD Z, index
+  CALL open_one
+  TEXT sound_open
+  CALL play_sound
+  GOTO open_queue
+@end:
+  RTS
+
+open_around:
+  LDI X, 0 ; How many flags are there?
+  STORE found, X
+@count:
+  STORE around, X
+  CALL @next_to
+  IFEQ X, 0, @no_flag
+  GET X, board, Z
+  LDI Y, FLAG
+  AND X, Y
+  IFEQ X, 0, @no_flag
+  INC found
+@no_flag:
+  LOAD X, around
+  ADI X, 1
+  IFLT X, 8, @count
+  LOAD Z, index
+  GET X, counts, Z
+  LOAD Y, found
+  IFEQ X, 0, @end
+  IFSAME X, Y, @open
+@end:
+  RTS
+@open:
+  LDI X, 0
+@next:
+  STORE around, X
+  CALL @next_to
+  IFEQ X, 0, @no
+  CALL open_one
+@no:
+  LOAD X, around
+  ADI X, 1
+  IFLT X, 8, @next
+  GOTO open_queue
+@next_to:
+  LOAD X, col
+  LOAD Y, row
+  GOTO neighbour
+
+; Opens everything around the places in the queue, then looks if the game is over
+open_queue:
+  LOAD Z, queue_start
+  LOAD X, queue_end
+  IFSAME X, Z, @done
+  GET X, queue, Z
+  STORE index, X
+  ADI Z, 1
+  STORE queue_start, Z
+  CALL split_index
+  LDI X, 0
+@next:
+  STORE around, X
+  LOAD X, col
+  LOAD Y, row
+  CALL neighbour
+  IFEQ X, 0, @no
+  CALL open_one
+@no:
+  LOAD X, around
+  ADI X, 1
+  IFLT X, 8, @next
+  GOTO open_queue
+@done:
+  LOAD X, state
+  IFEQ X, LOST, @lost
+  LOAD X, left
+  IFEQ X, 0, @won
+  RTS
+@lost:
+  TEXT sound_lost
+  CALL play_sound
+  GOTO show_mines
+@won:
+  PUT state, WON
+  CALL show_mines
+  COPY flags, mines
+  CALL draw_state
+  TEXT sound_won
+  CALL play_sound
+  CALL write_seconds
+  TEXT text_won
+  LDI X, 0
+  INT ASK
+  RTS
+
+; Opens place Z if it is closed and without a flag
+open_one:
+  GET X, board, Z
+  LDI Y, OPEN | FLAG
+  AND Y, X
+  IFNZ Y, @end
+  LDI Y, OPEN
+  IOR X, Y
+  SET board, Z, X
+  LDI Y, MINE
+  AND X, Y
+  IFNZ X, @mine
+  DEC left
+  GET X, counts, Z
+  IFNZ X, @draw
+  LOAD Y, queue_end
+  SET queue, Y, Z
+  ADI Y, 1
+  STORE queue_end, Y
+@draw:
+  GOTO draw_place
+@mine:
+  PUT state, LOST
+  GOTO @draw
+@end:
+  RTS
+
+change_flag:
+  LOAD X, state
+  IFEQ X, PLAYING, @playing
+  RTS
+@playing:
+  LOAD Z, index
+  GET X, board, Z
+  LDI Y, OPEN
+  AND Y, X
+  IFNZ Y, @end
+  LDI Y, FLAG
+  EOR X, Y
+  SET board, Z, X
+  AND X, Y
+  IFEQ X, 0, @less
+  INC flags
+  GOTO @draw
+@less:
+  DEC flags
+@draw:
+  LOAD Z, index
+  CALL draw_place
+  GOTO draw_state
+@end:
+  RTS
+
+; The game is over: draws every place that looks different now
+show_mines:
+  LDI Z, 0
+@next:
+  GET X, board, Z
+  IFEQ X, 0, @same
+  IFEQ X, OPEN, @same
+  PSH Z
+  CALL draw_place
+  POP Z
+@same:
+  ADI Z, 1
+  IFNZ Z, @next
+  RTS
+
+play_sound:
+  LDI X, 0
+  INT PLAY_SOUND
+  RTS
+
+; Counts the seconds
+clock:
+  LOAD X, state
+  IFEQ X, PLAYING, @playing
+@end:
+  RTS
+@playing:
+  LOAD X, ticks
+  LOAD Y, last_second
+  SUB X, Y
+  IFLT X, 60, @end
+  ADI Y, 60
+  STORE last_second, Y
+  LOAD X, seconds ; 1023 is enough
+  IFEQ X, 4, @end
+  INC2 seconds
+  GOTO draw_state
+
+;----------------------------------- Places -----------------------------------
+
+; index, col and row = the place at column Y, row Z of the window. X = 0: not on the board
+find_place:
+  IFLT Y, BOARD_COL, @no
+  IFLT Z, BOARD_ROW, @no
+  SUI Y, BOARD_COL
+  SHR Y
+  SUI Z, BOARD_ROW
+  LDI X, 0
+@row:
+  IFLT Z, CELL_ROWS, @found
+  SUI Z, CELL_ROWS
+  ADI X, 1
+  GOTO @row
+@found:
+  STORE new_col, Y
+  STORE new_row, X
+  LOAD Z, columns
+  IFLESS Y, Z, @column
+@no:
+  LDI X, 0
+  RTS
+@column:
+  LOAD Z, rows
+  IFLESS X, Z, @on_board
+  GOTO @no
+@on_board:
+  STORE col, Y
+  STORE row, X
+  LDR Z, Y
+  LDR Y, X
+  LDR X, Z
+  CALL place_of
+  STORE index, Z
+  LDI X, 1
+  RTS
+
+; col and row of index
+split_index:
+  LOAD X, index
+  LDI Y, $0F
+  AND Y, X
+  STORE col, Y
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  STORE row, X
+  RTS
+
+;----------------------------------- Drawing ----------------------------------
+
+draw:
+  CALL draw_state
+  LDI Y, 0
+@row:
+  LDI X, 0
+@column:
+  PSH X
+  PSH Y
+  CALL place_of
+  CALL draw_place
+  POP Y
+  POP X
+  ADI X, 1
+  LOAD Z, columns
+  IFLESS X, Z, @column
+  ADI Y, 1
+  LOAD Z, rows
+  IFLESS Y, Z, @row
+  RTS
+
+draw_state:
+  LDI X, BOARD_COL
+  LDI Y, 5
+  INT SET_CURSOR
+  TEXT text_mines
+  INT DRAW_TEXT
+  LOAD X, mines ; Without the flags
+  LOAD Y, flags
+  LDI Z, 0
+  IFLESS X, Y, @too_many
+  SUB X, Y
+  LDR Z, X
+@too_many:
+  LDI Y, 0
+  INT DRAW_NUMBER
+  TEXT text_time
+  INT DRAW_TEXT
+  LOAD2 seconds
+  INT DRAW_NUMBER
+  TEXT text_space
+  INT DRAW_TEXT
+  RTS
+
+; Draws place Z
+draw_place:
+  STORE drawn, Z
+  LDI Y, $0F
+  AND Y, Z
+  SHL Y
+  ADI Y, BOARD_COL
+  STORE box_col, Y
+  LDR X, Z
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  LDI Y, BOARD_ROW
+@row:
+  IFEQ X, 0, @there
+  ADI Y, CELL_ROWS
+  SUI X, 1
+  GOTO @row
+@there:
+  STORE box_row, Y
+  PUT box_w, CELL_COLS
+  PUT box_h, CELL_ROWS
+  COPY2 place_box, box_col
+  LOAD Z, drawn
+  GET X, board, Z
+  LDI Y, OPEN
+  AND Y, X
+  IFNZ Y, @open
+  LOAD Y, state
+  IFLT Y, WON, @closed
+  LDI Y, MINE | FLAG ; A flag that is not on a mine was wrong
+  AND Y, X
+  IFEQ Y, FLAG, @wrong
+  IFEQ Y, MINE, @mine
+@closed:
+  LDI Y, FLAG
+  AND X, Y
+  IFNZ X, @flag
+  TEXT picture_closed
+  LDI X, TINT_GREY
+  GOTO @draw_tint
+@flag:
+  TEXT picture_flag
+  LDI X, TINT_BLUE
+@draw_tint:
+  PSH X
+  INT DRAW_PICTURE
+  COPY2 box_col, place_box
+  PUT box_w, CELL_COLS
+  PUT box_h, CELL_ROWS
+  POP X
+  INT DRAW_TINT
+  GOTO @cursor
+@mine:
+  LOAD Y, state
+  IFEQ Y, WON, @flag
+  TEXT picture_mine
+  GOTO @draw
+@wrong:
+  TEXT picture_wrong
+@draw:
+  INT DRAW_PICTURE
+@cursor:
+  LOAD X, cursor_on
+  IFEQ X, 0, @end
+  LOAD X, cursor_col
+  LOAD Y, cursor_row
+  CALL place_of
+  LOAD X, drawn
+  IFSAME X, Z, @invert
+@end:
+  RTS
+@invert:
+  COPY2 box_col, place_box
+  PUT box_w, CELL_COLS
+  PUT box_h, CELL_ROWS
+  INT DRAW_INVERT
+  RTS
+
+@open:
+  LDI Y, MINE
+  AND X, Y
+  IFNZ X, @exploded
+  GET X, counts, Z
+  IFNZ X, @number
+  TEXT picture_open
+  GOTO @draw
+@exploded:
+  TEXT picture_mine
+  INT DRAW_PICTURE
+  GOTO @invert
+@number: ; The letter in the middle of an empty place
+  PSH X
+  LDI Z, 0
+@copy:
+  GET X, picture_open, Z
+  SET number_picture, Z, X
+  ADI Z, 1
+  IFLT Z, CELL_ROWS * 2, @copy
+  POP X
+  PSH X
+  ADI X, '0'
+  INT GET_LETTER
+  STORE2 letter
+  LDI Z, 0
+@letter:
+  STORE letter_row, Z
+  LOAD X, letter
+  LOAD Y, letter + 1
+  LDR M, X
+  LDR N, Y
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  LDR Y, X
+  SHR X ; Bits 7 - 2 go to columns 5 - 10
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  SHL Y
+  SHL Y
+  SHL Y
+  SHL Z
+  ADI Z, 4
+  SET number_picture, Z, X
+  ADI Z, 1
+  GET X, number_picture, Z
+  IOR X, Y
+  SET number_picture, Z, X
+  LOAD Z, letter_row
+  ADI Z, 1
+  IFLT Z, 8, @letter
+  TEXT number_picture
+  POP X
+  IFEQ X, 1, @blue
+  GOTO @draw
+@blue:
+  LDI X, TINT_BLUE
+  GOTO @draw_tint
+
+TINT_BLUE = $55
+TINT_GREY = $AA
+
+; text_won = the time
+write_seconds:
+  LDI X, 0
+@digit:
+  PSH X
+  GET X, hundreds, X
+  STORE divisor, X
+  LOAD2 seconds
+  LDI X, '0'
+@divide:
+  IFNZ Y, @subtract
+  LOAD Y, divisor
+  IFLESS Z, Y, @ready
+  LDI Y, 0
+@subtract:
+  PSH X
+  LOAD X, divisor
+  CALL sub2
+  POP X
+  ADI X, 1
+  GOTO @divide
+@ready:
+  LDI Y, 0
+  STORE2 seconds
+  LDR Y, X
+  POP X
+  SET text_won_time, X, Y
+  ADI X, 1
+  IFLT X, 3, @digit
+  LDI Y, ' ' ; Without zeros before it
+  LOAD X, text_won_time
+  IFEQ X, '0', @first
+  RTS
+@first:
+  STORE text_won_time, Y
+  LOAD X, text_won_time + 1
+  IFEQ X, '0', @second
+  RTS
+@second:
+  STORE text_won_time + 1, Y
+  RTS
+
+.INC "../../Library/General/words.A08"
+.INC "../../Library/General/random.A08"
+
+;------------------------------------ Texts -----------------------------------
+
+window: WINDOW 0, 0, 0, 0, FLAG_CLOSE, text_title, draw, 0
+
+menus:
+  .DEF "Game", 0, "New game", MENU_KEY, KEY_F1 + 1, 0, "-", 0
+  .DEF "Easy", 0, "Medium", 0, "Hard", 0, "-", 0, "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF 0
+
+text_title:    .DEF "Mines", 0
+text_mines:    .DEF "Mines ", 0
+text_time:     .DEF "  Time ", 0
+text_space:    .DEF "  ", 0
+text_won:      .DEF "You have found every mine\nin "
+text_won_time: .DEF "000 seconds.", 0
+
+hundreds: .DEF 100, 10, 1
+
+; Easy, medium, hard
+level_columns: .DEF 9, 12, 16
+level_rows:    .DEF 9, 12, 12
+level_mines:   .DEF 10, 22, 38
+
+right_steps: .DEF $FF, 0, 1, $FF, 1, $FF, 0, 1
+down_steps:  .DEF $FF, $FF, $FF, 0, 0, 1, 1, 1
+
+sound_open: SOUND 600, WAVE_PULSE_4, 8, 1, 6, 0
+sound_won:  SOUND 500, WAVE_TRIANGLE, 14, 6, 70, 10
+sound_lost: SOUND 300, WAVE_NOISE, 15, 7, 90, -2
+
+picture_mine:
+  .DEF $00, $01, $01, $01, $13, $91, $0F, $E1
+  .DEF $1F, $F1, $19, $F1, $7F, $F1, $1F, $F1
+  .DEF $0F, $E1, $13, $91, $01, $01, $FF, $FF
+picture_flag:
+  .DEF $00, $01, $03, $01, $0F, $01, $3F, $01
+  .DEF $0F, $01, $03, $01, $01, $01, $01, $01
+  .DEF $07, $C1, $1F, $E1, $00, $01, $FF, $FF
+picture_wrong:
+  .DEF $00, $01, $30, $31, $18, $61, $0C, $C1
+  .DEF $07, $81, $03, $01, $07, $81, $0C, $C1
+  .DEF $18, $61, $30, $31, $00, $01, $FF, $FF
+picture_open:
+  .DEF $00, $00, $00, $01, $00, $00, $00, $01
+  .DEF $00, $00, $00, $01, $00, $00, $00, $01
+  .DEF $00, $00, $00, $01, $00, $00, $55, $55
+picture_closed:
+  .DEF $00, $01, $44, $45, $00, $01, $11, $11
+  .DEF $00, $01, $44, $45, $00, $01, $11, $11
+  .DEF $00, $01, $44, $45, $7F, $FE, $FF, $FF
+
+;------------------------------------ Data ------------------------------------
+
+level:       .RES 1
+state:       .RES 1
+columns:     .RES 1
+rows:        .RES 1
+mines:       .RES 1
+flags:       .RES 1
+left:        .RES 1 ; Places that are closed without a mine
+left_mines:  .RES 1
+seconds:     .RES 2
+last_second: .RES 1
+right_old:   .RES 1
+cursor_on:   .RES 1 ; The keyboard is used
+cursor_col:  .RES 1
+cursor_row:  .RES 1
+index:       .RES 1 ; The place that the player has chosen
+col:         .RES 1
+row:         .RES 1
+new_col:     .RES 1
+new_row:     .RES 1
+around:      .RES 1 ; Number of the direction
+found:       .RES 1
+queue_start: .RES 1
+queue_end:   .RES 1
+drawn:       .RES 1
+place_box:   .RES 2
+letter:      .RES 2
+letter_row:  .RES 1
+divisor:     .RES 1
+number_picture: .RES CELL_ROWS * CELL_COLS
+
+program_end:
+  .RES board - program_end ; An error here means that the program is too long

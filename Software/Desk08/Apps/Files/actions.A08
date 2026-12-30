@@ -1,27 +1,136 @@
-; Files - Files
+; Files, part 0 - Opening, renaming, new folders, free space
 
-; The message for result X
-error_message:
-  IFLT X, 9, @known
+about:
+  TEXT text_about
+  GOTO message
+
+open_a:
+  LDI X, 0
+  GOTO open_drive
+open_b:
   LDI X, 1
-@known:
-  SHL X
-  POINT error_texts
-  LDR O, X
-  LDM Y
-  ADI O, 1
-  LDM Z
-  LDI O, 0
-  GOTO message
+  GOTO open_drive
+open_c:
+  LDI X, 2
 
-nothing_selected:
-  TEXT text_select
-  GOTO message
+; Opens the window of drive X, or brings it to the top
+open_drive:
+  CALL select_pane
+  PANE_GET X, PANE_OPEN
+  IFNZ X, show_pane
+  LDI X, 0
+  PANE_SET PANE_PATH, X
+
+; Reads the folder and shows the window. If the disk was changed and the folder
+; does not exist, the main folder is opened.
+show_pane:
+  CALL load_pane
+  IFEQ X, 0, @loaded
+  LDI X, 0
+  PANE_SET PANE_PATH, X
+  CALL load_pane
+  IFEQ X, 0, @loaded
+  GOTO error_message
+@loaded:
+  LOAD Y, pane
+  LDI Z, 0
+  INT WINDOW_CLOSE
+  LDI X, 1
+  PANE_SET PANE_OPEN, X
+  LOAD Y, pane
+  LDI Z, 0
+  INT WINDOW_OPEN
+  RTS
+
+
+show_list:
+  LDI X, 0
+  GOTO set_view
+show_icons:
+  LDI X, 1
+set_view:
+  STORE shell_view, X
+  CALL check_view
+  LOAD X, pane
+  PSH X
+  LDI X, 0
+@pane: ; The shape of every window, before one of them is drawn
+  STORE index, X
+  CALL select_pane
+  CALL pane_shape
+  PANE_GET X, PANE_COUNT
+  IFEQ X, 0, @next
+  CALL make_visible
+@next:
+  LOAD X, index
+  ADI X, 1
+  IFLT X, DRIVES, @pane
+  LDI X, 0
+@draw:
+  STORE index, X
+  CALL select_pane
+  PANE_GET X, PANE_OPEN
+  IFEQ X, 0, @closed
+  CALL redraw_pane
+@closed:
+  LOAD X, index
+  ADI X, 1
+  IFLT X, DRIVES, @draw
+  POP X
+  IFEQ X, 0, @no_window
+  SUI X, panes >> 8
+  GOTO select_pane
+@no_window:
+  STORE pane, X
+  RTS
+
+; The ticks in the menu
+check_view:
+  LDI X, MENU_CHECKED
+  LDI Y, MENU_NORMAL
+  LOAD Z, shell_view
+  IFEQ Z, 0, @set
+  LDI X, MENU_NORMAL
+  LDI Y, MENU_CHECKED
+@set:
+  STORE view_list, X
+  STORE view_icons, Y
+  RTS
+
+
+; The folder that was open before an app was started, or a drive that was opened on the
+; desktop
+first_folder:
+  LOAD X, shell_files
+  IFEQ X, 0, @home
+  LOAD X, desktop_state
+  IFEQ X, 0, @home
+  SUI X, 1
+  CALL select_pane
+  LDI Z, 0
+@path:
+  GET X, desktop_state + 1, Z
+  LDR Y, Z
+  ADI Y, PANE_PATH
+  LOAD M, pane
+  LDR N, Y
+  STM X
+  ADI Z, 1
+  IFLT Z, PATH_BYTES, @path
+  CALL show_pane
+  INT WINDOW_TOP
+  IFNZ X, loop
+@home:
+  LOAD X, dos_home
+  CALL open_drive
+  INT WINDOW_TOP
+  IFNZ X, loop
+  GOTO quit
 
 open_entry:
   LOAD X, pane
   IFEQ X, 0, nothing_selected
-  GET X, PANE_COUNT
+  PANE_GET X, PANE_COUNT
   IFEQ X, 0, nothing_selected
   CALL selected_entry
   STORE entry_type, X
@@ -38,10 +147,12 @@ open_entry:
 @folder: ; Adds it to the path
   CALL path_end
   IFLT Z, PANE_PATH + PATH_BYTES - NAME_BYTES, @fits
-  TEXT text_too_deep
-  GOTO message
+  LDI X, ERROR_TOO_DEEP
+  GOTO error_message
 @fits:
   STORE2 put_to
+  ADI Z, NAME_BYTES ; The path also ends after the longest name
+  CALL path_zero
   LOAD2 entry
   LDI X, NAME_BYTES
   CALL copy
@@ -70,6 +181,8 @@ open_entry:
 @app:
   LOAD X, SYS_BANKS
   LOAD Y, block + APP_BANKS
+  LDI Z, KIND_FIRST - 1
+  AND Y, Z
   POINT @no_memory
   JLR X, Y
   PUT document, 0
@@ -159,16 +272,23 @@ find_app:
 
 ; Runs the program at entry in DOS
 run_dos:
+  LOAD X, shell_open ; This one is not in danger
+  IFLT X, 2, @run
+  TEXT text_open
+  LDI X, 1
+  INT ASK
+  IFNZ X, @run
+  GOTO loop
+@run:
   CALL save_state
   LOAD2 entry
   CALL run_dos_program
   PUT shell_files, 0
-  TEXT text_too_deep
-  GOTO message
+  LDI X, ERROR_TOO_DEEP
+  GOTO error_message
 
 dos_return: .DEF 0
 
-.INC "../../../Library/Desk08/rundos.A08"
 
 ; Starts the app with the name at Y:Z
 start_program:
@@ -219,382 +339,6 @@ path_zero:
   LDR N, Z
   STM X
   RTS
-
-; The entry is only remembered here
-copy_entry:
-  CALL usable_entry
-  IFEQ X, NONE, nothing_selected
-  STORE clip_type, X
-  STORE2 entry
-  TEXT clip_name
-  STORE2 put_to
-  LOAD2 entry
-  LDI X, NAME_BYTES
-  CALL copy
-  TEXT clip_path
-  STORE2 put_to
-  LOAD Y, pane
-  LDI Z, PANE_PATH
-  LDI X, PATH_BYTES
-  CALL copy
-  LOAD X, pane
-  SUI X, (panes >> 8) - 1
-  STORE clip_drive, X
-  RTS
-
-paste_entry:
-  LOAD X, clip_drive
-  IFEQ X, 0, @nothing
-  LOAD X, pane
-  IFEQ X, 0, @nothing
-  LOAD X, clip_type
-  IFEQ X, TYPE_FOLDER, paste_folder
-  TEXT input_text
-  STORE2 put_to
-  TEXT clip_name
-  LDI X, NAME_BYTES
-  CALL copy
-@again:
-  LOAD X, clip_drive
-  SUI X, 1
-  TEXT clip_path
-  CALL select_path
-  IFNZ X, error_message
-  TEXT clip_name
-  INT FILE_OPEN
-  IFNZ X, error_message
-  LOAD X, FILE_SIZE
-  STORE left, X
-  LOAD X, FILE_SIZE + 1
-  STORE left + 1, X
-  LOAD X, FILE_SIZE + 2
-  STORE left + 2, X
-  INT FILE_SWAP
-  CALL select_folder
-  IFNZ X, error_message
-  TEXT input_text
-  INT FILE_CREATE
-  IFEQ X, FILE_EXISTS, @exists
-  IFNZ X, error_message
-
-@part:
-  LOAD X, left
-  LOAD Y, left + 1
-  LOAD Z, left + 2
-  IOR X, Y
-  IOR X, Z
-  IFEQ X, 0, @complete
-  INT FILE_SWAP
-  CALL @buffer
-  LDI X, 2
-  INT FILE_READ
-  STORE result, X
-  INT FILE_SWAP
-  LOAD X, result
-  IFNZ X, @failed
-
-  ; 1K, or the rest
-  LOAD X, left
-  LOAD Y, left + 1
-  LOAD Z, left + 2
-  IFNZ X, @whole
-  IFLT Y, 4, @last
-@whole:
-  POINT @no_borrow
-  LDI Z, 3
-  JLR Z, Y
-  SUI X, 1
-@no_borrow:
-  SUI Y, 4
-  STORE left, X
-  STORE left + 1, Y
-  LDI Y, 4
-  LDI Z, 0
-  GOTO @write
-@last:
-  PUT left + 1, 0
-  STORE left + 2, X
-@write:
-  PSH Y
-  PSH Z
-  CALL @buffer
-  POP Z
-  POP Y
-  INT FILE_WRITE
-  IFEQ X, 0, @part
-
-@failed: ; Half of a file is not left on the disk
-  PSH X
-  INT FILE_CLOSE
-  TEXT input_text
-  INT FILE_DELETE
-  CALL reload_pane
-  POP X
-  GOTO error_message
-
-@complete:
-  INT FILE_CLOSE
-  IFNZ X, error_message
-  GOTO reload_pane
-
-@exists:
-  TEXT text_new_name
-  INT INPUT
-  IFEQ X, 0, @end
-  LOAD X, clip_type ; A copy has the same type
-  TEXT input_text
-  CALL set_type
-  GOTO @again
-@end:
-  RTS
-@nothing:
-  TEXT text_no_copy
-  GOTO message
-@buffer:
-  PUT IO_ADDR_H, block >> 8
-  PUT IO_ADDR_L, 0
-  RTS
-
-; Copies the folder with everything in it
-paste_folder:
-  CALL is_inside
-  IFNZ X, @inside
-  CALL select_folder
-  IFNZ X, error_message
-  TEXT clip_name
-  INT FILE_OPEN
-  IFEQ X, FILE_NOT_FOUND, @free
-  IFEQ X, FILE_ERROR, error_message
-  LDI X, FILE_EXISTS
-  GOTO error_message
-@inside:
-  TEXT text_inside
-  GOTO message
-@free:
-  TEXT text_copying
-  CALL progress
-  TEXT clip_name
-  CALL copy_folder
-
-; X = FILE_... The lists were overwritten, they are loaded before anything is
-; drawn.
-finish:
-  STORE kept_result, X
-  LOAD X, pane
-  STORE kept_pane, X
-  LDI X, 0
-@pane:
-  STORE index, X
-  CALL select_pane
-  GET X, PANE_OPEN
-  IFEQ X, 0, @next
-  CALL load_pane
-  IFEQ X, 0, @next
-  LDI X, 0
-  SET PANE_COUNT, X
-@next:
-  LOAD X, index
-  ADI X, 1
-  IFLT X, DRIVES, @pane
-  LOAD X, kept_pane
-  SUI X, panes >> 8
-  CALL select_pane
-  LDI Y, 0
-@redraw: ; Every window that can be under the last one
-  STORE index, Y
-  ADI Y, panes >> 8
-  LDI Z, PANE_OPEN
-  LDR M, Y
-  LDR N, Z
-  LDM X
-  IFEQ X, 0, @closed
-  LDI Z, 0
-  INT WINDOW_REDRAW
-@closed:
-  LOAD Y, index
-  ADI Y, 1
-  IFLT Y, DRIVES, @redraw
-  TEXT progress_window
-  INT WINDOW_CLOSE
-  LOAD X, kept_result
-  IFNZ X, error_message
-  RTS
-
-; Shows the window with the title at Y:Z
-progress:
-  STORE2 progress_window + WINDOW_TITLE
-  TEXT progress_window
-  INT WINDOW_OPEN
-  RTS
-
-; X is not 0 if the open folder is in the copied one
-is_inside:
-  LOAD X, clip_drive
-  SUI X, 1
-  ADI X, panes >> 8
-  LOAD Y, pane
-  EOR X, Y
-  IFNZ X, @no
-  LDI Z, 0
-@path: ; The path until its last 0
-  POINT clip_path
-  LDR O, Z
-  LDM X
-  LDI O, 0
-  IFEQ X, 0, @name
-@part:
-  POINT clip_path
-  LDR O, Z
-  LDM X
-  LDI O, 0
-  CALL @compare
-  IFNZ Y, @no
-  ADI Z, 1
-  IFNZ X, @part
-  GOTO @path
-@name:
-  LDI Y, 0
-@letter:
-  STORE skipped, Y
-  POINT clip_name
-  LDR O, Y
-  LDM X
-  LDI O, 0
-  CALL @compare
-  IFNZ Y, @no
-  LOAD Y, skipped
-  ADI Y, 1
-  ADI Z, 1
-  IFNZ X, @letter
-  LDI X, 1
-  RTS
-@no:
-  LDI X, 0
-  RTS
-@compare: ; Y = X ^ byte Z of the path of the pane
-  PSH Z
-  ADI Z, PANE_PATH
-  LOAD M, pane
-  LDR N, Z
-  LDM Y
-  EOR Y, X
-  POP Z
-  RTS
-
-; For copying.A08 and deltree.A08
-open_source:
-  LOAD X, clip_drive
-  SUI X, 1
-  TEXT clip_path
-  GOTO select_path
-
-open_target:
-open_base:
-  GOTO select_folder
-
-wanted_file:
-  LDI X, 1
-  RTS
-
-show_file:
-  LOAD2 item
-  GOTO show_name
-show_deleted:
-  TEXT tree_name
-show_name:
-  PSH Y
-  PSH Z
-  INT DRAW_BEGIN
-  BOX 1, 8, 24, 10
-  LDI X, FILL_WHITE
-  INT DRAW_FILL
-  LDI X, 2
-  LDI Y, 9
-  INT SET_CURSOR
-  POP Z
-  POP Y
-  INT DRAW_TEXT
-  INT DRAW_END
-show_progress:
-  RTS
-
-new_folder:
-  LOAD X, pane
-  IFEQ X, 0, nothing_selected
-  PUT input_text, 0
-  TEXT text_new_folder
-  INT INPUT
-  IFEQ X, 0, @end
-  CALL select_folder
-  IFNZ X, error_message
-  TEXT input_text
-  INT FOLDER_CREATE
-  IFNZ X, error_message
-  GOTO reload_pane
-@end:
-  RTS
-
-rename_entry:
-  CALL usable_entry
-  IFEQ X, NONE, nothing_selected
-  STORE2 entry
-  TEXT input_text
-  STORE2 put_to
-  LOAD2 entry
-  LDI X, NAME_BYTES
-  CALL copy
-  TEXT text_new_name_of
-  INT INPUT
-  IFEQ X, 0, @end
-  LOAD X, entry_type
-  IFEQ X, TYPE_FOLDER, @named
-  TEXT input_text
-  CALL add_type
-@named:
-  CALL select_folder
-  IFNZ X, error_message
-  PUT FILE_NEW, input_text >> 8
-  PUT FILE_NEW + 1, input_text & $FF
-  LOAD2 entry
-  INT FILE_RENAME
-  IFNZ X, error_message
-  GOTO reload_pane
-@end:
-  RTS
-
-delete_entry:
-  CALL usable_entry
-  IFEQ X, NONE, nothing_selected
-  STORE2 entry
-  TEXT text_delete_name
-  STORE2 put_to
-  LOAD2 entry
-  LDI X, NAME_BYTES
-  CALL copy
-  LOAD X, entry_type
-  IFEQ X, TYPE_FOLDER, @folder
-  TEXT text_delete
-  LDI X, 1
-  INT ASK
-  IFEQ X, 0, @end
-  CALL select_folder
-  IFNZ X, error_message
-  LOAD2 entry
-  INT FILE_DELETE
-  IFNZ X, error_message
-  GOTO reload_pane
-@end:
-  RTS
-@folder:
-  TEXT text_delete_folder
-  LDI X, 1
-  INT ASK
-  IFEQ X, 0, @end
-  TEXT text_deleting
-  CALL progress
-  TEXT text_delete_name
-  CALL delete_tree
-  GOTO finish
 
 free_space:
   LOAD X, pane
@@ -678,3 +422,22 @@ free_space:
 
 places:
   .DEF 10000 >> 8, 10000 & $FF, 1000 >> 8, 1000 & $FF, 0, 100, 0, 10, 0, 1
+
+.INC "../../../Library/Desk08/rundos.A08"
+
+text_about: .DEF "Files\nThe file manager of Desk08", 0
+text_no_program: .DEF "There is no app for this\nfile. Is it installed?", 0
+text_not_app: .DEF "Not for this computer.", 0
+text_no_memory: .DEF "This app needs a model 2.", 0
+text_open: .DEF "Close the other apps?\nSave your work first.", 0
+name_apps: .DEF "Apps", 0
+text_space: .DEF "Free space on the disk:\n"
+text_space_number: .RES 5 + 2
+text_space_end: .DEF "K", 0
+text_space_last:
+
+size:         .RES 2
+skipped:      .RES 1
+place:        .RES 1
+digit:        .RES 1
+started:      .RES 1

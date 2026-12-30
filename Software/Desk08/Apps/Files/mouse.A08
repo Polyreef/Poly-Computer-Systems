@@ -1,0 +1,359 @@
+; Files, part 0 - Clicks, and moving entries with the mouse
+
+click: ; Column Y, row Z of the top window
+  CALL entry_at
+  IFEQ X, NONE, loop
+  STORE index, X
+  PUT click_kept, 0
+  LOAD X, KEY_MODS
+  LDI Y, MOD_CONTROL
+  AND Y, X
+  IFNZ Y, @toggle
+  LDI Y, MOD_SHIFT
+  AND Y, X
+  IFNZ Y, @range
+
+  ; The second click soon after the first one opens it
+  LOAD X, ticks
+  LOAD Y, ticks_high
+  LOAD Z, click_time + 1
+  STORE click_time + 1, X
+  STORE click_length, Y
+  IFLESS X, Z, @borrow
+  GOTO @no_borrow
+@borrow:
+  SUI Y, 1
+@no_borrow:
+  SUB X, Z
+  LOAD Z, click_time
+  SUB Y, Z
+  LOAD Z, click_length
+  STORE click_time, Z
+  IFNZ Y, @single
+  LOAD Y, double_click
+  IFLESS X, Y, @fast
+@single:
+  COPY click_index, index
+  COPY click_pane, pane
+  LOAD X, index
+  CALL entry_address
+  LDI O, ENTRY_MARK
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LDI O, 0
+  STORE click_kept, X
+  IFNZ X, @drag
+  LOAD X, index
+  CALL select
+@drag: ; Until the button is released
+  CALL drag
+  LOAD X, dropped
+  IFNZ X, @dropped
+  LOAD X, click_kept
+  IFEQ X, 0, loop
+  LOAD X, index
+  CALL select
+  GOTO loop
+@dropped:
+  PUT click_index, NONE
+  GOTO drop_now
+@toggle:
+  LOAD X, index
+  CALL toggle
+  GOTO loop
+@range:
+  LOAD X, index
+  CALL select_to
+  GOTO loop
+@fast:
+  LOAD X, index
+  LOAD Y, click_index
+  EOR X, Y
+  LOAD Y, pane
+  LOAD Z, click_pane
+  EOR Y, Z
+  IOR X, Y
+  IFNZ X, @single
+  PUT click_index, NONE
+  CALL open_entry
+  GOTO loop
+
+; X = the entry at column Y, row Z of the top window, or NONE
+entry_at:
+  IFEQ Y, 0, @none
+  SUI Y, 1
+  IFLT Z, LIST_ROW, @none
+  SUI Z, LIST_ROW
+  LOAD X, shell_view
+  IFNZ X, @icons
+  PANE_GET X, WINDOW_WIDTH
+  SUI X, FRAME_COLS
+  IFLESS Y, X, @in_list
+@none:
+  LDI X, NONE
+  RTS
+@in_list:
+  LDI Y, 0
+  PSH Y
+  LDR X, Z
+  LDI Y, ROW_HEIGHT
+  GOTO @row
+@icons:
+  PSH Z
+  LDR X, Y
+  LDI Y, ICON_COLS
+  CALL divide
+  POP X
+  PSH Y
+  PANE_GET Z, PANE_COLS
+  IFLESS Y, Z, @in_row
+  POP Y
+  GOTO @none
+@in_row:
+  LDI Y, ICON_ROWS
+@row:
+  CALL divide
+  PANE_GET Z, PANE_ROWS
+  IFLESS Y, Z, @visible
+  POP Y
+  GOTO @none
+@visible:
+  LDR X, Y
+  CALL times_cols
+  POP Y
+  ADD X, Y
+  PANE_GET Y, PANE_TOP
+  ADD X, Y
+  PANE_GET Y, PANE_COUNT
+  IFLESS X, Y, @end
+  GOTO @none
+@end:
+  RTS
+
+; The other state for entry X, the rest does not change
+toggle:
+  PANE_SET PANE_ANCHOR, X
+  PANE_SET PANE_SELECTED, X
+  STORE drawn_index, X
+  CALL entry_address
+  LDR M, Y
+  LDR N, Z
+  LDI O, ENTRY_MARK
+  LDM X
+  LDI Y, 1
+  EOR X, Y
+  STM X
+  LDI O, 0
+  LOAD X, drawn_index
+  GOTO invert_entry
+
+; Everything except ".."
+select_all:
+  LOAD X, pane
+  IFEQ X, 0, nothing_selected
+  PANE_GET X, PANE_COUNT
+  IFEQ X, 0, nothing_selected
+  SUI X, 1
+  STORE mark_high, X
+  LDI X, 0
+  CALL entry_address
+  CALL is_back
+  STORE mark_low, X
+  GOTO set_marks
+
+; Selects the next name that starts with letter Y
+find_letter:
+  LDR X, Y
+  CALL capital
+  STORE mark_new, X
+  PANE_GET X, PANE_SELECTED
+@next:
+  ADI X, 1
+  PANE_GET Y, PANE_COUNT
+  IFLESS X, Y, @compare
+  LDI X, 0
+@compare:
+  STORE index_marked, X
+  CALL entry_address
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL capital
+  LOAD Y, mark_new
+  EOR Y, X
+  LOAD X, index_marked
+  IFEQ Y, 0, select
+  PANE_GET Y, PANE_SELECTED
+  IFSAME X, Y, @end
+  GOTO @next
+@end:
+  RTS
+
+index_marked: .RES 1
+
+DRAG_ROWS = 6 ; The mouse has to go this far, or to another column
+
+; The button is down on entry index of the top window. It returns when it is released:
+; dropped is not 0 if the selected entries go to another folder, see drop_pane.
+drag:
+  PUT dropped, 0
+  PUT drop_entry, NONE
+  COPY from_col, mouse_col
+  COPY from_row, mouse_row
+@wait:
+  CALL button_down
+  IFEQ X, 0, @end
+  LOAD X, mouse_col
+  LOAD Y, from_col
+  EOR X, Y
+  IFNZ X, @moving
+  LOAD X, mouse_row
+  LOAD Y, from_row
+  SUB X, Y
+  ADI X, DRAG_ROWS
+  IFLT X, DRAG_ROWS * 2 + 1, @wait
+@moving: ; A folder in this window is inverted under the mouse
+  CALL own_folder
+  LOAD Y, drop_entry
+  IFSAME X, Y, @same
+  PSH X
+  LDR X, Y
+  CALL show_target
+  POP X
+  STORE drop_entry, X
+  CALL show_target
+@same:
+  CALL button_down
+  IFNZ X, @moving
+  LOAD X, drop_entry
+  IFEQ X, NONE, @other
+  CALL show_target
+  COPY drop_pane, pane
+  PUT dropped, MOVING ; It is the same disk
+@end:
+  RTS
+
+@other: ; Is it over another window?
+  LDI Z, 0
+@pane:
+  GET X, order, Z
+  STORE drop_pane, X
+  PSH Z
+  CALL inside_pane
+  POP Z
+  IFNZ X, @found
+  ADI Z, 1
+  IFLT Z, DRIVES, @pane
+  RTS
+@found: ; This one or a folder in it. With Shift, it is not a copy.
+  LOAD X, drop_pane
+  LOAD Y, pane
+  IFSAME X, Y, @end
+  LDI X, COPYING
+  LOAD Y, KEY_MODS
+  LDI Z, MOD_SHIFT
+  AND Y, Z
+  IFEQ Y, 0, @kind
+  LDI X, MOVING
+@kind:
+  STORE dropped, X
+  LOAD X, pane
+  PSH X
+  LOAD X, drop_pane
+  SUI X, panes >> 8
+  CALL select_pane
+  CALL own_folder
+  STORE drop_entry, X
+  POP X
+  SUI X, panes >> 8
+  GOTO select_pane
+
+button_down:
+  LOAD X, mouse_buttons
+  LDI Y, BUTTON_LEFT
+  AND X, Y
+  RTS
+
+; Inverts entry X, it can be NONE
+show_target:
+  IFEQ X, NONE, @end
+  GOTO invert_entry
+@end:
+  RTS
+
+; X = the folder under the mouse in the selected pane, or NONE. A selected one is not
+; possible in the top window.
+own_folder:
+  LOAD X, pane
+  STORE drop_pane, X
+  CALL inside_pane
+  IFEQ X, 0, @none
+  CALL entry_at
+  IFEQ X, NONE, @none
+  STORE drag_entry, X
+  CALL entry_address
+  LDR M, Y
+  LDR N, Z
+  LDI O, ENTRY_TYPE
+  LDM X
+  LDI O, ENTRY_MARK
+  LDM Y
+  LDI O, 0
+  IFEQ X, TYPE_FOLDER, @folder
+@none:
+  LDI X, NONE
+  RTS
+@folder:
+  LOAD X, dropped ; It is not 0 while it looks at another window
+  IFNZ X, @use
+  IFNZ Y, @none
+@use:
+  LOAD X, drag_entry
+  RTS
+
+; X is not 0 if the mouse is in the window of drop_pane, then Y = column, Z = row in it
+inside_pane:
+  LOAD M, drop_pane
+  LDI N, PANE_OPEN
+  LDM X
+  IFEQ X, 0, @no
+  LOAD Y, mouse_col
+  LOAD M, drop_pane
+  LDI N, WINDOW_COL
+  LDM X
+  IFLESS Y, X, @no
+  SUB Y, X
+  LOAD M, drop_pane
+  LDI N, WINDOW_WIDTH
+  LDM X
+  IFLESS Y, X, @column
+@no:
+  LDI X, 0
+  RTS
+@column:
+  LOAD Z, mouse_row
+  LOAD M, drop_pane
+  LDI N, WINDOW_ROW
+  LDM X
+  IFLESS Z, X, @no
+  SUB Z, X
+  LOAD M, drop_pane
+  LDI N, WINDOW_HEIGHT
+  LDM X
+  IFLESS Z, X, @row
+  GOTO @no
+@row:
+  IFLT Z, TITLE_HEIGHT, @title
+  SUI Z, TITLE_HEIGHT
+  LDI X, 1
+  RTS
+@title: ; Of the window, there is no entry in this row
+  LDI Z, 0
+  LDI X, 1
+  RTS
+
+from_col:   .RES 1
+from_row:   .RES 1
+drag_entry: .RES 1
+mark_new:   .RES 1 ; The letter

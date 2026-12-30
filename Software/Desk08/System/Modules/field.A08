@@ -1,0 +1,185 @@
+; Desk08 - Text fields in windows: CONTROL_FIELD
+;
+; control_data has the bytes at the text of the loaded control, see FIELD_DATA in
+; desk08.A08.
+
+field_draw:
+  CALL control_box
+  LDI X, FILL_WHITE
+  CALL draw_fill
+  CALL draw_frame
+  LDI X, STYLE_NORMAL
+  CALL set_style
+  CALL field_start
+  LOAD2 control_data + FIELD_TEXT
+  CALL draw_text
+  LOAD X, control_index
+  LOAD Y, focus_shown
+  POINT @cursor
+  JER X, Y
+  RTS
+@cursor:
+  CALL field_start
+  LOAD X, control_data + FIELD_CURSOR
+  CALL service_letter
+  LDI X, 1
+  GOTO invert_letters
+
+field_start:
+  LOAD X, control_col
+  ADI X, 1
+  CALL text_start
+  LOAD X, control_row
+  ADI X, 3
+  STORE text_row, X
+  RTS
+
+; X = the letter at place Z of the text
+field_get:
+  LOAD X, control_data + FIELD_TEXT
+  LOAD N, control_data + FIELD_TEXT + 1
+  LDR M, X
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  RTS
+
+; The letter at place Z = X
+field_put:
+  LOAD Y, control_data + FIELD_TEXT
+  LOAD N, control_data + FIELD_TEXT + 1
+  LDR M, Y
+  LDR O, Z
+  STM X
+  LDI O, 0
+  RTS
+
+field_length:
+  LOAD2 control_data + FIELD_TEXT
+  CALL string_end
+  RTS
+
+; Key Y for the loaded control. X = 0: it is not for this, 1: it was used
+field_key:
+  STORE list_new, Y
+  CALL field_length
+  LOAD Y, list_new
+  LOAD Z, control_data + FIELD_CURSOR
+  POINT @cursor_ok
+  JLR Z, X
+  LDR Z, X ; The app has changed the text
+@cursor_ok:
+  IFEQ Y, KEY_LEFT, @left
+  IFEQ Y, KEY_RIGHT, @right
+  IFEQ Y, KEY_HOME, @home
+  IFEQ Y, KEY_END, @end
+  IFEQ Y, KEY_BACKSPACE, @backspace
+  IFEQ Y, KEY_DELETE, @delete
+  IFLT Y, ' ', @no
+  IFLT Y, $7F, @letter
+@no:
+  LDI X, 0
+  RTS
+@left:
+  IFEQ Z, 0, @used
+  SUI Z, 1
+  GOTO @moved
+@right:
+  POINT @used
+  JER X, Z
+  ADI Z, 1
+  GOTO @moved
+@home:
+  LDI Z, 0
+  GOTO @moved
+@end:
+  LDR Z, X
+@moved:
+  STORE control_data + FIELD_CURSOR, Z
+  CALL data_store
+  CALL pointer_hide
+  CALL field_draw
+  CALL pointer_show
+@used:
+  LDI X, 1
+  RTS
+
+@backspace:
+  IFEQ Z, 0, @used
+  SUI Z, 1
+@delete:
+  STORE control_data + FIELD_CURSOR, Z
+@shift: ; The rest moves back
+  ADI Z, 1
+  CALL field_get
+  SUI Z, 1
+  PSH X
+  CALL field_put
+  POP X
+  IFEQ X, 0, @redraw
+  ADI Z, 1
+  GOTO @shift
+@redraw:
+  LOAD Z, control_data + FIELD_CURSOR
+  GOTO @moved
+
+@letter:
+  LOAD M, control_data + FIELD_MAX
+  EOR X, M
+  IFEQ X, 0, @used
+  STORE control_data + FIELD_CURSOR, Z
+  LOAD X, list_new
+@insert: ; X = the letter for place Z, the old one is the next
+  PSH X
+  CALL field_get
+  LDR Y, X
+  POP X
+  PSH Y
+  CALL field_put
+  POP Y
+  ADI Z, 1
+  IFEQ X, 0, @inserted
+  LDR X, Y
+  GOTO @insert
+@inserted:
+  LOAD Z, control_data + FIELD_CURSOR
+  ADI Z, 1
+  GOTO @moved
+
+; A click puts the cursor there. X = 1
+field_click:
+  LDI Z, 0
+  LOAD X, click_col
+  LOAD Y, control_col
+  SUB X, Y
+  IFEQ X, 0, @place
+  SUI X, 1
+  SHL X
+  SHL X
+  SHL X
+  LOAD Y, click_x + 1
+  LDI M, 7
+  AND Y, M
+  ADD X, Y
+@pixels:
+  IFLT X, 6, @place
+  SUI X, 6
+  ADI Z, 1
+  GOTO @pixels
+@place:
+  PSH Z
+  CALL field_length
+  POP Z
+  POINT @inside
+  JLR Z, X
+  LDR Z, X
+@inside:
+  GOTO @store
+@store:
+  STORE control_data + FIELD_CURSOR, Z
+  CALL data_store
+  CALL pointer_hide
+  CALL field_draw
+  CALL pointer_show
+  LDI X, 1
+  RTS

@@ -9,7 +9,7 @@
 set -e
 cd "$(dirname "$0")/../../.."
 folder=$1
-wanted=$(cat Software/*/tests/*.c | tr -d '\n' | grep -oE 'ADDRESS\([a-z0-9_]+, *[a-z0-9_]+\)' |
+wanted=$(cat Software/*/tests/*.[ch] | tr -d '\n' | grep -oE 'ADDRESS\([a-z0-9_]+, *[a-z0-9_]+\)' |
   sed -E 's/ADDRESS\((.*), *(.*)\)/\1 \2/' | sort -u)
 
 {

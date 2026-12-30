@@ -18,6 +18,7 @@
 | DESCRIPTION | Office08: setup, Write, Sheet, Slides, Cards - test            |
 +-------------+---------------------------------------------------------------*/
 
+#include "../../API/tests/system_files.h"
 #include "addresses.h"
 #include "fs08.h"
 #include "p08.h"
@@ -200,7 +201,7 @@ static void insert(int drive, const char *name) {
 
 static struct {
   uint16_t wait_event, wait_end, pointer_busy, window_count, window_list;
-  uint16_t app_count, pick_selected;
+  uint16_t app_count, pick_data;
   uint16_t sheet_row, sheet_col, cur_slide, cur, cards, shown_count;
 } at;
 
@@ -234,9 +235,16 @@ static bool settle(void) {
   return false;
 }
 
+/* 1 - 26 is a letter with Control, except Backspace, Tab and Enter */
 static void press(uint8_t key) {
+  bool control = key < 0x1B && key != '\b' && key != '\t' && key != '\n';
+  uint8_t mods = p08.key_mods;
+  if (control) {
+    P08_set_mods(&p08, P08_MOD_CONTROL);
+  }
   P08_press_key(&p08, key);
   settle();
+  P08_set_mods(&p08, mods);
 }
 
 /* Selects an item, the lines between them are not counted */
@@ -445,7 +453,6 @@ static void write_name(const char *name) {
 
 static void save_with_name(int item, const char *name) {
   menu(0, item);
-  press('\n'); /* This folder */
   write_name(name);
   if (asking()) { /* Replace it? */
     press('\n');
@@ -462,8 +469,9 @@ static void save(void) {
 static void open_file(const char *name) {
   menu(0, 1);
   for (int i = 0; i < 40; i++) {
-    int selected = *ram(at.pick_selected);
-    if (strcmp((char *)ram(0x9D00 + selected * 32), name) == 0) {
+    int place = ram(at.pick_data)[3] - *ram(ADDRESS(desk08_kernel, pick_first));
+    if (place >= 0 && place < 8 &&
+        strcmp((char *)ram(0x9C00 + place * 32), name) == 0) {
       break;
     }
     press(P08_KEY_DOWN);
@@ -558,6 +566,13 @@ static void test_setup(P08_Model model) {
   key(0x1B);
   CHECK(wait_prompt());
 
+  /* A newer minor version is good */
+  memcpy(drive, desk_hard, sizeof(drive));
+  FS08_open(&fs, drive, sizeof(drive));
+  write_file(&fs, "Desk08/System/Desktop.G08", "G\x11", 2);
+  start(model, drive, "Release/Disks/Office08.K08");
+  start_setup("How would you like to install");
+
   /* Complete */
   memcpy(drive, desk_hard, sizeof(drive));
   FS08_open(&fs, drive, sizeof(drive));
@@ -569,9 +584,10 @@ static void test_setup(P08_Model model) {
   CHECK(memcmp(p08.drives[2].data, drive, P08_HARD_SIZE) == 0);
   finish_setup();
   CHECK(installed() == 0x1FF && no_damage());
+  CHECK(same_system(desk_hard, p08.drives[2].data, P08_HARD_SIZE));
   key('\n');
   frames(200);
-  CHECK(desktop() && apps() == 9);
+  CHECK(desktop() && apps() == 12);
   for (int i = 0; i < 4; i++) {
     CHECK(open_app(strrchr(parts[i], '/') + 1));
     menu(0, i == 0 || i == 1 || i == 3 ? 6 : 5);
@@ -591,6 +607,7 @@ static void test_setup(P08_Model model) {
   key('\n');
   finish_setup();
   CHECK(installed() == 0x1EB && no_damage());
+  CHECK(same_system(desk_hard, p08.drives[2].data, P08_HARD_SIZE));
   CHECK(text_is(DOCUMENTS "Office letter.D08", "Changed"));
   CHECK(!exists(2, "Desk08/Apps/Slides.G08"));
   key(P08_KEY_DOWN);
@@ -606,8 +623,9 @@ static void test_setup(P08_Model model) {
   key('\n');
   CHECK(wait_for("Office08 is removed."));
   CHECK(installed() == 0x1E0 && no_damage());
+  CHECK(same_system(desk_hard, p08.drives[2].data, P08_HARD_SIZE));
   CHECK(text_is(DOCUMENTS "Mine.T08", "Hello") &&
-        !exists(2, "Desk08/Office swap.W08"));
+        !exists(2, "Desk08/Swap 1.W08"));
   key('\n');
   CHECK(wait_prompt());
 
@@ -1199,7 +1217,7 @@ static void test_sheet(P08_Model model) {
   frames(60);
   CHECK(desktop());
   CHECK(open_app("Sheet.G08"));
-  at.pick_selected = ADDRESS(sheet, pick_selected);
+  at.pick_data = 0x9C00 + ADDRESS(desk08_kernel, pick_list);
   open_file("Values.V08");
   save_with_name(3, "Test");
   CELL_IS("A1", "71");
@@ -1358,7 +1376,7 @@ static void test_cards(P08_Model model, int count) {
   for (int i = 0; i < count; i++) {
     int action = rand() % 10;
     if (card_count < 4 || (action < 6 && card_count < MAX_CARDS)) {
-      press('N' - 0x40);
+      press('M' - 0x40);
       current = card_count++;
       memset(cards[current], 0, sizeof(cards[current]));
       for (int f = 0; f < 4; f++) {
@@ -1440,7 +1458,7 @@ static void test_cards(P08_Model model, int count) {
   open_document("Test.C08");
   save_with_name(5, "Third");
   CHECK(text_is(DOCUMENTS "Third.V08", text));
-  at.pick_selected = ADDRESS(cards, pick_selected);
+  at.pick_data = 0x9C00 + ADDRESS(desk08_kernel, pick_list);
   open_file("Third.V08");
   CHECK(*ram(at.cards) == card_count);
   save_with_name(5, "Fourth");

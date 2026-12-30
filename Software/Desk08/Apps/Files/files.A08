@@ -2,11 +2,16 @@
 ;
 ; Every drive can have a window with one of its folders. When an app that was
 ; started here ends, the desktop starts this again.
+;
+; The windows, the lists and the selection are always in the memory. The commands are in
+; three parts, see parts.A08: part 0 for opening and the mouse (actions.A08, mouse.A08), part 1
+; for what the user wants with the selected entries (commands.A08), and part 2 does that
+; (jobs.A08).
 
-.OPT ; A shorter program
-
-.INC "../../../API/desk08.A08"
+.INC "../../../Library/Desk08/macros08.A08"
 .INC "../../System/shell.A08"
+
+PARTS = 3
 
 ; Each drive has a page for its window
 panes = $7800
@@ -14,35 +19,63 @@ PANE_WINDOW   = 0   ; See WINDOW
 PANE_OPEN     = 12
 PANE_COUNT    = 13  ; Number of the entries
 PANE_TOP      = 14  ; First visible entry
-PANE_SELECTED = 15  ; NONE if it is empty
+PANE_SELECTED = 15  ; The entry that the keys move, usually it is the marked one
 PANE_TITLE    = 16  ; "A: ", then a name
 PANE_PATH     = 40  ; Names of the folders with 0 after each, then 0
+PANE_COLS     = 208 ; Entries next to each other, 1 in a list
+PANE_ROWS     = 209 ; Visible rows of entries
+PANE_ANCHOR   = 210 ; Where a selection with Shift has started
+PANE_BAR      = 211 ; See SCROLL_DATA
+PANE_CONTROLS = 214
 
 PATH_BYTES  = 167 ; One more would not fit into desktop_state
 DRIVES      = 3
 MAX_ENTRIES = 96
 NONE        = $FF
 
-block = $7400 ; 1K
-lists = $7C00 ; 3K for each drive, 32 bytes for an entry like on the disk
+block  = $7400 ; A sector: the start of an app, or the names for a job
+clip   = $7600 ; What was cut or copied, see JOB_...
+job    = $7700 ; What is done now
+target = $7B00 ; The folder for it: JOB_DRIVE and JOB_PATH
+lists  = $7C00 ; 3K for each drive, 32 bytes for an entry like on the disk
+ENTRY_MARK = 31 ; Not 0 if the entry is selected
 
-; Copying a folder uses the memory of the lists, they are loaded again after it
+JOB_KIND  = 0 ; 0: nothing, or one of these
+JOB_DRIVE = 1
+JOB_COUNT = 2 ; If it is 1, the entry is at JOB_ONE. The entries are in a file if there are more
+JOB_FILE  = 3 ; Which file, 0 or 1
+JOB_PATH  = 8 ; Like PANE_PATH
+JOB_ONE   = 176
+JOB_BYTES = 208
+
+COPYING  = 1
+MOVING   = 2
+DELETING = 3
+TRASHING = 4 ; Moving to the trash
+BACK     = 5 ; Moving to the folder where it was before
+EMPTYING = 6 ; The trash
+
+; A job uses the memory of the lists, they are loaded again after it
 COPY_START     = lists
 BUFFER_SECTORS = 2
 
-ROWS       = 10 ; Visible entries
+ROWS       = 10 ; Visible entries in a new window
 ROW_HEIGHT = 10
 LIST_ROW   = 3
+ICON_ROWS  = 32 ; The height and the width of an entry with a big icon
+ICON_COLS  = 9
+FRAME_COLS = 3 ; What the entries cannot use
+FRAME_ROWS = 18
 
 ; reg = field of the selected pane
-.MAC GET reg, field
+.MAC PANE_GET reg, field
   LOAD M, pane
   LDI N, field
   LDM reg
 .CAM
 
 ; field of the selected pane = reg
-.MAC SET field, reg
+.MAC PANE_SET field, reg
   LOAD M, pane
   LDI N, field
   STM reg
@@ -70,178 +103,105 @@ LIST_ROW   = 3
   .DEF $00, $00, $00
   .DEF $00, $00, $00
   APP_BEGIN
+  GOTO start
 
-  LDI X, 0
-@pane: ; Prepares the windows
-  STORE index, X
-  CALL select_pane
-  LDI Z, 0
-@byte:
-  POINT window_model
-  LDR O, Z
-  LDM X
-  LDI O, 0
-  LOAD M, pane
-  LDR N, Z
-  STM X
-  ADI Z, 1
-  IFLT Z, PANE_PATH + 1, @byte
-  LOAD Y, index ; Windows are a bit further from each other
-  LDR X, Y
-  SHL X
-  SET WINDOW_COL, X
-  LDR X, Y
-  SHL X
-  SHL X
-  SHL X
-  SHL X
-  ADI X, 20
-  SET WINDOW_ROW, X
-  LOAD X, pane
-  SET WINDOW_TITLE, X
-  LDI X, PANE_TITLE
-  SET WINDOW_TITLE + 1, X
-  LDR X, Y
-  ADI X, 'A'
-  SET PANE_TITLE, X
-  LDR Z, Y ; Each one has its own drawing routine
-  SHL Z
-  POINT draw_routines
-  LDR O, Z
-  LDM X
-  ADI O, 1
-  LDM Y
-  LDI O, 0
-  SET WINDOW_DRAW, X
-  SET WINDOW_DRAW + 1, Y
-  LOAD X, index
-  ADI X, 1
-  IFLT X, DRIVES, @pane
-  PUT pane, 0
-  STORE clip_drive, X ; Nothing is copied
-  STORE click_index, X
+.INC "icons.A08"
 
-  TEXT menus
-  INT SET_MENUS
-
-  ; The folder that was open before an app was started, or a drive that was
-  ; opened on the desktop
-  LOAD X, shell_files
-  IFEQ X, 0, @home
-  LOAD X, desktop_state
-  IFEQ X, 0, @home
-  SUI X, 1
-  CALL select_pane
-  LDI Z, 0
-@path:
-  POINT desktop_state + 1
-  LDR O, Z
-  LDM X
-  LDI O, 0
-  LDR Y, Z
-  ADI Y, PANE_PATH
-  LOAD M, pane
-  LDR N, Y
-  STM X
-  ADI Z, 1
-  IFLT Z, PATH_BYTES, @path
-  CALL show_pane
-  INT WINDOW_TOP
-  IFNZ X, loop
-@home:
-  LOAD X, dos_home
-  CALL open_drive
-  INT WINDOW_TOP
-  IFEQ X, 0, quit
+here:
+  .RES PART_AREA - here ; An error here means that it is too long
+  .ORG PART_AREA + PART_SIZE
 
 loop:
   INT WAIT_EVENT
   STORE event, X
   STORE event + 1, Y
   STORE event + 2, Z
-  INT WINDOW_TOP
-  IFEQ X, 0, @no_window
-  LDR X, Y
-  SUI X, panes >> 8
-  CALL select_pane
-  GOTO @event
-@no_window:
-  STORE pane, X
-@event:
+  CALL top_pane
   LOAD X, event
   LOAD Y, event + 1
   LOAD Z, event + 2
   IFEQ X, EVENT_KEY, key
   IFEQ X, EVENT_MENU, menu
-  IFEQ X, EVENT_CLICK, click
+  IFEQ X, EVENT_CLICK, @click
+  IFEQ X, EVENT_CONTROL, scroll
+  IFEQ X, EVENT_SIZE, resize
   IFEQ X, EVENT_CLOSE, close
   GOTO loop
+@click:
+  NEED 0
+  LOAD Y, event + 1
+  LOAD Z, event + 2
+  GOTO click
 
 .INC "events.A08"
 .INC "panes.A08"
+.INC "selecting.A08"
 .INC "drawing.A08"
-.INC "actions.A08"
+.INC "../../../Library/Desk08/parts.A08"
+.INC "../../../Library/General/text.A08"
+.INC "../../../Library/Desk08/icons.A08"
+.INC "../../System/documents.A08"
 
 ;------------------------------------ Texts -----------------------------------
 
 menus:
-  .DEF "Files", 0, "About...", 0, "-", 0, "Quit", 0, 0
-  .DEF "File", 0, "Open", 0, "Copy", 0, "Paste", 0, "-", 0, "New folder...", 0
-  .DEF "Rename...", 0, "Delete...", 0, 0
-  .DEF "Disk", 0, "Drive A", 0, "Drive B", 0, "Drive C", 0, "-", 0
-  .DEF "Free space", 0, 0
+  .DEF "Files", 0, "About...", 0, "-", 0, "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF "File", 0, "Open", 0, "New folder...", MENU_KEY, 'N', 0
+  .DEF "Rename...", MENU_KEY, KEY_F1 + 1, 0, "Delete", 0, "-", 0, "Put back", 0
+  .DEF "Empty trash", 0, "Free space", 0, 0
+  .DEF "Edit", 0, "Cut", MENU_KEY, 'X', 0, "Copy", MENU_KEY, 'C', 0
+  .DEF "Paste", MENU_KEY, 'V', 0, "-", 0, "Select all", MENU_KEY, 'A', 0, 0
+  .DEF "View", 0
+view_list:
+  .DEF MENU_CHECKED, "As a list", 0
+view_icons:
+  .DEF MENU_NORMAL, "As icons", 0, "-", 0
+  .DEF "Drive A", 0, "Drive B", 0, "Drive C", 0, 0
   .DEF 0
 
-menu_routines: ; 8 for each menu
+; For each menu 8 routines, then the parts that they are in
+menu_routines:
   WORD about
   .RES 14
   WORD open_entry
-  WORD copy_entry
-  WORD paste_entry
-  .RES 2 ; The line
   WORD new_folder
   WORD rename_entry
-  WORD delete_entry
+  WORD delete_entries
+  .RES 2 ; The line
+  WORD put_back
+  WORD empty_trash
+  WORD free_space
+  WORD cut_entries
+  WORD copy_entries
+  WORD paste_entries
+  .RES 2
+  WORD select_all
+  .RES 6
+  WORD show_list
+  WORD show_icons
   .RES 2
   WORD open_a
   WORD open_b
   WORD open_c
-  .RES 2
-  WORD free_space
-
-window_model:
-  WINDOW 0, 0, 30, ROWS * ROW_HEIGHT + 18, FLAG_CLOSE, 0, 0, 0
-  .DEF 0, 0, 0, 0
-  .DEF "A: ", 0
-  .RES 21
+  .RES 4
+menu_parts:
+  .DEF 0, 0, 0, 0, 0, 0, 0, 0
+  .DEF 0, 2, 2, 1, 0, 1, 1, 0
+  .DEF 1, 1, 1, 0, 0, 0, 0, 0
+  .DEF 0, 0, 0, 0, 0, 0, 0, 0
 
 text_main: .DEF "Main folder", 0
   .RES NAME_BYTES - 12
+name_trash: .DEF "Trash", 0, 0
+name_trash_end:
 
-text_about: .DEF "Files\nThe file manager of Desk08", 0
 text_empty: .DEF "Empty", 0
 text_select: .DEF "Open a drive and\nselect a file first.", 0
-text_no_program: .DEF "There is no app for this\nfile. Is it installed?", 0
-text_not_app: .DEF "This program is not for\nthis computer.", 0
-text_no_memory: .DEF "Not enough memory, this app\nneeds a model 2.", 0
-name_apps: .DEF "Apps", 0
-name_system: .DEF "System", 0
-text_too_deep: .DEF "There are too many folders\ninside each other.", 0
-text_inside: .DEF "A folder cannot be copied\ninto itself.", 0
-text_copying: .DEF "Copying", 0
-text_deleting: .DEF "Deleting", 0
-text_no_copy: .DEF "Copy a file first, then\nopen the folder for it.", 0
-text_new_name: .DEF "This name is already used.\nName of the copy:", 0
-text_new_folder: .DEF "Name of the new folder:", 0
-text_new_name_of: .DEF "New name:", 0
-text_delete_folder: .DEF "Everything in it will be\ndeleted too.\n"
-text_delete: .DEF "Do you want to delete this?\n"
-text_delete_name: .RES NAME_BYTES
-text_space: .DEF "Free space on the disk:\n"
-text_space_number: .RES 5 + 2
-text_space_end: .DEF "K", 0
-text_space_last:
 
+ERROR_INSIDE   = 9 ; After the FILE_... results
+ERROR_TOO_DEEP = 10
+ERROR_NO_FILES = 11
+ERRORS         = 12
 error_texts:
   WORD text_error
   WORD text_error
@@ -252,59 +212,154 @@ error_texts:
   WORD text_bad_name
   WORD text_denied
   WORD text_not_empty
-text_error: .DEF "There is no disk in the\ndrive, or it is damaged.", 0
-text_not_found: .DEF "It is not on the disk\nany more.", 0
+  WORD text_inside
+  WORD text_too_deep
+  WORD text_select
+text_error: .DEF "There is no disk, or it\nis damaged.", 0
+text_not_found: .DEF "It is not there any more.", 0
 text_exists: .DEF "This name is already used.", 0
 text_full: .DEF "The disk is full.", 0
-text_no_fs: .DEF "This disk does not have\nfiles that Desk08 can use.", 0
+text_no_fs: .DEF "This is not a disk\nfor Desk08.", 0
 text_bad_name: .DEF "This name cannot be used.", 0
 text_denied: .DEF "This is not possible\nwith this file.", 0
 text_not_empty: .DEF "The folder is not empty.", 0
-
-progress_window:
-  WINDOW 7, 80, 26, 40, 0, 0, 0, 0
+text_inside: .DEF "A folder cannot go\ninto itself.", 0
+text_too_deep: .DEF "Too many folders inside\neach other.", 0
 
 ;------------------------------------ Data ------------------------------------
 
 pane:         .RES 1 ; Page of the selected pane, 0 if there is none
 list:         .RES 1 ; Page of its entries
+order:        .RES DRIVES ; Pages of the panes, the top one is the first
 event:        .RES 3
 index:        .RES 1
 line:         .RES 1
 result:       .RES 1
 entry:        .RES 2
 entry_type:   .RES 1
-size:         .RES 2
 path_from:    .RES 2
-put_to:      .RES 2
+put_to:       .RES 2
 copy_count:   .RES 1
-old_selected: .RES 1
-new_selected: .RES 1
+mark_low:     .RES 1
+mark_high:    .RES 1
+mark_at:      .RES 2
+mark_quiet:   .RES 1 ; 1: set_marks does not draw
 old_top:      .RES 1
+drawn_index:  .RES 1
 drawn_entry:  .RES 2 ; Windows are drawn again after a question, so the drawing
 drawn_type:   .RES 1 ; routines must not change the variables of the others
 drawn_size:   .RES 2
-skipped:      .RES 1
-kept_result:  .RES 1
-kept_pane:    .RES 1
+drawn_right:  .RES 1
+label:        .RES NAME_BYTES
 click_time:   .RES 2
 click_length: .RES 1
 click_index:  .RES 1
 click_pane:   .RES 1
-left:         .RES 3 ; Bytes of the file that are not copied yet
-place:        .RES 1
-digit:        .RES 1
-started:      .RES 1
-clip_drive:   .RES 1 ; Drive of the copied file + 1, or 0
-clip_type:    .RES 1
-clip_name:    .RES NAME_BYTES
-clip_path:    .RES PATH_BYTES
-
-.INC "../../../Library/Files/copying.A08"
-.INC "../../../Library/General/text.A08"
-.INC "../../../Library/Files/deltree.A08"
-.INC "../../../Library/General/types.A08"
-.INC "../../../Library/Desk08/icons.A08"
+click_kept:   .RES 1 ; 1: the click was on one of more selected entries
+dropped:      .RES 1 ; What the mouse has moved: 0, COPYING or MOVING
+drop_pane:    .RES 1 ; Page of the pane where it was released
+drop_entry:   .RES 1 ; The folder there, or NONE
 
 program_end:
   .RES block - program_end ; An error here means that the program is too long
+
+;------------------------------------ Start -----------------------------------
+
+  .ORG lists ; This is not needed later
+start:
+  CALL parts_start
+  LDI X, 0
+  STORE clip + JOB_KIND, X
+  STORE mark_quiet, X
+@pane: ; Prepares the windows
+  STORE index, X
+  CALL select_pane
+  LDI Z, 0
+@byte:
+  GET X, window_model, Z
+  LOAD M, pane
+  LDR N, Z
+  STM X
+  ADI Z, 1
+  IFLT Z, PANE_PATH + 1, @byte
+  LDI Z, 0
+@bar:
+  GET X, bar_model, Z
+  LDR Y, Z
+  ADI Y, PANE_BAR
+  LOAD M, pane
+  LDR N, Y
+  STM X
+  ADI Z, 1
+  IFLT Z, bar_model_end - bar_model, @bar
+  LOAD Y, index ; Windows are a bit further from each other
+  LDR X, Y
+  SHL X
+  PANE_SET WINDOW_COL, X
+  LDR X, Y
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  ADI X, 20
+  PANE_SET WINDOW_ROW, X
+  LOAD X, pane
+  LOAD Z, index
+  SET order, Z, X
+  PANE_SET WINDOW_TITLE, X
+  PANE_SET WINDOW_CONTROLS, X
+  PANE_SET PANE_CONTROLS + 4, X
+  LDI X, PANE_TITLE
+  PANE_SET WINDOW_TITLE + 1, X
+  LDI X, PANE_CONTROLS
+  PANE_SET WINDOW_CONTROLS + 1, X
+  LDI X, PANE_BAR
+  PANE_SET PANE_CONTROLS + 5, X
+  LOAD X, index
+  ADI X, 'A'
+  PANE_SET PANE_TITLE, X
+  LOAD Z, index ; Each one has its own drawing routine
+  SHL Z
+  GET X, draw_routines, Z
+  ADI Z, 1
+  GET Y, draw_routines, Z
+  PANE_SET WINDOW_DRAW, X
+  PANE_SET WINDOW_DRAW + 1, Y
+  LOAD X, index
+  ADI X, 1
+  IFLT X, DRIVES, @pane
+  STORE click_index, X
+  PUT pane, 0
+
+  LOAD X, shell_view
+  IFEQ X, 0, @view
+  CALL check_view
+@view:
+  TEXT menus
+  INT SET_MENUS
+  GOTO first_folder
+
+window_model:
+  WINDOW 0, 0, 30, ROWS * ROW_HEIGHT + FRAME_ROWS, FLAG_CLOSE + FLAG_SIZE, 0, 0, 0
+  .DEF 0, 0, 0, 0
+  .DEF "A: ", 0
+  .RES 21
+bar_model:
+  .DEF 0, 0, 0
+  .DEF CONTROL_SCROLL, 0, LIST_ROW, 1, 0, 0
+  .DEF CONTROL_END
+bar_model_end:
+
+.INC "../../../Library/Desk08/parts_start.A08"
+.INC "../../../Library/Files/chain.A08"
+.INC "../../../Library/General/words.A08"
+
+  .ORG PART_AREA
+.INC "actions.A08"
+.INC "mouse.A08"
+  PART 1
+.INC "commands.A08"
+  PART 2
+.INC "jobs.A08"
+  .ORG APP_END + (PARTS - 1) * PART_SIZE - 1
+  .DEF 0 ; The last part is complete in the file too

@@ -39,6 +39,8 @@ copy_app:
   PUT first_sector, 0
   LOAD X, SYS_BANKS
   LOAD Y, line_bits + APP_BANKS
+  LDI Z, KIND_FIRST - 1
+  AND Y, Z
   IFLESS X, Y, @no_banks
   COPY first_bytes, line_bits + APP_HEADER
   COPY first_bytes + 1, line_bits + APP_HEADER + 1

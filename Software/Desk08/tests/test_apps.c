@@ -32,7 +32,7 @@ static struct {
   uint16_t wait_event, wait_end, pointer_busy, window_count, window_list;
   uint16_t length, cursor, gap, starts, shown;
   uint16_t playing, score, head, tail, snake_direction;
-  uint16_t pick_entries, pick_count, pick_selected;
+  uint16_t pick_entries, pick_data, pick_first;
 } at;
 
 #define DOUBLE_CLICK 0xF69D /* See desk08.A08 */
@@ -156,6 +156,8 @@ static void turn_on(P08_Model model) {
   P08_init(&p08, model);
   P08_load_rom(&p08, rom, size);
   P08_insert_disk(&p08, 0, image, sizeof(image), false);
+  /* Desk08 is always on the hard drive, so this has its speed */
+  p08.drives[0].sector_cycles = P08_HARD_SECTOR_CYCLES;
   P08_set_mouse(&p08, 319, 199, 0);
   frames(400); /* AUTO and DOS */
   settle();
@@ -185,17 +187,15 @@ static void open_program(int position) {
 
 /* Selects the name in the window for opening files */
 static bool pick(const char *name) {
-  for (int page = 0; page < 5; page++) {
-    int count = *ram(at.pick_count);
-    for (int i = 0; i < count; i++) {
-      if (strcmp((char *)ram(at.pick_entries + i * 32), name) == 0) {
-        for (int j = 0; j < count && *ram(at.pick_selected) < i; j++) {
-          press(P08_KEY_DOWN);
-        }
-        return *ram(at.pick_selected) == i;
-      }
+  const uint8_t *list = ram(at.pick_data);
+  press(P08_KEY_HOME);
+  for (int i = 0; i < list[1]; i++) {
+    int place = list[3] - *ram(at.pick_first);
+    if (place >= 0 && place < 8 &&
+        strcmp((char *)ram(at.pick_entries + place * 32), name) == 0) {
+      return true;
     }
-    press(P08_KEY_PAGE_DOWN);
+    press(P08_KEY_DOWN);
   }
   return false;
 }
@@ -207,15 +207,14 @@ static void open_name(const char *name) {
 
 /* Save as: in this folder, with this name */
 static void save_name(const char *name) {
-  press(P08_KEY_ENTER);
   write_text(name);
   press(P08_KEY_ENTER);
 }
 
 /*---------------------------------- Notepad ---------------------------------*/
 
-#define TEXT_MAX 0x2A00
-#define COLUMNS 37
+#define TEXT_MAX (0xA000 - 0x7E00)
+#define COLUMNS 50
 #define ROWS 18
 
 /* The same text in C */
@@ -233,8 +232,8 @@ static bool same_text(void) {
            cursor, text_cursor, gap);
     return false;
   }
-  return memcmp(ram(0x7600), text, cursor) == 0 &&
-         memcmp(ram(0x7600 + cursor + gap), text + cursor, length - cursor) ==
+  return memcmp(ram(0x7E00), text, cursor) == 0 &&
+         memcmp(ram(0x7E00 + cursor + gap), text + cursor, length - cursor) ==
              0;
 }
 
@@ -280,7 +279,7 @@ static bool right_lines(void) {
     }
     for (int i = 0; i < COLUMNS; i++) {
       char expected = i < visible ? text[start + i] : ' ';
-      if (*ram(at.shown + row * 40 + i) != (uint8_t)expected) {
+      if (*ram(at.shown + row * 52 + i) != (uint8_t)expected) {
         printf("  Line %d, column %d is different\n", row, i);
         return false;
       }
@@ -418,7 +417,7 @@ static void test_moving(P08_Model model) {
   CHECK(word(at.cursor) == 0);
   text_cursor = 0;
   CHECK(same_text() && right_lines());
-  click(8 + 3 * 8, 24 + 3 + 9 * 5 + 4); /* Column 3 of line 5: 0+1+2+3+4+5 */
+  click(8 + 3 * 6 + 2, 24 + 3 + 9 * 5 + 4); /* Column 3 of line 5: 0+1+2+3+4+5 */
   settle();
   CHECK(word(at.cursor) == 15 + 3 - 0);
 }
@@ -458,7 +457,7 @@ static void make_text(int length) {
   }
 }
 
-static void quit_editor(void) { menu(0, 4); }
+static void quit_editor(void) { menu(0, 5); }
 
 /* A pointer that does not move has no effect on a menu opened with F10 */
 static void test_resting_pointer(P08_Model model) {
@@ -480,7 +479,7 @@ static void test_files(P08_Model model) {
   memcpy(original, image, sizeof(original));
 
   /* Every size can be opened, changed, and saved */
-  static const int sizes[] = {0, 1, 511, 512, 513, 5000, 0x29FF};
+  static const int sizes[] = {0, 1, 511, 512, 513, 5000, TEXT_MAX - 1};
   for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
     FS08 fs;
     FS08_open(&fs, image, sizeof(image));
@@ -792,7 +791,7 @@ static void test_snake(P08_Model model) {
   frames(100);
   CHECK(*ram(at.head) == head);
   P08_press_key(&p08, P08_KEY_ENTER);
-  frames(40);
+  frames(60); /* Two modules are loaded, from a floppy here */
   CHECK(!asking() && *ram(at.head) != head);
   P08_press_key(&p08, P08_KEY_ESCAPE);
   frames(20);
@@ -804,6 +803,12 @@ static void test_snake(P08_Model model) {
 
 /*---------------------------------- Settings --------------------------------*/
 
+static void tabs(int count) {
+  while (count--) {
+    press(P08_KEY_TAB);
+  }
+}
+
 static void test_settings(P08_Model model) {
   turn_on(model);
   open_program(3);
@@ -811,8 +816,9 @@ static void test_settings(P08_Model model) {
   uint8_t *vram_byte = vram() + (model == P08_MODEL_2 ? 80 : 40) * 190;
   uint8_t before = *vram_byte;
   uint8_t palette = p08.g160.pal4a;
-  press(P08_KEY_ENTER);
-  press(P08_KEY_ENTER);
+  tabs(2);
+  press(P08_KEY_RIGHT);
+  press(P08_KEY_RIGHT);
   if (model == P08_MODEL_2) {
     CHECK(palette == 1 && p08.g160.pal4a == 3);
   } else {
@@ -828,12 +834,11 @@ static void test_settings(P08_Model model) {
   turn_on(model);
   open_program(3);
   settle();
-  press(P08_KEY_ENTER);
-  press(P08_KEY_TAB);
-  press(P08_KEY_ENTER);
-  press(P08_KEY_TAB);
-  press(P08_KEY_TAB);
-  press(P08_KEY_TAB);
+  tabs(2);
+  press(P08_KEY_RIGHT);
+  tabs(1);
+  press(P08_KEY_DOWN);
+  tabs(3);
   press(P08_KEY_ENTER); /* Save */
   settle();
   CHECK(p08.setup[16] == 0xD8);
@@ -850,30 +855,26 @@ static void test_settings(P08_Model model) {
   turn_on(model);
   open_program(3);
   settle();
-  press(P08_KEY_TAB);
-  press(P08_KEY_TAB);
-  P08_press_key(&p08, P08_KEY_ENTER);
-  listen(30);
-  CHECK(voices_started == 1 && peak == 0);
-  int last_peak = 0;
-  for (int i = 0; i < 3; i++) { /* Low, medium, high */
-    P08_press_key(&p08, P08_KEY_ENTER);
+  tabs(4);
+  int last_peak = 0x7FFFFFFF;
+  for (int i = 0; i < 3; i++) { /* Medium, low, off */
+    P08_press_key(&p08, P08_KEY_LEFT);
     listen(30);
-    CHECK(voices_started == 1 && peak > last_peak);
+    CHECK(voices_started == 1 && peak < last_peak);
     last_peak = peak;
   }
-  press(P08_KEY_ENTER);
+  CHECK(peak == 0);
   press(P08_KEY_ESCAPE); /* Cancel: it is on again */
   settle();
   CHECK(A040_read_reg(&p08.a040, A040_VOLUME) == 15 && p08.setup[16] == 0);
   turn_on(model);
   open_program(3);
   settle();
-  press(P08_KEY_TAB);
-  press(P08_KEY_TAB);
-  press(P08_KEY_ENTER);
-  press(P08_KEY_TAB);
-  press(P08_KEY_TAB);
+  tabs(4);
+  for (int i = 0; i < 4; i++) { /* It stays at the end */
+    press(P08_KEY_LEFT);
+  }
+  tabs(2);
   press(P08_KEY_ENTER);
   settle();
   CHECK(p08.setup[16] == 0xD8 && p08.setup[21] == 1);
@@ -919,8 +920,8 @@ int main(int argc, char *argv[]) {
   at.window_count = ADDRESS(desk08_kernel, window_count);
   at.window_list = ADDRESS(desk08_kernel, window_list);
   at.pick_entries = ADDRESS(notepad, pick_memory);
-  at.pick_count = ADDRESS(notepad, pick_count);
-  at.pick_selected = ADDRESS(notepad, pick_selected);
+  at.pick_data = at.pick_entries + ADDRESS(desk08_kernel, pick_list);
+  at.pick_first = ADDRESS(desk08_kernel, pick_first);
   at.length = ADDRESS(notepad, length);
   at.cursor = ADDRESS(notepad, cursor);
   at.gap = ADDRESS(notepad, gap);

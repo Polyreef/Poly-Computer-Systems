@@ -1,0 +1,38 @@
+= Files
+Every drive has a window. A double click opens a
+folder, an app, a program of DOS, or a document
+with its app. ".." is the folder above.
+
+Arrows     Select a file
+Enter      Opens it
+Backspace  The folder above
+F2         A new name
+Delete     Deletes what is selected
+A letter   The next name that starts with it
+
+View shows the files as a list or as icons. The
+grey corner changes the size of the window.
+
+= Selecting more
+Hold Shift for everything between two files, or
+Ctrl for one more. Select all is in Edit.
+
+= Copying and moving
+Cut or copy the files, open the other folder,
+then paste them. Files are never overwritten:
+if the name is used, the copy gets a new one.
+
+With the mouse: drag them to a folder to move
+them there. Dragging to the window of another
+drive makes copies, with Shift it moves them.
+
+= Trash
+Deleted files of the hard drive go to the folder
+Trash. Open it, select them, and use File / Put
+back, they go back to their old folder. Empty
+trash deletes them.
+
+On the other drives, and in the trash, files are
+deleted for good, after a question.
+
+> Open and save

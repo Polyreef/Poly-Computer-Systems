@@ -26,8 +26,7 @@ key: ; Y = key
   IFEQ Y, KEY_RIGHT, right_key
   IFEQ Y, KEY_HOME, home
   IFEQ Y, KEY_END, end_key
-  NEED 1
-  GOTO command_key
+  GOTO loop
 @cut: ; Without copying them
   CALL stop_marking
   NEED 1

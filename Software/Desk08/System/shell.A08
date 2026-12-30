@@ -4,3 +4,6 @@
 shell_files    = $F7F0 ; 1: Files has to open the current folder
 shell_page     = $F7F1 ; First app on the desktop
 shell_selected = $F7F2
+shell_types    = $F7F3 ; 4 bytes, see documents.A08
+shell_view     = $F7FB ; 1: Files shows icons, 0: a list
+shell_open     = $F7FA ; How many apps are open. app_slot is before it, see desk08.A08.

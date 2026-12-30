@@ -25,6 +25,9 @@
   .DEF %00000000, %00000000, %00000000
   APP_BEGIN
 
+  LDI X, FONT_NARROW
+  INT SET_FONT
+
   TEXT text_hello
   LDI X, 0 ; Only an OK button
   INT ASK

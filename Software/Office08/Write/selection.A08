@@ -23,6 +23,10 @@ replace_selection:
 @end:
   RTS
 
+delete_selected:
+  CALL replace_selection
+  GOTO end_edit
+
 ; Deletes the text between mark_from and mark_to, the letters after it keep their
 ; style. The lines are not drawn.
 delete_marked:
@@ -39,19 +43,23 @@ delete_marked:
 ; what is needed is written again on the left side. old_style is the style that
 ; it had, new_style is what was written.
 change_start:
-  LOADW mark_to ; mark_to = the number of the bytes
-  LOAD X, mark_from
-  SUB Y, X
-  LOAD X, mark_from + 1
-  CALL sub2
+  CALL marked_size ; mark_to = the number of the bytes
   STOREW mark_to
   LOADW mark_from
   CALL go_to
-  LOADW cursor
+  CALL load_cursor
   CALL letters_at
   STORE old_style, X
   STORE new_style, X
   RTS
+
+; Y:Z = mark_to - mark_from
+marked_size:
+  LOADW mark_to
+  LOAD X, mark_from
+  SUB Y, X
+  LOAD X, mark_from + 1
+  GOTO sub2
 
 ; X is 0 if there is no more marked text
 marked_left:
@@ -102,12 +110,11 @@ change_letters:
   STORE changed, X
   LOAD X, selecting
   IFNZ X, @selection
-  LOADW cursor
+  CALL load_cursor
   CALL object_here
   IFNZ X, loop
-  LOADW cursor
-  CALL start_edit
-  LOADW cursor
+  CALL start_edit_here
+  CALL load_cursor
   LDR X, Y
   IOR X, Z
   IFEQ X, 0, @insert
@@ -120,7 +127,7 @@ change_letters:
   CALL insert
   GOTO end_edit
 @take_back:
-  LOADW cursor
+  CALL load_cursor
   CALL previous
   CALL go_to
   CALL remove
@@ -131,7 +138,7 @@ change_letters:
   LOADW mark_from
   CALL start_edit
   CALL change_start
-  LOADW cursor
+  CALL load_cursor
 @first:
   CALL text_next
   IFEQ X, 0, @known
@@ -213,12 +220,12 @@ change_paragraphs:
   STOREW change_to
   GOTO end_edit
 @more:
-  LOADW place
+  CALL load_place
   CALL previous
   GOTO @paragraph
 
 @change:
-  LOADW cursor
+  CALL load_cursor
   CALL text_at
   LDI Z, 0
   IFLT X, CODE_STYLE, @old
@@ -244,7 +251,7 @@ change_paragraphs:
   LOAD X, old_style
   IFEQ X, 0, @no_old
   CALL remove
-  LOADW place
+  CALL load_place
   IFLESS2 edited, @removed
   GOTO @no_old
 @removed:

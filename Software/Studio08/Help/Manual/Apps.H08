@@ -1,6 +1,7 @@
 = Apps
-An app runs alone, the desktop comes back when
-it ends. Its file is a program with this start:
+Only the app in the front runs, the others wait.
+The desktop comes back when it ends. Its file is
+a program with this start:
 
 |.INC "desk08.A08"
 |
@@ -16,7 +17,7 @@ first instruction is at APP_CODE, after the
 header. The last bytes can be used for buffers.
 
 ! APP_BANKS APP_TYPE APP_ICON APP_HEADER
-! ICON_HEIGHT APP_NO_FILES APP_VERSION
+! ICON_HEIGHT ICON_BYTES APP_NO_FILES APP_VERSION
 = Its header
 "G", the version of Desk08 (APP_VERSION), the
 high memory that it needs (APP_BANKS),
@@ -24,6 +25,14 @@ the type of its files (APP_TYPE), and the icon
 (APP_ICON): 20 rows of 3 bytes, 1 is black. The
 tool Icons can draw it. APP_NO_FILES: it does
 not open files.
+! KIND_MAIN KIND_ACCESSORY KIND_GAME KIND_OFFICE
+! KIND_TOOL KIND_FIRST
+= Kinds - Its group on the desktop
+Added to the banks. KIND_MAIN is 0, the others
+are KIND_ACCESSORY, KIND_GAME, KIND_OFFICE and
+KIND_TOOL (programming). The user can move the
+app to another group.
+|  APP KIND_GAME, APP_NO_FILES
 
 = Opening files
 If its type is TYPE_TEXT for example, Files
@@ -46,6 +55,26 @@ it in desktop_state.
 Y:Z is its name in the selected folder. It only
 returns if that is not possible.
 
+X is APPS_FULL if 4 apps are open.
+! APPS_FULL
+
+! app_slot app_banks app_fixed NO_APP
+! APP_FIRST_BANK APP_HIGH_BANKS
+= Waiting in the background
+The user can change to another app any time that
+the app waits for an event. The system keeps its
+memory, windows, menus and open file on the hard
+drive, so the app does not notice it.
+app_slot is its number, 0 - 3: use it in the
+names of work files, or two apps would use the
+same one. It is NO_APP on the desktop.
+app_banks is how many banks of the high memory
+are kept, from APP_FIRST_BANK. APP_HIGH_BANKS if
+the header asks for high memory. Less is faster.
+If the app cannot wait now, for example because
+it uses the memory of the system:
+|  PUT app_fixed, 1
+
 ! return_app
 = return_app - The app to come back to
 Write the name of your app here before RUN, then
@@ -54,6 +83,22 @@ it starts again when the other one ends.
 = app_message - 4 bytes for the next app
 RUN does not change them. For example, what it
 has to do, or its result.
+! KEEP_DOCUMENT
+With KEEP_DOCUMENT in its first byte, the app
+that comes back opens document again. So this
+opens the text "Notes.T08" in Notepad, if the
+name is in document already:
+|  PUT app_message, KEEP_DOCUMENT
+|  INT DOS_HOME
+|  TEXT name_apps    ; "Apps"
+|  INT FOLDER_OPEN
+|  TEXT name_notepad ; "Notepad.G08"
+|  INT RUN
+! HELP_SIGN
+HELP_SIGN is for the app Help: it shows the
+topic with the name in document. F1 does this
+with the name of your app, so put a file such
+as "My app.H08" in the folder Desk08\Help.
 
 ! ticks ticks_high
 = ticks - The clock

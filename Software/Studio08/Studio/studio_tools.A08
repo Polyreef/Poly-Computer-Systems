@@ -3,34 +3,6 @@
 
 SESSION_BYTES = DESKTOP_STATE_BYTES + NAME_BYTES + 3
 
-command_key: ; Y = key, with Control or a function key
-  IFEQ Y, KEY_F1, help
-  IFEQ Y, KEY_F1 + 7, @build
-  IFEQ Y, KEY_F9, @run
-  IFEQ Y, KEY_F1 + 4, @debug
-  IFEQ Y, 'X' - $40, cut_lines
-  IFEQ Y, 'C' - $40, copy_lines
-  IFEQ Y, 'V' - $40, paste_lines
-  IFEQ Y, 'Z' - $40, undo_line
-  IFEQ Y, 'A' - $40, select_all
-  IFEQ Y, 'F' - $40, find
-  IFEQ Y, 'N' - $40, find_next
-  IFEQ Y, 'G' - $40, ask_line
-  IFEQ Y, 'S' - $40, @save
-  GOTO loop
-@save:
-  LDI Z, 2
-  GOTO file_command
-@build:
-  LDI X, JOB_BUILD
-  GOTO start_builder
-@run:
-  LDI X, JOB_RUN
-  GOTO start_builder
-@debug:
-  LDI X, JOB_DEBUG
-  GOTO start_builder
-
 ;------------------------------------ Menus -----------------------------------
 
 edit_menu: ; Z = item
@@ -404,12 +376,12 @@ selection:
   STOREW block
   RTS
 
-; The selected lines -> the file Clipboard.A08, X is not 0 if there is a problem
+; The selected lines -> the clipboard of the system, X is not 0 if there is a problem
 keep_lines:
   CALL selection
   LOADW first
   CALL go_to_line
-  CALL studio_folder
+  CALL open_clipboard
   IFNZ X, @problem
   TEXT name_clipboard
   INT FILE_DELETE
@@ -520,7 +492,7 @@ remove_lines:
   GOTO all_dirty
 
 paste_lines: ; Above the current line
-  CALL studio_folder
+  CALL open_clipboard
   IFNZ X, loop
   TEXT name_clipboard
   INT FILE_OPEN
@@ -559,6 +531,8 @@ paste_lines: ; Above the current line
   GOTO loop
 
 ;----------------------------------- Session ----------------------------------
+
+.INC "../../Library/General/clipboard.A08"
 
 studio_folder: ; X = FILE_...
   INT DOS_HOME
@@ -968,7 +942,7 @@ project_path_end:
 
 name_studio:    .DEF "Studio", 0
 name_session:   .DEF "Session.Z08", 0
-name_clipboard: .DEF "Clipboard.A08", 0
+name_clipboard: .DEF "Clipboard.T08", 0
 name_project:   .DEF "Project.J08", 0
 name_projects:  .DEF "Projects", 0
 name_templates: .DEF "Templates", 0

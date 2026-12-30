@@ -20,14 +20,20 @@ F10, and Tab and Enter if there are buttons.
 = EVENT_MENU - An item of a menu
 Y is the menu, Z is the item, both from 0. The
 lines in the menu count too.
-= EVENT_CONTROL - A button or a checkbox
-Y is its number from 0, texts count too.
+= EVENT_CONTROL - A button or another control
+Y is its number from 0, texts count too. Z is 1
+after a second click or Enter in a list.
+= EVENT_SIZE - The window has a new size
+Only with FLAG_SIZE. It is drawn after this, so
+the app can move its controls now.
 = EVENT_CLICK - The mouse in the top window
 Y is the column, Z the pixel row.
 = EVENT_CLOSE - The close box
 The app decides what happens. Usually it ends.
 = EVENT_DESKTOP - The mouse on the desktop
 Y is the column, Z the row on the screen.
+! EVENT_SYSTEM
+EVENT_SYSTEM is only used inside the system.
 
 = The mouse
 ! mouse_col mouse_row mouse_buttons
@@ -51,3 +57,4 @@ interrupts while reading them:
 
 > Keys
 > Windows & menus
+> Controls

@@ -21,12 +21,15 @@ Delete          Delete the control
 Page up, down   Other control
 Esc             Select the window
 Ctrl + S        Save
+Ctrl + N, O     New, open
 
 Add        A button, a text or a checkbox
 Change     Name of the window, close box, and
            whether the routine draw is called
 Menus      The menus of the app. The text "-" is
-           a line between the items.
+           a line between the items. The key of
+           an item is after ^ : "Quit^Q" is Ctrl
+           and Q, "Find next^F3" is F3.
 
 = In the program
 The names are made from the name of the window:

@@ -46,6 +46,7 @@ boot:
   HANDLER DOS_RESULT, result
   HANDLER DOS_INPUT, input
   HANDLER FOLDER_AGAIN, folder_again
+  HANDLER FILE_MOVE, file_move
   GOTO exit
 
 ; A new service needs its address here, and its number in API/system08.A08

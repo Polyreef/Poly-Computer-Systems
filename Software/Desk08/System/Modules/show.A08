@@ -1,0 +1,295 @@
+; Desk08 - Drawing the menus: the bar, and an open one. Finding the shortcuts.
+
+; Draws the bar with the titles
+show_bar:
+  CALL pointer_hide
+  BOX 0, 0, 40, MENU_HEIGHT - 1
+  LDI X, FILL_WHITE
+  CALL draw_fill
+  BOX 0, MENU_HEIGHT - 1, 40, 1
+  LDI X, FILL_BLACK
+  CALL draw_fill
+  LDI X, STYLE_NORMAL
+  CALL set_style
+  LDI X, 0
+@next:
+  STORE menu_index, X
+  CALL menu_seek
+  IFEQ X, 0, @end
+  PSH Y
+  PSH Z
+  LOAD X, menu_col
+  CALL text_start
+  PUT text_row, 2
+  POP Z
+  POP Y
+  LOAD X, menu_system
+  IFNZ X, @system
+  CALL draw_text
+  LOAD X, menu_index
+  ADI X, 1
+  GOTO @next
+@system:
+  LDI X, CHAR_APPS
+  CALL draw_picture_char
+@end:
+  GOTO pointer_show
+
+; Opens menu X
+show_menu:
+  STORE menu_open, X
+  PUT menu_item, NOTHING
+  CALL pointer_hide
+  LOAD X, menu_open
+  CALL menu_seek
+  LOAD X, menu_col
+  SUI X, 1
+  STORE menu_left, X
+  STORE menu_title_col, X
+  CALL string_end
+  STORE2 menu_items
+  CALL text_columns
+  ADI X, 2
+  STORE menu_title_w, X
+  CALL menu_title_invert
+
+  ; Its size
+  PUT menu_width, 0
+  STORE menu_length, X
+  LOAD2 menu_items
+@item:
+  CALL item_letters
+  IFEQ X, 0, @counted
+  PSH Y
+  LOAD Y, menu_width
+  POINT @narrow
+  JLR X, Y
+  STORE menu_width, X
+@narrow:
+  POP Y
+  LOAD X, menu_length
+  ADI X, 1
+  STORE menu_length, X
+  GOTO @item
+@counted:
+  LOAD X, menu_width
+  CALL text_columns
+  ADI X, 4
+  STORE menu_width, X
+
+  ; It must not leave the screen
+  LDI Y, 40
+  SUB Y, X
+  LOAD X, menu_left
+  POINT @fits
+  JLR X, Y
+  STORE menu_left, Y
+@fits:
+
+  CALL menu_box
+  CALL box_keep
+  LDI X, FILL_WHITE
+  CALL draw_fill
+  CALL draw_frame
+  LDI X, STYLE_NORMAL
+  CALL set_style
+  LDI X, 0
+@draw:
+  STORE menu_index, X
+  LOAD Y, menu_length
+  POINT @end
+  JER X, Y
+  CALL menu_item_box
+  LOAD X, box_col
+  ADI X, 1
+  CALL text_start
+  LOAD X, box_row
+  ADI X, 1
+  STORE text_row, X
+  LOAD X, menu_index
+  CALL menu_item_text
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, MENU_GREY, @grey
+  IFEQ X, MENU_CHECKED, @checked
+  IFEQ X, MENU_NORMAL, @normal
+  IFEQ X, '-', @maybe_line
+@text:
+  CALL draw_item
+@drawn:
+  LOAD X, menu_index
+  ADI X, 1
+  GOTO @draw
+@normal:
+  CALL draw_item_after
+  GOTO @drawn
+@grey:
+  CALL draw_item_after
+  LDI X, $AA
+  CALL tint_box
+  LDI X, STYLE_NORMAL
+  CALL set_style
+  GOTO @drawn
+@checked:
+  PSH Y
+  PSH Z
+  LOAD X, box_col
+  CALL text_start
+  LDI X, CHAR_TICK
+  CALL draw_picture_char
+  PUT text_font, FONT_NARROW
+  LOAD X, box_col
+  ADI X, 1
+  CALL text_start
+  POP Z
+  POP Y
+  CALL draw_item_after
+  GOTO @drawn
+@maybe_line:
+  LOAD X, menu_index
+  CALL menu_item_text
+  IFEQ X, 0, @text
+  LOAD X, box_row
+  ADI X, 4
+  STORE box_row, X
+  PUT box_h, 1
+  LDI X, FILL_BLACK
+  CALL draw_fill
+  GOTO @drawn
+@end:
+  GOTO pointer_show
+
+; X = letters of the item at Y:Z with its key, 0 at the end. Y:Z = the next one.
+item_letters:
+  PUT string_length, 0
+@next:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFNZ Z, @same_page
+  ADI Y, 1
+@same_page:
+  IFEQ X, 0, @end
+  IFEQ X, MENU_KEY, @key
+  LDI X, 1
+  GOTO @add
+@key: ; A space and 4 letters, but the key itself will be counted too
+  LDI X, 4
+@add:
+  LOAD M, string_length
+  ADD X, M
+  STORE string_length, X
+  GOTO @next
+@end:
+  LOAD X, string_length
+  RTS
+
+; Draws the text of an item, and its key at the right side
+draw_item_after: ; Without its first byte
+  LDI X, 1
+  CALL add
+draw_item:
+  CALL draw_text
+  LOAD2 text_from ; Where it has ended
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, MENU_KEY, @key
+  RTS
+@key:
+  LDI X, 1
+  CALL add
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE menu_count, X
+  LOAD X, menu_left
+  LOAD Y, menu_width
+  ADD X, Y
+  SUI X, 4
+  CALL text_start
+  LOAD X, menu_count
+  IFLT X, KEY_F1, @control
+  LDI X, 'F'
+  CALL draw_char
+  LOAD X, menu_count
+  SUI X, KEY_F1 - 1
+  IFLT X, 10, @digit
+  SUI X, 10
+  STORE menu_count, X
+  LDI X, '1'
+  CALL draw_char
+  LOAD X, menu_count
+@digit:
+  ADI X, '0'
+  GOTO draw_char
+@control:
+  LDI X, '^'
+  CALL draw_char
+  LOAD X, menu_count
+  GOTO draw_char
+
+; X = EVENT_MENU, Y = menu and Z = item if an item has the key X, or X = 0. The others
+; are Control and a letter.
+show_shortcut:
+  IFLT X, ' ', @control
+  GOTO @store
+@control: ; 1 - 26
+  ADI X, 'A' - 1
+@store:
+  STORE menu_item, X
+  LDI X, 0
+@menu:
+  STORE menu_open, X
+  CALL menu_seek
+  LOAD X, menu_system
+  IFNZ X, @none
+  CALL string_end
+  STORE2 menu_items
+  LDI X, 0
+@item:
+  STORE menu_index, X
+  LOAD2 menu_items
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @next_menu
+  STORE menu_button, X ; Its first byte
+@letter:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  PSH X
+  LDI X, 1
+  CALL add
+  POP X
+  IFEQ X, 0, @next_item
+  IFEQ X, MENU_KEY, @key
+  GOTO @letter
+@key:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LOAD M, menu_item
+  EOR X, M
+  IFNZ X, @letter
+  LOAD X, menu_button
+  IFEQ X, MENU_GREY, @none
+  LDI X, EVENT_MENU
+  LOAD Y, menu_open
+  LOAD Z, menu_index
+  RTS
+@next_item:
+  STORE2 menu_items
+  LOAD X, menu_index
+  ADI X, 1
+  GOTO @item
+@next_menu:
+  LOAD X, menu_open
+  ADI X, 1
+  GOTO @menu
+@none:
+  LDI X, 0
+  RTS

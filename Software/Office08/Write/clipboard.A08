@@ -1,4 +1,8 @@
 ; Write - Clipboard
+;
+; A copied text is kept twice: with its styles in the document memory, and without them in
+; the clipboard of the system, for the other apps. If that is another one when it is
+; pasted, it is newer.
 
 copy:
   PUT cutting, 0
@@ -9,11 +13,7 @@ copy_marked:
   LOAD X, selecting
   IFEQ X, 0, loop
   CALL order_marks
-  LOADW mark_to
-  LOAD X, mark_from
-  SUB Y, X
-  LOAD X, mark_from + 1
-  CALL sub2
+  CALL marked_size
   IFLT Y, (CLIP_MAX - 2) >> 8, @fits
   IFEQ Y, (CLIP_MAX - 2) >> 8, @maybe
 @long:
@@ -46,14 +46,14 @@ copy_marked:
 @next:
   STOREW place
   IFLESS2 mark_to, @more
+  CALL clip_export
   LOAD X, cutting
   IFEQ X, 0, loop
-  CALL replace_selection
-  GOTO end_edit
+  GOTO delete_selected
 @more:
   CALL text_at
   CALL clip_add
-  LOADW place
+  CALL load_place
   CALL next_place
   GOTO @next
 
@@ -66,20 +66,100 @@ clip_add:
   INC2 clip_size
   RTS
 
+; Writes the letters to the clipboard of the system. If it is not possible, only Write has
+; them.
+clip_export:
+  CALL open_clipboard
+  IFNZ X, @end
+  TEXT name_clipboard
+  INT FILE_DELETE
+  TEXT name_clipboard
+  INT FILE_CREATE
+  IFNZ X, @end
+  CALL write_start
+  PUT2 clip_plain, 0
+  LDI Y, 0
+  LDI Z, 0
+@next:
+  STOREW place
+  IFLESS2 clip_size, @more
+  CALL write_end
+  INT FILE_CLOSE
+@end:
+  RTS
+@more:
+  ADI Y, clip >> 8
+  CALL store_read
+  IFEQ X, '\n', @letter
+  IFLT X, ' ', @skip
+  IFLT X, CODE_STYLE, @letter
+  GOTO @skip
+@letter:
+  CALL write_byte
+  INC2 clip_plain
+@skip:
+  CALL load_place
+  CALL next_place
+  GOTO @next
+
+; Opens the clipboard if another app has written it, X is 0 if it did
+clip_import:
+  CALL open_clipboard
+  IFNZ X, @end
+  TEXT name_clipboard
+  INT FILE_OPEN
+  IFNZ X, @end
+  LOAD X, clip_size
+  LOAD Y, clip_size + 1
+  IOR X, Y
+  IFEQ X, 0, @end
+  LOAD2 FILE_SIZE + 1
+  LOAD X, clip_plain
+  EOR Y, X
+  LOAD X, clip_plain + 1
+  EOR Z, X
+  LDI X, 0
+  IOR Y, Z
+  IFNZ Y, @end
+  LDI X, 1
+@end:
+  RTS
+
+paste_plain:
+  CALL read_start
+@next:
+  CALL read_byte
+  IFNZ Y, @finished
+  IFEQ X, '\n', @letter
+  IFLT X, ' ', @next
+  IFLT X, $7F, @letter
+  LDI X, '?'
+@letter:
+  CALL insert
+  GOTO @next
+@finished:
+  CALL change_end
+  GOTO end_edit
+
 paste:
+  CALL clip_import
+  STORE cutting, X
+  IFEQ X, 0, @possible
   LOAD X, clip_size
   LOAD Y, clip_size + 1
   IOR X, Y
   IFEQ X, 0, loop
+@possible:
   CALL replace_selection
   CALL leave_object
-  LOADW cursor
-  CALL start_edit
-  LOADW cursor
+  CALL start_edit_here
+  CALL load_cursor
   STOREW mark_from
   STOREW mark_to
   CALL change_start
   CALL write_plain
+  LOAD X, cutting
+  IFEQ X, 0, paste_plain
   LDI Y, 0
   LDI Z, 0
 @next:
@@ -93,7 +173,7 @@ paste:
   CALL store_read
   IFLT X, CODE_STYLE, @not_style
   STORE letter, X ; Only at the start of a paragraph
-  LOADW cursor
+  CALL load_cursor
   LDR X, Y
   IOR X, Z
   IFEQ X, 0, @style
@@ -119,7 +199,7 @@ paste:
   EOR X, Y
   CALL write_style
 @skip:
-  LOADW place
+  CALL load_place
   CALL next_place
   GOTO @next
 

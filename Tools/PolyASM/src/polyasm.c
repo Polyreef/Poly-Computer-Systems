@@ -107,6 +107,7 @@ static bool changed; // A name got another value, or a line was left out
 
 /* .OPT: what M contains here, or -1 */
 static bool optimize;
+static bool plain; // -p: .OPT does nothing
 static int known_m;
 
 /* The line being processed, for error messages */
@@ -990,7 +991,7 @@ static void assemble_define(const char *text) {
 static void assemble_directive(const char *name, const char *text) {
   known_m = -1;
   if (same(name, ".OPT")) {
-    optimize = true;
+    optimize = !plain;
     return;
   }
   if (same(name, ".DEF")) {
@@ -1128,7 +1129,7 @@ static const char *output_extension(void) {
 
 static int usage(void) {
   fprintf(stderr, "PolyASM " POLY_VERSION " - assembler for the Poly C080\n"
-                  "Usage: polyasm INPUT.A08 [-o OUTPUT]\n");
+                  "Usage: polyasm INPUT.A08 [-o OUTPUT] [-p]\n");
   return 1;
 }
 
@@ -1138,6 +1139,8 @@ int main(int argc, char *argv[]) {
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
       output = argv[++i];
+    } else if (strcmp(argv[i], "-p") == 0) {
+      plain = true;
     } else if (argv[i][0] != '-' && !input) {
       input = argv[i];
     } else {

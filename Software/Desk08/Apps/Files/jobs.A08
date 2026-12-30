@@ -1,0 +1,592 @@
+; Files, part 2 - Copying, moving and deleting the selected entries, new names
+;
+; The job is ready, see commands.A08. The memory of the lists is used while they
+; are copied, so nothing can be drawn then: see job_ask.
+
+COPY_SECTORS = 18 ; Of a file in one step
+
+;-------------------------------- Doing the job --------------------------------
+
+do_job:
+  LOAD X, job + JOB_KIND
+  SHL X
+  GET Y, titles - 2, X
+  ADI X, 1
+  GET Z, titles - 2, X
+  CALL progress
+  LOAD X, job + JOB_KIND
+  IFEQ X, EMPTYING, empty
+  LDI X, 0
+@next:
+  STORE number, X
+  LOAD Y, job + JOB_COUNT
+  IFSAME X, Y, @done
+  CALL load_one
+  IFNZ X, finish
+  TEXT job + JOB_ONE
+  CALL show_name
+  CALL do_one
+  IFNZ X, finish
+  LOAD X, number
+  ADI X, 1
+  GOTO @next
+@done:
+  LDI X, 0
+
+; X = FILE_... or ERROR_... The lists were overwritten, they are loaded before anything is
+; drawn.
+finish:
+  STORE kept_result, X
+  CALL load_lists
+  LDI Y, 0
+@redraw: ; Every window that can be under the last one
+  STORE index, Y
+  ADI Y, panes >> 8
+  LDI Z, PANE_OPEN
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @closed
+  LDI Z, 0
+  INT WINDOW_REDRAW
+@closed:
+  LOAD Y, index
+  ADI Y, 1
+  IFLT Y, DRIVES, @redraw
+  TEXT progress_window
+  INT WINDOW_CLOSE
+  LOAD X, kept_result
+  IFNZ X, error_message
+  RTS
+
+; Deletes the trash, then makes a new one
+empty:
+  COPY job + JOB_DRIVE, dos_home
+  PUT base, job >> 8
+  LDI X, 0
+  STORE job + JOB_PATH, X
+  TEXT name_trash
+  CALL delete_tree
+  IFEQ X, FILE_NOT_FOUND, @none
+  IFNZ X, finish
+@none:
+  LOAD X, dos_home
+  INT FILE_MOUNT
+  TEXT name_trash
+  INT FOLDER_CREATE
+  LDI X, 0
+  GOTO finish
+
+load_lists:
+  LOAD X, pane
+  STORE kept_pane, X
+  LDI X, 0
+@pane:
+  STORE index, X
+  CALL select_pane
+  PANE_GET X, PANE_OPEN
+  IFEQ X, 0, @next
+  CALL load_again
+  IFEQ X, 0, @next
+  LDI X, 0
+  PANE_SET PANE_COUNT, X
+@next:
+  LOAD X, index
+  ADI X, 1
+  IFLT X, DRIVES, @pane
+  LOAD X, kept_pane
+  IFEQ X, 0, @no_pane
+  SUI X, panes >> 8
+  GOTO select_pane
+@no_pane:
+  STORE pane, X
+  RTS
+
+; The question at Y:Z in the middle of the job: X = 0 for INPUT, 1 for ASK
+job_ask:
+  STORE2 question
+  STORE question_kind, X
+  CALL load_lists
+  TEXT progress_window
+  INT WINDOW_CLOSE
+  LOAD X, question_kind
+  IFNZ X, @ask
+  LOAD2 question
+  INT INPUT
+  GOTO @answer
+@ask:
+  LOAD2 question
+  INT ASK
+@answer:
+  PSH X
+  TEXT progress_window
+  INT WINDOW_OPEN
+  POP X
+  RTS
+
+; Entry number is at JOB_ONE, X = FILE_...
+load_one:
+  LOAD X, job + JOB_COUNT
+  IFEQ X, 1, @ready
+  LOAD X, number
+  LDI Y, 15
+  AND X, Y
+  IFNZ X, @loaded
+  LOAD X, job + JOB_FILE ; The next sector, other files were open since the last one
+  CALL entries_file
+  IFNZ X, @end
+  TEXT name_entries
+  INT FILE_OPEN
+  IFNZ X, @end
+  LOAD X, number
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+@sector:
+  PSH X
+  CALL block_address
+  LDI X, 1
+  INT FILE_READ
+  LDR Y, X
+  POP X
+  IFNZ Y, @failed
+  IFEQ X, 0, @loaded
+  SUI X, 1
+  GOTO @sector
+@loaded:
+  PUT put_to, (job + JOB_ONE) >> 8
+  PUT put_to + 1, (job + JOB_ONE) & $FF
+  LOAD X, number
+  LDI Y, 15
+  AND X, Y
+  CALL entry_in_block
+  LDI X, ENTRY_BYTES
+  CALL copy
+@ready:
+  LDI X, 0
+@end:
+  RTS
+@failed:
+  LDR X, Y
+  RTS
+
+; X = FILE_... or ERROR_...
+do_one:
+  LOAD X, job + JOB_KIND
+  IFEQ X, DELETING, delete_one
+  IFEQ X, BACK, back_one
+  LOAD X, job + JOB_ONE + ENTRY_TYPE
+  IFEQ X, TYPE_FOLDER, @folder
+  GOTO @possible
+@folder:
+  CALL is_inside
+  IFEQ X, 0, @possible
+  LDI X, ERROR_INSIDE
+  RTS
+@possible:
+  LOAD X, job + JOB_KIND
+  IFEQ X, COPYING, copy_entry
+  LOAD X, job + JOB_DRIVE
+  LOAD Y, target + JOB_DRIVE
+  IFSAME X, Y, move_one
+  CALL copy_entry
+  IFNZ X, @end
+  LOAD X, copied
+  IFNZ X, delete_one
+  LDI X, 0
+@end:
+  RTS
+
+; Deletes the entry from the folder of the job
+delete_one:
+  PUT base, job >> 8
+delete_from:
+  LOAD X, job + JOB_ONE + ENTRY_TYPE
+  IFEQ X, TYPE_FOLDER, @folder
+  CALL open_base
+  IFNZ X, @end
+  TEXT job + JOB_ONE
+  INT FILE_DELETE
+@end:
+  RTS
+@folder:
+  TEXT job + JOB_ONE
+  GOTO delete_tree
+
+; To another folder of the same disk
+move_one:
+  CALL open_target
+  IFNZ X, @end
+  LOAD2 FOLDER_NOW + 1
+  CALL @move
+  IFEQ X, FILE_EXISTS, @used
+@end:
+  RTS
+@used: ; Only for the trash: the old one is deleted
+  LOAD X, job + JOB_KIND
+  IFEQ X, TRASHING, @replace
+  LDI X, FILE_EXISTS
+  RTS
+@replace:
+  TEXT text_replace
+  LDI X, 1
+  CALL job_ask
+  IFEQ X, 0, @end
+  PUT base, target >> 8
+  CALL delete_from
+  IFEQ X, 0, move_one
+  RTS
+@move: ; To the folder at block Y:Z
+  PSH Y
+  PSH Z
+  CALL open_source
+  POP Z
+  POP Y
+  IFNZ X, @end
+  STORE2 FILE_NEW
+  TEXT job + JOB_ONE
+  INT FILE_MOVE
+  RTS
+
+; To the folder where it was before, or the main one if that is not there any more
+back_one:
+  CALL open_source
+  IFNZ X, @end
+  LOAD2 job + JOB_ONE + ENTRY_BEFORE
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @main
+  IFNZ Y, @look
+  IFEQ Z, 1, @main ; The main folder does not have ".."
+@look:
+  STORE2 FOLDER_NOW + 1
+  INT FOLDER_FIRST
+  IFNZ X, @main
+  LOAD X, FILE_ENTRY + ENTRY_TYPE
+  IFEQ X, TYPE_FOLDER, @folder
+  GOTO @main
+@folder:
+  TEXT FILE_ENTRY
+  CALL is_back
+  IFEQ X, 0, @main
+  LOAD2 FILE_ENTRY + ENTRY_FIRST ; It could be deleted: is it in the folder above it?
+  STORE2 FOLDER_NOW + 1
+  INT FOLDER_FIRST
+@above:
+  IFNZ X, @main
+  LOAD2 FILE_ENTRY + ENTRY_FIRST
+  LOAD X, job + JOB_ONE + ENTRY_BEFORE
+  EOR Y, X
+  LOAD X, job + JOB_ONE + ENTRY_BEFORE + 1
+  EOR Z, X
+  IOR Y, Z
+  IFNZ Y, @other
+  LOAD X, FILE_ENTRY + ENTRY_TYPE
+  IFEQ X, TYPE_FOLDER, @exists
+@other:
+  INT FOLDER_NEXT
+  GOTO @above
+@exists:
+  LOAD2 job + JOB_ONE + ENTRY_BEFORE
+  GOTO @move
+@main:
+  LDI Y, 0
+  LDI Z, 1
+@move:
+  PSH Y
+  PSH Z
+  CALL open_source
+  POP Z
+  POP Y
+  STORE2 FILE_NEW
+  TEXT job + JOB_ONE
+  INT FILE_MOVE
+@end:
+  RTS
+
+; Copies a file or a folder to the target, X = FILE_... copied is 0 if the user did not want
+; it.
+copy_entry:
+  PUT copied, 1
+  LOAD X, job + JOB_ONE + ENTRY_TYPE
+  IFEQ X, TYPE_FOLDER, @folder
+  LDI Z, 0
+@name:
+  GET X, job + JOB_ONE, Z
+  SET input_text, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @name
+@again:
+  LDI Z, 0
+@new:
+  GET X, input_text, Z
+  SET new_name, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @new
+  CALL open_source
+  IFNZ X, @end
+  TEXT job + JOB_ONE
+  INT FILE_OPEN
+  IFNZ X, @end
+  INT FILE_SWAP
+  CALL open_target
+  IFNZ X, @end
+  TEXT new_name
+  INT FILE_CREATE
+  IFEQ X, FILE_EXISTS, @exists
+  IFNZ X, @end
+@part:
+  INT FILE_SWAP
+  LOAD X, FILE_SIZE + 5 ; What is left, see file_left in file08.A08
+  LOAD Y, FILE_SIZE + 6
+  LOAD Z, FILE_SIZE + 7
+  IFNZ X, @full
+  IFLT Y, COPY_SECTORS * 2, @amount
+@full:
+  LDI Y, COPY_SECTORS * 2
+  LDI Z, 0
+@amount:
+  PSH Y
+  PSH Z
+  CALL @buffer
+  LDI X, COPY_SECTORS
+  INT FILE_READ
+  STORE result, X
+  INT FILE_SWAP
+  CALL @buffer
+  POP Z
+  POP Y
+  LOAD X, result
+  IFEQ X, FILE_END, @complete
+  IFNZ X, @failed
+  INT FILE_WRITE
+  IFEQ X, 0, @part
+@failed: ; Half of a file is not left on the disk
+  PSH X
+  INT FILE_CLOSE
+  TEXT new_name
+  INT FILE_DELETE
+  POP X
+@end:
+  RTS
+@complete:
+  INT FILE_CLOSE
+  RTS
+@exists:
+  TEXT text_new_name
+  LDI X, 0
+  CALL job_ask
+  STORE copied, X
+  IFEQ X, 0, @end
+  LOAD X, job + JOB_ONE + ENTRY_TYPE ; A copy has the same type
+  TEXT input_text
+  CALL set_type
+  GOTO @again
+@buffer:
+  PUT IO_ADDR_H, COPY_START >> 8
+  PUT IO_ADDR_L, 0
+  RTS
+
+@folder:
+  CALL open_target
+  IFNZ X, @end
+  TEXT job + JOB_ONE
+  INT FILE_OPEN
+  IFEQ X, FILE_NOT_FOUND, @free
+  IFEQ X, FILE_ERROR, @end
+  LDI X, FILE_EXISTS
+  RTS
+@free:
+  TEXT job + JOB_ONE
+  GOTO copy_folder
+
+; X is not 0 if the target is in the folder at JOB_ONE
+is_inside:
+  LOAD X, job + JOB_DRIVE
+  LOAD Y, target + JOB_DRIVE
+  EOR X, Y
+  IFNZ X, @no
+  LDI Z, JOB_PATH
+@path: ; The path until its last 0
+  GET X, job, Z
+  IFEQ X, 0, @name
+@part:
+  GET X, job, Z
+  GET Y, target, Z
+  EOR Y, X
+  IFNZ Y, @no
+  ADI Z, 1
+  IFNZ X, @part
+  GOTO @path
+@name:
+  LDI Y, 0
+@letter:
+  GET X, job + JOB_ONE, Y
+  PSH Y
+  GET Y, target, Z
+  EOR Y, X
+  STORE result, Y
+  POP Y
+  PSH X
+  LOAD X, result
+  IFNZ X, @other
+  POP X
+  ADI Y, 1
+  ADI Z, 1
+  IFNZ X, @letter
+  LDI X, 1
+  RTS
+@other:
+  POP X
+@no:
+  LDI X, 0
+  RTS
+
+; For copying.A08 and deltree.A08
+open_source:
+  LDI X, job >> 8
+  GOTO open_record
+open_target:
+  LDI X, target >> 8
+  GOTO open_record
+open_base:
+  LOAD X, base
+open_record: ; Selects the folder of the record at page X, X = FILE_...
+  LDR Y, X
+  LDR M, Y
+  LDI N, JOB_DRIVE
+  LDM X
+  LDI Z, JOB_PATH
+  GOTO select_path
+
+wanted_file:
+  LDI X, 1
+  RTS
+
+; Shows the window with the title at Y:Z
+progress:
+  STORE2 progress_window + WINDOW_TITLE
+  TEXT progress_window
+  INT WINDOW_OPEN
+  RTS
+
+show_file:
+  LOAD2 item
+  GOTO show_name
+show_deleted:
+  TEXT tree_name
+show_name:
+  PSH Y
+  PSH Z
+  INT DRAW_BEGIN
+  BOX 1, 8, 24, 10
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+  LDI X, 2
+  LDI Y, 9
+  INT SET_CURSOR
+  POP Z
+  POP Y
+  INT DRAW_TEXT
+  INT DRAW_END
+show_progress:
+  RTS
+
+.INC "../../../Library/Files/copying.A08"
+.INC "../../../Library/Files/deltree.A08"
+.INC "../../../Library/General/types.A08"
+
+;------------------------------------ Names -----------------------------------
+
+; Y:Z = the entry that was selected last, X = its type. X is NONE if there is no window, no
+; entry, or it is "..".
+usable_entry:
+  LOAD X, pane
+  IFEQ X, 0, @none
+  PANE_GET X, PANE_COUNT
+  IFEQ X, 0, @none
+  CALL selected_entry
+  STORE entry_type, X
+  CALL is_back
+  IFNZ X, @none
+  LOAD X, entry_type
+  RTS
+@none:
+  LDI X, NONE
+  RTS
+
+new_folder:
+  LOAD X, pane
+  IFEQ X, 0, nothing_selected
+  PUT input_text, 0
+  TEXT text_new_folder
+  INT INPUT
+  IFEQ X, 0, @end
+  CALL select_folder
+  IFNZ X, error_message
+  TEXT input_text
+  INT FOLDER_CREATE
+  IFNZ X, error_message
+  GOTO reload_pane
+@end:
+  RTS
+
+rename_entry:
+  CALL usable_entry
+  IFEQ X, NONE, nothing_selected
+  STORE2 entry
+  TEXT input_text
+  STORE2 put_to
+  LOAD2 entry
+  LDI X, NAME_BYTES
+  CALL copy
+  TEXT text_new_name_of
+  INT INPUT
+  IFEQ X, 0, @end
+  LOAD X, entry_type
+  IFEQ X, TYPE_FOLDER, @named
+  TEXT input_text
+  CALL add_type
+@named:
+  CALL select_folder
+  IFNZ X, error_message
+  PUT FILE_NEW, input_text >> 8
+  PUT FILE_NEW + 1, input_text & $FF
+  LOAD2 entry
+  INT FILE_RENAME
+  IFNZ X, error_message
+  GOTO reload_pane
+@end:
+  RTS
+
+;------------------------------------ Texts -----------------------------------
+
+text_new_folder: .DEF "Name of the new folder:", 0
+text_new_name_of: .DEF "New name:", 0
+titles: ; For the kinds
+  WORD text_copying
+  WORD text_moving
+  WORD text_deleting
+  WORD text_moving
+  WORD text_moving
+  WORD text_deleting
+text_copying: .DEF "Copying", 0
+text_moving: .DEF "Moving", 0
+text_deleting: .DEF "Deleting", 0
+text_new_name: .DEF "This name is already used.\nName of the copy:", 0
+text_replace: .DEF "The trash has another one\nwith this name.\nReplace that?", 0
+
+progress_window:
+  WINDOW 7, 80, 26, 40, 0, 0, 0, 0
+
+;------------------------------------ Data ------------------------------------
+
+base:          .RES 1 ; Page of the record for open_base
+number:        .RES 1
+copied:        .RES 1
+kept_result:   .RES 1
+kept_pane:     .RES 1
+question:      .RES 2
+question_kind: .RES 1
+new_name:      .RES NAME_BYTES

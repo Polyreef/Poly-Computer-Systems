@@ -22,8 +22,8 @@ Layers:
     +--------+----------------+-----------------------------------------------+
     | LAYER  | SERVICES (INT) | WHAT IT DOES                                  |
     +--------+----------------+-----------------------------------------------+
-    | Desk08 | 30 - 4C        | Windows, menus, mouse, drawing, sounds        |
-    | DOS08  | 18 - 2E        | Starting and ending programs, files, folders  |
+    | Desk08 | 30 - 50        | Windows, menus, mouse, drawing, sounds        |
+    | DOS08  | 18 - 2F        | Starting and ending programs, files, folders  |
     | AUTO   | 08 - 15        | BIOS in ROM: text screen, keyboard, sectors   |
     +--------+----------------+-----------------------------------------------+
 
@@ -53,8 +53,6 @@ Rules:
     tests/test_api.sh checks these for every program in the repository. These
     are the exceptions:
 
-        FORMAT, Setup of DOS and Disk maker contain the file routines, because
-        they make disks. They use the memory of DOS for that.
         EDIT belongs to DOS, the desktop and Files belong to Desk08: they share
         a file with their system.
 
@@ -71,6 +69,18 @@ Versions:
     they were made for. The system starts them if the major number is the same,
     and the minor one is not newer than its own. DOS_VERSION returns the version
     of DOS in X.
+
+Installing:
+
+    The setup of an app never changes the system. Its disk has only the files of
+    the app, and it checks the version of DOS08 and Desk08: if they are too old,
+    it says which one is needed, and stops. Only the setup of a system updates
+    that system.
+
+    So the system does not know any app either. The header of an app says which
+    type of files it opens, Desk08 finds everything else from that.
+
+    tests/test_disks.sh checks the disk of every app.
 
 Services of DOS08:
 
@@ -90,7 +100,7 @@ Services of DOS08:
     | 1E | DOS_INPUT     | Opens the text that comes from < or |, FILE_READ   |
     |    |               | reads it. X = FILE_..., FILE_NOT_FOUND if there is |
     |    |               | none.                                              |
-    | 20 | FILE_MOUNT... | Files and folders, 20 - 2E, see                    |
+    | 20 | FILE_MOUNT... | Files and folders, 20 - 2F, see                    |
     |    |               | Library/Files/File08.txt                           |
     +----+---------------+----------------------------------------------------+
 
@@ -120,10 +130,13 @@ Information:
     | return_app    | App that starts after the next one                      |
     | app_message   | 4 bytes for the next app                                |
     | desktop_state | The folder that is open in Files                        |
+    | app_slot      | Number of this app, for the names of its work files     |
+    | app_banks     | How much of the high memory is kept while it waits      |
+    | app_fixed     | 1 if the app cannot wait now                            |
     +---------------+---------------------------------------------------------+
 
-    Programs can write box_..., input_text, document, return_app, app_message
-    and desktop_state.
+    Programs can write box_..., input_text, document, return_app, app_message,
+    desktop_state, app_banks and app_fixed.
 
 Starting another app and coming back:
 
@@ -131,7 +144,12 @@ Starting another app and coming back:
     one writes its own name to return_app, then starts the other one with RUN.
     When that ends, the desktop finds the name, clears it, and starts the app
     again. app_message stays the same meanwhile, so the two can tell something
-    to each other: Studio and Builder work like this.
+    to each other: Studio and Builder work like this. With KEEP_DOCUMENT in it,
+    the first app opens the same document again: Music and Notepad work like
+    this.
+
+    This is something else than the open apps of the user: those wait with their
+    whole memory.
 
 Dialogs:
 

@@ -67,12 +67,12 @@ REG_X = app_regs + 5
 REG_Y = app_regs + 6
 REG_Z = app_regs + 7
 
-info       = pick_memory ; A sector of the file Debug
+info       = $9D00 ; A sector of the file Debug
 INFO_FILES = 1 ; Its sectors
 INFO_LINES = 2
 LINES_IN_PAGE = 51
 
-  APP 0, APP_NO_FILES
+  APP KIND_TOOL, APP_NO_FILES
   .DEF %00000000, %00000000, %00000000
   .DEF %00000000, %00000000, %00000000
   .DEF %00001000, %00000000, %00010000
@@ -94,6 +94,9 @@ LINES_IN_PAGE = 51
   .DEF %00000000, %00000000, %00000000
   .DEF %00000000, %00000000, %00000000
   APP_BEGIN
+
+  LDI X, FONT_NARROW
+  INT SET_FONT
 
   CALL prepare
   IFEQ Y, 0, @ready
@@ -228,15 +231,19 @@ click: ; Row Z
 window: WINDOW 0, 12, 40, 188, FLAG_CLOSE, title, draw, 0
 
 menus:
-  .DEF "Run", 0, "Go         F9", 0, "Step       F7", 0, "Step over  F8", 0
-  .DEF "To cursor  F4", 0, "-", 0, "Screen     F3", 0, "Restart    F5", 0
-  .DEF "-", 0, "Quit      Esc", 0, 0
-  .DEF "Breakpoints", 0, "On / off  F2", 0, "Remove all", 0, 0
-  .DEF "View", 0, "Name...", 0, "Address...", 0, "Current line", 0, 0
+  .DEF "Run", 0, "Go", MENU_KEY, KEY_F1 + 8, 0
+  .DEF "Step", MENU_KEY, KEY_F1 + 6, 0, "Step over", MENU_KEY, KEY_F1 + 7, 0
+  .DEF "To cursor", MENU_KEY, KEY_F1 + 3, 0, "-", 0
+  .DEF "Screen", MENU_KEY, KEY_F1 + 2, 0, "Restart", MENU_KEY, KEY_F1 + 4, 0
+  .DEF "-", 0, "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF "Breakpoints", 0, "On / off", MENU_KEY, KEY_F1 + 1, 0
+  .DEF "Remove all", 0, 0
+  .DEF "View", 0, "Name...", MENU_KEY, 'G', 0, "Address...", MENU_KEY, 'A', 0
+  .DEF "Current line", 0, 0
   .DEF 0
 
 title:         .DEF "Debugger", 0
-text_registers: .DEF "X     Y     Z     M     N\nO     S     T", 0
+text_registers: .DEF "XYZMNOST"
 text_pc:       .DEF "Address ", 0
 text_hidden:   .DEF "--", 0
 text_blank:    .DEF "                              ", 0

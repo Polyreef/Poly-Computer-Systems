@@ -1,0 +1,14 @@
+= Studio
+For writing programs for Desk08 and DOS08. F1 in
+Studio opens its own manual, with tutorials and
+a page for every name and instruction.
+
+F8         Build
+F9         Build and run
+F5         Build and debug
+
+> Debugger
+> Designer
+> Icon editor
+> Sound editor
+> Disk maker

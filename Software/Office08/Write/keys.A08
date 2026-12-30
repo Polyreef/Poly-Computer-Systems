@@ -19,23 +19,14 @@ key: ; Y = key
   IFEQ Y, KEY_END, @end_key
   IFEQ Y, KEY_PAGE_UP, @page_up
   IFEQ Y, KEY_PAGE_DOWN, @page_down
-  LDI X, CODE_BOLD ; With Control
-  IFEQ Y, 'B' - $40, change_letters
-  LDI X, CODE_UNDERLINE
-  IFEQ Y, 'U' - $40, change_letters
-  IFEQ Y, 'X' - $40, cut
-  IFEQ Y, 'C' - $40, copy
-  IFEQ Y, 'V' - $40, paste
-  IFEQ Y, 'A' - $40, select_all
-  IFEQ Y, 'F' - $40, find
   GOTO loop
 
 @left:
-  LOADW cursor
+  CALL load_cursor
   CALL before
   GOTO moved
 @right:
-  LOADW cursor
+  CALL load_cursor
   CALL after
   GOTO moved
 @home:
@@ -161,8 +152,7 @@ type_key:
   STORE letter, Y
   CALL replace_selection
   CALL leave_object
-  LOADW cursor
-  CALL start_edit
+  CALL start_edit_here
   LOAD X, letter
 @insert:
   CALL insert
@@ -186,12 +176,11 @@ type_key:
 enter:
   CALL replace_selection
   CALL leave_object
-  LOADW cursor
-  CALL start_edit
-  LOADW cursor
+  CALL start_edit_here
+  CALL load_cursor
   CALL letters_at
   STORE old_style, X
-  LOADW cursor
+  CALL load_cursor
   CALL paragraph_style
   PSH X
   LDI X, '\n'
@@ -209,11 +198,11 @@ enter:
 
 backspace:
   LOAD X, selecting
-  IFNZ X, @selection
-  LOADW cursor
+  IFNZ X, delete_selected
+  CALL load_cursor
   CALL object_here
   IFNZ X, delete_object
-  LOADW cursor
+  CALL load_cursor
   LDR X, Y
   IOR X, Z
   IFEQ X, 0, loop
@@ -224,23 +213,20 @@ backspace:
   STOREW mark_from
   GOTO @delete
 @letter:
-  LOADW cursor
+  CALL load_cursor
   CALL before_visible
   STOREW mark_from
 @delete:
   CALL delete_marked
   GOTO end_edit
-@selection:
-  CALL replace_selection
-  GOTO end_edit
 
 delete:
   LOAD X, selecting
-  IFNZ X, @selection
-  LOADW cursor
+  IFNZ X, delete_selected
+  CALL load_cursor
   CALL object_here
   IFNZ X, delete_object
-  LOADW cursor
+  CALL load_cursor
   STOREW mark_from
   IFLESS2 length, @more
   GOTO loop
@@ -249,15 +235,12 @@ delete:
   STOREW mark_to
   CALL delete_marked
   GOTO end_edit
-@selection:
-  CALL replace_selection
-  GOTO end_edit
 
 delete_object: ; With the end of its paragraph
-  LOADW cursor
+  CALL load_cursor
   CALL paragraph_start
   STOREW mark_from
-  LOADW cursor
+  CALL load_cursor
   CALL paragraph_end
   STOREW mark_to
   IFLESS2 length, @with_end

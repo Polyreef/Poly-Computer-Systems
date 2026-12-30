@@ -1,0 +1,249 @@
+; Desk08 - The data of PICK_FILE, and reading the folder that it shows
+;
+; The memory of the app: 8 entries of 32 bytes, what is between pick_window and
+; pick_data_end, then the old folder and the types. The window needs that while this module is not
+; there. The folder is read again for other entries.
+
+PICK_ROWS    = 8
+PICK_OPEN_H  = 114 ; Height of the window
+PICK_SAVE_H  = 146
+ENTRY_PICTURE = ENTRY_BYTES - 1 ; In the memory of the entries: its CHAR_...
+
+; Copies the data
+prepare_pick:
+  LDI Z, 0
+@copy:
+  POINT pick_data
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  LOAD M, pick_page
+  ADI M, pick_window >> 8
+  LDR N, Z
+  STM X
+  ADI Z, 1
+  IFLT Z, pick_data_end - pick_window, @copy
+  LDI Z, 0 ; The addresses in it
+@address:
+  POINT pick_addresses
+  LDR O, Z
+  LDM Y
+  LDI O, 0
+  IFEQ Y, 0, @type
+  LOAD M, pick_page
+  LDR X, M
+  ADI M, pick_window >> 8
+  LDR N, Y
+  LDM Y
+  ADD Y, X
+  STM Y
+  ADI Z, 1
+  GOTO @address
+@type:
+  LOAD X, pick_saving
+  IFEQ X, 0, @end
+  LDI X, PICK_SAVE_H
+  PICK_SET pick_window + WINDOW_HEIGHT, X
+  LDI X, CONTROL_FIELD
+  PICK_SET pick_name, X
+  LDI X, text_pick_save & $FF
+  PICK_SET pick_window + WINDOW_TITLE + 1, X
+  PICK_SET pick_button + 1, X
+@end:
+  RTS
+
+; Reads the current folder from its start
+start_folder:
+  LDI X, 0
+  STORE pick_first, X
+  PICK_SET pick_list + LISTBOX_TOP, X
+  PICK_SET pick_list + LISTBOX_SELECTED, X
+  PICK_SET pick_drives + 3, X
+  PICK_SET pick_drives + CONTROL_BYTES + 3, X
+  PICK_SET pick_drives + CONTROL_BYTES * 2 + 3, X
+  LOAD X, desktop_state
+  SUI X, 1
+  SHL X
+  LDR Y, X
+  SHL X
+  ADD X, Y ; 6 bytes for each
+  ADI X, (pick_drives & $FF) + 3
+  LDI Y, 1
+  LOAD M, pick_page
+  ADI M, pick_drives >> 8
+  LDR N, X
+  STM Y
+
+  CALL folder_end ; The name of the folder
+  PICK_TEXT text_pick_main
+  LOAD X, pick_last
+  POINT desktop_state
+  LDR O, X
+  LDM X
+  LDI O, 0
+  IFEQ X, 0, @title
+  LOAD X, pick_last
+  TEXT desktop_state
+  CALL add
+@title:
+  PICK_SET pick_title, Y
+  PICK_SET pick_title + 1, Z
+
+  CALL read_folder
+  LDI Y, text_pick_error & $FF
+  IFNZ X, @message
+  LDI Y, text_pick_empty & $FF
+  PICK_GET X, pick_list + LISTBOX_COUNT
+  IFEQ X, 0, @message
+  LDI Y, (text_pick_error - 1) & $FF ; Nothing
+@message:
+  PICK_SET pick_message + 1, Y
+  RTS
+
+; Reads the entries around pick_wanted: the visible ones, if it is one of them
+fetch_items:
+  LOAD X, pick_wanted
+  PICK_GET Y, pick_list + LISTBOX_TOP
+  LDR Z, X
+  SUB Z, Y
+  IFLT Z, PICK_ROWS, @visible
+  LDR Y, X
+@visible:
+  STORE pick_first, Y
+
+; The entries from pick_first, and how many there are in all. X = FILE_...
+read_folder:
+  LDI X, 0
+  STORE pick_count, X
+  CALL document_folder
+  IFNZ X, @end
+  INT FOLDER_FIRST
+@next:
+  IFEQ X, FILE_END, @all
+  IFNZ X, @end
+  LOAD X, FILE_ENTRY + ENTRY_TYPE ; Only the folders and the right files
+  PICK_GET Y, PICK_TYPES
+  POINT @use
+  JER X, Y
+  PICK_GET Y, PICK_TYPES + 1
+  POINT @use
+  JER X, Y
+  IFEQ X, TYPE_FOLDER, @use
+@not:
+  INT FOLDER_NEXT
+  GOTO @next
+@all:
+  LDI X, 0
+@end:
+  LOAD Y, pick_count
+  PICK_SET pick_list + LISTBOX_COUNT, Y
+  RTS
+@use:
+  LOAD Y, pick_count
+  IFEQ Y, NO_ITEM - 1, @all
+  LDR X, Y
+  ADI X, 1
+  STORE pick_count, X
+  LOAD X, pick_first
+  POINT @not
+  JLR Y, X
+  SUB Y, X
+  IFLT Y, PICK_ROWS, @keep
+  GOTO @not
+@keep:
+  SHL Y
+  SHL Y
+  SHL Y
+  SHL Y
+  SHL Y
+  LDI Z, 0
+@copy:
+  POINT FILE_ENTRY
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  LOAD M, pick_page
+  LDR N, Y
+  STM X
+  ADI Y, 1
+  ADI Z, 1
+  IFLT Z, ENTRY_PICTURE, @copy
+  PSH Y
+  LOAD X, FILE_ENTRY + ENTRY_TYPE
+  CALL type_icon
+  POP Y
+  LOAD M, pick_page
+  LDR N, Y
+  STM X
+  GOTO @not
+
+folder_end:
+  PICK_END
+
+.INC "../../../Library/Desk08/icons.A08"
+.INC "../../../Library/Desk08/document.A08"
+
+; What is copied. The addresses that are in the memory of the app are only the distance
+; from its start here.
+pick_data:
+  .RUN $0100
+pick_window:
+  WINDOW 6, 28, 28, PICK_OPEN_H, FLAG_CLOSE + FLAG_MODAL, text_pick_open, 0, pick_controls
+pick_controls:
+  CONTROL CONTROL_LIST, 1, 14, 17, pick_list
+  .DEF CONTROL_BUTTON, 19, 14, 8
+pick_button:
+  WORD text_pick_open
+pick_cancel:
+  CONTROL CONTROL_BUTTON, 19, 32, 8, text_pick_cancel
+pick_drives:
+  CONTROL CONTROL_RADIO, 19, 56, 0, text_pick_a
+  CONTROL CONTROL_RADIO, 19, 68, 0, text_pick_b
+  CONTROL CONTROL_RADIO, 19, 80, 0, text_pick_c
+  .DEF CONTROL_LABEL, 1, 3, 0
+pick_title:
+  WORD 0
+  .DEF CONTROL_LABEL, 3, 18, 0
+pick_message:
+  WORD text_pick_error
+pick_name:
+  CONTROL CONTROL_END, 1, 115, INPUT_LENGTH, pick_field
+pick_label:
+  CONTROL CONTROL_LABEL, 1, 104, 0, text_pick_name
+  .DEF CONTROL_END
+pick_list:
+  LIST_DATA PICK_ROWS, 0, pick_item
+pick_field:
+  FIELD_DATA INPUT_LENGTH, input_text
+
+text_pick_open:   .DEF "Open", 0
+text_pick_save:   .DEF "Save", 0
+text_pick_name:   .DEF "Name:", 0
+text_pick_cancel: .DEF "Cancel", 0
+text_pick_a:      .DEF "Drive A", 0
+text_pick_b:      .DEF "Drive B", 0
+text_pick_c:      .DEF "Drive C", 0
+text_pick_main:   .DEF "Main folder", 0
+text_pick_empty:  .DEF "Nothing here", 0
+text_pick_error:  .DEF "No disk", 0
+pick_data_end:
+  .RES PICK_OLD - pick_data_end ; An error here means that apps need more memory
+  .RUN pick_data + PICK_OLD - pick_window ; It is filled until there
+
+; The first bytes of the addresses in it
+.MAC LOW place
+  .DEF (place) & $FF
+.CAM
+pick_addresses:
+  LOW pick_window + WINDOW_TITLE
+  LOW pick_window + WINDOW_CONTROLS
+  LOW pick_controls + 4
+  LOW pick_button
+  LOW pick_cancel + 4
+  LOW pick_drives + 4
+  LOW pick_drives + CONTROL_BYTES + 4
+  LOW pick_drives + CONTROL_BYTES * 2 + 4
+  LOW pick_message
+  LOW pick_name + 4
+  LOW pick_label + 4
+  .DEF 0

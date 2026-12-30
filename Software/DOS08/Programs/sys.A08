@@ -4,7 +4,6 @@
 
 .INC "../../API/dos08.A08"
 
-FS_HEADER = $1E0
 
 DOS_PROGRAM 32, 0
 

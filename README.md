@@ -55,7 +55,7 @@ So far, it runs a BIOS with a setup screen, a DOS, and a graphical system with w
 
 | Working | Planned |
 | ------- | ------- |
-| C080 processor | More apps and games |
+| C080 processor | |
 | G020 (monochrome) and G160 (colour) graphics | |
 | A040 sound chip with 4 voices | |
 | FS08 file system | |
@@ -63,7 +63,8 @@ So far, it runs a BIOS with a setup screen, a DOS, and a graphical system with w
 | PolyASM assembler, PolyDisk for disk images | |
 | AUTO (the BIOS), and an API for programs | |
 | DOS08: command line with pipes and history, batch files, settings, disk tools, a file manager, a text editor, help, a setup program, and installation of programs from floppy disks | |
-| Desk08: desktop, file manager, notepad, paint, calculator, settings, Snake, and its own setup program | |
+| Desk08: desktop with groups, more open apps, file manager with a trash, help, notepad, paint, calculator, music, disk tools, settings, and its own setup program | |
+| More apps for Desk08: Snake, Mines, Solitaire | |
 | Office08: word processor, spreadsheet with charts, presentations, database, and its own setup program | |
 | Studio08: source editor, assembler, debugger, designers, help with tutorials, and its own setup program, on the P08 itself | |
 | R080 printer, the emulator saves the pages as PDF | |
@@ -78,11 +79,13 @@ SHELL is a file manager with two folders next to each other, and EDIT is a text 
 
 ![Setup puts DOS08 on the hard drive](Images/dos_setup.png)
 
-Desk08 is the graphical system. It is installed from DOS, and it can start the programs of DOS too. Its apps have windows, menus and the mouse, and more of them can be installed from floppy disks. [This guide](Software/Desk08/Guide.txt) shows how to write one.
+Desk08 is the graphical system. It is installed from DOS, and it can start the programs of DOS too. Its apps have windows, menus and the mouse, four of them can be open together, and more can be installed from floppy disks. [This guide](Software/Desk08/Guide.txt) shows how to write one.
 
 ![Desk08 on both models](Images/desk.png)
 
-![Notepad, Paint, Files and the Calculator](Images/apps.png)
+![Files, Notepad, Paint and Music](Images/apps.png)
+
+![Disk tools, Help, Mines and Solitaire](Images/more.png)
 
 ![Setup of Desk08](Images/desk_setup.png)
 

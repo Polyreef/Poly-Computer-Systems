@@ -1,0 +1,242 @@
+; Desk08 - The list of the open apps, it is the menu of the system. switch.A08
+; changes to another one.
+
+; An app was started from the file at Y:Z. X = 0, or APPS_FULL if there are too many.
+apps_started:
+  STORE2 switch_from
+  LOAD X, app_slot
+  IFLT X, MAX_APPS_OPEN, @slot ; It is instead of the app that has started it
+  LDI X, 0
+@find:
+  CALL app_name
+  IFEQ Y, 0, @slot
+  ADI X, 1
+  IFLT X, MAX_APPS_OPEN, @find
+  LDI X, APPS_FULL
+  RTS
+@slot:
+  STORE app_slot, X
+  CALL app_name
+  LDI Y, 0
+@letter: ; Without the type
+  LOAD X, switch_from
+  LOAD N, switch_from + 1
+  LDR M, X
+  LDR O, Y
+  LDM X
+  LDI O, 0
+  IFEQ X, '.', @end
+  IFEQ Y, APP_NAME_BYTES - 1, @end
+  CALL @store
+  IFEQ X, 0, @list
+  ADI Y, 1
+  GOTO @letter
+@end:
+  LDI X, 0
+  CALL @store
+@list:
+  CALL apps_names
+  LDI X, 0
+  RTS
+@store: ; Letter Y of the name = X
+  PSH X
+  LDR X, Z
+  ADD X, Y
+  LDR N, X
+  LDI M, app_names >> 8
+  POP X
+  STM X
+  RTS
+
+; The app in the memory has ended
+apps_ended:
+  LOAD X, app_slot
+  CALL app_name
+  LDI X, 0
+  LDI M, app_names >> 8
+  LDR N, Z
+  STM X
+  PUT app_slot, NO_APP
+  LOAD X, help_back
+  IFLT X, MAX_APPS_OPEN, @back
+  GOTO apps_names
+@back: ; It was Help
+  CALL app_name
+  LDI Z, NO_APP
+  STORE help_back, Z
+  IFNZ Y, system_switch
+
+; Makes the menu of the system: Desktop, then the open apps
+apps_names:
+  LDI Z, apps_items - apps_menu
+  LOAD X, app_slot
+  LDI Y, 1
+  CALL @tick
+  ADI Z, apps_first - apps_items - 1
+  LDI X, 0
+  STORE shell_open, X
+@next:
+  STORE switch_count, X
+  CALL app_name
+  IFEQ Y, 0, @skip
+  LOAD X, shell_open
+  ADI X, 1
+  STORE shell_open, X
+  PSH Z
+  LOAD Z, switch_place
+  LOAD X, switch_count
+  LOAD Y, app_slot
+  EOR X, Y
+  LDI Y, MENU_NORMAL
+  IFNZ X, @mark
+  LDI Y, MENU_CHECKED
+@mark:
+  LDR X, Y
+  CALL @put
+  POP Y
+@letter:
+  LDI M, app_names >> 8
+  LDR N, Y
+  LDM X
+  ADI Y, 1
+  PSH X
+  CALL @put
+  POP X
+  IFNZ X, @letter
+  STORE switch_place, Z
+@skip:
+  LOAD X, switch_count
+  ADI X, 1
+  IFLT X, MAX_APPS_OPEN, @next
+  LOAD Z, switch_place
+  LDI Y, 0
+@end: ; Then Help
+  POINT apps_last
+  LDR O, Y
+  LDM X
+  LDI O, 0
+  PSH Y
+  CALL @put
+  POP Y
+  ADI Y, 1
+  IFLT Y, apps_last_end - apps_last, @end
+  RTS
+@put: ; The next byte of the menu
+  POINT apps_menu
+  LDR O, Z
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  RTS
+@tick: ; Of the desktop
+  IFEQ X, NO_APP, @desktop
+  LDI X, MENU_NORMAL
+  GOTO @first
+@desktop:
+  LDI X, MENU_CHECKED
+@first:
+  CALL @put
+  PUT switch_place, apps_first - apps_menu
+  RTS
+apps_last: .DEF "-", 0, "Help", MENU_KEY, KEY_F1, 0, 0
+apps_last_end:
+
+; Item X of the menu of the system was chosen, NOTHING is the next app
+apps_item:
+  IFEQ X, NOTHING, @next_app
+  IFEQ X, HELP_ITEM, apps_help
+  LOAD Y, shell_open ; The last item is after the apps and a line
+  ADI Y, 2
+  POINT apps_help
+  JER X, Y
+  STORE switch_count, X
+  IFEQ X, 0, @desktop
+  LDI X, 0
+@find:
+  CALL app_name
+  IFEQ Y, 0, @not_open
+  LOAD Y, switch_count
+  SUI Y, 1
+  STORE switch_count, Y
+  IFEQ Y, 0, @target
+@not_open:
+  ADI X, 1
+  GOTO @find
+@next_app:
+  LOAD X, app_slot ; After the last one is the desktop
+@after:
+  ADI X, 1
+  IFLT X, MAX_APPS_OPEN, @maybe
+@desktop:
+  LDI X, NO_APP
+  GOTO @target
+@maybe:
+  CALL app_name
+  IFEQ Y, 0, @after
+
+@target:
+  PSH X
+  PUT help_back, NO_APP
+  POP X
+  GOTO system_switch
+; Help comes to the front for the app that is there now
+apps_help:
+  LDI X, 0
+  LDI Y, NO_APP
+  STORE switch_count, Y
+@next: ; Is it open? A free place is needed otherwise
+  CALL app_name
+  IFEQ Y, 0, @free
+  PSH X
+  LDI X, 0
+@compare:
+  LDI M, app_names >> 8
+  LDR N, Z
+  LDM Y
+  POINT name_help
+  LDR O, X
+  LDM O
+  EOR O, Y
+  LDR Y, O
+  LDI O, 0
+  IFNZ Y, @other
+  ADI Z, 1
+  ADI X, 1
+  IFLT X, 4, @compare
+  LDI M, app_names >> 8
+  LDR N, Z
+  LDM Y
+  IFNZ Y, @other
+  POP X
+  LOAD Y, app_slot ; It has its own F1
+  POINT @end
+  JER X, Y
+  CALL app_name ; The old one is not needed any more
+  LDI Y, 0
+  LDI M, app_names >> 8
+  LDR N, Z
+  STM Y
+@free:
+  STORE switch_count, X
+  GOTO @after
+@other:
+  POP X
+@after:
+  ADI X, 1
+  IFLT X, MAX_APPS_OPEN, @next
+  LOAD X, switch_count
+  IFEQ X, NO_APP, @full
+  LOAD X, app_slot
+  STORE help_back, X
+  LDI X, HELP_ITEM
+  GOTO system_switch
+@full:
+  KEEP_TEXTS text_full, text_full_end
+  TEXT KEEP_START
+  LDI X, 0
+  GOTO ask
+@end:
+  RTS
+
+text_full: .DEF "Too many apps are open for\nHelp, close one first.", 0
+text_full_end:

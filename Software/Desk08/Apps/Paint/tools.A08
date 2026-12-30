@@ -5,22 +5,14 @@ freehand:
   IFEQ X, PENCIL, @start
   PUT wide, 1
 @start:
-  LOAD X, start_x
-  STORE now_x, X
-  LOAD X, start_y
-  STORE now_y, X
   PUT held, 1
 @draw:
   LOAD X, shown_x
   STORE line_x, X
   LOAD X, shown_y
   STORE line_y, X
-  LOAD X, now_x
-  STORE to_x, X
-  LOAD X, now_y
-  STORE to_y, X
-  CALL line
   CALL take_mouse
+  CALL line_to_shown
   CALL flush
 @wait:
   LOAD X, held
@@ -36,9 +28,13 @@ freehand:
 ; Line, box and circle: a dotted one follows the mouse until the button is
 ; released. It inverts the pixels, so drawing it again removes it.
 shape:
-  LDI X, 1
-  STORE xor_mode, X
-  STORE dotted, X
+  CALL follow
+  CALL draw_shape
+  CALL flush
+  GOTO loop
+
+follow:
+  CALL dots_on
   CALL draw_shape
 @next:
   CALL flush
@@ -49,12 +45,7 @@ shape:
   LOAD X, held
   IFNZ X, @wait
   CALL draw_shape
-  LDI X, 0
-  STORE xor_mode, X
-  STORE dotted, X
-  CALL draw_shape
-  CALL flush
-  GOTO loop
+  GOTO dots_off
 @moved:
   CALL draw_shape
   CALL take_mouse
@@ -66,43 +57,45 @@ draw_shape:
   LOAD X, tool
   IFEQ X, CIRCLE, circle
   IFEQ X, LINE, @line
-  IFEQ X, FRAME, @frame
-  LOAD X, dotted
-  IFEQ X, 0, filled_box
+  IFEQ X, FILLED, @filled
 @frame:
   CALL @top
   LOAD X, shown_x
   STORE line_x, X
   LOAD X, start_y
   STORE line_y, X
-  CALL @to_shown
+  CALL line_to_shown
   LOAD X, start_x
   STORE line_x, X
   LOAD X, shown_y
   STORE line_y, X
-  CALL @to_shown
-  CALL @from_start
+  CALL line_to_shown
+  CALL line_from_start
   LOAD X, start_x
   STORE to_x, X
   LOAD X, shown_y
   STORE to_y, X
   GOTO line
 @top:
-  CALL @from_start
+  CALL line_from_start
   LOAD X, shown_x
   STORE to_x, X
   LOAD X, start_y
   STORE to_y, X
   GOTO line
+@filled:
+  LOAD X, dotted
+  IFNZ X, @frame
+  GOTO filled_box
 @line:
-  CALL @from_start
-@to_shown:
+  CALL line_from_start
+line_to_shown:
   LOAD X, shown_x
   STORE to_x, X
   LOAD X, shown_y
   STORE to_y, X
   GOTO line
-@from_start:
+line_from_start:
   LOAD X, start_x
   STORE line_x, X
   LOAD X, start_y

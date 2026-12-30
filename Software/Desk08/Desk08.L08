@@ -6,13 +6,20 @@ folder	Desk08
 folder	Desk08/System
 folder	Desk08/Apps
 folder	Desk08/Documents
+folder	Desk08/Documents/Music
+files	Documents/Music	Desk08/Documents/Music
+folder	Desk08/Help
 file	@Desk08/Desk08.E08	Desk08/Desk08.E08
 file	@Desk08/Desktop.G08	Desk08/System/Desktop.G08
 file	@Desk08/Files.G08	Desk08/Apps/Files.G08
 file	@Desk08/Notepad.G08	Desk08/Apps/Notepad.G08
 file	@Desk08/Paint.G08	Desk08/Apps/Paint.G08
 file	@Desk08/Calculator.G08	Desk08/Apps/Calculator.G08
+file	@Desk08/Music.G08	Desk08/Apps/Music.G08
+file	@Desk08/Disk tools.G08	Desk08/Apps/Disk tools.G08
+file	@Desk08/Help.G08	Desk08/Apps/Help.G08
 file	@Desk08/Settings.G08	Desk08/Apps/Settings.G08
+files	Help	Desk08/Help
 file	Documents/Welcome.T08	Desk08/Documents/Welcome.T08
 file	Documents/Picture.I08	Desk08/Documents/Picture.I08
 file	Read me.T08	Desk08/Read me.T08

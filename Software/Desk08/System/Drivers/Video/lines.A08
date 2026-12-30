@@ -1,5 +1,35 @@
 ; Video driver - Frames
 
+; A frame with a shadow inside, at the bottom and the right side
+draw_raised:
+  LOAD X, box_row
+  PSH X
+  LOAD Y, box_h
+  PSH Y
+  ADD X, Y
+  SUI X, 2
+  STORE box_row, X
+  PUT box_h, 1
+raised_fill:
+  LDI X, FILL_BLACK ; Patched
+  CALL draw_fill
+  POP X
+  STORE box_h, X
+  POP X
+  STORE box_row, X
+  CALL draw_frame
+  LOAD X, box_row ; Not in the frame, side_byte is still the right side
+  ADI X, 1
+  STORE box_row, X
+  LOAD X, box_h
+  SUI X, 2
+  STORE box_h, X
+raised_keep:
+  LDI Y, $FD ; Patched
+raised_shadow:
+  LDI Z, $00 ; Patched
+  GOTO draw_side
+
 ; A black frame around the box
 draw_frame:
   LOAD X, box_h

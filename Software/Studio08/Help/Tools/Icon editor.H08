@@ -1,0 +1,10 @@
+= Icon editor
+Draws the pictures in a source file. The mouse
+changes the pixel where you press the button,
+then paints with that colour. The arrows move
+the whole picture.
+
+F3         The next picture in the file
+Ctrl Z     Undo
+
+> Studio

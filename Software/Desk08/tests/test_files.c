@@ -120,12 +120,18 @@ static void menu(int number, int item) { /* Lines do not count */
 }
 
 #define OPEN() menu(1, 0)
-#define COPY() menu(1, 1)
-#define PASTE() menu(1, 2)
-#define NEW_FOLDER() menu(1, 3)
-#define RENAME() menu(1, 4)
-#define DELETE() menu(1, 5)
-#define DRIVE(number) menu(2, number)
+#define NEW_FOLDER() menu(1, 1)
+#define RENAME() menu(1, 2)
+#define DELETE() menu(1, 3)
+#define PUT_BACK() menu(1, 4)
+#define EMPTY_TRASH() menu(1, 5)
+#define FREE_SPACE() menu(1, 6)
+#define CUT() menu(2, 0)
+#define COPY() menu(2, 1)
+#define PASTE() menu(2, 2)
+#define SELECT_ALL() menu(2, 3)
+#define VIEW(icons) menu(3, icons)
+#define DRIVE(number) menu(3, 2 + (number))
 
 static void write_text(const char *text) {
   for (int i = 0; i < 20; i++) {
@@ -260,6 +266,8 @@ static void turn_on(P08_Model model) {
   P08_init(&p08, model);
   P08_load_rom(&p08, rom, size);
   P08_insert_disk(&p08, 0, image, sizeof(image), false);
+  /* Desk08 is always on the hard drive, so this has its speed */
+  p08.drives[0].sector_cycles = P08_HARD_SECTOR_CYCLES;
 
   FS08 fs;
   FS08_format(hard, sizeof(hard), "Hard");
@@ -295,8 +303,10 @@ static void test_screen(P08_Model model) {
   P08_set_mouse(&p08, 319, 199, 0);
   DRIVE(0);
   DRIVE(1);
-  for (int i = 0; i < 9; i++) {
-    menu(i < 6 ? 1 : 2, i < 6 ? i : i - 6);
+  static const int items[] = {0, 1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 21,
+                              20, 22, 23, 24};
+  for (size_t i = 0; i < sizeof(items) / sizeof(items[0]); i++) {
+    menu(1 + items[i] / 10, items[i] % 10);
     if (asking()) {
       press(P08_KEY_ESCAPE);
     }
@@ -313,7 +323,7 @@ static void test_screen(P08_Model model) {
 
   /* An own menu is opened and cancelled over the windows */
   memcpy(before, vram, size);
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < 4; i++) {
     P08_press_key(&p08, P08_KEY_F1 + 9);
     for (int j = 0; j < i; j++) {
       P08_press_key(&p08, P08_KEY_RIGHT);
@@ -402,7 +412,7 @@ static void test_open(P08_Model model) {
   press(P08_KEY_ENTER);
   settle();
   CHECK(windows() == 1 && !asking());
-  menu(0, 4);
+  menu(0, 5);
   settle();
   CHECK(windows() == 1 && *ram(at.pane) == 0x79 && same_list(""));
   CHECK(select_name("Folder"));
@@ -653,7 +663,7 @@ static void test_change(P08_Model model) {
   }
   CHECK(same_list(""));
 
-  menu(2, 3); /* Free space */
+  FREE_SPACE();
   CHECK(asking());
   press(P08_KEY_ESCAPE);
   CHECK(!asking());
@@ -735,11 +745,13 @@ static void test_random(P08_Model model, int steps) {
     if (action < 5) {
       press(keys[rand() % sizeof(keys)]);
     } else if (action < 8 && !asking() && windows() < 4) {
-      int number = rand() % 9;
-      if (number < 6) {
+      int number = rand() % 16;
+      if (number < 7) {
         menu(1, number);
+      } else if (number < 11) {
+        menu(2, number - 7);
       } else {
-        DRIVE(number - 6);
+        menu(3, number - 11);
       }
     } else {
       /* Not on the bar: a menu would stay open */
@@ -765,6 +777,315 @@ static void test_random(P08_Model model, int steps) {
       }
     }
   }
+}
+
+/*------------------------ Selecting, moving, the trash ----------------------*/
+
+/* The numbers of the selected entries, with a space after each */
+static bool selected(const char *numbers) {
+  char now[500] = "";
+  for (int i = 0; i < count(); i++) {
+    if (entry(i)[31]) {
+      sprintf(now + strlen(now), "%d ", i);
+    }
+  }
+  if (strcmp(now, numbers) != 0) {
+    printf("  selected: %s\n", now);
+  }
+  return strcmp(now, numbers) == 0;
+}
+
+static void press_with(uint8_t mods, uint8_t key) {
+  P08_set_mods(&p08, mods);
+  press(key);
+  P08_set_mods(&p08, 0);
+}
+
+static void click_with(uint8_t mods, int x, int y) {
+  P08_set_mods(&p08, mods);
+  click(x, y);
+  settle();
+  P08_set_mods(&p08, 0);
+  for (int i = 0; i < 40; i++) { /* It is not a double click */
+    P08_run_frame(&p08);
+  }
+}
+
+static void drag(int x0, int y0, int x1, int y1) {
+  for (int i = 0; i <= 30; i++) {
+    int step = i < 5 ? 0 : i > 20 ? 15 : i - 5;
+    P08_set_mouse(&p08, x0 + (x1 - x0) * step / 15, y0 + (y1 - y0) * step / 15,
+                  i > 1 && i < 30);
+    P08_run_frame(&p08);
+  }
+  settle();
+}
+
+/* A new folder that is opened */
+static void make_folder(const char *name) {
+  NEW_FOLDER();
+  write_text(name);
+  press(P08_KEY_ENTER);
+  CHECK(select_name(name));
+  press(P08_KEY_ENTER);
+  CHECK(!asking());
+}
+
+static void test_selecting(P08_Model model) {
+  turn_on(model);
+  DRIVE(1); /* 13 files, then Folder. The window is at 16, 36. */
+  CHECK(selected("0 "));
+  press(P08_KEY_DOWN);
+  press_with(P08_MOD_SHIFT, P08_KEY_DOWN);
+  press_with(P08_MOD_SHIFT, P08_KEY_DOWN);
+  CHECK(selected("1 2 3 "));
+  press_with(P08_MOD_SHIFT, P08_KEY_UP);
+  CHECK(selected("1 2 "));
+  press_with(P08_MOD_SHIFT, P08_KEY_PAGE_DOWN);
+  CHECK(selected("1 2 3 4 5 6 7 8 9 10 11 12 ") && pane()[14] == 3);
+  press(P08_KEY_PAGE_UP);
+  CHECK(selected("2 ") && pane()[14] == 2);
+  press(P08_KEY_UP);
+  press(P08_KEY_UP);
+#define ROW(number) (36 + 12 + 3 + 5 + (number) * 10)
+  click_with(0, 60, ROW(4));
+  CHECK(selected("4 "));
+  click_with(P08_MOD_CONTROL, 60, ROW(1));
+  click_with(P08_MOD_CONTROL, 60, ROW(7));
+  CHECK(selected("1 4 7 "));
+  click_with(P08_MOD_CONTROL, 60, ROW(4));
+  CHECK(selected("1 7 "));
+  click_with(P08_MOD_SHIFT, 60, ROW(6));
+  CHECK(selected("4 5 6 "));
+  click_with(0, 60, ROW(5)); /* Only that one after the button is released */
+  CHECK(selected("5 "));
+  press_with(P08_MOD_CONTROL, 'A' - 0x40);
+  CHECK(selected("0 1 2 3 4 5 6 7 8 9 10 11 12 13 "));
+  press('f'); /* Letters: the next name after number 5 */
+  CHECK(selected("6 "));
+  for (int i = 0; i < 8; i++) {
+    press('F');
+  }
+  CHECK(selected("0 "));
+
+  /* The scroll bar: an arrow and the end */
+  click_with(0, 16 + 28 * 8 + 4, 36 + 12 + 3 + 95);
+  CHECK(pane()[14] == 1 && selected("0 "));
+  drag(16 + 28 * 8 + 4, 36 + 12 + 3 + 14 + 72 / 4, 16 + 28 * 8 + 4, 190);
+  CHECK(pane()[14] == 4);
+  press(P08_KEY_DOWN); /* The keys are for the list again */
+  CHECK(selected("1 ") && pane()[14] == 1);
+
+  /* Icons: 3 in a row, 3 rows */
+  VIEW(1);
+  CHECK(pane()[208] == 3 && pane()[209] == 3 && selected("1 "));
+  press(P08_KEY_RIGHT);
+  press(P08_KEY_DOWN);
+  CHECK(selected("5 "));
+  press(P08_KEY_LEFT);
+  press(P08_KEY_UP);
+  CHECK(selected("1 "));
+  press(P08_KEY_PAGE_DOWN);
+  CHECK(selected("10 ") && pane()[14] == 3);
+  click_with(0, 16 + 8 + 2 * 72 + 30, 36 + 12 + 3 + 32 + 10);
+  CHECK(selected("8 "));
+
+  /* A bigger window, then a small one */
+  drag(16 + 29 * 8 + 4, 36 + 118 - 4, 16 + 34 * 8 + 4, 36 + 118 + 36);
+  CHECK(pane()[2] == 35 && pane()[208] == 3 && pane()[209] == 4);
+  drag(16 + 34 * 8 + 4, 36 + pane()[3] - 4, 16 + 13 * 8, 36 + 58);
+  CHECK(pane()[208] == 1 && pane()[209] >= 1 && selected("8 "));
+  VIEW(0);
+  CHECK(pane()[208] == 1 && pane()[209] == (pane()[3] - 18) / 10);
+  CHECK(selected("8 ") && pane()[14] <= 8);
+}
+
+static void test_moving(P08_Model model) {
+  turn_on(model);
+  FS08 fs = disk(1);
+  for (int i = 0; i < 40; i++) {
+    char name[30];
+    sprintf(name, "Folder/Number %d.T08", i);
+    add_file(&fs, name, 100 + i);
+  }
+
+  /* All the 42 files, to the hard drive */
+  DRIVE(1);
+  CHECK(select_name("Folder"));
+  press(P08_KEY_ENTER);
+  SELECT_ALL();
+  CHECK(!entry(0)[31] && entry(1)[31] && entry(41)[31]); /* Not ".." */
+  COPY();
+  DRIVE(2);
+  PASTE();
+  CHECK(!asking() && same_list("") && count() == 41);
+  for (int i = 0; i < 40; i++) {
+    char name[30];
+    sprintf(name, "Number %d.T08", i);
+    CHECK(good_file(2, name, 100 + i));
+  }
+  CHECK(good_file(2, "Inside.T08", 100) && good_file(1, "Folder/Inside.T08", 100));
+
+  /* Cutting, on the same drive and to another one */
+  CHECK(select_name("Number 3.T08"));
+  press_with(P08_MOD_SHIFT, P08_KEY_DOWN);
+  press_with(P08_MOD_SHIFT, P08_KEY_DOWN);
+  CUT();
+  make_folder("New");
+  PASTE();
+  CHECK(!asking() && same_list("New") && count() == 4);
+  CHECK(good_file(2, "New/Number 4.T08", 104) && !exists(2, "Number 4.T08") &&
+        exists(2, "Number 6.T08"));
+  PASTE(); /* It was cut, so only once */
+  CHECK(asking());
+  press(P08_KEY_ESCAPE);
+  press(P08_KEY_BACKSPACE);
+  CHECK(select_name("New"));
+  CUT();
+  press(P08_KEY_ENTER);
+  PASTE(); /* Into itself */
+  CHECK(asking() && exists(2, "New/Number 5.T08"));
+  press(P08_KEY_ESCAPE);
+  press(P08_KEY_BACKSPACE);
+  CHECK(select_name("New"));
+  CUT();
+  DRIVE(1);
+  press(P08_KEY_BACKSPACE);
+  PASTE();
+  CHECK(!asking() && same_list("") && !exists(2, "New"));
+  CHECK(good_file(1, "New/Number 5.T08", 105) && no_damage());
+
+  /* The mouse: into a folder of the window, and up again. The names are at 24, 48 + 3. */
+  CHECK(select_name("File 0.T08"));
+  press_with(P08_MOD_SHIFT, P08_KEY_DOWN);
+  press(P08_KEY_PAGE_DOWN);
+  press(P08_KEY_PAGE_DOWN); /* New is the last one, File 0 is not visible now */
+  CHECK(pane()[14] == 5);
+  drag(60, ROW(2), 60, ROW(9)); /* File 5000 to New */
+  settle();
+  CHECK(!asking() && !exists(1, "File 1025.T08") &&
+        good_file(1, "New/File 1025.T08", 1025) && same_list(""));
+  CHECK(select_name("New"));
+  press(P08_KEY_ENTER);
+  drag(60, ROW(1), 60, ROW(0)); /* To ".." */
+  CHECK(!asking() && good_file(1, "Number 3.T08", 103) &&
+        !exists(1, "New/Number 3.T08") && same_list("New"));
+
+  /* To the window of another drive: a copy, or with Shift not. A is above B. */
+  drag(60, ROW(1), 60, 26);
+  CHECK(!asking() && good_file(0, "Number 4.T08", 104) &&
+        good_file(1, "New/Number 4.T08", 104));
+  CHECK(*ram(at.pane) == 0x79 && same_list("New"));
+  P08_set_mods(&p08, P08_MOD_SHIFT);
+  click(60, ROW(1)); /* A selection with Shift */
+  settle();
+  P08_set_mods(&p08, 0);
+  press(P08_KEY_UP);
+  press(P08_KEY_DOWN);
+  P08_set_mouse(&p08, 60, ROW(2), 0);
+  for (int i = 0; i < 60; i++) {
+    P08_run_frame(&p08);
+    P08_set_mouse(&p08, 60, i < 30 ? ROW(2) : 26, i > 3 && i < 55);
+    P08_set_mods(&p08, i > 20 ? P08_MOD_SHIFT : 0);
+  }
+  settle();
+  P08_set_mods(&p08, 0);
+  CHECK(!asking() && good_file(0, "Number 5.T08", 105) &&
+        !exists(1, "New/Number 5.T08"));
+  drag(60, ROW(1), 300, 100); /* Nowhere */
+  CHECK(!asking() && good_file(1, "New/Number 4.T08", 104) && no_damage());
+}
+
+static void test_trash(P08_Model model) {
+  turn_on(model); /* Desk08 is on drive A here, so that has the trash */
+  FS08 fs = disk(0);
+  FS08_create_folder(&fs, "Mine");
+  FS08_create_folder(&fs, "Mine/Deep");
+  add_file(&fs, "Mine/One.T08", 1000);
+  add_file(&fs, "Mine/Two.T08", 2000);
+  add_file(&fs, "Mine/Deep/Three.T08", 3000);
+  DRIVE(0);
+  CHECK(select_name("Mine"));
+  press(P08_KEY_ENTER);
+  PUT_BACK(); /* Not in the trash */
+  CHECK(asking());
+  press(P08_KEY_ESCAPE);
+  SELECT_ALL();
+  press(P08_KEY_DELETE); /* There is no question, it is not lost */
+  CHECK(!asking() && same_list("Mine") && count() == 1);
+  CHECK(good_file(0, "Trash/One.T08", 1000) &&
+        good_file(0, "Trash/Deep/Three.T08", 3000) && no_damage());
+
+  /* Another one with the same name: the old one can be kept */
+  fs = disk(0);
+  add_file(&fs, "Mine/One.T08", 111);
+  DRIVE(0);
+  CHECK(select_name("One.T08"));
+  DELETE();
+  CHECK(asking());
+  press(P08_KEY_ESCAPE);
+  settle();
+  CHECK(!asking() && good_file(0, "Trash/One.T08", 1000) &&
+        good_file(0, "Mine/One.T08", 111));
+  CHECK(select_name("One.T08"));
+  DELETE();
+  press(P08_KEY_ENTER);
+  settle();
+  CHECK(!asking() && good_file(0, "Trash/One.T08", 111) &&
+        !exists(0, "Mine/One.T08") && same_list("Mine"));
+
+  /* Back to the same folder */
+  press(P08_KEY_BACKSPACE);
+  CHECK(select_name("Trash"));
+  DELETE(); /* The trash itself */
+  CHECK(asking() && exists(0, "Trash/One.T08"));
+  press(P08_KEY_ESCAPE);
+  press(P08_KEY_ENTER);
+  CHECK(same_list("Trash") && count() == 4);
+  CHECK(select_name("Deep"));
+  PUT_BACK();
+  CHECK(!asking() && good_file(0, "Mine/Deep/Three.T08", 3000) &&
+        !exists(0, "Trash/Deep"));
+
+  /* That folder is not there any more: the main one is used */
+  press(P08_KEY_BACKSPACE);
+  CHECK(select_name("Mine"));
+  DELETE();
+  CHECK(!asking() && good_file(0, "Trash/Mine/Deep/Three.T08", 3000));
+  CHECK(select_name("Trash"));
+  press(P08_KEY_ENTER);
+  CHECK(select_name("Mine"));
+  DELETE();
+  CHECK(asking());
+  press(P08_KEY_ENTER);
+  settle();
+  CHECK(!exists(0, "Trash/Mine") && no_damage());
+  CHECK(select_name("Two.T08"));
+  PUT_BACK();
+  CHECK(!asking() && good_file(0, "Two.T08", 2000) && no_damage());
+
+  /* From here they are deleted, after a question. A full disk is not a problem. */
+  fs = disk(0);
+  add_file(&fs, "Trash/Four.T08", 4000);
+  static uint8_t filler[P08_DISK_SIZE];
+  FS08_write(&fs, "Filler.W08", filler, FS08_free_space(&fs));
+  memcpy(filler, p08.floppy_data[0], sizeof(filler));
+  P08_insert_disk(&p08, 0, filler, sizeof(filler), false);
+  DRIVE(0);
+  CHECK(select_name("Four.T08"));
+  DELETE();
+  CHECK(asking());
+  press(P08_KEY_ENTER);
+  CHECK(!asking() && !exists(0, "Trash/Four.T08") && same_list("Trash"));
+  EMPTY_TRASH();
+  CHECK(asking());
+  press(P08_KEY_ESCAPE);
+  CHECK(exists(0, "Trash/One.T08"));
+  EMPTY_TRASH();
+  press(P08_KEY_ENTER);
+  settle();
+  CHECK(!asking() && !exists(0, "Trash/One.T08") && exists(0, "Trash") &&
+        same_list("Trash") && no_damage());
 }
 
 int main(int argc, char *argv[]) {
@@ -793,6 +1114,11 @@ int main(int argc, char *argv[]) {
   if (part == 0 || part == 2) {
     test_copy(model);
     test_right_file(model);
+  }
+  if (part == 0 || part == 4) {
+    test_selecting(model);
+    test_moving(model);
+    test_trash(model);
   }
   if (part == 0 || part == 3) {
     test_random(model, 600);

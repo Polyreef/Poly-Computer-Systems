@@ -1,15 +1,14 @@
 ; Desk08 - Messages, questions, and the question about a text: ASK and INPUT
 
-; The user writes a text, see ASK
-input:
-  LDI X, 2
-  GOTO ask
-
-; Shows the message at Y:Z in a window. X = 0: only OK, 1: OK and Cancel. X is
-; 1 if the answer is OK. The screen under it is drawn again after that.
-ask:
-  STORE2 ask_text
+; See ask and input in modules.A08
+dialog_ask:
   STORE ask_type, X
+  LDR X, Y
+  IOR X, Z
+  IFNZ X, @text
+  TEXT text_no_program
+@text:
+  STORE2 ask_text
   PUT ask_width, 20
   PUT ask_height, BUTTON_HEIGHT + TITLE_HEIGHT + 30
   LOAD X, ask_type
@@ -38,6 +37,7 @@ ask:
   PSH X
   PSH Y
   LOAD X, string_length
+  CALL text_columns
   LOAD Y, ask_width
   POINT @shorter
   JLR X, Y
@@ -70,6 +70,8 @@ ask:
   SUI X, BUTTON_HEIGHT + TITLE_HEIGHT + 6
   STORE ask_ok + 2, X
   STORE ask_cancel + 2, X
+  SUI X, 19
+  STORE ask_input + 2, X
 
   ; The buttons are in the middle too
   LOAD Y, ask_window + WINDOW_WIDTH
@@ -88,7 +90,14 @@ ask:
   SUI Y, 4
 @buttons:
   STORE ask_ok + 1, Y
-
+  PUT ask_input, CONTROL_END
+  LOAD X, ask_type
+  IFLT X, 2, @open
+  PUT ask_input, CONTROL_FIELD
+  TEXT input_text
+  CALL string_end
+  STORE ask_field + FIELD_CURSOR, X
+@open:
   TEXT ask_window
   CALL window_open
   LOAD X, ask_type
@@ -103,12 +112,10 @@ ask:
   GOTO @wait
 @key:
   IFEQ Y, KEY_ESCAPE, @cancel
-  LOAD X, ask_type
-  IFLT X, 2, @wait
-  CALL input_key
   GOTO @wait
-@button:
+@button: ; Enter in the field is OK too
   IFEQ Y, 0, @ok
+  IFEQ Y, 2, @ok
 @cancel:
   LDI X, 0
   GOTO @close
@@ -121,69 +128,14 @@ ask:
   POP X
   RTS
 
-ask_draw:
+dialog_draw:
   LDI X, 2
   LDI Y, 10
   CALL service_cursor
   LOAD2 ask_text
-  CALL draw_text
-  LOAD X, ask_type
-  IFLT X, 2, input_end
+  GOTO draw_text
 
-; Draws the input_text in its frame
-input_draw:
-  CALL pointer_hide
-  LOAD X, origin_col
-  ADI X, 2
-  STORE box_col, X
-  ADI X, 1
-  STORE text_col, X
-  LOAD X, origin_row
-  LOAD Y, ask_ok + 2
-  ADD X, Y
-  SUI X, 19
-  STORE box_row, X
-  ADI X, 3
-  STORE text_row, X
-  PUT box_w, INPUT_LENGTH + 3
-  PUT box_h, BUTTON_HEIGHT
-  LDI X, FILL_WHITE
-  CALL draw_fill
-  CALL draw_frame
-  TEXT input_text
-  CALL draw_text
-  LDI X, '_'
-  CALL draw_char
-  CALL pointer_show
-input_end:
-  RTS
-
-; Key Y was pressed while the text is edited
-input_key:
-  PSH Y
-  TEXT input_text
-  CALL string_end
-  POP Y
-  IFEQ Y, KEY_BACKSPACE, @delete
-  IFLT Y, ' ', input_end
-  IFLT Y, $7F, @add
-  RTS
-@add:
-  IFEQ X, INPUT_LENGTH, input_end
-  POINT input_text
-  LDR O, X
-  STM Y
-  ADI O, 1
-  LDI X, 0
-  STM X
-  LDI O, 0
-  GOTO input_draw
-@delete:
-  IFEQ X, 0, input_end
-  SUI X, 1
-  POINT input_text
-  LDR O, X
-  LDI X, 0
-  STM X
-  LDI O, 0
-  GOTO input_draw
+ask_sound: SOUND 660, WAVE_TRIANGLE, 12, 2, 0, 0
+text_no_program:
+  .DEF "This needs a model 2, or is\n"
+  .DEF "for another Desk08.", 0

@@ -1,26 +1,30 @@
 ; Notepad - Text editor of Desk08
 ;
-; The text itself is in edit08.A08.
+; The text itself is in edit08.A08, selecting and searching in edit08_blocks.A08.
 
 .OPT ; A shorter program
 
 .INC "../../API/desk08.A08"
 
-buffer   = $7600 ; Until APP_END
+pick_memory = $7A00
+print_line  = pick_memory ; They are not used together
+find_text   = $7D00
+buffer   = $7E00 ; Until APP_END, whole sectors
 TEXT_MAX = APP_END - buffer
 
 DOCUMENT_TYPE   = TYPE_TEXT
 DOCUMENT_TYPE_2 = TYPE_BATCH
 DOCUMENT_SAVE   = TYPE_BATCH
 
-COLUMNS    = 37
+COLUMNS    = 50 ; Narrow letters, the cursor can be after them
 ROWS       = 18
 ROW_HEIGHT = 9
 FIRST_ROW  = 3
-CLIP_MAX   = 180 ; Characters of a copied line
-STRIDE     = 40 ; Bytes for a row in shown
+WINDOW_TOP_ROW = 24 ; The inside of the window on the screen
+STRIDE     = 52 ; Bytes for a row in shown
+NO_LETTER  = $FF
 
-  APP 0, TYPE_TEXT
+  APP KIND_ACCESSORY, TYPE_TEXT
   .DEF $00, $00, $00
   .DEF $0F, $FF, $C0
   .DEF $10, $00, $30
@@ -43,6 +47,9 @@ STRIDE     = 40 ; Bytes for a row in shown
   .DEF $00, $00, $00
   APP_BEGIN
 
+  PUT find_text, 0
+  LDI X, FONT_NARROW
+  INT SET_FONT
   CALL start_files
 
 loop:
@@ -60,45 +67,50 @@ key: ; Y = key
   INT DRAW_BEGIN
   CALL hide_cursor
   POP Y
-  CALL edit_key
+  CALL edit_block_key
+finish:
   CALL show_cursor
   INT DRAW_END
   LOAD X, message
   IFEQ X, 0, loop
   CALL show_message
+  PUT message, 0
   GOTO loop
 
-click: ; Column Y, row Z
-  STORE column, Y
-  STORE pressed_row, Z
-  INT DRAW_BEGIN
-  CALL hide_cursor
-  LOAD Z, pressed_row
-  LDI X, 0
-  IFLT Z, FIRST_ROW, @found
-  SUI Z, FIRST_ROW
-@row:
-  IFLT Z, ROW_HEIGHT, @found
-  SUI Z, ROW_HEIGHT
-  ADI X, 1
-  IFLT X, ROWS - 1, @row
-@found:
-  STORE row, X
-  CALL row_start ; The last line if there is no line there
-  IFEQ Y, NO_LINE, @above
-  LOAD X, column
-  IFEQ X, 0, @first
-  SUI X, 1
-@first:
-  STORE wanted, X
-  CALL go_to_row
-  CALL show_cursor
-  INT DRAW_END
-  GOTO loop
-@above:
-  LOAD X, row
-  SUI X, 1
-  GOTO @found
+; Z = the letter in column Y of the window, which is at the left side of the screen
+letter_at:
+  LDI Z, 0
+  IFNZ Y, @text
+  RTS
+@text:
+  LOAD X, mouse_col ; The pixel is better, if the mouse is still there
+  EOR X, Y
+  IFNZ X, @middle
+  LOAD X, mouse_x + 1
+  LDI M, 7
+  AND X, M
+  GOTO @pixel
+@middle:
+  LDI X, 4
+@pixel:
+  SUI Y, 1
+@columns: ; 3 columns are 4 letters
+  IFLT Y, 3, @rest
+  SUI Y, 3
+  ADI Z, 4
+  GOTO @columns
+@rest:
+  SHL Y
+  SHL Y
+  SHL Y
+  ADD X, Y
+@letters:
+  IFLT X, 6, @end
+  SUI X, 6
+  ADI Z, 1
+  GOTO @letters
+@end:
+  RTS
 
 ;----------------------------------- Drawing ----------------------------------
 
@@ -114,6 +126,8 @@ draw:
   STM X
   ADI M, 1
   STM X
+  ADI M, 1
+  STM X
   LDI O, 0
   ADI Z, 1
   IFNZ Z, @clear
@@ -123,21 +137,17 @@ draw:
 show_cursor:
   CALL follow_cursor
   LOAD X, column
-  ADI X, 1
   STORE cursor_col, X
   LOAD X, row
-  CALL row_place
-  STORE cursor_row, Y
+  STORE cursor_row, X
   PUT cursor_shown, 1
 
 invert_cursor:
-  LOAD X, cursor_col
-  STORE box_col, X
   LOAD X, cursor_row
-  STORE box_row, X
-  PUT box_w, 1
-  PUT box_h, ROW_HEIGHT - 1
-  INT DRAW_INVERT
+  LOAD Y, cursor_col
+  CALL letter_place
+  LDI X, 1
+  INT INVERT_LETTERS
   RTS
 
 hide_cursor:
@@ -147,6 +157,16 @@ hide_cursor:
 @hide:
   PUT cursor_shown, 0
   GOTO invert_cursor
+
+; The next text starts at letter Y of the text row X
+letter_place:
+  PSH Y
+  CALL row_place
+  LDI X, 1
+  INT SET_CURSOR
+  POP X
+  INT SET_LETTER
+  RTS
 
 ; Y = pixel row of the text row X
 row_place:
@@ -158,13 +178,11 @@ row_place:
   ADI Y, FIRST_ROW
   RTS
 
-; Draws the line in line_row, but only the characters that have changed
-draw_line:
-  ; shown + line_row * STRIDE
-  LOAD X, line_row
+; Y:Z = shown + X * STRIDE
+shown_row:
   TEXT shown
 @multiply:
-  IFEQ X, 0, @address
+  IFEQ X, 0, @end
   SUI X, 1
   ADI Z, STRIDE
   IFLT Z, STRIDE, @carry
@@ -172,10 +190,28 @@ draw_line:
 @carry:
   ADI Y, 1
   GOTO @multiply
-@address:
+@end:
+  RTS
+
+; Draws the line in line_row, from the first to the last letter that has changed. One
+; text is much faster than many letters. 4 letters are 3 whole columns, so it starts and
+; ends with such a group.
+draw_line:
+  LOAD X, line_row
+  CALL shown_row
   STORE2 shown_line
+  CALL selected_columns
+  LOAD X, line_length ; Not the empty part after the line
+  LOAD Y, sel_to
+  POINT @longer
+  JLR X, Y
+  GOTO @inside_line
+@longer:
+  STORE sel_to, X
+@inside_line:
+  LDI X, NO_LETTER
+  STORE draw_first, X
   LDI X, 0
-  STORE drawing, X
 @next:
   STORE draw_col, X
   LOAD Y, line_length
@@ -192,7 +228,16 @@ draw_line:
   IFLT Y, $7F, @character
 @unknown:
   LDI Y, '?'
-@character:
+@character: ; A selected one is different, but the system draws the same letter
+  LOAD Z, sel_from
+  POINT @normal
+  JLR X, Z
+  LOAD Z, sel_to
+  POINT @normal
+  JLR Z, X
+  JER X, Z
+  ADI Y, $80
+@normal:
   PSH Y
   LOAD2 shown_line
   LDR M, Y
@@ -204,300 +249,376 @@ draw_line:
   LDI O, 0
   POINT @same
   JER X, Y
-  PSH Y
-  LOAD X, drawing
-  IFNZ X, @draw
-  PUT drawing, 1
-  LOAD X, line_row
-  CALL row_place
   LOAD X, draw_col
-  ADI X, 1
-  INT SET_CURSOR
-@draw:
-  POP X
-  INT DRAW_CHAR
-  GOTO @drawn
+  STORE draw_last, X
+  LOAD Y, draw_first
+  IFLT Y, NO_LETTER, @same
+  STORE draw_first, X
 @same:
-  PUT drawing, 0
-@drawn:
   LOAD X, draw_col
   ADI X, 1
   IFLT X, COLUMNS, @next
+
+  LOAD X, draw_first
+  IFLT X, NO_LETTER, @changed
+  RTS
+@changed:
+  LDI Y, $FC
+  AND Y, X
+  STORE draw_first, Y
+  LOAD X, line_row
+  CALL letter_place
+  LOAD X, draw_last ; Y = the letter after the last group
+  LDI Y, $FC
+  AND Y, X
+  ADI Y, 4
+  IFLT Y, COLUMNS, @end
+  LDI Y, COLUMNS
+@end:
+  STORE draw_last, Y
+  LDI X, 0 ; The end of the text, only until it is drawn
+  CALL @exchange
+  PSH X
+  LOAD2 shown_line
+  LOAD X, draw_first
+  CALL @add
+  INT DRAW_TEXT
+  POP X
+  CALL @exchange
+
+  ; The selected letters of what was drawn
+  LOAD X, sel_from
+  LOAD Y, draw_first
+  POINT @from
+  JLR Y, X
+  LDR X, Y
+@from:
+  STORE draw_first, X
+  LOAD X, sel_to
+  LOAD Y, draw_last
+  POINT @to
+  JLR X, Y
+  LDR X, Y
+@to: ; Not after the line
+  STORE draw_last, X
+@invert: ; Letters until a group of 4, the groups, then the rest
+  LOAD X, draw_first
+  LOAD Y, draw_last
+  POINT @some
+  JLR X, Y
+  RTS
+@some:
+  LDI Z, 3
+  AND Z, X
+  IFNZ Z, @letter
+  SUB Y, X
+  SHR Y
+  SHR Y
+  IFEQ Y, 0, @letter
+  STORE draw_col, Y ; Groups
+  SHR X
+  SHR X
+  LDR Z, X
+  SHL Z
+  ADD Z, X
+  ADI Z, 1
+  STORE box_col, Z
+  LDR X, Y
+  SHL X
+  ADD X, Y
+  STORE box_w, X
+  LOAD X, line_row
+  CALL row_place
+  STORE box_row, Y
+  PUT box_h, 8
+  INT DRAW_INVERT
+  LOAD Y, draw_col
+  SHL Y
+  SHL Y
+  LOAD X, draw_first
+  ADD X, Y
+  STM X
+  GOTO @invert
+@letter:
+  LDR Y, X
+  LOAD X, line_row
+  CALL letter_place
+  LDI X, 1
+  INT INVERT_LETTERS
+  LOAD X, draw_first
+  ADI X, 1
+  STM X
+  GOTO @invert
+
+@exchange: ; X = the letter at draw_last, which will be X
+  PSH X
+  LOAD2 shown_line
+  LOAD X, draw_last
+  CALL @add
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  POP Y
+  STM Y
+  RTS
+@add: ; Y:Z + X
+  ADD Z, X
+  POINT @carry
+  JLR Z, X
+  RTS
+@carry:
+  ADI Y, 1
   RTS
 
 ;------------------------------------ Files -----------------------------------
 
 new_file:
   PUT cursor_shown, 0
+  CALL unselect
   GOTO new_text
 
 .INC "../../Library/General/edit08.A08"
+.INC "../../Library/General/edit08_blocks.A08"
+.INC "../../Library/General/clipboard.A08"
+.INC "../../Library/General/text.A08"
+.INC "../../Library/Desk08/printing.A08"
 
 ;----------------------------------- Editing ----------------------------------
 
+click: ; Column Y, row Z
+  LOAD X, KEY_MODS ; Shift selects until here
+  STORE command, X
+  CALL go_to_click
+@held: ; Until the button is released, everything is selected from there
+  LOAD X, mouse_buttons
+  LDI Y, BUTTON_LEFT
+  AND X, Y
+  IFEQ X, 0, @released
+  LOAD Z, mouse_row
+  IFLT Z, WINDOW_TOP_ROW, @held
+  SUI Z, WINDOW_TOP_ROW
+  LOAD Y, mouse_col
+  PUT command, MOD_SHIFT
+  STORE pressed_row, Z
+  CALL letter_at
+  LOAD X, pressed_letter ; Has it moved?
+  EOR X, Z
+  LOAD Y, pressed_row
+  LOAD Z, last_row
+  EOR Y, Z
+  IOR X, Y
+  IFEQ X, 0, @held
+  LOAD Z, pressed_row
+  LOAD Y, mouse_col
+  CALL go_to_click
+  GOTO @held
+@released:
+  IFSAME mark, cursor, @nothing
+  GOTO loop
+@nothing:
+  CALL unselect
+  GOTO loop
+
+; Moves the cursor to column Y, row Z of the window. command = Shift for selecting.
+go_to_click:
+  STORE last_row, Z
+  STORE pressed_row, Z
+  CALL letter_at
+  STORE pressed_letter, Z
+  INT DRAW_BEGIN
+  CALL hide_cursor
+  LOAD X, command
+  CALL start_moving
+  LOAD Z, pressed_row
+  LDI X, 0
+  IFLT Z, FIRST_ROW, @found
+  SUI Z, FIRST_ROW
+@row:
+  IFLT Z, ROW_HEIGHT, @found
+  SUI Z, ROW_HEIGHT
+  ADI X, 1
+  IFLT X, ROWS - 1, @row
+@found:
+  STORE row, X
+  CALL row_start ; The last line if there is no line there
+  IFEQ Y, NO_LINE, @above
+  LOAD X, pressed_letter
+  STORE wanted, X
+  CALL go_to_row
+  CALL show_selection
+  CALL show_cursor
+  INT DRAW_END
+  RTS
+@above:
+  LOAD X, row
+  SUI X, 1
+  GOTO @found
+
 menu: ; Menu Y, item Z
-  IFEQ Y, 0, file_menu
-  IFEQ Z, 4, find_text
-  IFEQ Z, 5, find_next
+  IFEQ Y, 0, @file
+  IFEQ Z, 5, ask_find
+  IFEQ Z, 6, find_next
+  IFEQ Z, 7, replace
   STORE command, Z
   INT DRAW_BEGIN
   CALL hide_cursor
   LOAD X, command
+  IFEQ X, 3, @all
   IFEQ X, 2, @paste
-  CALL copy_line
+  CALL copy_selection
+  IFEQ X, 0, @copied
+  IFEQ X, $FF, @nothing
+  CALL set_message
+  GOTO finish
+@copied:
   LOAD X, command
-  IFNZ X, @end
-  CALL cut_line
-  GOTO @end
+  IFNZ X, finish
+  CALL delete_selection
+@show:
+  CALL show_all
+  GOTO finish
+@nothing:
+  TEXT text_select
+@message:
+  STORE2 message
+  GOTO finish
 @paste:
-  CALL paste_line
-@end:
-  CALL show_cursor
-  INT DRAW_END
-  LOAD X, message
-  IFEQ X, 0, loop
-  CALL show_message
+  CALL delete_selection
+  CALL paste
+  IFEQ X, 0, @show
+  PSH X
+  CALL show_all
+  POP X
+  TEXT text_full
+  IFEQ X, $FF, @message
+  TEXT text_empty
+  IFEQ X, FILE_NOT_FOUND, @message
+  CALL set_message
+  GOTO finish
+@all:
+  LDI X, 0
+  STORE mark, X
+  STORE mark + 1, X
+  LOAD2 length
+  CALL set_cursor
+  CALL layout_again
+  GOTO @show
+@file:
+  IFLT Z, 5, file_menu
+  IFEQ Z, 7, quit
+  LDI X, 0
+  STORE print_place, X
+  STORE print_place + 1, X
+  CALL print_text
   GOTO loop
 
-; Y:Z = start of the line of the text that contains the place Y:Z
-line_at:
-  STORE2 target
-@back:
-  LOAD2 target
-  LDR X, Y
-  IOR X, Z
-  IFEQ X, 0, @end
-  DEC2 target
-  LOAD2 target
-  CALL byte_at
-  IFEQ X, '\n', @after
-  GOTO @back
-@after:
-  INC2 target
-@end:
-  LOAD2 target
-  RTS
-
-; X = character at the place Y:Z
-byte_at:
+; For printing.A08
+print_byte:
+  IFSAME print_place, length, @end
+  LOAD2 print_place
   CALL text_address
   LDR M, Y
   LDR N, Z
   LDM X
-  RTS
-
-; Copies the line of the cursor with its end, CLIP_MAX characters at most
-copy_line:
-  LOAD2 cursor
-  CALL line_at
-  STORE2 clip_place
-  STORE2 clip_start
-  LDI X, 0
+  IFEQ X, 0, @unknown
 @next:
-  STORE clip_length, X
-  IFSAME clip_place, length, @end
-  LOAD X, clip_length
-  IFEQ X, CLIP_MAX, @end
-  LOAD2 clip_place
-  CALL byte_at
-  LOAD Y, clip_length
-  POINT clip
-  LDR O, Y
-  STM X
-  LDI O, 0
   PSH X
-  INC2 clip_place
-  POP Y
-  LOAD X, clip_length
-  ADI X, 1
-  IFEQ Y, '\n', @last
+  INC2 print_place
+  POP X
+  RTS
+@unknown:
+  LDI X, ' '
   GOTO @next
-@last:
-  STORE clip_length, X
 @end:
-  RTS
-
-; Removes what copy_line has copied
-cut_line:
-  LOAD2 clip_start
-  CALL set_cursor
-  LOAD X, clip_length
-@next:
-  IFEQ X, 0, view_line
-  STORE clip_left, X
-  DEC2 length
-  INC2 gap
-  PUT modified, 1
-  LOAD X, clip_left
-  SUI X, 1
-  GOTO @next
-
-; Puts the copied line above the one with the cursor
-paste_line:
-  LOAD X, clip_length
-  IFNZ X, @possible
-  RTS
-@possible:
-  LOAD Y, gap
-  IFNZ Y, @fits
-  LOAD Y, gap + 1
-  POINT @fits
-  JLR X, Y
-  TEXT text_full
-  STORE2 message
-  RTS
-@fits:
-  LOAD2 cursor
-  CALL line_at
-  STORE2 clip_start
-  CALL set_cursor
   LDI X, 0
-@next:
-  STORE clip_left, X
-  POINT clip
-  LDR O, X
-  LDM X
-  LDI O, 0
-  PSH X
-  LOAD2 cursor
-  ADI Y, buffer >> 8
-  POP X
-  LDR M, Y
-  LDR N, Z
-  STM X
-  INC2 cursor
-  INC2 length
-  DEC2 gap
-  PUT modified, 1
-  LOAD X, clip_left
-  ADI X, 1
-  LOAD Y, clip_length
-  POINT @next
-  JLR X, Y
-
-; Draws everything. The text has changed after clip_start, which is the start of
-; a line.
-view_line:
-  IFLESS clip_start, starts, @scroll
-  GOTO @draw
-@scroll:
-  LOAD2 clip_start
-  STORE2 starts
-@draw:
-  LDI X, 0
-  CALL layout_all
-  CALL find_cursor
-  LOAD X, column
-  STORE wanted, X
   RTS
 
-find_text:
-  LDI Z, 0
-@copy:
-  POINT searched
-  LDR O, Z
-  LDM X
-  POINT input_text
-  STM X
-  LDI O, 0
-  ADI Z, 1
-  IFLT Z, NAME_BYTES, @copy
-  TEXT text_find
-  INT INPUT
+; Asks for a text with the question Y:Z, the first one is at find_text. X = 0 if it was
+; cancelled.
+ask_find:
+  CALL ask_searched
   IFEQ X, 0, loop
-  LDI Z, 0
-@keep:
-  POINT input_text
-  LDR O, Z
-  LDM X
-  POINT searched
-  STM X
-  LDI O, 0
-  ADI Z, 1
-  IFLT Z, NAME_BYTES, @keep
-
-; Goes to the next place after the cursor. It continues from the start at the
-; end of the text.
 find_next:
-  LOAD X, searched
-  IFEQ X, 0, loop
-  LOAD2 cursor
-  STORE2 clip_place
-@next:
-  IFSAME clip_place, length, @wrap
-  INC2 clip_place
-  GOTO @check
-@wrap:
-  LDI X, 0
-  STORE clip_place, X
-  STORE clip_place + 1, X
-@check:
-  LOAD2 clip_place
-  STORE2 clip_start
-  LDI Z, 0
-@letter:
-  STORE clip_left, Z
-  POINT searched
-  LDR O, Z
-  LDM X
-  LDI O, 0
-  IFEQ X, 0, @found
-  CALL small
-  PSH X
-  IFSAME clip_start, length, @different_end
-  LOAD2 clip_start
-  CALL byte_at
-  CALL small
-  POP Y
-  EOR X, Y
-  IFNZ X, @different
-  INC2 clip_start
-  LOAD Z, clip_left
-  ADI Z, 1
-  GOTO @letter
-@different_end:
-  POP X
-@different:
-  IFSAME clip_place, cursor, @nothing
-  GOTO @next
-@nothing:
+  LOAD X, find_text
+  IFEQ X, 0, ask_find
+  PUT find_around, 1
+  CALL find
+  IFEQ X, 0, not_found
+  INT DRAW_BEGIN
+  CALL hide_cursor
+  CALL layout_again ; What is selected has changed
+  CALL show_all
+  GOTO finish
+not_found:
   TEXT text_nothing
   LDI X, 0
   INT ASK
   GOTO loop
 
-@found: ; The view starts with its line on the screen
-  INT DRAW_BEGIN
-  CALL hide_cursor
-  LOAD2 clip_place
-  CALL set_cursor
-  LOAD2 cursor
-  CALL line_at
-@line:
-  STORE2 clip_start
-  CALL read_line
-  LOAD X, next_start
-  IFEQ X, NO_LINE, @view
-  IFLESS cursor, next_start, @view
-  LOAD2 next_start
-  GOTO @line
-@view:
-  LOAD2 clip_start
-  STORE2 starts
-  CALL view_line
-  CALL show_cursor
-  INT DRAW_END
-  GOTO loop
-
-; X = the letter as a small one
-small:
-  IFLT X, 'A', @end
-  IFLT X, 'Z' + 1, @capital
+ask_searched:
+  LDI Z, 0
+@copy:
+  POINT find_text
+  LDR O, Z
+  LDM X
+  POINT input_text
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFNZ X, @copy
+  TEXT text_find
+  INT INPUT
+  IFEQ X, 0, @end
+  LDI Z, 0
+@keep:
+  POINT input_text
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  CALL capital
+  POINT find_text
+  LDR O, Z
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFNZ X, @keep
+  LOAD X, find_text
 @end:
   RTS
-@capital:
-  ADI X, 'a' - 'A'
-  RTS
+
+replace: ; Everywhere, from the start of the text
+  CALL ask_searched
+  IFEQ X, 0, loop
+  PUT input_text, 0
+  TEXT text_replace_with
+  INT INPUT
+  IFEQ X, 0, loop
+  INT DRAW_BEGIN
+  CALL hide_cursor
+  LDI X, 0
+  STORE find_around, X
+  STORE command, X
+  LDI Y, 0
+  LDI Z, 0
+  CALL set_cursor
+@next:
+  CALL find
+  IFEQ X, 0, @finished
+  CALL delete_selection
+  TEXT input_text
+  CALL insert_text
+  IFEQ X, 0, @finished
+  PUT command, 1
+  GOTO @next
+@finished:
+  CALL unselect
+  CALL layout_again
+  CALL show_all
+  CALL show_cursor
+  INT DRAW_END
+  LOAD X, command
+  IFEQ X, 0, not_found
+  GOTO loop
 
 .INC "../../Library/Desk08/filemenu.A08"
 .INC "../../Library/Desk08/filedata.A08"
@@ -505,26 +626,32 @@ small:
 ;------------------------------------ Texts -----------------------------------
 
 menus:
-  .DEF "File", 0, "New", 0, "Open...", 0, "Save", 0, "Save as...", 0, "-", 0
-  .DEF "Quit", 0, 0
-  .DEF "Edit", 0, "Cut line", 0, "Copy line", 0, "Paste line", 0, "-", 0
-  .DEF "Find...", 0, "Find next", 0, 0
+  .DEF "File", 0, "New", MENU_KEY, 'N', 0, "Open...", MENU_KEY, 'O', 0
+  .DEF "Save", MENU_KEY, 'S', 0, "Save as...", 0, "-", 0
+  .DEF "Print", MENU_KEY, 'P', 0, "-", 0, "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF "Edit", 0, "Cut", MENU_KEY, 'X', 0, "Copy", MENU_KEY, 'C', 0
+  .DEF "Paste", MENU_KEY, 'V', 0, "Select all", MENU_KEY, 'A', 0, "-", 0
+  .DEF "Find...", MENU_KEY, 'F', 0, "Find next", MENU_KEY, KEY_F1 + 2, 0
+  .DEF "Replace...", MENU_KEY, 'R', 0, 0
   .DEF 0
 
 window:
   WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_new, draw, 0
 
 text_new:     .DEF "New text", 0
-text_save_as: .DEF "Save it with this name:", 0
 text_discard: .DEF "The text is not saved.\nContinue without saving it?", 0
 text_find:    .DEF "Find this text:", 0
+text_replace_with: .DEF "Replace it with this:", 0
 text_nothing: .DEF "It is not in the text.", 0
+text_select:  .DEF "Nothing is selected.", 0
+text_empty:   .DEF "Nothing was copied.", 0
 text_full:    .DEF "The text is too long.", 0
 
 message_not_text:  .DEF "This file is not a text.", 0
-message_too_big:   .DEF "This file is too big,\nthe limit is 10K.", 0
+message_too_big:   .DEF "This file is too big,\nthe limit is 8700 letters.", 0
 
 name_temporary: .DEF "Notepad new.W08", 0
+name_clipboard: .DEF "Clipboard.T08", 0
 
 ;------------------------------------ Data ------------------------------------
 
@@ -533,23 +660,18 @@ cursor_col:   .RES 1
 cursor_row:   .RES 1
 
 pressed_row:  .RES 1
+pressed_letter: .RES 1
 
 draw_col:   .RES 1
-drawing:    .RES 1
+draw_first: .RES 1 ; The first and the last letter that is different
+draw_last:  .RES 1
 shown_line: .RES 2
 text_line:  .RES COLUMNS ; For edit08.A08
 
-shown: .RES 768 ; Characters on the screen
+shown: .RES 1024 ; Characters on the screen
 
-clip:        .RES CLIP_MAX ; The copied line
-clip_length: .DEF 0
-clip_start:  .RES 2
-clip_place:  .RES 2
-clip_left:   .RES 1
+last_row:    .RES 1
 command:     .RES 1
-searched:    .DEF 0
-  .RES NAME_BYTES - 1
-
-pick_memory: .RES PICK_BYTES
+print_place: .RES 2
 program_end:
-  .RES buffer - program_end ; An error here means that the program is too long
+  .RES pick_memory - program_end ; An error here means that the program is too long

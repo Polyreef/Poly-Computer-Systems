@@ -19,8 +19,8 @@ Installing:
     there, Setup can upgrade it, change its parts, or remove it. It never
     removes the projects.
 
-    The disk also contains the system files of Desk08, because Studio08 needs
-    the version that came out together with it.
+    Setup checks the version of Desk08, and stops if it is too old. It never
+    changes the system.
 
     +-------------------+----------------------------------------------------+
     | IN C:\Desk08      | CONTENT                                            |

@@ -2,8 +2,8 @@
 ; it
 ;
 ; A program for DOS, INSTALL on the disk of Studio08. Nothing is written before
-; the user has answered everything. The newest system and desktop are also on the
-; disk: an older Desk08 does not go back to Studio when a program ends.
+; the user has answered everything. It never changes DOS08 or Desk08, it only
+; needs a version of them that can start these apps.
 
 .INC "../../API/dos08.A08"
 
@@ -212,6 +212,9 @@ remove:
   TEXT name_studio ; The folder
   CALL delete_part
   IFNZ X, failed
+  TEXT topics
+  CALL delete_topics
+  IFNZ X, failed
   CALL open_base
   IFNZ X, failed
   TEXT name_apps
@@ -354,6 +357,21 @@ name_setup:    .DEF "App setup.E08", 0
 name_help:     .DEF "Help.G08", 0
 name_topics:   .DEF "Topics", 0
 name_projects: .DEF "Projects", 0
+
+topics: ; For Help of Desk08
+  WORD topic_1
+  WORD topic_2
+  WORD topic_3
+  WORD topic_4
+  WORD topic_5
+  WORD topic_6
+  WORD 0
+topic_1: .DEF "Studio.H08", 0
+topic_2: .DEF "Debugger.H08", 0
+topic_3: .DEF "Designer.H08", 0
+topic_4: .DEF "Icon editor.H08", 0
+topic_5: .DEF "Sound editor.H08", 0
+topic_6: .DEF "Disk maker.H08", 0
 
 ; The files and folders that belong to a part, others are always copied. The help
 ; topics must have other names.

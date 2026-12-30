@@ -133,6 +133,9 @@ keep_page:
 ; Goes to the next page if the part does not fit on this one. One byte of a page
 ; always stays free, because keep_t = 0 means that it is empty.
 keep_place:
+  LOAD X, keep_s ; A debugger can make it lower than all of them: nothing is kept
+keep_first_page:
+  IFLT X, KEEP_START >> 8, keep_none
   LOAD X, keep_t
   SUI X, 1 ; 0 = 256
   LOAD Y, draw_n
@@ -143,12 +146,12 @@ keep_place:
 @next_page:
   LOAD X, keep_s
 keep_last_page:
-  IFEQ X, KEEP_START >> 8, @full
+  IFEQ X, KEEP_START >> 8, keep_none
   SUI X, 1
   STORE keep_s, X
   PUT keep_t, 0
   RTS
-@full: ; The box is too big: this part is not kept, and not restored later
+keep_none: ; The box is too big: this part is not kept, and not restored later
   PUT keep_full, 1
   POP X
   POP X

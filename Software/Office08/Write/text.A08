@@ -37,6 +37,14 @@ previous:
   SUI Z, 1
   RTS
 
+; These are shorter than LOADW at many places. X does not change.
+load_cursor:
+  LOADW cursor
+  RTS
+load_place:
+  LOADW place
+  RTS
+
 ; Moves the cursor to Y:Z
 go_to:
   STOREW cursor
@@ -45,7 +53,7 @@ go_to:
 ; Moves the free bytes to the cursor. X does not change.
 move_gap:
   PSH X
-  LOADW cursor
+  CALL load_cursor
   IFLESS2 gap_at, @back
   LOAD X, gap_at ; cursor - gap_at bytes
   SUB Y, X
@@ -88,7 +96,7 @@ insert:
   IFLT X, 16, @full
 @fits:
   POP X
-  LOADW cursor
+  CALL load_cursor
   CALL store_put
   STOREW cursor
   STOREW gap_at
@@ -104,7 +112,7 @@ insert:
 ; Removes the byte after the cursor, X = that byte
 remove:
   CALL move_gap
-  LOADW cursor
+  CALL load_cursor
   CALL text_at
   PSH X
   INC2 gap
@@ -149,7 +157,7 @@ after:
 
 ; The cursor cannot be before the style of a paragraph
 skip_style:
-  LOADW cursor
+  CALL load_cursor
   CALL text_at
   IFLT X, CODE_STYLE, @end
   CALL next_place
@@ -200,10 +208,10 @@ object_here:
 
 ; A new paragraph after the picture, if the cursor is in one
 leave_object:
-  LOADW cursor
+  CALL load_cursor
   CALL object_here
   IFEQ X, 0, @end
-  LOADW cursor
+  CALL load_cursor
   CALL paragraph_end
   CALL go_to
   LDI X, '\n'

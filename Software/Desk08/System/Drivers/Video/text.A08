@@ -1,4 +1,15 @@
 ; Video driver - Characters, texts and numbers
+;
+; There is one font, with letters of 6x8 pixels. FONT_NARROW puts them next to each
+; other, 53 in a row. FONT_WIDE gives 8 pixels to each, so they are in the columns of
+; the screen. The characters under a space are 8 pixels wide, they are for FONT_WIDE.
+;
+; 4 narrow letters are exactly 3 columns: text_letter (0 - 3) is the place of the
+; next one in them. It starts text_letter * 6 pixels after the first column, and
+; text_col is the column where that is.
+
+CHAR_BLOCK = $7F ; 6 pixels in every row
+FONT_LIMIT = $DE ; From this page, the rows of a letter can be in two banks
 
 ; X = style of the text
 set_style:
@@ -11,133 +22,188 @@ set_style:
   LDI O, 0
   STORE text_and, Y
   STORE text_xor, Z
+  PUT text_font, FONT_NARROW
+  RTS
+
+; The next text starts in column X
+text_start:
+  STORE text_col, X
+  STORE text_left, X
+  PUT text_letter, 0
+  RTS
+
+; Draws one of the characters under a space, then the text after it starts 2 columns
+; further
+draw_picture_char:
+  PSH X
+  PUT text_font, FONT_WIDE
+  POP X
+  CALL draw_char
+  LOAD X, text_col
+  ADI X, 1
+  GOTO text_start
+
+; X = columns of a narrow text with X letters
+text_columns:
+  PSH Y
+  LDR Y, X
+  SHL X
+  ADD X, Y
+  POP Y
+  ADI X, 3
+  SHR X
+  SHR X
   RTS
 
 ; Draws the text at Y:Z from text_col, text_row. '\n' starts a new line below
-; text_left.
+; text_left. It also ends at MENU_KEY, text_from is the address of its end.
 draw_text:
   LOAD X, SYS_BANK
   PSH X
+  STORE2 text_from
   PUT SYS_BANK, 0
+@line:
+  CALL text_address
 @next:
+  LOAD Y, text_from
+  LOAD Z, text_from + 1
   LDR M, Y
   LDR N, Z
   LDM X
-  IFEQ X, 0, @end
-  PSH Y
-  PSH Z
-  IFEQ X, '\n', @new_line
-  CALL char
-@drawn:
-  POP Z
-  POP Y
+  IFEQ X, 0, text_end
+  IFEQ X, MENU_KEY, text_end
   ADI Z, 1
-  IFNZ Z, @next
+  STORE text_from + 1, Z
+  IFNZ Z, @same_page
   ADI Y, 1
+  STORE text_from, Y
+@same_page:
+  IFEQ X, '\n', @new_line
+  CALL glyph
   GOTO @next
 @new_line:
   LOAD X, text_left
   STORE text_col, X
+  PUT text_letter, 0
   LOAD X, text_row
   ADI X, LINE_HEIGHT
   STORE text_row, X
-  GOTO @drawn
-@end:
+  GOTO @line
+text_end:
   POP X
   STORE SYS_BANK, X
   RTS
 
-; Draws character X, and moves to the next column
+; Draws character X, and moves to the next place
 draw_char:
   LOAD Y, SYS_BANK
   PSH Y
+  PSH X
+  PUT SYS_BANK, 0
+  CALL text_address
+  POP X
+  CALL glyph
+  GOTO text_end
+
+; Inverts the next X narrow letters, nothing else changes in their bytes
+invert_letters:
+  LOAD Y, SYS_BANK
+  PSH Y
+  LOAD Y, text_and
+  PSH Y
+  STORE char_invert, X
   LDI Y, 0
   STORE SYS_BANK, Y
-  CALL char
+  PUT text_and, $FF
+  PUT text_font, FONT_NARROW
+  CALL text_address
+@next:
+  LDI X, CHAR_BLOCK
+  CALL glyph_slow
+  CALL glyph_advance
+  LOAD X, char_invert
+  SUI X, 1
+  STORE char_invert, X
+  IFNZ X, @next
   POP X
-  STORE SYS_BANK, X
-  RTS
+  STORE text_and, X
+  GOTO text_end
 
-; The same, but bank 0 must be selected
-char:
-  LDI Y, $7F
-  AND X, Y
-
-  ; The address of its pixels: 8 or 16 bytes for each character
-  LDR Y, X
-  SHR Y
-  SHR Y
-  SHR Y
-  SHR Y
-char_shift_1:
-  SHR Y ; Patched
-char_font:
-  ADI Y, (font >> 8) ; Patched
-  SHL X
-  SHL X
-  SHL X
-char_shift_2:
-  NOP ; Patched
-  STORE char_s, Y
-  STORE char_t, X
-
+; draw_page:draw_low = the byte where the next letter starts
+text_address:
   LOAD Z, text_col
-  LDR X, Z
-  ADI X, 1
-  STM X
   CALL column_bytes
+  LOAD X, text_letter ; On model 2, 1 and 2 start in the second byte of a column
+  ADI X, 1
+  SHR X
+text_second:
+  LDI Y, 0 ; Patched
+  AND X, Y
+  ADD Z, X
   STORE char_byte, Z
   LOAD Y, text_row
   CALL draw_address
   STORE draw_page, Y
   STORE draw_low, Z
-char_limit: ; The last rows of a bank need another way
-  IFLT Y, $DE, char_fast ; Patched
-
-; An address for every byte
-  PUT char_count, 0
-char_next:
-  LOAD Y, char_count
-char_slow_and:
-  LDI X, 0 ; Patched
-  LDR Z, Y
-  AND Z, X
-char_slow_shift:
-  NOP ; Patched
-  LOAD X, text_row
-  ADD Y, X
-  LOAD X, char_byte
-  ADD Z, X
-  CALL draw_address
-  PSH Y
-  PSH Z
-  LOAD Y, char_count
-  LOAD X, char_t
-  ADD Y, X
-  LOAD X, char_s
-  LDR M, X
-  LDR N, Y
-  LDM X
-  LOAD Y, text_and
-  AND X, Y
-  LOAD Y, text_xor
-  EOR X, Y
-  POP N
-  POP M
-  STM X
-  LOAD X, char_count
-  ADI X, 1
-  STORE char_count, X
-char_slow_end:
-  IFLT X, 8, char_next ; Patched
   RTS
 
-; S:T = pixels of the character, M:N = its place
-.MAC CHAR_START
+; Draws character X at draw_page:draw_low. Bank 0 must be selected.
+glyph:
+  LDI Y, $7F
+  AND X, Y
+  LOAD Y, draw_page
+glyph_limit: ; The last rows of a bank need another way
+  IFLT Y, FONT_LIMIT, @fast ; Patched
+  CALL glyph_slow
+  GOTO glyph_advance
+@fast:
+  CALL glyph_fast
+glyph_advance: ; To the next place
+  LDI Y, 3 ; The last one of glyph_steps is for FONT_WIDE
+  LOAD X, text_font
+  IFEQ X, FONT_WIDE, @step
+  LOAD Y, text_letter
+  LDR X, Y
+  ADI X, 1
+  LDI Z, 3
+  AND X, Z
+  STORE text_letter, X
+@step:
+  LOAD X, text_col
+  IFEQ Y, 0, @same_column
+  ADI X, 1
+  STORE text_col, X
+@same_column:
+  POINT glyph_steps
+  LDR O, Y
+  LDM X
+  LDI O, 0
+  LOAD Z, draw_low
+  ADD Z, X
+  STORE draw_low, Z
+  POINT @carry
+  JLR Z, X
+  RTS
+@carry:
+  LOAD Y, draw_page
+  ADI Y, 1
+  STORE draw_page, Y
+  RTS
+
+; The next letter is after this many bytes
+glyph_steps: ; Patched
+  .DEF 0, 1, 1, 1
+
+; S:T = Y:Z, the pixels of the character. M:N = its place, Y = ink ^ paper, Z = paper.
+.MAC GLYPH_START
   STORE draw_stack, T
   INTERRUPTS_OFF
-  LOAD S, char_s
-  LOAD T, char_t
+  LDR S, Y
+  LDR T, Z
+  GLYPH_PLACE
+.CAM
+
+.MAC GLYPH_PLACE
   LOAD Y, text_and
   LOAD Z, text_xor
   LOAD X, draw_page
@@ -145,7 +211,8 @@ char_slow_end:
   LDR M, X
 .CAM
 
-.MAC CHAR_BYTE offset
+; A byte that starts with this letter
+.MAC GLYPH_SET offset
   LDI O, offset
   POP X
   AND X, Y
@@ -153,30 +220,246 @@ char_slow_end:
   STM X
 .CAM
 
-char_fast: ; For model 2, start.A08 replaces it on model 1
-  CHAR_START
-  CHAR_BYTE 0
-  CHAR_BYTE 1
-  CHAR_BYTE 80
-  CHAR_BYTE 81
-  CHAR_BYTE 160
-  CHAR_BYTE 161
-  CHAR_BYTE 240
-  CHAR_BYTE 241
+; Changes the byte that starts with the end of the letter before it: there is only
+; paper after that
+.MAC GLYPH_ADD
+  AND X, Y
+  LDM Z
+  EOR X, Z
+  STM X
+.CAM
+
+; The first bytes were drawn, the second ones are next
+.MAC GLYPH_AGAIN
+  LDI O, 0
+  LDR X, T
+  SUI X, 8
+  LDR T, X
+  GLYPH_PLACE
+.CAM
+
+.MAC MONO_ROWS row
+  row 0
+  row 40
+  row 80
+  row 120
+  row 160
+  row 200
+  row 240
   ADI M, 1
-  CHAR_BYTE 320 - 256
-  CHAR_BYTE 321 - 256
-  CHAR_BYTE 400 - 256
-  CHAR_BYTE 401 - 256
-  CHAR_BYTE 480 - 256
-  CHAR_BYTE 481 - 256
+  row 280 - 256
+.CAM
+
+.MAC MONO_ROWS_2 row
+  row 1
+  row 41
+  row 81
+  row 121
+  row 161
+  row 201
+  row 241
   ADI M, 1
-  CHAR_BYTE 560 - 512
-  CHAR_BYTE 561 - 512
-char_done:
+  row 281 - 256
+.CAM
+
+.MAC GLYPH_RIGHT_6 offset
+  LDI O, offset
+  POP X
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  GLYPH_ADD
+.CAM
+
+.MAC GLYPH_LEFT_2 offset
+  LDI O, offset
+  POP X
+  SHL X
+  SHL X
+  AND X, Y
+  EOR X, Z
+  STM X
+.CAM
+
+.MAC GLYPH_RIGHT_4 offset
+  LDI O, offset
+  POP X
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  GLYPH_ADD
+.CAM
+
+.MAC GLYPH_LEFT_4 offset
+  LDI O, offset
+  POP X
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  AND X, Y
+  EOR X, Z
+  STM X
+.CAM
+
+.MAC GLYPH_RIGHT_2 offset
+  LDI O, offset
+  POP X
+  SHR X
+  SHR X
+  GLYPH_ADD
+.CAM
+
+; Draws character X with an address for every byte
+glyph_slow:
+  STORE char_code, X
+  CALL text_address ; char_byte
+  LDI X, 0
+@row:
+  STORE char_row, X
+  LOAD X, char_code
+  CALL glyph_bytes
+  LOAD X, char_first
+  LDI Y, 0
+  CALL glyph_byte
+  LOAD X, char_width
+  IFEQ X, 1, @next
+  LOAD X, char_second
+  LDI Y, 1
+  CALL glyph_byte
+@next:
+  LOAD X, char_row
+  ADI X, 1
+  IFLT X, 8, @row
+  GOTO text_address ; The next letter needs it again
+
+glyph_byte: ; Draws byte Y of the letter, X = its pixels
+  LOAD Z, text_and
+  AND X, Z
+  PSH X
+  PSH Y
+  LOAD Z, char_byte
+  ADD Z, Y
+  LOAD Y, text_row
+  LOAD X, char_row
+  ADD Y, X
+  CALL draw_address
+  STORE2 char_to
+  POP Y
+  POP X
+  LOAD Z, char_invert
+  IFNZ Z, glyph_change
+  IFNZ Y, glyph_set
+  LOAD Y, text_letter ; Is the end of another letter in this byte?
+glyph_shared:
+  LDI Z, 3 ; Patched
+  AND Y, Z
+  IFEQ Y, 0, glyph_set
+glyph_change:
+  LOAD Y, char_to
+  LOAD N, char_to + 1
+  LDR M, Y
+  LDM Z
+  EOR X, Z
+  STM X
+  RTS
+glyph_set:
+  LOAD Z, text_xor
+  EOR X, Z
+  LOAD Y, char_to
+  LOAD N, char_to + 1
+  LDR M, Y
+  STM X
+  RTS
+
+; Everything from here to glyph_end is for model 1, start replaces it on model 2
+
+; char_first, char_second = row char_row of character X where the next letter is,
+; char_width = how many of them there are
+glyph_bytes:
+  CALL glyph_mono
+  LOAD X, char_row
+  ADD Z, X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LDR Z, X
+  LOAD Y, text_letter
+  IFEQ Y, 0, @one
+@right:
+  SHR X
+  SHR X
+  ADI Y, 1
+  IFLT Y, 4, @right
+  STORE char_first, X
+  LOAD Y, text_letter
+  IFEQ Y, 3, @width
+@left:
+  SHL Z
+  SHL Z
+  SUI Y, 1
+  IFNZ Y, @left
+  STORE char_second, Z
+  PUT char_width, 2
+  RTS
+@one:
+  STORE char_first, X
+@width:
+  PUT char_width, 1
+  RTS
+
+; Y:Z = the 8 bytes of character X
+glyph_mono:
+  LDR Y, X
+  SHR Y
+  SHR Y
+  SHR Y
+  SHR Y
+  SHR Y
+  ADI Y, font >> 8
+  SHL X
+  SHL X
+  SHL X
+  LDR Z, X
+  RTS
+
+; Draws character X, it is in one bank
+glyph_fast:
+  CALL glyph_mono
+  LOAD X, text_letter
+  IFEQ X, 0, @letter_0
+  IFEQ X, 1, @letter_1
+  IFEQ X, 2, @letter_2
+  GLYPH_START
+  MONO_ROWS GLYPH_RIGHT_2
+  LDI O, 0
+  GOTO glyph_done
+@letter_0:
+  GLYPH_START
+  MONO_ROWS GLYPH_SET
+  LDI O, 0
+  GOTO glyph_done
+@letter_1:
+  GLYPH_START
+  MONO_ROWS GLYPH_RIGHT_6
+  GLYPH_AGAIN
+  MONO_ROWS_2 GLYPH_LEFT_2
+  LDI O, 0
+  GOTO glyph_done
+@letter_2:
+  GLYPH_START
+  MONO_ROWS GLYPH_RIGHT_4
+  GLYPH_AGAIN
+  MONO_ROWS_2 GLYPH_LEFT_4
+glyph_done:
   LDI O, 0
   RESTORE_STACK
   RTS
+glyph_end:
 
 ; Draws the number Y:Z
 draw_number:

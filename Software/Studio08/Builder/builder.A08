@@ -14,7 +14,7 @@ move_from = words + 2
 move_to   = words + 4
 move_size = words + 6
 
-  APP 0, APP_NO_FILES
+  APP KIND_TOOL, APP_NO_FILES
   .RES 60
   APP_BEGIN
 
@@ -24,6 +24,8 @@ early_end:
   .ORG PART_AREA + PART_SIZE
 
 start:
+  LDI X, FONT_NARROW
+  INT SET_FONT
 
   CALL parts_start
   CALL store_start
@@ -41,17 +43,22 @@ build:
   CALL take_names
   CALL prepare
   NEED 0
+  LDI X, 1
+  INT SPARE_MEMORY
   CALL assemble
   ADI X, 1
   STORE finished, X
   NEED 1
-  IFEQ X, 3, studio ; The user has stopped it
   IFEQ X, 1, @built
+  CALL give_back
+  LOAD X, finished
+  IFEQ X, 3, studio ; The user has stopped it
   PUT selected, 0
   TEXT controls_errors
   GOTO @show
 @built:
   CALL write_debug
+  CALL give_back
   LOAD X, studio_job
   IFEQ X, JOB_RUN, run_program
   IFEQ X, JOB_DEBUG, debug_program
@@ -69,6 +76,11 @@ loop:
   IFEQ X, EVENT_CLICK, click
   IFEQ X, EVENT_CLOSE, studio
   GOTO loop
+
+give_back: ; The system can use its memory again
+  LDI X, 0
+  INT SPARE_MEMORY
+  RTS
 
 no_store:
   NEED 1

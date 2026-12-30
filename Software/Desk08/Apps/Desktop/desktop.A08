@@ -1,0 +1,249 @@
+; Desktop - The icons of the installed apps and the drives
+;
+; This is the part of the system that starts first, and again when an app ends.
+; Every app in the folder Apps has an icon. The user can put them into groups, and draw
+; other icons for them: that is in the file Desktop.Z08, see groups.A08.
+
+.OPT ; A shorter program
+
+.INC "../../../Library/Desk08/macros08.A08"
+.INC "../../System/shell.A08"
+
+names  = $7000 ; 32 bytes for each app
+shown  = $7800 ; The numbers of the apps on the desktop: those that are in the group
+groups = $7840 ; For each app: its group, 0 - 5
+owned  = $7880 ; For each app: what the user has changed, OWN_...
+icons  = $8000 ; 64 bytes for each app: its header
+sector = $9800 ; 1K
+MAX_APPS = 64
+
+COLUMNS     = 3
+ROWS        = 5
+PAGE_APPS   = COLUMNS * ROWS
+CELL_WIDTH  = 12
+CELL_HEIGHT = 36
+FIRST_ROW   = 17
+LABEL_MAX   = 14
+DRIVE_COL   = 36
+DRIVES      = 3
+DRIVE_ITEM  = $80 ; Items from this are the drives and the trash, others are apps
+TRASH_ITEM  = DRIVE_ITEM + DRIVES
+NONE        = $FF
+
+  APP 0, APP_NO_FILES
+  .RES APP_HEADER - APP_ICON
+  APP_BEGIN
+
+  ; An app that Files has started is over, so Files comes back
+  LOAD X, shell_files
+  IFEQ X, 0, @desktop
+  TEXT name_files
+  CALL run_app
+  PUT shell_files, 0
+@desktop: ; The same for an app that has started another one
+  LOAD X, return_app
+  IFEQ X, 0, @no_return
+  LDI Z, 0
+@name:
+  POINT return_app
+  LDR O, Z
+  LDM X
+  POINT return_name
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @name
+  PUT return_app, 0
+  TEXT return_name ; "DESK08 NAME" in DOS does not need the extension
+  LDI X, TYPE_APP
+  CALL add_type
+  TEXT return_name
+  STORE2 text_from
+  LOAD X, app_message
+  IFEQ X, KEEP_DOCUMENT, @with_document
+  PUT document, 0 ; The message can be one of the apps, it stays
+  GOTO @back
+@with_document:
+  PUT app_message, 0
+@back:
+  CALL run_with_document
+@no_return:
+  CALL load_apps
+  LDI X, NONE
+  STORE clicked, X
+  LOAD X, shell_page
+  LOAD Y, shown_count
+  POINT @page
+  JLR X, Y
+  LDI X, 0
+  STORE shell_page, X
+  STORE shell_selected, X
+@page:
+  CALL make_menus
+  LDI X, FONT_NARROW
+  INT SET_FONT
+  TEXT draw
+  INT SET_DESKTOP
+
+loop:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_KEY, key
+  IFEQ X, EVENT_MENU, menu
+  IFEQ X, EVENT_DESKTOP, click
+  GOTO loop
+
+.INC "events.A08"
+.INC "items.A08"
+.INC "drawing.A08"
+.INC "apps.A08"
+.INC "groups.A08"
+
+;------------------------------------ Texts ------------------------------------
+
+menus:
+  .DEF "Desk08", 0, "About...", 0, "Next page", 0, "Refresh", MENU_KEY, KEY_F1 + 4, 0
+  .DEF "Quit to DOS", 0, 0
+  .DEF "Drives", 0, "Drive A", 0, "Drive B", 0, "Drive C", 0, "Trash", 0, 0
+  .DEF "App", 0, "Open", 0, "Move to group...", 0, "-", 0, "Icon from Paint", 0
+  .DEF "Normal icon", 0, 0
+menu_groups: ; make_menus writes it
+  .DEF "Groups", 0
+menu_items:
+  .RES 2 + 10 + GROUPS * (GROUP_BYTES + 1) + 18 + 2
+
+text_about:
+  .DEF "Desk08 "
+  VERSION VERSION_DESK08
+  .DEF "\nPoly P08 Model "
+text_model: .RES 1
+  .DEF "\nMemory: "
+text_memory: .RES 6
+text_40k:  .DEF "40K", 0
+text_168k: .DEF "168K", 0
+text_open: .DEF "Some apps are still open, and\nwhat is not saved will be lost.\nQuit anyway?", 0
+text_full: .DEF "4 apps are open, that is the\nmost. Close one of them.", 0
+text_failed: .DEF "The app cannot be started.\nIt can be too big, or its\ndisk is not in the drive.", 0
+
+name_files: .DEF "Files.G08", 0
+name_apps:  .DEF "Apps", 0
+name_trash: .DEF "Trash", 0, 0
+name_trash_end:
+documents:  .DEF "Desk08", 0, "Documents", 0, 0
+documents_end:
+drive_name: .DEF " A ", 0
+
+picture_floppy:
+  .DEF $00, $00, $00
+  .DEF $3F, $FF, $FC
+  .DEF $42, $00, $1A
+  .DEF $42, $00, $1A
+  .DEF $42, $00, $1A
+  .DEF $42, $00, $1A
+  .DEF $43, $FF, $F2
+  .DEF $40, $00, $02
+  .DEF $40, $00, $02
+  .DEF $47, $FF, $E2
+  .DEF $44, $00, $22
+  .DEF $45, $FF, $A2
+  .DEF $44, $00, $22
+  .DEF $45, $FF, $A2
+  .DEF $44, $00, $22
+  .DEF $45, $F8, $22
+  .DEF $44, $00, $22
+  .DEF $7F, $FF, $FE
+  .DEF $00, $00, $00
+  .DEF $00, $00, $00
+picture_hard:
+  .DEF $00, $00, $00
+  .DEF $00, $00, $00
+  .DEF $00, $00, $00
+  .DEF $0F, $FF, $F0
+  .DEF $10, $00, $08
+  .DEF $20, $00, $04
+  .DEF $40, $00, $02
+  .DEF $FF, $FF, $FF
+  .DEF $80, $00, $01
+  .DEF $80, $00, $01
+  .DEF $9F, $FF, $81
+  .DEF $80, $00, $19
+  .DEF $9F, $FF, $99
+  .DEF $80, $00, $01
+  .DEF $80, $00, $01
+  .DEF $FF, $FF, $FF
+  .DEF $60, $00, $06
+  .DEF $00, $00, $00
+  .DEF $00, $00, $00
+  .DEF $00, $00, $00
+picture_trash:
+  .DEF $00, $7E, $00
+  .DEF $00, $42, $00
+  .DEF $0F, $FF, $F0
+  .DEF $10, $00, $08
+  .DEF $1F, $FF, $F8
+  .DEF $08, $00, $10
+  .DEF $09, $24, $90
+  .DEF $09, $24, $90
+  .DEF $09, $24, $90
+  .DEF $09, $24, $90
+  .DEF $09, $24, $90
+  .DEF $09, $24, $90
+  .DEF $09, $24, $90
+  .DEF $09, $24, $90
+  .DEF $09, $24, $90
+  .DEF $09, $24, $90
+  .DEF $08, $00, $10
+  .DEF $07, $FF, $E0
+  .DEF $00, $00, $00
+  .DEF $00, $00, $00
+picture_unknown:
+  .DEF $FF, $FF, $FF
+  .DEF $80, $00, $01
+  .DEF $80, $00, $01
+  .DEF $FF, $FF, $FF
+  .DEF $80, $00, $01
+  .DEF $80, $00, $01
+  .DEF $80, $00, $01
+  .DEF $80, $00, $01
+  .DEF $80, $00, $01
+  .DEF $80, $00, $01
+  .DEF $80, $00, $01
+  .DEF $80, $00, $01
+  .DEF $80, $00, $01
+  .DEF $80, $00, $01
+  .DEF $80, $00, $01
+  .DEF $80, $00, $01
+  .DEF $80, $00, $01
+  .DEF $80, $00, $01
+  .DEF $FF, $FF, $FF
+  .DEF $00, $00, $00
+
+;------------------------------------ Data -------------------------------------
+
+app_count:    .RES 1
+shown_count:  .RES 1
+item:         .RES 1
+item_col:     .RES 1
+item_row:     .RES 1
+clip_col:     .RES 1
+clip_right:   .RES 1
+clip_row:     .RES 1
+clip_bottom:  .RES 1
+drawn:        .RES 1
+label:        .RES LABEL_MAX + 1
+label_end:    .RES 1 ; Where the extension is
+label_length: .RES 1
+text_from:    .RES 2
+name_before:  .RES 2
+clicked:      .RES 1
+return_name: .RES NAME_BYTES
+click_col:    .RES 1
+click_row:    .RES 1
+click_time:   .RES 2
+click_length: .RES 1
+
+.INC "../../../Library/General/types.A08"
+.INC "../../../Library/General/clipboard.A08"
+.INC "../../System/documents.A08"
+
+program_end:
+  .RES names - program_end ; An error here means that the program is too long

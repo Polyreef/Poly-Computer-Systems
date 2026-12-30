@@ -39,7 +39,10 @@ KEY_DATA   = $C200
 KEY_STATUS = $C201
 KEY_CTRL   = $C202
 KEY_MODS   = $C203 ; Held down now, bit 0: Shift, 1: Control, 2: Alt
-KEY_LAST   = $C204 ; When the last key was pressed
+KEY_LAST   = $C204 ; Modifiers of the last key that was read
+MOD_SHIFT   = 1
+MOD_CONTROL = 2
+MOD_ALT     = 4
 
 ; The sound chip, see A040.txt. The registers are for voice 0, add SND_VOICE for
 ; each of the next ones: SND_PLAY + SND_VOICE * 2 is voice 2.
@@ -130,6 +133,7 @@ ENTRY_NAME  = 0  ; 20 characters at most, then at least one 0
 ENTRY_TYPE  = 21
 ENTRY_FIRST = 22 ; First block, 0 if the file is empty
 ENTRY_SIZE  = 24 ; 3 bytes
+ENTRY_BEFORE = 27 ; First block of the folder that it was moved from with FILE_MOVE, or 0
 ENTRY_BYTES = 32
 
 NAME_BYTES  = 21
@@ -152,6 +156,7 @@ TYPE_MODULE   = 'M' ; A part of a system or an app
 TYPE_NAMES    = 'N' ; For the debugger
 TYPE_SYSTEM   = 'O' ; The first sectors of a system disk
 TYPE_SLIDES   = 'P'
+TYPE_TUNE     = 'Q'
 TYPE_ROM      = 'R'
 TYPE_SHEET    = 'S'
 TYPE_TEXT     = 'T'

@@ -27,6 +27,9 @@
   .DEF %00000000, %00000000, %00000000
   APP_BEGIN
 
+  LDI X, FONT_NARROW
+  INT SET_FONT
+
   PUT count, 0
   TEXT menus
   INT SET_MENUS
@@ -68,7 +71,7 @@ window_controls:
 window_text_1: .DEF "Press", 0
 menus:
   .DEF "File", 0
-    .DEF "Quit", 0
+    .DEF "Quit", MENU_KEY, 'Q', 0
   .DEF 0
   .DEF 0
 ; End of Windows

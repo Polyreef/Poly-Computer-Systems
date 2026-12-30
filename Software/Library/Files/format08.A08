@@ -1,90 +1,159 @@
-; Library - Formatting FS08 disks, needs file08.A08
+; Library - Formatting FS08 disks, see FS08.txt
+;
+; The program needs common08.A08, and format_buffer: 512 free bytes at the start of a page.
 
-FS_LABEL       = FS_HEADER + FS_HEADER_CHECK + FS_HEADER_SIZE
 FS_LABEL_BYTES = 13 ; 12 characters and a 0
 
-; Deletes everything from the disk in drive X, and makes it an empty FS08 disk
-; with the label at Y:Z (1 - 12 characters). It has to be selected with
-; file_mount after that.
+FORMAT_HEADER = format_buffer + $1E0
+FORMAT_SIGN   = 5 ; Signature and version, then a line of format_sizes, then the label
+FORMAT_SIZES  = 7
+FORMAT_TABLE  = 8 ; Its first sector
+
+; Deletes everything from the disk in drive X, and makes it an empty FS08 disk with the
+; label at Y:Z (1 - 12 characters). It has to be selected with FILE_MOUNT after that.
+; X = FILE_OK, FILE_ERROR or FILE_BAD_NAME.
 disk_format:
-  FS_START
-  PSH X
-  CALL fs_load_name ; It changes fs_type
-  POP X
-  STORE fs_type, X
-  LOAD X, fs_name + FS_LABEL_BYTES - 1
-  IFEQ X, 0, @name_ok
-  FAIL FILE_BAD_NAME
-@name_ok:
+  STORE IO_DRIVE, X
+  STORE DISK_DRIVE, X
+  STORE @letter + 1, Y
+  STORE @letter + 3, Z
+  LDI Z, 0
+@length:
+  CALL @letter
+  IFEQ X, 0, @length_end
+  ADI Z, 1
+  IFLT Z, FS_LABEL_BYTES, @length
+@bad_name:
+  LDI X, FILE_BAD_NAME
+  RTS
+@length_end:
+  IFEQ Z, 0, @bad_name
 
   ; The size of the disk decides how it is divided
-  LOAD X, fs_type
-  STORE DISK_DRIVE, X
   LOAD X, DISK_SIZE_L
   LOAD Y, DISK_SIZE_H
+  LDI Z, 0
   IFEQ Y, 720 >> 8, @maybe_floppy
   IFEQ Y, 20480 >> 8, @maybe_hard
-  GOTO fs_disk_error
+  GOTO @error
 @maybe_floppy:
-  IFEQ X, 720 & $FF, @floppy
-  GOTO fs_disk_error
+  IFEQ X, 720 & $FF, @start
+  GOTO @error
 @maybe_hard:
-  IFEQ X, 20480 & $FF, @hard
-  GOTO fs_disk_error
-@floppy:
-  COPY fs_block_size, fs_floppy, FS_HEADER_SIZE
-  GOTO @start
-@hard:
-  COPY fs_block_size, fs_hard, FS_HEADER_SIZE
-@start:
-  LOAD X, fs_type
-  STORE fs_volume, X
-  PUT fs_changed, 0
+  LDI Z, FORMAT_SIZES
+  IFEQ X, 20480 & $FF, @start
+@error:
+  LDI X, FILE_ERROR
+  RTS
 
-  ; The table, from its last sector to the first
+  ; The table and the main folder are 0, from the last sector to the first
+@start:
+  STORE format_kind, Z
   LDI Z, 0
 @clear:
-  LDI M, file_table >> 8
+  LDI M, format_buffer >> 8
   LDR N, Z
   STM O
   ADI M, 1
   STM O
   ADI Z, 1
   IFNZ Z, @clear
-  LOAD X, fs_first_data + 1
-  LOAD Y, fs_table + 1
-  SUB X, Y
-@page:
+  LOAD Z, format_kind
+  CALL @size ; Sectors in a block
+  LDR Y, X
+  LOAD Z, format_kind
+  ADI Z, FORMAT_SIZES - 1
+  CALL @size
+  ADD X, Y
+@sector:
   SUI X, 1
-  STORE fs_page, X
-  IFNZ X, @write
-  PUT file_table, $FF ; Block 0 does not exist, block 1 is the main folder
-  STORE file_table + 1, X
-  STORE file_table + 2, X
-  STORE file_table + 3, X
-@write:
-  CALL fs_select_page
-  INT WRITE_SECTOR
-  IFNZ X, fs_disk_error
-  LOAD X, fs_page
-  IFNZ X, @page
+  STORE format_sector, X
+  IFEQ X, FORMAT_TABLE, @first
+  CALL @write
+  IFNZ X, @error
+  LOAD X, format_sector
+  GOTO @sector
+@first: ; Block 0 does not exist, block 1 is the main folder
+  LDI X, $FF
+  CALL @blocks
+  LDI X, FORMAT_TABLE
+  CALL @write
+  IFNZ X, @error
+  CALL @blocks
 
+  ; The header is written last
+  LDI Z, 0
+@signature:
+  POINT format_signature
+  LDR O, Z
+  LDM X
+  POINT FORMAT_HEADER
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, FORMAT_SIGN, @signature
   LDI Y, 0
-  LDI Z, ROOT_BLOCK
-  CALL fs_clear_block
+@sizes:
+  LOAD Z, format_kind
+  ADD Z, Y
+  CALL @size
+  POINT FORMAT_HEADER + FORMAT_SIGN
+  LDR O, Y
+  STM X
+  LDI O, 0
+  ADI Y, 1
+  IFLT Y, FORMAT_SIZES, @sizes
+  LDI Z, 0
+@label:
+  CALL @letter
+  POINT FORMAT_HEADER + FORMAT_SIGN + FORMAT_SIZES
+  LDR O, Z
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFNZ X, @label
+  CALL @write
+  IFNZ X, @error
+  RTS
 
-  ; The header is written last, file_buffer is still full of 0
-  COPY file_buffer + FS_HEADER, fs_signature, FS_HEADER_CHECK
-  COPY file_buffer + FS_HEADER + FS_HEADER_CHECK, fs_block_size, FS_HEADER_SIZE
-  COPY file_buffer + FS_LABEL, fs_name, FS_LABEL_BYTES
-  PUT IO_SECTOR_H, 0
+; Writes sector X, X = 0 if it was possible
+@write:
   STORE IO_SECTOR_L, X
-  CALL fs_buffer_address
+  LDI Y, format_buffer >> 8
+  STORE IO_ADDR_H, Y
+  LDI Y, 0
+  STORE IO_ADDR_L, Y
+  STORE IO_SECTOR_H, Y
   INT WRITE_SECTOR
-  IFNZ X, fs_disk_error
-  GOTO fs_done
+  RTS
 
-; In the order of fs_block_size: sectors in a block, blocks, first sector of
-; the table, first sector of block 1
-fs_floppy: .DEF 1, 709 >> 8, 709 & $FF, 0, 8, 0, 11
-fs_hard:   .DEF 4, 5113 >> 8, 5113 & $FF, 0, 8, 0, 28
+@blocks: ; The table at blocks 0 and 1 = X
+  STORE format_buffer, X
+  STORE format_buffer + 1, X
+  STORE format_buffer + 2, X
+  STORE format_buffer + 3, X
+  RTS
+
+@size: ; X = byte Z of format_sizes
+  POINT format_sizes
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  RTS
+
+@letter: ; X = letter Z of the label
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  RTS
+
+format_kind:      .RES 1
+format_sector:    .RES 1
+format_signature: .DEF "FS08", VERSION_FS08
+
+; Sectors in a block, blocks, first sector of the table, first sector of block 1
+format_sizes:
+  .DEF 1, 709 >> 8, 709 & $FF, 0, FORMAT_TABLE, 0, 11
+  .DEF 4, 5113 >> 8, 5113 & $FF, 0, FORMAT_TABLE, 0, 28

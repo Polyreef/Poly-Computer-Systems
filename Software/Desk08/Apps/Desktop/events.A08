@@ -1,0 +1,277 @@
+; Desktop - Events
+
+menu: ; Menu Y, item Z
+  IFEQ Y, 1, @drive
+  IFEQ Y, 2, @app
+  IFEQ Y, 3, group_menu
+  IFEQ Z, 0, about
+  IFEQ Z, 1, next_page
+  IFEQ Z, 2, refresh
+  LOAD X, shell_open
+  IFEQ X, 0, @quit
+  TEXT text_open
+  LDI X, 1
+  INT ASK
+  IFEQ X, 0, loop
+@quit:
+  INT DOS_EXIT
+@drive:
+  LDR X, Z
+  GOTO open_drive
+@app:
+  IFEQ Z, 0, open_selected
+  IFEQ Z, 1, move_app
+  IFEQ Z, 3, take_icon
+  GOTO normal_icon
+
+key: ; Y = key
+  IFEQ Y, KEY_ENTER, open_selected
+  IFEQ Y, KEY_PAGE_DOWN, next_page
+  IFEQ Y, KEY_PAGE_UP, next_page
+  LOAD X, shell_selected
+  IFLT X, DRIVE_ITEM, @app
+  LOAD X, shell_page ; From a drive to the apps
+  IFEQ Y, KEY_LEFT, select
+@app:
+  IFEQ Y, KEY_LEFT, @left
+  IFEQ Y, KEY_RIGHT, @right
+  IFEQ Y, KEY_UP, @up
+  IFEQ Y, KEY_DOWN, @down
+  IFLT Y, 'a', @capital
+  SUI Y, 'a' - 'A'
+@capital:
+  LDR X, Y
+  SUI X, 'A'
+  IFLT X, DRIVES, open_drive
+  GOTO loop
+
+@left:
+  LOAD Y, shell_page
+  POINT loop
+  JER X, Y
+  SUI X, 1
+  GOTO select
+@right:
+  ADI X, 1
+  GOTO @possible
+@up:
+  IFLT X, DRIVE_ITEM, @up_app
+  IFEQ X, DRIVE_ITEM, loop
+  SUI X, 1
+  GOTO select
+@up_app:
+  LDR Y, X
+  LOAD Z, shell_page
+  SUB Y, Z
+  IFLT Y, COLUMNS, loop
+  SUI X, COLUMNS
+  GOTO select
+@down:
+  IFLT X, DRIVE_ITEM, @down_app
+  IFEQ X, TRASH_ITEM, loop
+  ADI X, 1
+  GOTO select
+@down_app:
+  ADI X, COLUMNS
+@possible: ; Only if it is an app on this page
+  LOAD Y, shown_count
+  POINT @exists
+  JLR X, Y
+  GOTO loop
+@exists:
+  LDR Y, X
+  LOAD Z, shell_page
+  SUB Y, Z
+  IFLT Y, PAGE_APPS, select
+  GOTO loop
+
+refresh:
+  CALL load_apps
+  CALL make_menus
+first_page:
+  LDI X, 0
+  STORE shell_page, X
+  STORE shell_selected, X
+redraw:
+  TEXT draw
+  INT SET_DESKTOP
+  GOTO loop
+
+next_page:
+  LOAD X, shell_page
+  ADI X, PAGE_APPS
+  LOAD Y, shown_count
+  POINT @page
+  JLR X, Y
+  LDI X, 0
+@page:
+  STORE shell_page, X
+  STORE shell_selected, X
+  GOTO redraw
+
+; Another click soon on the same item opens it
+click: ; Column Y, row Z of the screen
+  STORE click_col, Y
+  STORE click_row, Z
+  CALL item_at
+  IFEQ X, NONE, loop
+  STORE item, X
+  LOAD X, ticks
+  LOAD Y, ticks_high
+  LOAD Z, click_time + 1
+  STORE click_time + 1, X
+  STORE click_length, Y
+  POINT @no_borrow
+  JLR Z, X
+  JER Z, X
+  SUI Y, 1
+@no_borrow:
+  SUB X, Z
+  LOAD Z, click_time
+  SUB Y, Z
+  LOAD Z, click_length
+  STORE click_time, Z
+  IFNZ Y, @single
+  LOAD Y, double_click
+  POINT @fast
+  JLR X, Y
+@single:
+  LOAD X, item
+  STORE clicked, X
+  GOTO select
+@fast:
+  LOAD X, item
+  LOAD Y, clicked
+  EOR Y, X
+  IFNZ Y, @single
+  PUT clicked, NONE
+  LOAD X, item
+
+open_selected:
+  LOAD X, shell_selected
+open_item:
+  IFLT X, DRIVE_ITEM, open_app
+  SUI X, DRIVE_ITEM
+
+; Files opens drive X, or the trash
+open_drive:
+  IFEQ X, DRIVES, @trash
+  ADI X, 1
+  STORE desktop_state, X
+  PUT desktop_state + 1, 0
+  GOTO @files
+@trash:
+  INT DOS_HOME
+  TEXT name_trash
+  INT FOLDER_CREATE ; If this is the first time
+  COPY desktop_state, dos_home
+  INC desktop_state
+  LDI Z, 0
+@letter:
+  GET X, name_trash, Z
+  SET desktop_state + 1, Z, X
+  ADI Z, 1
+  IFLT Z, name_trash_end - name_trash, @letter
+@files:
+  PUT shell_files, 1
+  TEXT name_files
+  CALL run_app
+  LDI Y, 0 ; X is the error
+  STORE shell_files, Y
+  GOTO failed
+
+open_app:
+  LOAD Y, shown_count
+  POINT @exists
+  JLR X, Y
+  GOTO loop
+@exists:
+  CALL item_name
+  STORE2 text_from
+  CALL set_folder
+  LOAD2 text_from
+  CALL run_app
+failed:
+  IFEQ X, APPS_FULL, @full
+  TEXT text_failed
+@message:
+  LDI X, 0
+  INT ASK
+  GOTO loop
+@full:
+  TEXT text_full
+  GOTO @message
+
+; Starts the app with the name at Y:Z, only returns if it is not possible
+run_app:
+  STORE2 text_from
+  PUT document, 0
+run_with_document:
+  CALL open_apps
+  IFNZ X, @end
+  LOAD2 text_from
+  INT RUN
+@end:
+  RTS
+
+open_apps:
+  INT DOS_HOME
+  TEXT name_apps
+  INT FOLDER_OPEN
+  RTS
+
+; Apps start in the folder Desk08\Documents, or in the main one if it is missing
+set_folder:
+  LOAD X, dos_home
+  ADI X, 1
+  STORE desktop_state, X
+  PUT desktop_state + 1, 0
+  LOAD X, dos_home
+  INT FILE_MOUNT
+  IFNZ X, @end
+  TEXT documents
+  INT FOLDER_OPEN
+  IFNZ X, @end
+  TEXT documents + 7
+  INT FOLDER_OPEN
+  IFNZ X, @end
+  LDI Z, 0
+@next:
+  POINT documents
+  LDR O, Z
+  LDM X
+  POINT desktop_state + 1
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, documents_end - documents, @next
+@end:
+  RTS
+
+about:
+  LOAD X, SYS_MODEL
+  ADI X, '0'
+  STORE text_model, X
+  TEXT text_40k
+  STORE2 text_from
+  LOAD X, SYS_MODEL
+  IFEQ X, 1, @copy
+  TEXT text_168k
+  STORE2 text_from
+@copy:
+  LDI Z, 0
+@next:
+  LOAD X, text_from
+  LOAD N, text_from + 1
+  LDR M, X
+  LDR O, Z
+  LDM X
+  POINT text_memory
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFNZ X, @next
+  TEXT text_about
+  LDI X, 0
+  INT ASK
+  GOTO loop

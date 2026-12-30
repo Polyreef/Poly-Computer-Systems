@@ -1,8 +1,17 @@
 ; Desk08 - Loads the desktop and the apps, and cleans up after them
 
+; Starts Help, switch.A08 has prepared everything. It only returns if Help is not there.
+start_help:
+  TEXT name_help
+  CALL run
+
 ; Starts the desktop. When a program ends, it is loaded again.
 desktop:
   CALL program_clear
+  LOAD X, app_slot
+  IFEQ X, NO_APP, @desktop
+  CALL app_ended
+@desktop:
   INT DOS_HOME
   TEXT name_system
   INT FOLDER_OPEN
@@ -29,24 +38,36 @@ program_load:
 @app:
   LOAD X, SYS_BANKS
   LOAD Y, APP_START + APP_BANKS
+  LDI Z, KIND_FIRST - 1
+  AND Y, Z
   POINT program_error
   JLR X, Y
+  IFEQ Y, 0, @start
+  PUT app_banks, APP_HIGH_BANKS ; They have to be kept if it waits
+@start:
   CALL APP_CODE
   GOTO desktop
 
 program_error:
-  TEXT text_no_program
-  LDI X, 0
+  LDI X, 0 ; The module has the text for this
+  LDI Y, 0
+  LDI Z, 0
   CALL ask
   GOTO desktop
 
 ; Starts the program with the name at Y:Z in the selected folder. It only
-; returns if that is not possible, X = FILE_...
+; returns if that is not possible, X = FILE_... or APPS_FULL.
 run:
+  STORE2 run_name
   INT FILE_OPEN
   IFEQ X, 0, @found
   RTS
 @found:
+  LOAD2 run_name
+  CALL app_started
+  IFEQ X, 0, @started
+  RTS
+@started:
   LDI T, STACK & $FF
   CALL program_clear
   GOTO program_load
@@ -55,6 +76,10 @@ run:
 program_clear:
   LDI X, 0
   STORE window_count, X
+  STORE app_font, X ; FONT_WIDE
+  STORE app_banks, X
+  STORE app_fixed, X
+  STORE module_loaded, X
   STORE SND_CTRL, X
   STORE SND_PLAY, X
   STORE SND_PLAY + SND_VOICE, X
@@ -65,3 +90,29 @@ program_clear:
   LDI Y, 0
   LDI Z, 0
   GOTO set_desktop
+
+; The menu of the system, at the right side of the bar. switch.A08 writes the names of
+; the open apps after the desktop.
+MAX_APPS_OPEN  = 4
+APP_NAME_BYTES = 14
+APPS_BYTES     = MAX_APPS_OPEN * (APP_NAME_BYTES + 1) + 9 ; And a line and Help
+apps_menu:  .DEF " ", 0
+apps_items: .DEF MENU_CHECKED, "Desktop", 0
+apps_first: .DEF 0
+  .RES APPS_BYTES
+
+; Z = place of the name of app X in its page, Y = its first letter
+app_name:
+  PSH X
+  LDI Z, app_names & $FF
+@next:
+  IFEQ X, 0, @found
+  SUI X, 1
+  ADI Z, APP_NAME_BYTES
+  GOTO @next
+@found:
+  LDI M, app_names >> 8
+  LDR N, Z
+  LDM Y
+  POP X
+  RTS

@@ -4,6 +4,8 @@
 
 .INC "../../Library/Desk08/macros08.A08"
 
+pick_memory = $9C00 ; For pick.A08, see macros08.A08
+
 ; What they tell each other. The folder of the project is the one that is open in
 ; Files.
 studio_job   = app_message     ; What the next app has to do: JOB_...

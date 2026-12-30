@@ -35,10 +35,13 @@ FILE_SWAP     = $2B ; Swaps the open file with the other one
 FILE_DELETE   = $2C ; Deletes the file or empty folder Y:Z
 FILE_RENAME   = $2D ; Renames Y:Z, the address of the new name is in FILE_NEW
 FILE_SPACE    = $2E ; Y:Z = free space in K
+FILE_MOVE     = $2F ; Moves Y:Z to another folder of the same disk, FILE_NEW is its
+                    ; first block: from FOLDER_NOW + 1 while that folder is selected.
+                    ; It is the selected folder after it.
 
 ; What the file services use, see File08.txt. Only FILE_NEW can be written.
 file_data   = $F600
-FILE_NEW    = file_data      ; 2 bytes: address of the new name for FILE_RENAME
+FILE_NEW    = file_data      ; 2 bytes: address of the new name for FILE_RENAME, or a folder for FILE_MOVE
 FILE_ENTRY  = file_data + 2  ; ENTRY_BYTES: the last entry that was found
 FILE_DRIVE  = file_data + 35 ; Of the open file
 FILE_FIRST  = file_data + 36 ; 2 bytes: its first block

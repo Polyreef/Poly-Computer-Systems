@@ -10,6 +10,12 @@ poll_event:
   LDI X, 1
 start_waiting:
   STORE polling, X
+  LOAD X, size_changed
+  IFEQ X, 0, wait_again
+  PUT size_changed, 0
+  CALL pointer_hide
+  CALL window_box_repair ; The box is the old window
+  CALL pointer_show
 wait_again:
   CALL window_top
 @loop:
@@ -27,6 +33,24 @@ wait_again:
   IFEQ X, KEY_TAB, @tab
   IFEQ X, KEY_F1 + 5, @next_window
   IFEQ X, KEY_ENTER, @enter
+  PSH X
+  CALL shortcut
+  IFNZ X, @shortcut
+  POP Y
+  IFEQ Y, KEY_F1, @help
+  LOAD X, focus ; Everything uses some of them, except for buttons
+  IFEQ X, FOCUS_NONE, @no_control
+  PSH Y
+  CALL control_load
+  POP Y
+  IFLT X, CONTROL_CHECKBOX, @no_control
+  PSH Y
+  CALL extra_key
+  POP Y
+  IFEQ X, 1, @loop
+  IFEQ X, 2, @control
+@no_control:
+  LDR X, Y
 @key:
   LDR Y, X
   LDI X, EVENT_KEY
@@ -35,15 +59,32 @@ wait_again:
 @menu_key:
   CALL modal
   IFNZ X, @loop
-  CALL menu_seek ; X is 0
-  IFEQ X, 0, @loop
-  PUT menu_held, 0
-  CALL menu_run
+  CALL menu_key
   GOTO @menu_end
+@shortcut:
+  POP X
+  LDI X, EVENT_MENU
+  RTS
 
-@tab:
+@tab: ; Control and Tab: the next app
+  LOAD X, KEY_LAST
+  LDI Y, MOD_CONTROL
+  AND X, Y
+  IFEQ X, 0, @focus
+  LDI Z, NOTHING
+@item:
+  PSH Z
+  CALL modal
+  POP Z
+  IFNZ X, @loop
+  GOTO @system
+@focus:
   CALL focus_next
   GOTO @loop
+
+@help: ; If the app does not have this key in its menus
+  LDI Z, HELP_ITEM
+  GOTO @item
 
 @next_window: ; The bottom one comes to the top
   CALL modal
@@ -57,17 +98,7 @@ wait_again:
 @enter:
   LOAD X, focus
   IFEQ X, FOCUS_NONE, @enter_key
-  CALL control_load
-  CALL control_invert
-  LOAD X, ticks
-  STORE flash_start, X
-@flash: ; A frame can be missed, so it does not wait for an exact number
-  LOAD X, ticks
-  LOAD Y, flash_start
-  SUB X, Y
-  IFLT X, 6, @flash
-  CALL control_invert
-  CALL control_use
+  CALL control_enter
   GOTO @control
 @enter_key:
   LDI X, KEY_ENTER
@@ -116,16 +147,34 @@ wait_again:
   LOAD X, origin_row
   POINT @title
   JLR Y, X
-  CALL control_find
-  IFEQ X, FOCUS_NONE, @inside
-  CALL focus_set
-  LOAD X, focus
-  CALL control_load
-  CALL control_press
-  IFEQ X, 0, wait_again
+  CALL window_corner ; Is it on the corner?
+  IFEQ X, 0, @no_size
+  LOAD Y, click_col
+  LOAD Z, box_col
+  EOR Y, Z
+  IFNZ Y, @no_size
+  LOAD Y, click_row
+  LOAD Z, box_row
+  POINT @size
+  JLR Z, Y
+@no_size:
+  LDI X, 0
+  LOAD2 window_controls
+  IOR Y, Z
+  IFEQ Y, 0, @inside
+  CALL control_click
+  IFEQ X, 0, @inside
+  IFEQ X, 1, wait_again
 @control:
-  LDI X, EVENT_CONTROL
   LOAD Y, focus
+  LOAD Z, control_twice
+  PUT control_twice, 0
+  LDI X, EVENT_CONTROL
+  RTS
+@size:
+  CALL window_size
+  IFEQ X, 0, wait_again
+  LDI X, EVENT_SIZE
   RTS
 @inside:
   LOAD Y, click_col
@@ -156,16 +205,10 @@ wait_again:
 @menu_click:
   CALL modal
   IFNZ X, @loop
-  LOAD X, click_col ; menu_at uses mouse_col
-  STORE mouse_col, X
-  CALL menu_at
-  IFEQ X, NOTHING, @loop
-  PSH X
-  PUT menu_held, 1
-  POP X
-  CALL menu_run
+  CALL menu_click
 @menu_end:
   IFEQ X, 0, wait_again
+  IFEQ X, EVENT_SYSTEM, @system
   PSH X
   PSH Y
   PSH Z
@@ -173,6 +216,31 @@ wait_again:
   POP Z
   POP Y
   POP X
+  RTS
+
+@system: ; Item Z of the menu of the system
+  LDR X, Z
+  CALL system_menu
+  GOTO wait_again
+
+; Is key X the shortcut of an item? X = 0 if it is not, or Y = menu, Z = item. Only
+; Control with a letter and the F keys can be shortcuts.
+shortcut:
+  IFLT X, KEY_F1, @control
+  GOTO @maybe
+@control:
+  LOAD Y, KEY_LAST
+  LDI Z, MOD_CONTROL
+  AND Y, Z
+  IFEQ Y, 0, @no
+@maybe:
+  PSH X
+  CALL modal
+  LDR Y, X
+  POP X
+  IFEQ Y, 0, menu_shortcut
+@no:
+  LDI X, 0
   RTS
 
 ; X is not 0 if the click is on the loaded window

@@ -59,7 +59,7 @@ pointer_start:
   LOAD X, pointer_pixels
   LDI Y, $0F
   AND X, Y
-  POINT pixel_pairs
+  POINT start_pairs
   LDR O, X
   LDM X
   LDI O, 0
@@ -69,7 +69,7 @@ pointer_start:
   SHR X
   SHR X
   SHR X
-  POINT pixel_pairs
+  POINT start_pairs
   LDR O, X
   LDM X
   LDI O, 0

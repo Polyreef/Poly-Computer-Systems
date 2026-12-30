@@ -1,0 +1,277 @@
+; Desk08 - The open apps: changing from one to another
+;
+; Only one app is in the memory. The others wait on the disk, in the files App 1.W08 -
+; App 4.W08 of the folder System: their memory, their stack, and everything that the
+; system knows about them. An app only changes in wait_event, so it continues there.
+
+STATE        = KEEP_START    ; No menu is open now
+STATE_STACK  = STATE         ; The page of the stack
+STATE_SHARED = STATE + $100  ; system_data
+STATE_OTHER  = STATE + $200  ; The bytes of state_list
+STATE_BYTES  = $400
+
+; Changes to app X, NO_APP or HELP_ITEM. If there is no app in the memory, it can also be the
+; one that comes back after Help.
+switch_to:
+  STORE switch_target, X
+  LOAD Y, app_slot
+  POINT @same
+  JER X, Y
+  IFEQ Y, NO_APP, switch_load ; The desktop does not have to be kept
+  LOAD X, app_fixed
+  IFNZ X, @fixed
+  LOAD X, IVT + POLL_EVENT * 2 ; The debugger changes it
+  IFEQ X, poll_event >> 8, @save
+@fixed:
+  LDI Y, 0
+@message:
+  KEEP_TEXTS text_fixed, texts_end
+  LDR Z, Y
+  LDI Y, KEEP_START >> 8
+  LDI X, 0
+  GOTO ask
+@same:
+  RTS
+
+@save:
+  LDI X, 0
+  STORE SND_PLAY, X
+  STORE SND_PLAY + SND_VOICE, X
+  STORE SND_PLAY + SND_VOICE * 2, X
+  STORE switch_t, T
+  LDI X, 0
+  CALL state_copy
+  LOAD X, app_slot
+  CALL switch_file
+  INT FILE_DELETE
+  TEXT switch_name
+  INT FILE_CREATE
+  IFNZ X, @not_saved
+  LDI X, FILE_WRITE
+  CALL switch_parts
+  IFNZ X, @not_saved
+  INT FILE_CLOSE
+  IFEQ X, 0, switch_load
+@not_saved: ; The app goes on
+  INT FILE_CLOSE
+  LDI X, STATE_BACK
+  CALL state_copy
+  LDI Y, text_not_saved - text_fixed
+  GOTO @message
+
+; Loads the app in switch_target
+switch_load:
+  LOAD X, switch_target
+  STORE app_slot, X
+  IFLT X, MAX_APPS_OPEN, @app
+  PUT app_slot, NO_APP ; Also for HELP_ITEM
+  LDI X, 0
+  STORE return_app, X
+  STORE shell_files, X
+  CALL apps_list
+  PUT module_active, 0 ; Nothing returns here
+  LDI T, STACK & $FF
+  LOAD X, switch_target
+  IFEQ X, NO_APP, desktop
+
+  ; Help: document is the name of the app, or empty for the desktop
+  PUT app_message, HELP_SIGN
+  LDI Y, 0
+  STORE document, Y
+  LOAD X, help_back
+  IFEQ X, NO_APP, @folder
+  CALL app_name
+  LDI Y, 0
+@letter:
+  LDI M, app_names >> 8
+  LDR N, Z
+  LDM X
+  POINT document
+  LDR O, Y
+  STM X
+  LDI O, 0
+  ADI Y, 1
+  ADI Z, 1
+  IFNZ X, @letter
+@folder:
+  INT DOS_HOME
+  TEXT name_apps
+  INT FOLDER_OPEN
+  GOTO start_help
+@app:
+  CALL switch_file
+@again:
+  TEXT switch_name
+  INT FILE_OPEN
+  IFNZ X, @again
+  LDI X, FILE_READ
+  CALL switch_parts
+  IFNZ X, @again
+  LDI X, STATE_BACK
+  CALL state_copy
+  INTERRUPTS_OFF ; They would use the stack
+  LOAD T, switch_t
+  LDI Z, 0
+@stack:
+  POINT STATE_STACK
+  LDR O, Z
+  LDM X
+  POINT STACK
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFNZ Z, @stack
+  INTERRUPTS_ON
+  CALL apps_list
+  CALL menu_bar
+  GOTO desktop_redraw ; Also draws the windows
+
+; Selects the folder System, and switch_name is the file of app X
+switch_file:
+  ADI X, '1'
+  STORE switch_name + 4, X
+  INT DOS_HOME
+  TEXT name_system
+  INT FOLDER_OPEN
+  TEXT switch_name
+  RTS
+switch_name: .DEF "App 1.W08", 0
+
+; Reads or writes everything: X = FILE_READ or FILE_WRITE. The state is the first.
+switch_parts:
+  STORE @first + 1, X
+  PUT IO_ADDR_H, STATE >> 8
+  PUT IO_ADDR_L, STATE & $FF
+  LDI Y, STATE_BYTES >> 8
+  CALL @transfer
+  IFNZ X, @end
+  PUT IO_ADDR_H, APP_START >> 8
+  LDI Y, (APP_END - APP_START) >> 8
+  CALL @transfer
+  IFNZ X, @end
+  LOAD X, SYS_BANK
+  PSH X
+  LDI X, 0
+@next_bank:
+  STORE switch_count, X
+  LOAD Y, app_banks
+  POINT @banks_end
+  JER X, Y
+  ADI X, APP_FIRST_BANK
+  STORE SYS_BANK, X
+  PUT IO_ADDR_H, HIGH_RAM >> 8
+  LDI Y, $20
+  CALL @transfer
+  IFNZ X, @bank_error
+  LOAD X, switch_count
+  ADI X, 1
+  GOTO @next_bank
+@banks_end:
+  LDI X, 0
+@bank_error:
+  POP Y
+  STORE SYS_BANK, Y
+@end:
+  RTS
+@transfer: ; Y pages
+  LDI Z, 0
+@first:
+  LDI X, 0 ; Patched
+  IFEQ X, FILE_WRITE, @write
+  LDR X, Y
+  SHR X ; Sectors
+  INT FILE_READ
+  RTS
+@write:
+  INT FILE_WRITE
+  RTS
+
+; X = 0: copies the state of the app to STATE, STATE_BACK: back from there, but not the
+; stack
+STATE_BACK = 5 ; After the first block of state_list
+state_copy:
+  STORE switch_back, X
+  STORE switch_place, X
+@block:
+  CALL @get
+  IFEQ X, 0, @end
+  LOAD Y, switch_back
+  IFNZ Y, @back
+  STORE @from + 1, X
+  CALL @get
+  STORE @from + 3, X
+  CALL @get
+  STORE @to + 1, X
+  CALL @get
+  STORE @to + 3, X
+  GOTO @count
+@back:
+  STORE @to + 1, X
+  CALL @get
+  STORE @to + 3, X
+  CALL @get
+  STORE @from + 1, X
+  CALL @get
+  STORE @from + 3, X
+@count:
+  CALL @get
+  LDR Y, X
+  LDI Z, 0
+@from:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Z
+  LDM X
+@to:
+  LDI M, 0
+  LDI N, 0
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFEQ Z, 0, @block
+  POINT @from
+  JLR Z, Y
+  IFEQ Y, $FF, @from ; That is a page
+  GOTO @block
+@end:
+  RTS
+@get: ; X = the next byte of the list
+  LOAD X, switch_place
+  POINT state_list
+  LDR O, X
+  LDM X
+  LDI O, 0
+  PSH X
+  LOAD X, switch_place
+  ADI X, 1
+  STORE switch_place, X
+  POP X
+  RTS
+
+.MAC STATE_PART address, place, count
+  WORD address
+  WORD place
+  .DEF count
+.CAM
+
+state_list:
+  STATE_PART STACK, STATE_STACK, $FF
+  STATE_PART input_text, STATE_SHARED, SYSTEM_DATA_BYTES - (input_text - system_data)
+  STATE_PART window_list, STATE_OTHER, MAX_WINDOWS * 2 + 1
+  STATE_PART FILE_STATE, STATE_OTHER + 16, FILE_STATE_BYTES * 2 ; Also the other file
+  STATE_PART FOLDER_NOW, STATE_OTHER + 56, 3
+  STATE_PART menu_texts, STATE_OTHER + 60, 2
+  STATE_PART desktop_routine, STATE_OTHER + 62, 2
+  STATE_PART text_and, STATE_OTHER + 64, 2
+  STATE_PART app_font, STATE_OTHER + 66, 1
+  STATE_PART polling, STATE_OTHER + 67, 1
+  STATE_PART shell_files, STATE_OTHER + 68, 1
+  STATE_PART app_banks, STATE_OTHER + 69, 2 ; And app_fixed
+  STATE_PART SYS_BANK, STATE_OTHER + 71, 1
+  STATE_PART switch_t, STATE_OTHER + 72, 1
+  .DEF 0
+
+name_apps: .DEF "Apps", 0
+text_fixed: .DEF "This app cannot wait,\nclose it first.", 0
+text_not_saved: .DEF "There is no space on the disk\nfor the app that has to wait.", 0
+texts_end:

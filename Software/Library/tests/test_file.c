@@ -52,6 +52,7 @@ enum { /* In the order of the list in test_file.A08 */
   DELETE,
   RENAME,
   SPACE,
+  MOVE,
   FORMAT,
   READ_SECTOR,
   WRITE_SECTOR,
@@ -490,6 +491,7 @@ static void test_random(int drive, int steps) {
 
   char folder[256] = ""; /* Path of the selected one, with a / at the end */
   int full = 0;
+  int moved = 0;
   for (int i = 0; i < steps; i++) {
     char name[32];
     char path[300];
@@ -503,7 +505,7 @@ static void test_random(int drive, int steps) {
     uint8_t expected;
     uint8_t result;
 
-    int action = rand() % 16;
+    int action = rand() % 18;
     if (action < 8) { /* A new file */
       uint32_t length = rand() % 3 ? rand() % 45000 : rand() % 4 * 512;
       random_content(length);
@@ -552,6 +554,32 @@ static void test_random(int drive, int steps) {
       call(SPACE, 0, 0, 0);
       result = ram(COMMAND)[3];
       CHECK(ram(COMMAND)[2] == FS08_free_space(&fs) / 1024 >> 8);
+    } else if (action > 15) { /* To the folder above, or to one in this folder */
+      static char to[300];
+      snprintf(to, sizeof(to), "%s", folder);
+      char *slash = NULL;
+      if (action == 16) {
+        if (to[0]) {
+          to[strlen(to) - 1] = '\0';
+        }
+        slash = strrchr(to, '/');
+        *(slash ? slash : to) = '\0';
+      } else {
+        sprintf(to + strlen(to), "File %d", rand() % 15);
+      }
+      FS08_Entry target;
+      if (FS08_find(&fs, to, &target) != FS08_OK ||
+          target.type != FS08_FOLDER || (exists && target.first == entry.first)) {
+        continue;
+      }
+      *ram(FILE_NEW) = target.first >> 8;
+      *ram(FILE_NEW + 1) = target.first & 0xFF;
+      expected = FS08_move(&pc, path, to);
+      result = call_name(MOVE, name, 0);
+      moved += result == FS08_OK;
+      if (result == FS08_OK || result == FS08_EXISTS || result == FS08_FULL) {
+        snprintf(folder, sizeof(folder), "%s%s", to, to[0] ? "/" : "");
+      }
     } else { /* Read */
       expected = !exists ? FS08_NOT_FOUND : is_folder ? FS08_DENIED : FS08_OK;
       result = call_name(OPEN, name, 0);
@@ -578,6 +606,7 @@ static void test_random(int drive, int steps) {
       CHECK(same_disks(&fs, &pc));
     }
   }
+  CHECK(moved > 5);
   CHECK(drive == P08_HARD_DRIVE || full > 0);
 }
 

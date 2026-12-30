@@ -1,0 +1,809 @@
+; Disk tools - Formats, copies, checks and repairs disks
+;
+; The work is done by format08.A08 and check08.A08, the programs FORMAT and CHKDSK of DOS
+; use them too.
+;
+; There is not enough memory for the table of a hard drive and the whole program, so
+; checking overwrites what is after CODE_END, and that is loaded again from the file of
+; the app.
+
+.INC "../../Library/Desk08/macros08.A08"
+
+COPY_STEP     = 24 ; Sectors in a step, FLOPPY_SECTORS can be divided by it
+FLOPPY_SECTORS = 720
+LINE_COL  = 2
+INFO_ROW  = 26
+BAR_ROW   = 50
+BAR_COLS  = 32
+STATE_ROW = 86
+LINES     = 6 ; For the results
+TITLE_BYTES = 13
+
+CODE_END = $6400
+FIRST_SECTOR = (CODE_END - APP_START) / 512
+CODE_SECTORS = 2
+table  = CODE_END ; For check08.A08, the disk is not used by anything else then
+marks  = $8C00
+sector = SPARE_START
+queue  = SPARE_START + $200
+QUEUE_PAGES = (SPARE_START + SPARE_BYTES) >> 8
+buffer        = $6E00 ; For looking at a disk, copying and formatting
+format_buffer = buffer
+
+CONTROL_CHECK  = 3 ; The first ones are the drives
+CONTROL_FORMAT = 4
+CONTROL_COPY   = 5
+
+  APP KIND_ACCESSORY, APP_NO_FILES
+  .DEF $00, $00, $00
+  .DEF $3F, $FF, $80
+  .DEF $24, $04, $80
+  .DEF $24, $34, $80
+  .DEF $24, $34, $80
+  .DEF $27, $FC, $80
+  .DEF $20, $00, $80
+  .DEF $2F, $FE, $80
+  .DEF $28, $02, $80
+  .DEF $2B, $E3, $C0
+  .DEF $28, $04, $20
+  .DEF $2B, $C8, $10
+  .DEF $28, $08, $10
+  .DEF $28, $08, $10
+  .DEF $3F, $C8, $10
+  .DEF $00, $04, $20
+  .DEF $00, $03, $F0
+  .DEF $00, $00, $38
+  .DEF $00, $00, $1C
+  .DEF $00, $00, $08
+  APP_BEGIN
+  GOTO start
+
+;----------------------------- Only this while checking ------------------------
+
+run_check:
+  LDI X, 1
+  INT SPARE_MEMORY
+  CALL check_disk
+  STORE result, X
+  LDI X, 0
+  INT SPARE_MEMORY
+
+; Loads the rest of the program again
+  LDI X, 0
+@next:
+  STORE code_sector, X
+@again: ; The disk must be there, there is nothing else to do
+  COPY IO_DRIVE, code_drive
+  LOAD X, code_sector
+  SHL X
+  LDR Z, X
+  ADI Z, CODE_END >> 8
+  STORE IO_ADDR_H, Z
+  LDI Z, 0
+  STORE IO_ADDR_L, Z
+  GET Y, code_places, X
+  ADI X, 1
+  GET Z, code_places, X
+  STORE2 IO_SECTOR_H
+  INT READ_SECTOR
+  IFNZ X, @again
+  LOAD X, code_sector
+  ADI X, 1
+  IFLT X, CODE_SECTORS, @next
+  RTS
+
+; For check08.A08. There is no place for more than a few names.
+check_started:
+  RTS
+report_lost:
+  TEXT text_lost
+  CALL report_line
+  GOTO add_problem
+report:
+  PSH Y
+  PSH Z
+  LOAD2 entry
+  CALL report_line
+  POP Z
+  POP Y
+report_line: ; Shows the text at Y:Z in the next line
+  LOAD X, line
+  IFLT X, LINES + 1, @place
+  RTS
+@place:
+  PSH Y
+  PSH Z
+  CALL line_place
+  POP Z
+  POP Y
+  INT DRAW_TEXT
+  INC line
+  RTS
+
+; The next text is in line X of the results
+line_place:
+  LDR Y, X
+  SHL Y
+  SHL Y
+  ADD Y, X
+  SHL Y
+  ADI Y, STATE_ROW
+  LDI X, LINE_COL
+  INT SET_CURSOR
+  RTS
+
+.INC "../../Library/General/words.A08"
+.INC "../../Library/General/text.A08"
+.INC "../../Library/Files/check08.A08"
+
+add = add2
+
+is_dots: ; X is not 0 if the name at Y:Z is ".."
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LDI O, 1
+  LDM Y
+  LDI O, 2
+  LDM Z
+  LDI O, 0
+  IFNZ Z, @no
+  IFSAME X, Y, @same
+@no:
+  LDI X, 0
+  RTS
+@same:
+  IFEQ X, '.', @end
+  LDI X, 0
+@end:
+  RTS
+
+;------------------------------------ Data ------------------------------------
+
+drive:       .RES 1
+other:       .RES 1 ; The one for the copy
+state:       .RES 1 ; What draw_state shows
+line:        .RES 1
+result:      .RES 1
+progress:    .RES 1 ; Steps of the copy
+disk_result: .RES 1
+columns:     .RES 1
+free:        .RES 2
+total:       .RES 2
+title:       .RES TITLE_BYTES
+next_sector: .RES 2
+check_drive: .RES 1
+repairing:   .RES 1
+code_drive:  .RES 1
+code_sector: .RES 1
+code_places: .RES CODE_SECTORS * 2
+
+here:
+  .RES CODE_END - here ; An error here means that this part is too long
+  .ORG here
+;------------------------------- The rest of the app ----------------------------
+loop:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_CONTROL, control
+  IFEQ X, EVENT_MENU, menu
+  IFEQ X, EVENT_KEY, key
+  IFEQ X, EVENT_CLOSE, quit
+  GOTO loop
+quit:
+  RTS
+
+key: ; Y = key
+  IFEQ Y, KEY_ESCAPE, quit
+  LDR X, Y
+  IFLT X, 'a', @capital
+  SUI X, 'a' - 'A'
+@capital:
+  SUI X, 'A'
+  IFLT X, 3, @drive
+  GOTO loop
+@drive:
+  STORE drive, X
+  CALL mark_drive
+  GOTO new_drive
+
+control: ; Y = number of the control
+  IFEQ Y, CONTROL_CHECK, check
+  IFEQ Y, CONTROL_FORMAT, format
+  IFEQ Y, CONTROL_COPY, copy_disk
+  STORE drive, Y
+new_drive:
+  PUT state, 0
+  CALL look
+redraw:
+  TEXT window
+  INT WINDOW_REDRAW
+  GOTO loop
+
+menu: ; Item Z
+  IFEQ Z, 0, check
+  IFEQ Z, 1, format
+  IFEQ Z, 2, copy_disk
+  IFEQ Z, 4, new_drive ; Another disk is in the drive
+  GOTO quit
+
+; The radio button of drive is the chosen one
+mark_drive:
+  LDI Z, 0
+@next:
+  LDI X, 0
+  LOAD Y, drive
+  IFSAME Y, Z, @this
+  GOTO @store
+@this:
+  LDI X, 1
+@store:
+  LDR Y, Z ; * CONTROL_BYTES
+  SHL Y
+  ADD Y, Z
+  SHL Y
+  SET controls + CONTROL_WIDTH, Y, X
+  ADI Z, 1
+  IFLT Z, 3, @next
+  RTS
+
+;----------------------------------- The disk ---------------------------------
+
+; Finds out what is in the drive: disk_result = FILE_..., total and free in K, title
+look:
+  LOAD X, drive
+  INT FILE_MOUNT
+  STORE disk_result, X
+  IFNZ X, @end
+  INT FILE_SPACE
+  STORE2 free
+  COPY IO_DRIVE, drive
+  LDI Y, 0
+  LDI Z, 0
+  CALL buffer_place
+  INT READ_SECTOR
+  STORE disk_result, X
+  IFNZ X, @end
+  LDI Z, 0
+@title:
+  GET X, buffer + CHECK_LABEL, Z
+  SET title, Z, X
+  ADI Z, 1
+  IFLT Z, TITLE_BYTES, @title
+  COPY block_sectors, buffer + CHECK_HEADER + 5
+  LOAD2 buffer + CHECK_HEADER + 6
+  CALL to_k
+  STORE2 total
+@end:
+  RTS
+
+; The next sector is Y:Z, and buffer
+buffer_place:
+  STORE2 IO_SECTOR_H
+  PUT IO_ADDR_H, buffer >> 8
+  PUT IO_ADDR_L, 0
+  RTS
+
+; Y:Z = the size of Y:Z blocks in K
+to_k:
+  LOAD X, block_sectors
+  IFEQ X, 1, @half
+@next:
+  IFEQ X, 2, @end
+  SHR X
+  SHL Y
+  IFLT Z, $80, @low
+  ADI Y, 1
+@low:
+  SHL Z
+  GOTO @next
+@half:
+  CALL next_byte
+  LDI X, 1
+  AND X, Y
+  SHR Y
+  SHR Z
+  IFEQ X, 0, @end
+  LDI X, $80
+  IOR Z, X
+@end:
+  RTS
+
+; X is 0 after a message if the disk in the drive cannot be used. Another one can be there
+; since the last time.
+disk_ready:
+  CALL look
+  LOAD X, disk_result
+  IFNZ X, @no
+  LDI X, 1
+  RTS
+@no:
+  TEXT text_no_disk
+  IFEQ X, FILE_NO_FS, @not_formatted
+  GOTO @message
+@not_formatted:
+  TEXT text_not_formatted
+@message:
+  LDI X, 0
+  INT ASK
+  LDI X, 0
+  RTS
+
+;------------------------------------ Check -----------------------------------
+
+check:
+  CALL disk_ready
+  IFEQ X, 0, redraw
+  LDI X, 0
+check_again:
+  STORE repairing, X
+  COPY check_drive, drive
+  PUT state, 1
+  PUT line, 1 ; Under "Checking"
+  TEXT window
+  INT WINDOW_REDRAW
+  CALL run_check
+  LOAD X, result
+  IFNZ X, failed
+  CALL look
+  PUT state, 2
+  LOAD X, repairing
+  IFEQ X, 0, @show
+  PUT state, 3
+@show:
+  TEXT window
+  INT WINDOW_REDRAW
+  LOAD X, state
+  IFEQ X, 3, loop
+  LOAD2 problems
+  IOR Y, Z
+  IFEQ Y, 0, loop
+  TEXT text_ask_repair
+  LDI X, 1
+  INT ASK
+  IFEQ X, 0, loop
+  LDI X, 1
+  GOTO check_again
+
+failed:
+  PUT state, 0
+  PUT progress, 0
+  CALL look
+  TEXT window
+  INT WINDOW_REDRAW
+  TEXT text_failed
+message:
+  LDI X, 0
+  INT ASK
+  GOTO loop
+
+;----------------------------------- Format -----------------------------------
+
+format:
+  LOAD X, drive
+  LOAD Y, dos_home
+  IFSAME X, Y, @system
+  LDI Z, 0
+@name:
+  GET X, text_default, Z
+  SET input_text, Z, X
+  ADI Z, 1
+  IFLT Z, text_default_end - text_default, @name
+  TEXT text_ask_title
+  INT INPUT
+  IFEQ X, 0, loop
+  LOAD X, input_text
+  IFEQ X, 0, @bad_title
+  LOAD X, input_text + TITLE_BYTES - 1
+  IFNZ X, @long
+@ask:
+  LOAD X, drive
+  ADI X, 'A'
+  STORE text_format_letter, X
+  TEXT text_ask_format
+  LDI X, 1
+  INT ASK
+  IFEQ X, 0, loop
+  LOAD X, drive
+  TEXT input_text
+  CALL disk_format
+  IFNZ X, failed
+  LOAD X, drive
+  INT FILE_MOUNT
+  CALL look
+  PUT state, 4
+  GOTO redraw
+@long: ; Is it too long, or is that from an older text?
+  LDI Z, 0
+@length:
+  GET X, input_text, Z
+  IFEQ X, 0, @ask
+  ADI Z, 1
+  IFLT Z, TITLE_BYTES, @length
+@bad_title:
+  TEXT text_bad_title
+  GOTO message
+@system:
+  TEXT text_system
+  GOTO message
+
+;------------------------------------ Copy ------------------------------------
+
+copy_disk:
+  LOAD X, drive
+  IFEQ X, DRIVE_C, @hard
+  ADI X, 'A'
+  STORE text_copy_from, X
+  LDI X, 1 ; The other drive
+  LOAD Y, drive
+  EOR X, Y
+  STORE other, X
+  LOAD Y, dos_home
+  IFSAME X, Y, @system
+  ADI X, 'A'
+  STORE text_copy_to, X
+  STORE text_copy_to_2, X
+  TEXT text_ask_copy
+  LDI X, 1
+  INT ASK
+  IFEQ X, 0, loop
+  LOAD X, drive
+  CALL is_floppy
+  IFNZ X, failed
+  LOAD X, other
+  CALL is_floppy
+  IFNZ X, failed
+  PUT state, 5
+  PUT progress, 0
+  TEXT window
+  INT WINDOW_REDRAW
+  LDI Y, 0
+  LDI Z, 0
+@step:
+  STORE2 next_sector
+  LOAD X, drive
+  CALL start_step
+@read:
+  INT READ_SECTOR
+  IFNZ X, failed
+  DEC left
+  IFNZ X, @read
+  LOAD X, other
+  CALL start_step
+@write:
+  INT WRITE_SECTOR
+  IFNZ X, failed
+  DEC left
+  IFNZ X, @write
+  INC progress
+  CALL draw_progress
+  LOAD2 next_sector
+  LDI X, COPY_STEP
+  CALL add
+  IFEQ Y, FLOPPY_SECTORS >> 8, @maybe_end
+  GOTO @step
+@maybe_end:
+  IFEQ Z, FLOPPY_SECTORS & $FF, @done
+  GOTO @step
+@done:
+  LOAD X, other ; The system forgets its old table
+  INT FILE_MOUNT
+  CALL look
+  PUT progress, 0
+  PUT state, 6
+  GOTO redraw
+@hard:
+  TEXT text_only_floppy
+  GOTO message
+@system:
+  TEXT text_system
+  GOTO message
+
+is_floppy: ; X is not 0 if there is no floppy disk in drive X
+  STORE DISK_DRIVE, X
+  LOAD X, DISK_SIZE_H
+  LOAD Y, DISK_SIZE_L
+  LDI Z, FLOPPY_SECTORS >> 8
+  EOR X, Z
+  LDI Z, FLOPPY_SECTORS & $FF
+  EOR Y, Z
+  IOR X, Y
+  RTS
+
+start_step: ; The next sectors on drive X
+  STORE IO_DRIVE, X
+  LOAD2 next_sector
+  CALL buffer_place
+  PUT left, COPY_STEP
+  RTS
+
+;----------------------------------- Drawing ----------------------------------
+
+draw:
+  LDI X, LINE_COL
+  LDI Y, INFO_ROW
+  INT SET_CURSOR
+  LOAD X, disk_result
+  IFEQ X, 0, @there
+  TEXT text_no_disk
+  IFEQ X, FILE_NO_FS, @not_formatted
+  GOTO @no_disk
+@not_formatted:
+  TEXT text_not_formatted
+@no_disk:
+  INT DRAW_TEXT
+  GOTO draw_state
+@there:
+  TEXT title
+  INT DRAW_TEXT
+  LDI X, LINE_COL
+  LDI Y, INFO_ROW + 11
+  INT SET_CURSOR
+  LOAD2 free
+  INT DRAW_NUMBER
+  TEXT text_free_of
+  INT DRAW_TEXT
+  LOAD2 total
+  INT DRAW_NUMBER
+  TEXT text_k
+  INT DRAW_TEXT
+  LOAD X, state
+  IFEQ X, 5, draw_progress
+  BOX LINE_COL, BAR_ROW, BAR_COLS, 9 ; How much is used
+  INT DRAW_FRAME
+  CALL used_columns
+  IFEQ X, 0, draw_state
+  STORE box_w, X
+  PUT box_col, LINE_COL
+  PUT box_row, BAR_ROW + 1
+  PUT box_h, 7
+  LDI X, FILL_BLUE
+  INT DRAW_FILL
+
+draw_state:
+  LDI X, 0
+  CALL line_place
+  LOAD X, state
+  IFEQ X, 0, @end
+  IFEQ X, 1, @checking
+  IFEQ X, 2, @result
+  IFEQ X, 3, @result
+  IFEQ X, 4, @formatted
+  IFEQ X, 5, @copying
+  TEXT text_copied
+  GOTO @text
+@formatted:
+  TEXT text_formatted
+  GOTO @text
+@copying:
+  TEXT text_copying
+@text:
+  INT DRAW_TEXT
+@end:
+  RTS
+@checking:
+  TEXT text_checking
+  LOAD X, repairing
+  IFEQ X, 0, @text
+  TEXT text_repairing
+  GOTO @text
+@result:
+  LOAD2 file_blocks
+  CALL @size
+  LOAD2 file_count
+  INT DRAW_NUMBER
+  TEXT text_files
+  INT DRAW_TEXT
+  LDI X, 1
+  CALL line_place
+  LOAD2 folder_blocks
+  CALL @size
+  LOAD2 folder_count
+  INT DRAW_NUMBER
+  TEXT text_folders
+  INT DRAW_TEXT
+  LDI X, 3
+  CALL line_place
+  LOAD2 problems
+  LDR X, Y
+  IOR X, Z
+  TEXT text_good
+  IFEQ X, 0, @text
+  LOAD2 problems
+  INT DRAW_NUMBER
+  TEXT text_found
+  LOAD X, repairing
+  IFEQ X, 0, @text
+  TEXT text_repaired
+  GOTO @text
+@size: ; Y:Z blocks
+  CALL to_k
+  INT DRAW_NUMBER
+  TEXT text_k_in
+  INT DRAW_TEXT
+  RTS
+
+; The bar of copying
+draw_progress:
+  BOX LINE_COL, BAR_ROW, FLOPPY_SECTORS / COPY_STEP, 9
+  INT DRAW_FRAME
+  LOAD X, progress
+  IFEQ X, 0, draw_state
+  STORE box_w, X
+  PUT box_col, LINE_COL
+  PUT box_row, BAR_ROW + 1
+  PUT box_h, 7
+  LDI X, FILL_BLUE
+  INT DRAW_FILL
+  RTS
+
+; X = columns of the bar for (total - free) / total
+used_columns:
+  LOAD2 total ; A column is total / 32
+  LDI X, 5
+@divide:
+  PSH X
+  LDI X, 1
+  AND X, Y
+  SHR Y
+  SHR Z
+  IFEQ X, 0, @no_rest
+  LDI X, $80
+  IOR Z, X
+@no_rest:
+  POP X
+  SUI X, 1
+  IFNZ X, @divide
+  STOREW step
+  LOAD2 total ; free is never more than this
+  LOAD X, free + 1
+  CALL sub2
+  LOAD X, free
+  SUB Y, X
+  LDI X, 0
+@column: ; Until step * X is more
+  STORE columns, X
+  IFEQ X, BAR_COLS, @end
+  IFLESS2 step, @last
+  LOAD X, step + 1
+  CALL sub2
+  LOAD X, step
+  SUB Y, X
+  INC columns
+  GOTO @column
+@last: ; Something is always visible if it is not empty
+  LOAD X, columns
+  IFNZ X, @end
+  IOR Y, Z
+  IFEQ Y, 0, @end
+  LDI X, 1
+  RTS
+@end:
+  LOAD X, columns
+  RTS
+
+;------------------------------------ Texts -----------------------------------
+
+window: WINDOW 2, 24, 36, 172, FLAG_CLOSE, text_title, draw, controls
+controls:
+  CONTROL CONTROL_RADIO, 2, 8, 0, text_drive_a
+  CONTROL CONTROL_RADIO, 13, 8, 0, text_drive_b
+  CONTROL CONTROL_RADIO, 24, 8, 0, text_drive_c
+  CONTROL CONTROL_BUTTON, 2, 66, 9, text_check
+  CONTROL CONTROL_BUTTON, 13, 66, 9, text_format
+  CONTROL CONTROL_BUTTON, 24, 66, 9, text_copy
+  .DEF CONTROL_END
+
+menus:
+  .DEF "Disk", 0, "Check", MENU_KEY, 'K', 0, "Format...", MENU_KEY, 'F', 0
+  .DEF "Copy...", MENU_KEY, 'D', 0, "-", 0, "Other disk", MENU_KEY, KEY_F1 + 4, 0
+  .DEF "-", 0, "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF 0
+
+text_title:   .DEF "Disk tools", 0
+text_drive_a: .DEF "Drive A", 0
+text_drive_b: .DEF "Drive B", 0
+text_drive_c: .DEF "Drive C", 0
+text_check:   .DEF "Check", 0
+text_format:  .DEF "Format", 0
+text_copy:    .DEF "Copy", 0
+
+text_no_disk:       .DEF "There is no disk in it.", 0
+text_not_formatted: .DEF "This disk is not formatted.", 0
+text_free_of:       .DEF "K free, the disk has ", 0
+text_k:             .DEF "K", 0
+text_checking:      .DEF "Checking...", 0
+text_repairing:     .DEF "Repairing...", 0
+text_k_in:          .DEF "K in ", 0
+text_files:         .DEF " files", 0
+text_folders:       .DEF " folders", 0
+text_good:          .DEF "Everything is good.", 0
+text_found:         .DEF " problems were found.", 0
+text_repaired:      .DEF " problems were repaired.", 0
+text_formatted:     .DEF "The disk is formatted.", 0
+text_copying:       .DEF "Copying...", 0
+text_copied:        .DEF "The copy is ready.", 0
+text_lost:          .DEF "Some blocks do not belong to any file", 0
+text_ask_repair:    .DEF "There are mistakes on this\ndisk. Repair them?", 0
+text_ask_title:     .DEF "Title of the disk:", 0
+text_ask_format:    .DEF "Everything on the disk in\ndrive "
+text_format_letter: .DEF "A will be deleted.\nContinue?", 0
+text_ask_copy:      .DEF "Copy disk "
+text_copy_from:     .DEF "A to disk "
+text_copy_to:       .DEF "B?\nEverything on "
+text_copy_to_2:     .DEF "B will be\ndeleted.", 0
+text_only_floppy:   .DEF "Only floppy disks can be\ncopied: choose A or B.", 0
+text_system:        .DEF "Desk08 is on that disk, it\ncannot be deleted now.", 0
+text_bad_title:     .DEF "The title can have 1 - 12\nletters.", 0
+text_failed:        .DEF "This disk cannot be used.", 0
+text_default:       .DEF "Disk", 0
+text_default_end:
+
+.INC "../../Library/Files/format08.A08"
+
+program_end:
+  .RES CODE_END + CODE_SECTORS * 512 - program_end ; An error here means that the program
+  .ORG program_end ; is too long
+
+;------------------------------------ Start -----------------------------------
+
+start: ; Not needed later
+  LDI X, FONT_NARROW
+  INT SET_FONT
+  LDI X, 0
+  STORE state, X
+  STORE progress, X
+  STORE drive, X
+  LOAD X, desktop_state ; The drive that was open in Files, if there was one
+  IFEQ X, 0, @open
+  IFLT X, 4, @drive
+  GOTO @open
+@drive:
+  SUI X, 1
+  STORE drive, X
+@open:
+  CALL mark_drive
+  CALL look
+  TEXT menus
+  INT SET_MENUS
+  TEXT window
+  INT WINDOW_OPEN
+  CALL find_code
+  GOTO loop
+
+; code_places = the sectors of the file for reload
+find_code:
+  CALL chain_start
+  COPY code_drive, chain_drive
+  LDI X, 0 ; Number of the sector in the file
+@block:
+  STORE code_sector, X
+  CALL chain_sector
+  COPY left, DISK_BLOCK
+@sector:
+  LOAD X, code_sector
+  IFLT X, FIRST_SECTOR, @next
+  SUI X, FIRST_SECTOR
+  IFEQ X, CODE_SECTORS, @end
+  SHL X
+  SET code_places, X, Y
+  ADI X, 1
+  SET code_places, X, Z
+@next:
+  LDI X, 1
+  CALL add2
+  INC code_sector
+  DEC left
+  IFNZ X, @sector
+  CALL chain_next
+  LOAD X, code_sector
+  GOTO @block
+@end:
+  RTS
+
+.INC "../../Library/Files/chain.A08"
+
+start_end:
+  .RES buffer - start_end ; The same
+  .ORG start_end
+
+step = words

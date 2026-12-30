@@ -1,0 +1,26 @@
+= Paint
+Draws pictures (.I08) in black and white, they
+are 256 x 160 pixels. The tools and the patterns
+are next to the picture, the keys 1 - 9 choose a
+tool too.
+
+= Tools
+Pen, brush and eraser follow the mouse. Lines,
+boxes and circles go from where you press the
+button until you release it. Fill changes an
+area until its edge. All of them draw with the
+pattern. The A writes a text where you click.
+
+= Selecting
+With the dotted box, select a part. Then drag it
+to another place, or cut, copy or paste it. Esc
+puts it down.
+
+Ctrl Z     Undo the last change, or put it back
+Ctrl A     Select all
+Ctrl P     Print
+
+A copied part can also be the icon of an app.
+
+> Desktop
+> Open and save

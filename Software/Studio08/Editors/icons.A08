@@ -16,7 +16,7 @@ MAX_ROWS   = 32
 ROW_BYTES  = 4
 PICTURE    = MAX_ROWS * ROW_BYTES
 
-  APP 0, APP_NO_FILES
+  APP KIND_TOOL, APP_NO_FILES
   .DEF %00000000, %00000000, %00000000
   .DEF %01111111, %11111111, %11100000
   .DEF %01000000, %00000000, %00100000
@@ -39,6 +39,9 @@ PICTURE    = MAX_ROWS * ROW_BYTES
   .DEF %00000000, %00000000, %00000000
   APP_BEGIN
 
+  LDI X, FONT_NARROW
+  INT SET_FONT
+
   PUT wanted_picture, 1
   CALL start_files
 
@@ -60,17 +63,12 @@ menu: ; Menu Y, item Z
   GOTO file_menu
 
 key: ; Y = key
-  IFEQ Y, 'Z' - $40, undo
-  IFEQ Y, 'S' - $40, @save
   CALL keep_undo
   IFEQ Y, KEY_UP, move_up
   IFEQ Y, KEY_DOWN, move_down
   IFEQ Y, KEY_LEFT, move_left
   IFEQ Y, KEY_RIGHT, move_right
   GOTO loop
-@save:
-  LDI Z, 2
-  GOTO file_menu
 
 edit_menu:
   IFEQ Z, 0, undo
@@ -761,18 +759,19 @@ write_block:
 window: WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_new, draw, 0
 
 menus:
-  .DEF "File", 0, "New", 0, "Open...", 0, "Save  ^S", 0, "Save as...", 0, "-", 0
-  .DEF "Quit", 0, 0
-  .DEF "Edit", 0, "Undo  ^Z", 0, "-", 0, "Invert", 0, "Flip across", 0
-  .DEF "Flip down", 0, "Clear", 0, 0
-  .DEF "Picture", 0, "24 x 20: icon", 0, " 8 x 8", 0, "16 x 16", 0, "32 x 32", 0
-  .DEF "Other size...", 0, "-", 0, "Next in file", 0, 0
+  .DEF "File", 0, "New", MENU_KEY, 'N', 0, "Open...", MENU_KEY, 'O', 0
+  .DEF "Save", MENU_KEY, 'S', 0, "Save as...", 0, "-", 0
+  .DEF "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF "Edit", 0, "Undo", MENU_KEY, 'Z', 0, "-", 0, "Invert", 0
+  .DEF "Flip across", 0, "Flip down", 0, "Clear", 0, 0
+  .DEF "Picture", 0, "24 x 20: icon", 0, " 8 x 8", 0, "16 x 16", 0
+  .DEF "32 x 32", 0, "Other size...", 0, "-", 0
+  .DEF "Next in file", MENU_KEY, KEY_F1 + 2, 0, 0
   .DEF 0
 
 text_new:        .DEF "Icons", 0
 text_size:       .DEF "Size (width x height):", 0
 text_wrong_size: .DEF "The width can be 8, 16, 24\nor 32, the height 1 - 32.", 0
-text_save_as:    .DEF "Save as:", 0
 text_discard:    .DEF "The changes are not saved.\nContinue without them?", 0
 name_temporary:  .DEF "Studio new.W08", 0
 

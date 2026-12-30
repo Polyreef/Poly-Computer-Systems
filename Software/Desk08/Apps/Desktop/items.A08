@@ -1,0 +1,130 @@
+; Desktop - Items: the apps, the drives and the trash
+
+; X = item at click_col, click_row, or NONE
+item_at:
+  LOAD Z, click_row
+  IFLT Z, FIRST_ROW, @none
+  SUI Z, FIRST_ROW
+  LDI X, 0
+@row:
+  IFLT Z, CELL_HEIGHT, @found_row
+  SUI Z, CELL_HEIGHT
+  ADI X, 1
+  GOTO @row
+@found_row:
+  IFLT X, ROWS, @column
+@none:
+  LDI X, NONE
+  RTS
+@column:
+  LOAD Y, click_col
+  IFLT Y, DRIVE_COL, @apps
+  IFLT X, DRIVES + 1, @drive
+  GOTO @none
+@drive:
+  ADI X, DRIVE_ITEM
+  RTS
+@apps:
+  LDR Z, X
+  SHL X
+  ADD X, Z ; * COLUMNS
+@next:
+  IFLT Y, CELL_WIDTH, @found
+  SUI Y, CELL_WIDTH
+  ADI X, 1
+  GOTO @next
+@found:
+  LOAD Y, shell_page
+  ADD X, Y
+  LOAD Y, shown_count
+  POINT @end
+  JLR X, Y
+  GOTO @none
+@end:
+  RTS
+
+; Selects item X, only the labels are drawn again
+select:
+  LOAD Y, shell_selected
+  STORE shell_selected, X
+  LDR X, Y
+  CALL draw_label
+  LOAD X, shell_selected
+  CALL draw_label
+  GOTO loop
+
+; item_col, item_row = place of the icon of item X
+item_place:
+  IFLT X, DRIVE_ITEM, @app
+  SUI X, DRIVE_ITEM
+  LDI Y, DRIVE_COL
+  STORE item_col, Y
+  GOTO @rows
+@app:
+  LOAD Y, shell_page
+  SUB X, Y
+  LDI Y, 0
+@divide:
+  IFLT X, COLUMNS, @divided
+  SUI X, COLUMNS
+  ADI Y, 1
+  GOTO @divide
+@divided: ; Row Y, column X * CELL_WIDTH
+  SHL X
+  SHL X
+  LDR Z, X
+  SHL X
+  ADD X, Z
+  ADI X, 4
+  STORE item_col, X
+  LDR X, Y
+@rows:
+  LDI Y, FIRST_ROW
+@multiply:
+  IFEQ X, 0, @end
+  ADI Y, CELL_HEIGHT
+  SUI X, 1
+  GOTO @multiply
+@end:
+  STORE item_row, Y
+  RTS
+
+; X = number of the app that is item X
+item_app:
+  LDR Z, X
+  GET X, shown, Z
+  RTS
+
+; Y:Z = name of item X
+item_name:
+  CALL item_app
+
+; Y:Z = name of app X
+name_address:
+  LDR Y, X
+  SHR Y
+  SHR Y
+  SHR Y
+  ADI Y, names >> 8
+  LDR Z, X
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  RTS
+
+; Y:Z = header of app X
+icon_address:
+  LDR Y, X
+  SHR Y
+  SHR Y
+  ADI Y, icons >> 8
+  LDR Z, X
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  RTS

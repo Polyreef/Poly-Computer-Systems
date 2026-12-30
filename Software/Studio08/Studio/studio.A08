@@ -39,12 +39,12 @@ draw_from   = words + 32
 block       = words + 34 ; How many lines are selected
 returned    = words + 36
 
-old_state   = pick_memory ; For find_session
+old_state   = $9D00 ; For find_session
 
 row_widths = bytes ; Bytes that are not empty
 row_dirty  = bytes + ROWS
 
-  APP 0, APP_NO_FILES
+  APP KIND_TOOL, APP_NO_FILES
   .DEF $00, $00, $00
   .DEF $7F, $FF, $FE
   .DEF $40, $00, $02
@@ -66,6 +66,9 @@ row_dirty  = bytes + ROWS
   .DEF $7F, $FF, $FE
   .DEF $00, $00, $00
   APP_BEGIN
+
+  LDI X, FONT_NARROW
+  INT SET_FONT
 
   CALL parts_start
   CALL store_start
@@ -161,16 +164,20 @@ file_command:
 window: WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_new, draw, 0
 
 menus:
-  .DEF "File", 0, "New", 0, "Open...", 0, "Save", 0, "Save as...", 0
-  .DEF "New project...", 0, "Quit", 0, 0
-  .DEF "Edit", 0, "Cut lines", 0, "Copy lines", 0, "Paste lines", 0, "-", 0
-  .DEF "Undo line", 0, "Select all", 0, 0
-  .DEF "Search", 0, "Find...", 0, "Find next", 0, "-", 0
-  .DEF "Go to line...", 0, "Go to name...", 0, 0
-  .DEF "Project", 0, "Build  F8", 0, "Run    F9", 0, "Debug  F5", 0, "-", 0
-  .DEF "This is the main file", 0, 0
+  .DEF "File", 0, "New", MENU_KEY, 'N', 0, "Open...", MENU_KEY, 'O', 0
+  .DEF "Save", MENU_KEY, 'S', 0, "Save as...", 0, "New project...", 0
+  .DEF "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF "Edit", 0, "Cut lines", MENU_KEY, 'X', 0
+  .DEF "Copy lines", MENU_KEY, 'C', 0, "Paste lines", MENU_KEY, 'V', 0, "-", 0
+  .DEF "Undo line", MENU_KEY, 'Z', 0, "Select all", MENU_KEY, 'A', 0, 0
+  .DEF "Search", 0, "Find...", MENU_KEY, 'F', 0
+  .DEF "Find next", MENU_KEY, KEY_F1 + 2, 0, "-", 0
+  .DEF "Go to line...", MENU_KEY, 'G', 0, "Go to name...", MENU_KEY, 'T', 0, 0
+  .DEF "Project", 0, "Build", MENU_KEY, KEY_F1 + 7, 0
+  .DEF "Run", MENU_KEY, KEY_F1 + 8, 0, "Debug", MENU_KEY, KEY_F1 + 4, 0
+  .DEF "-", 0, "This is the main file", 0, 0
   .DEF "Tools", 0, "Windows", 0, "Icons", 0, "Sounds", 0, "Disk maker", 0
-  .DEF "-", 0, "Help   F1", 0, 0
+  .DEF "-", 0, "Help", MENU_KEY, KEY_F1, 0, 0
   .DEF 0
 
 text_new:     .DEF "Studio", 0
@@ -240,7 +247,6 @@ program_end:
   .ORG PART_AREA
 .INC "../../Library/Desk08/filemenu.A08"
 
-text_save_as:   .DEF "Save as:", 0
 text_discard:   .DEF "The changes are not saved.\nContinue without them?", 0
 name_temporary: .DEF "Studio new.W08", 0
 

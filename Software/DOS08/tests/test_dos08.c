@@ -575,13 +575,17 @@ static void test_setup(P08_Model model) {
   CHECK(wait_for("not formatted yet."));
   P08_press_key(&p08, '\n');
   int last = 0;
+  int before = 0;
   bool bar_is_good = true;
   for (int i = 0; i < 3000 && !on_screen("DOS08 is installed."); i++) {
     frames(1);
     int percent;
     if (sscanf(row(12) + strspn(row(12), " "), "%d%%", &percent) == 1) {
-      bar_is_good &= percent >= last && percent <= 100;
-      last = percent;
+      if (percent == before) { /* Not while the digits are being written */
+        bar_is_good &= percent >= last && percent <= 100;
+        last = percent;
+      }
+      before = percent;
     }
   }
   CHECK(bar_is_good && last >= 80);

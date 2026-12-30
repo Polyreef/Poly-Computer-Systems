@@ -4,7 +4,6 @@
 ; the hard drive before the user decides what to do with it.
 
 .INC "../../API/dos08.A08"
-.INC "../../DOS08/System/state.A08" ; For file08.A08
 
 TARGET_DRIVE = DRIVE_C
 
@@ -16,6 +15,7 @@ STATE_FILES = 1
 STATE_DOS   = 2
 
 COPY_START     = $4800 ; For copying.A08
+format_buffer  = COPY_START
 BUFFER_SECTORS = 2     ; 1K, so the bar moves often
 BOOT_STEPS     = 6     ; The first sectors of the disk count as this many steps
 
@@ -135,6 +135,8 @@ install_with:
   TEXT label
   CALL disk_format
   IFNZ X, failed
+  LDI X, TARGET_DRIVE
+  INT FILE_MOUNT
 @formatted:
   TEXT name_dos
   CALL copy_folder
@@ -263,7 +265,6 @@ open_source:
 .INC "../../Library/Files/copying.A08"
 .INC "../../Library/General/text.A08"
 .INC "../../Library/Setup/bootcopy.A08"
-.INC "../../Library/Files/file08.A08"
 .INC "../../Library/Files/format08.A08"
 
 ;------------------------------------ Texts -----------------------------------

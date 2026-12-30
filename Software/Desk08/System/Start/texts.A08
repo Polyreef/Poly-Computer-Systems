@@ -5,17 +5,18 @@
 moved_from:
 name_system_from:  .DEF "System", 0
 name_desktop_from: .DEF "Desktop.G08", 0
-text_no_program_from:
-  .DEF "This needs a model 2, or is\n"
-  .DEF "for another Desk08.", 0
-ask_sound_from: SOUND 660, WAVE_TRIANGLE, 12, 2, 0, 0
+name_help_from:    .DEF "Help.G08", 0
 ask_window_from:
   WINDOW 0, 0, 0, 0, FLAG_MODAL, ask_title, ask_draw, ask_ok
 ask_ok_from:
   CONTROL CONTROL_BUTTON, 0, 0, 8, ask_text_ok
 ask_cancel_from:
   CONTROL CONTROL_BUTTON, 0, 0, 8, ask_text_cancel
+ask_input_from:
+  CONTROL CONTROL_END, 2, 0, INPUT_LENGTH + 3, ask_field ; Or CONTROL_FIELD
   .DEF CONTROL_END
+ask_field_from:
+  FIELD_DATA INPUT_LENGTH, input_text
 ask_title_from:       .DEF "Desk08", 0
 ask_text_ok_from:     .DEF "OK", 0
 ask_text_cancel_from: .DEF "Cancel", 0
@@ -24,11 +25,66 @@ ask_text_cancel_from: .DEF "Cancel", 0
 ; Their final addresses
 name_system = moved + name_system_from - moved_from
 name_desktop = moved + name_desktop_from - moved_from
-text_no_program = moved + text_no_program_from - moved_from
-ask_sound = moved + ask_sound_from - moved_from
+name_help = moved + name_help_from - moved_from
 ask_window = moved + ask_window_from - moved_from
 ask_ok = moved + ask_ok_from - moved_from
 ask_cancel = moved + ask_cancel_from - moved_from
+ask_input = moved + ask_input_from - moved_from
+ask_field = moved + ask_field_from - moved_from
 ask_title = moved + ask_title_from - moved_from
 ask_text_ok = moved + ask_text_ok_from - moved_from
 ask_text_cancel = moved + ask_text_cancel_from - moved_from
+
+; Finds the modules in the file of the system: it is read from its start until the
+; first one, and the state of the open file is kept for each. The memory of the apps
+; is still free.
+find_modules:
+  INT DOS_HOME
+  TEXT name_system_file
+  INT FILE_OPEN
+  IFNZ X, @error
+  LDI X, (module_images - PROGRAM_START) / 512
+  CALL @read
+  LDI Z, 0
+@next:
+  STORE module_wanted, Z ; Place in module_places
+  LDI X, 0
+@byte:
+  POINT FILE_STATE + MODULE_PLACE
+  LDR O, X
+  LDM Y
+  POINT module_places
+  LDR O, Z
+  STM Y
+  LDI O, 0
+  ADI Z, 1
+  ADI X, 1
+  IFLT X, 6, @byte
+  PSH Z
+  LDI X, MODULE_SECTORS
+  CALL @read
+  POP Z
+  IFLT Z, MODULES * 6, @next
+  LDI X, 0
+  STORE module_active, X
+  STORE module_loaded, X
+  STORE module_file, X ; The apps have no open file yet
+  GOTO module_swap
+@read: ; X sectors
+  PSH X
+  PUT IO_ADDR_H, SCRATCH >> 8
+  PUT IO_ADDR_L, SCRATCH & $FF
+  LDI X, 1
+  INT FILE_READ
+  IFNZ X, @error
+  POP X
+  SUI X, 1
+  IFNZ X, @read
+  RTS
+@error:
+  SAY text_no_file
+  INT GET_KEY
+  INT DOS_EXIT
+
+name_system_file: .DEF "Desk08.E08", 0
+text_no_file: .DEF "Desk08.E08 cannot be read. Press a key ", 0

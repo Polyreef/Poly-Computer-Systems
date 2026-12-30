@@ -1,7 +1,8 @@
 ; DOS08 - FORMAT drive: [label]
 
 .INC "../../API/dos08.A08"
-.INC "../../DOS08/System/state.A08" ; For file08.A08
+
+format_buffer = $4000
 
 DOS_PROGRAM 32, 0
 
@@ -49,6 +50,8 @@ DOS_PROGRAM 32, 0
   TEXT label
   CALL disk_format
   IFNZ X, @error
+  LOAD X, drive ; DOS forgets the old table
+  INT FILE_MOUNT
   TEXT text_ready
   GOTO say_line
 @error:
@@ -61,7 +64,6 @@ end:
   RTS
 
 .INC "tools.A08"
-.INC "../../Library/Files/file08.A08"
 .INC "../../Library/Files/format08.A08"
 
 text_usage:   .DEF "FORMAT drive: [label], for example: FORMAT B: Games", 0

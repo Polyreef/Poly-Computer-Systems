@@ -1,0 +1,18 @@
+= Mines
+Open every place where there is no mine. A
+number shows how many mines are around it.
+
+Left button    Opens a place
+Right button   Puts a flag on a mine
+
+If enough flags are around a number, a click on
+the number opens the others there. The first
+place never has a mine near it.
+
+= Keys
+Arrows     Move the dark place
+Space      Opens it
+F          Puts a flag there
+F2         New game
+
+The menu Game has three sizes.

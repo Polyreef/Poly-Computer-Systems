@@ -10,8 +10,8 @@
 ;   write_data    Writes the document to the open file, X = FILE_...
 ;   window, menus
 ;   text_new      The title without a name
-;   text_save_as, text_discard
-;   pick_memory   PICK_BYTES free bytes
+;   text_discard
+;   pick_memory   PICK_BYTES free bytes, at the start of a page
 ;   name_temporary  A new file has this name until it is complete
 ;   DOCUMENT_TYPE   TYPE_...
 ;   DOCUMENT_TYPE_2 It can open these files too, or the same type
@@ -75,13 +75,10 @@ file_menu:
   CALL save
   GOTO @saved
 @save_as:
+  CALL name_to_input
   LDI X, 1
   CALL pick
   IFEQ X, 0, loop
-  CALL name_to_input
-  TEXT text_save_as
-  INT INPUT
-  IFEQ X, 0, @other_folder
   TEXT input_text ; The extension can be missing or wrong
   CALL get_type
   IFEQ X, DOCUMENT_SAVE, @type_ready
@@ -296,7 +293,6 @@ write_file:
   RTS
 
 .INC "pick.A08"
-.INC "icons.A08"
 .INC "../General/types.A08"
 
 text_replace: .DEF "This name is already used.\nReplace the old file?", 0

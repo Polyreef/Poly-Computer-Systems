@@ -1,0 +1,289 @@
+; Desk08 - Scroll bars: CONTROL_SCROLL, and those of the lists
+;
+; control_data has the bytes at the text of the loaded control, see SCROLL_DATA in desk08.A08.
+
+BAR_ARROW = 10 ; Rows of an arrow
+BAR_THUMB = 8
+BAR_WAIT  = 15 ; Frames until it goes on while the button is down
+BAR_LOST  = BAR_ARROW * 2 + BAR_THUMB ; What the thumb cannot use
+
+scroll_draw:
+  LOAD X, control_col
+  STORE bar_col, X
+  LOAD X, control_data + SCROLL_HEIGHT
+  STORE bar_h, X
+  LOAD X, control_data + SCROLL_VALUE
+  STORE bar_value, X
+  LOAD X, control_data + SCROLL_MAX
+  STORE bar_max, X
+
+; The bar at bar_col and the row of the control
+bar_draw:
+  CALL bar_box
+  LDI X, FILL_GREY
+  CALL draw_fill
+  CALL draw_frame
+  CALL bar_box
+  PUT box_h, BAR_ARROW
+  CALL bar_button
+  LDI X, CHAR_UP
+  CALL bar_arrow
+  LOAD X, control_row
+  LOAD Y, bar_h
+  ADD X, Y
+  SUI X, BAR_ARROW
+  STORE box_row, X
+  CALL bar_button
+  LDI X, CHAR_DOWN
+  CALL bar_arrow
+  LOAD X, bar_max
+  IFEQ X, 0, bar_end
+  LOAD Y, bar_h
+  SUI Y, BAR_LOST
+  LDR Z, X
+  LOAD X, bar_value
+  CALL scale
+  LOAD Y, control_row
+  ADD X, Y
+  ADI X, BAR_ARROW
+  STORE box_row, X
+  PUT box_h, BAR_THUMB
+bar_button:
+  LDI X, FILL_WHITE
+  CALL draw_fill
+  GOTO draw_frame
+bar_end:
+  RTS
+
+bar_box:
+  LOAD X, bar_col
+  STORE box_col, X
+  LOAD X, control_row
+  STORE box_row, X
+  PUT box_w, 1
+  LOAD X, bar_h
+  STORE box_h, X
+  RTS
+
+; Draws arrow X in the box, its frame stays
+bar_arrow:
+  PSH X
+  LOAD X, bar_col
+  CALL text_start
+  LOAD X, box_row
+  ADI X, 1
+  STORE text_row, X
+  LDI X, STYLE_NORMAL
+  CALL set_style
+  POP X
+  CALL draw_picture_char
+  CALL draw_frame
+  RTS
+
+; X = X * Y / Z
+scale:
+  STORE scale_count, X
+  STORE scale_add, Y
+  STORE scale_max, Z
+  LDI Y, 0
+  LDI Z, 0
+@step:
+  LOAD X, scale_count
+  IFEQ X, 0, @end
+  SUI X, 1
+  STORE scale_count, X
+  LOAD X, scale_add
+  ADD Y, X
+  POINT @subtract ; More than 255
+  JLR Y, X
+@check:
+  LOAD X, scale_max
+  POINT @step
+  JLR Y, X
+@subtract:
+  LOAD X, scale_max
+  SUB Y, X
+  ADI Z, 1
+  GOTO @check
+@end:
+  LDR X, Z
+  RTS
+
+scroll_key:
+  LOAD X, control_data + SCROLL_MAX
+  STORE bar_max, X
+  LOAD X, control_data + SCROLL_VALUE
+  STORE bar_value, X
+  LDI Z, SCROLL_PAGE
+  CALL value_key
+  IFEQ X, 0, scroll_no
+scroll_changed:
+  LOAD X, bar_value
+  STORE control_data + SCROLL_VALUE, X
+  CALL data_store
+  CALL pointer_hide
+  CALL scroll_draw
+  CALL pointer_show
+  LDI X, 2
+  RTS
+
+scroll_no:
+  LDI X, 0
+  RTS
+
+; Key Y changes bar_value, a page is Z. X = 0 if it is another key.
+value_key:
+  LOAD X, bar_value
+  IFEQ Y, KEY_HOME, @first
+  IFEQ Y, KEY_END, @last
+  IFEQ Y, KEY_PAGE_UP, @back
+  IFEQ Y, KEY_PAGE_DOWN, @forward
+  LDI Z, 1
+  IFEQ Y, KEY_UP, @back
+  IFEQ Y, KEY_DOWN, @forward
+  LDI X, 0
+  RTS
+@back:
+  POINT @first
+  JLR X, Z
+  SUB X, Z
+  GOTO @store
+@forward:
+  LOAD Y, bar_max
+  SUB Y, X
+  POINT @last
+  JLR Y, Z
+  ADD X, Z
+  GOTO @store
+@first:
+  LDI X, 0
+  GOTO @store
+@last:
+  LOAD X, bar_max
+@store:
+  STORE bar_value, X
+  LDI X, 1
+  RTS
+
+; A click on the loaded scroll bar, X is the same as after list_key
+scroll_click:
+  LOAD X, control_col
+  STORE bar_col, X
+  LOAD X, control_data + SCROLL_HEIGHT
+  STORE bar_h, X
+  LOAD X, control_data + SCROLL_MAX
+  STORE bar_max, X
+  LOAD X, control_data + SCROLL_VALUE
+  CALL bar_click
+  IFEQ X, 0, @nothing
+  GOTO scroll_changed
+@nothing:
+  LDI X, 1
+  RTS
+
+; A click on the bar, X = its value. bar_value is the new one, X = 0 if it is the same.
+; While the button is down, it is a new click again and again.
+bar_click:
+  STORE bar_value, X
+  LOAD X, bar_again
+  PSH X
+  PUT bar_again, 0
+  POP X
+  LOAD Y, mouse_buttons
+  LDI Z, BUTTON_LEFT
+  AND Y, Z
+  IFNZ Y, @held
+  IFNZ X, @same ; It was released since the last one
+  GOTO @place
+@held:
+  LDR Y, X
+  PUT click_new, 1
+  IFNZ Y, @again
+  LOAD X, ticks
+  STORE bar_ticks, X
+  PUT bar_again, 1
+  GOTO @place
+@again: ; Not before BAR_WAIT frames
+  PUT bar_again, 2
+  IFEQ Y, 2, @place
+  LOAD X, ticks
+  LOAD Y, bar_ticks
+  SUB X, Y
+  IFLT X, BAR_WAIT, @too_early
+  GOTO @place
+@too_early:
+  PUT bar_again, 1
+  GOTO @same
+@place:
+  LOAD X, click_row
+  LOAD Y, control_row
+  SUB X, Y
+  LOAD Y, bar_h
+  SUI Y, BAR_ARROW
+  POINT @not_down
+  JLR X, Y
+  LDI Y, KEY_DOWN
+  GOTO @arrow
+@not_down:
+  IFLT X, BAR_ARROW, @up
+  LOAD Y, mouse_row ; The next click
+  LOAD X, control_row
+  POINT @above
+  JLR Y, X
+  SUB Y, X
+  LOAD Z, bar_h
+  SUI Z, BAR_ARROW + 1
+  POINT @below
+  JLR Z, Y
+  IFLT Y, BAR_ARROW, @above
+  GOTO @next
+@above:
+  LDI Y, BAR_ARROW
+  GOTO @next
+@below:
+  LDR Y, Z
+@next:
+  PSH Y
+  ADD Y, X
+  STORE click_row, Y
+  POP X
+  SUI X, BAR_ARROW
+  IFLT X, BAR_THUMB / 2, @zero
+  SUI X, BAR_THUMB / 2
+  LOAD Z, bar_h
+  SUI Z, BAR_LOST
+  POINT @scaled
+  JLR X, Z
+  LDR X, Z
+@scaled:
+  LOAD Y, bar_max
+  CALL scale
+  GOTO @new
+@zero:
+  LDI X, 0
+  GOTO @new
+@up:
+  LDI Y, KEY_UP
+@arrow:
+  LOAD X, ticks
+  STORE flash_start, X
+@wait:
+  LOAD X, ticks
+  LOAD Z, flash_start
+  SUB X, Z
+  IFLT X, 4, @wait
+  LOAD X, bar_value
+  PSH X
+  CALL value_key
+  LOAD X, bar_value
+  POP Y
+  EOR X, Y
+  RTS
+@new:
+  LOAD Y, bar_value
+  STORE bar_value, X
+  EOR X, Y
+  RTS
+@same:
+  LDI X, 0
+  RTS

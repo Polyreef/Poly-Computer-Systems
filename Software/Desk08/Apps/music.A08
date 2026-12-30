@@ -1,0 +1,1194 @@
+; Music - Plays tunes, and shows them on a keyboard
+;
+; A tune is a text with the type TYPE_TUNE, any text editor can change it:
+;
+;   Ode to Joy              The first line is the title
+;   ; Beethoven             A comment
+;   Speed 9                 Frames for a step, there are 60 in a second
+;   Voice 1 2 10 6          Voice 1 - 3, wave 0 - 5, volume 0 - 15, fade (WAVE_..., SOUND)
+;   1 E4 - F#4 . | Bb4 -    The next steps of voice 1: a note, - continues it, . is silence
+;
+; A line starts with the number of its voice. The | is only there to see the bars.
+
+.INC "../../Library/Desk08/macros08.A08"
+
+VOICES     = 3
+STEP_PAGES = 8    ; For each voice, 256 steps in a page
+steps      = $7000
+pick_memory = $9000
+line_text  = $9D00
+LINE_BYTES = 160
+TITLE_BYTES = 40
+
+DOCUMENT_TYPE   = TYPE_TUNE
+DOCUMENT_TYPE_2 = TYPE_TUNE
+
+; Steps, the others are notes: octave * 12 + place in the octave
+HOLD = 0
+REST = 1
+
+TITLE_ROW = 7
+BAR_COL   = 3
+BAR_ROW   = 20
+BAR_COLS  = 32
+KEYS_COL  = 2
+KEYS_ROW  = 38
+KEYS_ROWS = 40
+WHITE_ROW = 24 ; Of what changes in a white key, and in a black one
+WHITE_ROWS = 13
+BLACK_ROW = 9
+BLACK_ROWS = 10
+BLACK_END = 22
+OCTAVES   = 5
+FIRST_NOTE = 2 * 12
+
+CONTROL_PLAY   = 0
+CONTROL_PAUSE  = 1
+CONTROL_STOP   = 2
+CONTROL_OPEN   = 3
+CONTROL_REPEAT = 4
+
+  APP KIND_ACCESSORY, TYPE_TUNE
+  .DEF $00, $00, $00
+  .DEF $00, $00, $30
+  .DEF $00, $03, $F0
+  .DEF $00, $3F, $F0
+  .DEF $00, $FF, $F0
+  .DEF $00, $FF, $10
+  .DEF $00, $F0, $10
+  .DEF $00, $80, $10
+  .DEF $00, $80, $10
+  .DEF $00, $80, $10
+  .DEF $00, $80, $10
+  .DEF $00, $80, $10
+  .DEF $00, $80, $F0
+  .DEF $00, $81, $F0
+  .DEF $07, $83, $F0
+  .DEF $0F, $81, $E0
+  .DEF $1F, $80, $00
+  .DEF $1F, $00, $00
+  .DEF $0E, $00, $00
+  .DEF $00, $00, $00
+  APP_BEGIN
+
+  LDI X, FONT_NARROW
+  INT SET_FONT
+  LDI X, 0
+  STORE playing, X
+  STORE repeating, X
+  STORE result, X
+  STORE tune_name, X
+  STORE length, X
+  STORE length + 1, X
+  STORE columns, X
+  CALL forget_keys
+  CALL to_start
+  LOAD X, document
+  IFEQ X, 0, @open
+  TEXT document
+  CALL load
+  LOAD X, result
+  IFNZ X, @open
+  PUT playing, 1
+@open:
+  TEXT menus
+  INT SET_MENUS
+  TEXT window
+  INT WINDOW_OPEN
+  CALL show_problem
+
+loop:
+  LOAD X, playing
+  IFNZ X, @play
+  INT WAIT_EVENT
+  GOTO @event
+@play:
+  LOAD X, ticks
+  LOAD Y, last_step
+  SUB X, Y
+  LOAD Y, speed
+  IFLESS X, Y, @poll
+  LOAD X, ticks ; The rhythm stays exact, but it does not hurry after a long break
+  LOAD Y, last_step
+  SUB X, Y
+  LOAD Z, speed
+  ADD Y, Z
+  SUB X, Z
+  IFLESS X, Z, @on_time
+  LOAD Y, ticks
+@on_time:
+  STORE last_step, Y
+  CALL step
+@poll:
+  INT POLL_EVENT
+  IFEQ X, 0, loop
+@event:
+  IFEQ X, EVENT_CONTROL, control
+  IFEQ X, EVENT_KEY, key
+  IFEQ X, EVENT_MENU, menu
+  IFEQ X, EVENT_CLICK, click
+  IFEQ X, EVENT_CLOSE, quit
+  GOTO loop
+
+quit:
+  GOTO silence ; Its RTS ends the program
+
+menu: ; Item Z
+  IFEQ Z, 0, open
+  IFEQ Z, 1, play_or_pause
+  IFEQ Z, 2, stop
+  IFEQ Z, 4, edit
+  GOTO quit
+
+key:
+  IFEQ Y, KEY_ESCAPE, quit
+  IFEQ Y, ' ', play_or_pause
+  GOTO loop
+
+control:
+  IFEQ Y, CONTROL_PLAY, start
+  IFEQ Y, CONTROL_PAUSE, pause
+  IFEQ Y, CONTROL_STOP, stop
+  IFEQ Y, CONTROL_OPEN, open
+  LOAD X, repeating
+  LDI Y, 1
+  EOR X, Y
+  STORE repeating, X
+  GOTO loop
+
+play_or_pause:
+  LOAD X, playing
+  IFNZ X, pause
+start:
+  LOAD2 length
+  IOR Y, Z
+  IFEQ Y, 0, open
+  PUT playing, 1
+  GOTO loop
+
+pause:
+  PUT playing, 0
+  CALL silence
+  GOTO loop
+
+stop:
+  PUT playing, 0
+  CALL silence
+  CALL to_start
+  CALL show_bar
+  GOTO loop
+
+; Notepad opens the tune, then this comes back with it
+edit:
+  LOAD X, tune_name
+  IFEQ X, 0, open
+  PUT playing, 0
+  CALL silence
+  LDI Z, 0
+@name:
+  GET X, tune_name, Z
+  SET document, Z, X
+  GET X, name_music, Z
+  SET return_app, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @name
+  PUT app_message, KEEP_DOCUMENT
+  INT DOS_HOME
+  TEXT name_apps
+  INT FOLDER_OPEN
+  TEXT name_notepad
+  INT RUN
+  PUT return_app, 0
+  TEXT text_no_notepad
+  LDI X, 0
+  INT ASK
+  GOTO loop
+
+open:
+  PUT playing, 0
+  CALL silence
+  LDI X, 0
+  CALL pick
+  IFEQ X, 0, loop
+  TEXT input_text
+  CALL load
+  LOAD X, result
+  IFNZ X, @show
+  PUT playing, 1
+@show:
+  TEXT window
+  INT WINDOW_REDRAW
+  CALL show_problem
+  GOTO loop
+
+;----------------------------------- The mouse --------------------------------
+
+click: ; Column Y, row Z
+  IFLT Z, BAR_ROW, loop
+  IFLT Z, BAR_ROW + 9, @bar
+  IFLT Z, KEYS_ROW, loop
+  IFLT Z, KEYS_ROW + KEYS_ROWS, @keys
+  GOTO loop
+
+@bar: ; The tune continues from there
+  IFLT Y, BAR_COL, loop
+  SUI Y, BAR_COL
+  IFLT Y, BAR_COLS, @jump
+  GOTO loop
+@jump:
+  STORE index, Y
+  CALL silence
+  CALL to_start
+  LOAD X, index
+@column:
+  IFEQ X, 0, @there
+  PSH X
+  CALL next_mark
+  STORE2 place
+  INC columns
+  POP X
+  SUI X, 1
+  GOTO @column
+@there:
+  CALL show_bar
+  GOTO loop
+
+@keys:
+  IFLT Y, KEYS_COL, loop
+  SUI Y, KEYS_COL
+  IFLT Y, OCTAVES * 7, @octave
+  GOTO loop
+@octave:
+  LDI X, FIRST_NOTE
+@divide:
+  IFLT Y, 7, @white
+  SUI Y, 7
+  ADI X, 12
+  GOTO @divide
+@white: ; Key Y of the octave that starts with X
+  STORE index, X
+  GET X, white_places, Y
+  STORE count, X
+  IFLT Z, KEYS_ROW + BLACK_END, @black
+  GOTO @note
+@black: ; A half of the black key can be over it on both sides
+  LOAD Y, click_x + 1
+  LDI Z, 7
+  AND Y, Z
+  LOAD Z, count
+  GET X, black_after, Z
+  IFLT Y, 3, @left
+  IFLT Y, 4, @note
+  IFEQ X, 0, @note
+  INC count
+  GOTO @note
+@left:
+  IFEQ Z, 0, @note
+  IFEQ Z, 5, @note
+  DEC count
+@note:
+  LOAD X, index
+  LOAD Y, count
+  ADD X, Y
+  STORE count, X
+  LDI Z, 0
+  CALL set_note
+  PUT note_length, 40
+  LDI X, 0
+  TEXT note_sound
+  INT PLAY_SOUND
+  LOAD X, count
+  LDI Y, 1
+  CALL draw_key
+@held: ; It is visible while the button is held down
+  LOAD X, mouse_buttons
+  LDI Y, BUTTON_LEFT
+  AND X, Y
+  IFNZ X, @held
+  LOAD X, count
+  LDI Y, 0
+  CALL draw_key
+  GOTO loop
+
+;----------------------------------- Playing ----------------------------------
+
+to_start:
+  LDI X, 0
+  STORE place, X
+  STORE place + 1, X
+  STORE columns, X
+  LOAD X, ticks
+  STORE last_step, X
+  RTS
+
+; Everything is quiet, no key is pressed
+silence:
+  LDI X, 0
+  STORE SND_PLAY, X
+  STORE SND_PLAY + SND_VOICE, X
+  STORE SND_PLAY + SND_VOICE * 2, X
+  LDI Z, 0
+@next:
+  STORE voice, Z
+  CALL release
+  LOAD Z, voice
+  ADI Z, 1
+  IFLT Z, VOICES, @next
+forget_keys:
+  LDI X, 0
+  STORE pressed, X
+  STORE pressed + 1, X
+  STORE pressed + 2, X
+  RTS
+
+; Draws the key of the voice without the finger
+release:
+  LOAD Z, voice
+  GET X, pressed, Z
+  IFEQ X, 0, @end
+  LDI Y, 0
+  SET pressed, Z, Y
+  GOTO draw_key
+@end:
+  RTS
+
+; The next step: first the sounds, because drawing is slower
+step:
+  LDI Z, 0
+@sound:
+  STORE voice, Z
+  CALL code_here
+  IFLT X, REST + 1, @no_sound
+  CALL play_note
+@no_sound:
+  LOAD Z, voice
+  ADI Z, 1
+  IFLT Z, VOICES, @sound
+  LDI Z, 0
+@key:
+  STORE voice, Z
+  CALL code_here
+  IFEQ X, HOLD, @no_key
+  PSH X
+  CALL release
+  POP X
+  IFEQ X, REST, @no_key
+  LOAD Z, voice
+  SET pressed, Z, X
+  LDI Y, 1
+  CALL draw_key
+@no_key:
+  LOAD Z, voice
+  ADI Z, 1
+  IFLT Z, VOICES, @key
+
+  LOAD2 place
+  CALL next_place
+  STORE2 place
+  LOAD X, length
+  IFSAME X, Y, @maybe_end
+@continue: ; Is one more column of the bar ready?
+  LOAD X, columns
+  IFEQ X, BAR_COLS, @end
+  CALL next_mark
+  STOREW mark
+  LOAD2 place
+  IFLESS2 mark, @end
+  INC columns
+  GOTO draw_columns
+@end:
+  RTS
+@maybe_end:
+  LOAD X, length + 1
+  IFSAME X, Z, @ready
+  GOTO @continue
+@ready:
+  LOAD X, repeating
+  STORE playing, X
+  CALL to_start
+  LOAD X, playing
+  IFNZ X, @repeat
+  CALL silence
+@repeat:
+  GOTO show_bar
+
+; Y:Z = the place where the next column of the bar begins: it has length / 32 steps
+next_mark:
+  LOAD2 length
+  LDI X, 5
+@divide:
+  PSH X
+  LDI X, 1
+  AND X, Y
+  SHR Y
+  SHR Z
+  IFEQ X, 0, @no_rest
+  LDI X, $80
+  IOR Z, X
+@no_rest:
+  POP X
+  SUI X, 1
+  IFNZ X, @divide
+  IFNZ Z, @not_zero ; Y is 0, a voice has 2048 steps
+  LDI Z, 1
+@not_zero:
+  STORE column_steps, Z
+  LDI Y, 0
+  LDI Z, 0
+  LOAD X, columns
+@add:
+  PSH X
+  LOAD X, column_steps
+  CALL add2
+  POP X
+  IFEQ X, 0, @end
+  SUI X, 1
+  GOTO @add
+@end:
+  RTS
+
+next_place: ; Y:Z += 1
+  LDI X, 1
+  GOTO add2
+
+; X = what voice does at place
+code_here:
+  LOAD2 place
+code_at: ; At Y:Z
+  LOAD X, voice
+  SHL X
+  SHL X
+  SHL X
+  ADD X, Y
+  ADI X, steps >> 8
+  LDR M, X
+  LDR N, Z
+  LDM X
+  RTS
+
+; Starts note X on voice, its length is until something else comes
+play_note:
+  LOAD Z, voice
+  CALL set_note
+  LOAD X, speed
+  STORE frames, X
+  LOAD2 place
+@next:
+  CALL next_place
+  LOAD X, length
+  IFSAME X, Y, @maybe_end
+@hold:
+  CALL code_at
+  IFNZ X, @ready
+  LOAD X, frames
+  IFLT X, 120, @longer
+  GOTO @ready
+@longer:
+  PSH Y
+  LOAD Y, speed
+  ADD X, Y
+  POP Y
+  STORE frames, X
+  GOTO @next
+@maybe_end:
+  LOAD X, length + 1
+  IFSAME X, Z, @ready
+  GOTO @hold
+@ready: ; Frames to units of 10 ms: * 5 / 3
+  LDI X, 0
+  LOAD Y, frames
+@convert:
+  IFLT Y, 3, @converted
+  SUI Y, 3
+  ADI X, 5
+  GOTO @convert
+@converted:
+  ADD X, Y
+  STORE note_length, X
+  LOAD X, voice
+  TEXT note_sound
+  INT PLAY_SOUND
+  RTS
+
+; note_sound = note X with the sound of voice Z
+set_note:
+  STORE note, X
+  GET X, waves, Z
+  STORE note_wave, X
+  GET X, volumes, Z
+  STORE note_volume, X
+  GET X, fades, Z
+  STORE note_fade, X
+  LOAD X, note
+  LDI Z, 8 ; Octaves until the one in the table
+@octave:
+  IFLT X, 12, @found
+  SUI X, 12
+  SUI Z, 1
+  GOTO @octave
+@found:
+  STORE count_2, Z
+  SHL X
+  POINT pitches
+  LDR O, X
+  LDM Y
+  ADI O, 1
+  LDM Z
+  LDI O, 0
+@half:
+  LOAD X, count_2
+  IFEQ X, 0, @ready
+  SUI X, 1
+  STORE count_2, X
+  LDI X, 1
+  AND X, Y
+  SHR Y
+  SHR Z
+  IFEQ X, 0, @half
+  LDI X, $80
+  IOR Z, X
+  GOTO @half
+@ready:
+  STORE2 note_sound
+  RTS
+
+;----------------------------------- Drawing ----------------------------------
+
+draw:
+  LDI X, BAR_COL
+  LDI Y, TITLE_ROW
+  INT SET_CURSOR
+  LOAD X, length
+  LOAD Y, length + 1
+  IOR X, Y
+  TEXT text_nothing
+  IFEQ X, 0, @text
+  TEXT title
+@text:
+  INT DRAW_TEXT
+  CALL draw_bar
+
+  ; The keyboard has a line on its left side
+  BOX KEYS_COL - 1, KEYS_ROW, 1, KEYS_ROWS
+  TEXT picture_side
+  INT DRAW_PICTURE
+  LDI X, KEYS_COL
+@octave:
+  STORE index, X
+  STORE box_col, X
+  PUT box_row, KEYS_ROW
+  PUT box_w, 7
+  PUT box_h, KEYS_ROWS
+  TEXT picture_octave
+  INT DRAW_PICTURE
+  LOAD X, index
+  ADI X, 7
+  IFLT X, KEYS_COL + OCTAVES * 7, @octave
+  LDI Z, 0
+@pressed:
+  STORE index, Z
+  GET X, pressed, Z
+  IFEQ X, 0, @not_pressed
+  LDI Y, 1
+  CALL draw_key
+@not_pressed:
+  LOAD Z, index
+  ADI Z, 1
+  IFLT Z, VOICES, @pressed
+  RTS
+
+show_bar:
+  INT DRAW_BEGIN
+  CALL draw_bar
+  INT DRAW_END
+  RTS
+
+draw_bar:
+  BOX BAR_COL, BAR_ROW, BAR_COLS, 9
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+  BOX BAR_COL, BAR_ROW, BAR_COLS, 9
+  INT DRAW_FRAME
+draw_columns:
+  LOAD X, columns
+  IFEQ X, 0, @end
+  STORE box_w, X
+  PUT box_col, BAR_COL
+  PUT box_row, BAR_ROW + 1
+  PUT box_h, 7
+  LDI X, FILL_BLUE
+  INT DRAW_FILL
+@end:
+  RTS
+
+; Draws the key of note X, Y is not 0 if it is pressed. Notes that are not on the
+; keyboard are only audible.
+draw_key:
+  STORE key_down, Y
+  IFLT X, FIRST_NOTE, @end
+  SUI X, FIRST_NOTE
+  IFLT X, OCTAVES * 12, @visible
+@end:
+  RTS
+@visible:
+  LDI Y, KEYS_COL
+@octave:
+  IFLT X, 12, @found
+  SUI X, 12
+  ADI Y, 7
+  GOTO @octave
+@found:
+  GET Z, white_before, X
+  ADD Y, Z
+  STORE box_col, Y
+  GET Y, black_after, X ; Is there a black one after it?
+  LDR Z, X
+  IFEQ Z, 0, @white
+  SUI Z, 1
+  GET Y, black_after, Z
+  IFNZ Y, @black
+@white:
+  PUT box_row, KEYS_ROW + WHITE_ROW
+  PUT box_w, 1
+  PUT box_h, WHITE_ROWS
+  TEXT picture_white
+  LOAD X, key_down
+  IFEQ X, 0, @draw
+  TEXT picture_finger
+@draw:
+  INT DRAW_PICTURE
+  RTS
+
+; What is on both sides is in the same bytes
+@black:
+  SHL X
+  GET Y, black_bytes, X
+  ADI X, 1
+  GET Z, black_bytes, X
+  LOAD X, key_down
+  IFEQ X, 0, @fill
+  LDI X, $03
+  EOR Y, X
+  LDI X, $C0
+  EOR Z, X
+@fill:
+  LDI X, 0
+@row:
+  PSH X
+  SET black_picture, X, Y
+  ADI X, 1
+  SET black_picture, X, Z
+  POP X
+  ADI X, 2
+  IFLT X, BLACK_ROWS * 2, @row
+  PUT box_row, KEYS_ROW + BLACK_ROW
+  PUT box_w, 2
+  PUT box_h, BLACK_ROWS
+  TEXT black_picture
+  GOTO @draw
+
+;----------------------------------- Loading ----------------------------------
+
+; Loads the tune with the name at Y:Z. result is not 0 if there is a problem.
+load:
+  STORE2 load_from
+  LDI Z, 0
+@name:
+  LOAD X, load_from
+  LOAD Y, load_from + 1
+  LDR M, X
+  LDR N, Y
+  LDR O, Z
+  LDM X
+  SET tune_name, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @name
+  CALL document_folder
+  STORE result, X
+  IFNZ X, @end
+  TEXT tune_name
+  INT FILE_OPEN
+  STORE result, X
+  IFNZ X, @end
+  LDI Z, 0
+@default:
+  GET X, default_sounds, Z
+  SET waves, Z, X
+  ADI Z, 1
+  IFLT Z, VOICES * 3, @default
+  PUT speed, 8
+  LDI X, 0
+  LDI Z, 0
+@count:
+  SET counts, Z, X
+  ADI Z, 1
+  IFLT Z, VOICES * 2, @count
+  STORE length, X
+  STORE length + 1, X
+  STORE title, X
+  STORE line_number, X
+  STORE line_number + 1, X
+  LDI Y, steps >> 8 ; A voice that has less steps is silent
+  LDI Z, 0
+  LDI X, REST
+@clear:
+  LDR M, Y
+  LDR N, Z
+  STM X
+  ADI Z, 1
+  IFNZ Z, @clear
+  ADI Y, 1
+  IFLT Y, (steps >> 8) + VOICES * STEP_PAGES, @clear
+  CALL to_start
+  CALL read_start
+@line:
+  CALL read_line
+  LOAD X, line_ends
+  IFEQ X, 1, @file_end
+  CALL use_line
+  LOAD X, result
+  IFNZ X, @wrong
+  GOTO @line
+@file_end:
+  LOAD X, file_error
+  STORE result, X
+  IFNZ X, @wrong
+  LOAD2 length
+  IOR Y, Z
+  IFNZ Y, @end
+  PUT result, WRONG_LINE
+@wrong:
+  LDI X, 0
+  STORE length, X
+  STORE length + 1, X
+@end:
+  RTS
+
+; line_text = the next line with a 0 at its end, line_ends is 1 if there is not any more
+read_line:
+  LDI X, 0
+  STORE line_ends, X
+  STORE line_length, X
+  INC2 line_number
+@next:
+  CALL read_byte
+  IFNZ Y, @file_end
+  IFEQ X, 10, @end
+  LOAD Z, line_length
+  IFLT Z, LINE_BYTES - 1, @add
+  GOTO @next
+@add:
+  SET line_text, Z, X
+  ADI Z, 1
+  STORE line_length, Z
+  GOTO @next
+@file_end:
+  LOAD X, line_length
+  IFNZ X, @end
+  PUT line_ends, 1
+@end:
+  LOAD Z, line_length
+  LDI X, 0
+  SET line_text, Z, X
+  STORE line_place, X
+  RTS
+
+use_line:
+  LOAD X, line_number + 1
+  IFEQ X, 1, @maybe_title
+@line:
+  CALL next_word
+  IFEQ X, 0, @end
+  IFEQ X, ';', @end
+  IFEQ X, 'S', @speed
+  IFEQ X, 'V', @voice
+  IFLT X, '1', @wrong
+  IFLT X, '1' + VOICES, @notes
+@wrong:
+  PUT result, WRONG_LINE
+@end:
+  RTS
+@maybe_title:
+  LOAD X, line_number
+  IFNZ X, @line
+  LDI Z, 0
+@title:
+  GET X, line_text, Z
+  SET title, Z, X
+  ADI Z, 1
+  IFLT Z, TITLE_BYTES - 1, @title
+  LDI X, 0
+  SET title, Z, X
+  RTS
+
+@speed:
+  CALL next_number
+  IFEQ X, 0, @wrong
+  STORE speed, X
+  RTS
+
+@voice:
+  CALL next_number
+  IFEQ X, 0, @wrong
+  IFLT X, VOICES + 1, @voice_ok
+  GOTO @wrong
+@voice_ok:
+  SUI X, 1
+  STORE voice, X
+  CALL next_number
+  IFLT X, 6, @wave_ok
+  GOTO @wrong
+@wave_ok:
+  LOAD Z, voice
+  SET waves, Z, X
+  CALL next_number
+  IFLT X, 16, @volume_ok
+  GOTO @wrong
+@volume_ok:
+  LOAD Z, voice
+  SET volumes, Z, X
+  CALL next_number
+  LOAD Z, voice
+  SET fades, Z, X
+  RTS
+
+@notes:
+  SUI X, '1'
+  STORE voice, X
+@note:
+  CALL next_word
+  IFEQ X, 0, @end
+  IFEQ X, '|', @note
+  LDI Y, HOLD
+  IFEQ X, '-', @add
+  LDI Y, REST
+  IFEQ X, '.', @add
+  IFLT X, 'A', @wrong
+  IFLT X, 'G' + 1, @letter
+  GOTO @wrong
+@letter:
+  SUI X, 'A'
+  GET Y, letter_places, X
+  STORE note, Y
+  CALL next_letter
+  IFEQ X, '#', @sharp
+  IFEQ X, 'b', @flat
+@octave:
+  IFLT X, '1', @wrong
+  IFLT X, '9', @octave_ok
+  GOTO @wrong
+@sharp:
+  INC note
+  GOTO @after
+@flat:
+  DEC note
+@after:
+  CALL next_letter
+  GOTO @octave
+@octave_ok:
+  SUI X, '0'
+  LOAD Y, note
+@multiply:
+  ADI Y, 12
+  SUI X, 1
+  IFNZ X, @multiply
+@add: ; Y = the step
+  CALL add_step
+  LOAD X, result
+  IFEQ X, 0, @note
+  RTS
+
+; Adds the step Y to voice
+add_step:
+  STORE note, Y
+  LOAD X, voice
+  SHL X
+  STORE index, X
+  POINT counts
+  LDR O, X
+  LDM Y
+  ADI O, 1
+  LDM Z
+  LDI O, 0
+  IFLT Y, STEP_PAGES, @free
+  PUT result, WRONG_LINE
+  RTS
+@free:
+  PSH Y
+  CALL code_at ; For the address
+  LOAD X, voice
+  SHL X
+  SHL X
+  SHL X
+  ADD X, Y
+  ADI X, steps >> 8
+  LOAD Y, note
+  LDR M, X
+  LDR N, Z
+  STM Y
+  POP Y
+  CALL next_place
+  LOAD X, index
+  POINT counts
+  LDR O, X
+  STM Y
+  ADI O, 1
+  STM Z
+  LDI O, 0
+  ; The longest voice is the length of the tune
+  STORE2 frames_2
+  LOAD X, length
+  IFLESS X, Y, @longest
+  IFSAME X, Y, @same
+  RTS
+@same:
+  LOAD X, length + 1
+  IFLESS X, Z, @longest
+  RTS
+@longest:
+  LOAD2 frames_2
+  STORE2 length
+  RTS
+
+; X = the first letter of the next word, 0 at the end of the line
+next_word:
+  CALL next_letter
+  IFEQ X, ' ', next_word
+  RTS
+
+next_letter:
+  LOAD Z, line_place
+  GET X, line_text, Z
+  IFEQ X, 0, @end
+  ADI Z, 1
+  STORE line_place, Z
+@end:
+  RTS
+
+; X = the next number, 0 if there is not any
+next_number:
+  PUT number, 0
+@skip:
+  CALL next_letter
+  IFEQ X, 0, @end
+  IFLT X, '0', @skip
+  IFLT X, '9' + 1, @digit
+  GOTO @skip
+@digit:
+  SUI X, '0'
+  LOAD Y, number ; * 10
+  LDR Z, Y
+  SHL Y
+  SHL Y
+  ADD Y, Z
+  SHL Y
+  ADD Y, X
+  STORE number, Y
+  CALL next_letter
+  IFLT X, '0', @end
+  IFLT X, '9' + 1, @digit
+@end:
+  LOAD X, number
+  RTS
+
+WRONG_LINE = $FF
+
+show_problem:
+  LOAD X, result
+  IFEQ X, 0, @end
+  TEXT text_disk_error
+  IFEQ X, WRONG_LINE, @line
+  GOTO @show
+@line: ; The number is written into the text
+  LOAD Z, line_number + 1
+  LDI X, 0
+@digit:
+  PSH X
+  GET Y, hundreds, X
+  LDI X, '0'
+@divide:
+  IFLESS Z, Y, @digit_ready
+  SUB Z, Y
+  ADI X, 1
+  GOTO @divide
+@digit_ready:
+  LDR Y, X
+  POP X
+  SET text_line_number, X, Y
+  ADI X, 1
+  IFLT X, 3, @digit
+  TEXT text_wrong_line
+@show:
+  LDI X, 0
+  STORE result, X
+  INT ASK
+@end:
+  RTS
+
+.INC "../../Library/General/words.A08"
+.INC "../../Library/Files/stream.A08"
+.INC "../../Library/Desk08/pick.A08"
+.INC "../../Library/Desk08/document.A08"
+
+;------------------------------------ Texts -----------------------------------
+
+window: WINDOW 1, 28, 38, 148, FLAG_CLOSE, text_music, draw, controls
+controls:
+  CONTROL CONTROL_BUTTON, 3, 90, 7, text_play
+  CONTROL CONTROL_BUTTON, 11, 90, 7, text_pause
+  CONTROL CONTROL_BUTTON, 19, 90, 7, text_stop
+  CONTROL CONTROL_BUTTON, 27, 90, 8, text_open
+  CONTROL CONTROL_CHECKBOX, 3, 114, 0, text_repeat
+  .DEF CONTROL_END
+
+menus:
+  .DEF "Tune", 0, "Open...", MENU_KEY, 'O', 0, "Play or pause", MENU_KEY, 'P', 0
+  .DEF "Stop", MENU_KEY, 'T', 0, "-", 0
+  .DEF "Edit in Notepad", MENU_KEY, 'E', 0, "-", 0, "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF 0
+
+name_music:      .DEF "Music.G08", 0, "           "
+name_notepad:    .DEF "Notepad.G08", 0
+name_apps:       .DEF "Apps", 0
+text_no_notepad: .DEF "Notepad is not installed.", 0
+text_music:      .DEF "Music", 0
+text_play:       .DEF "Play", 0
+text_pause:      .DEF "Pause", 0
+text_stop:       .DEF "Stop", 0
+text_open:       .DEF "Open...", 0
+text_repeat:     .DEF "Repeat it", 0
+text_nothing:    .DEF "Open a tune, or play on the keyboard", 0
+text_disk_error: .DEF "The file cannot be read.", 0
+text_wrong_line: .DEF "This is not a tune: line "
+text_line_number: .DEF "000\ncannot be understood.", 0
+
+hundreds: .DEF 100, 10, 1
+
+;------------------------------------ Tables ----------------------------------
+
+; Octave 8, Hz * 8
+pitches:
+  WORD 33488
+  WORD 35479
+  WORD 37589
+  WORD 39824
+  WORD 42192
+  WORD 44701
+  WORD 47359
+  WORD 50175
+  WORD 53159
+  WORD 56320
+  WORD 59669
+  WORD 63217
+
+letter_places: .DEF 9, 11, 0, 2, 4, 5, 7 ; A - G
+white_places:  .DEF 0, 2, 4, 5, 7, 9, 11
+white_before:  .DEF 0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6 ; White keys before each one
+black_after:   .DEF 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0
+
+; The two bytes of a row where the black keys are
+black_bytes:
+  .DEF 0, 0, $0F, $EF, 0, 0, $EF, $E1, 0, 0, 0, 0
+  .DEF $0F, $EF, 0, 0, $EF, $EF, 0, 0, $EF, $E1, 0, 0
+
+; Waves, volumes, fades
+default_sounds:
+  .DEF WAVE_PULSE_4, WAVE_TRIANGLE, WAVE_SQUARE
+  .DEF 10, 12, 7
+  .DEF 8, 10, 8
+
+picture_side: ; Only lines on the right
+picture_white:
+  .DEF $01, $01, $01, $01, $01, $01, $01, $01, $01, $01
+  .DEF $01, $01, $01, $01, $01, $01, $01, $01, $01, $01
+  .DEF $01, $01, $01, $01, $01, $01, $01, $01, $01, $01
+  .DEF $01, $01, $01, $01, $01, $01, $01, $01, $01, $01
+picture_finger: .DEF $01, $7D, $7D, $7D, $7D, $7D, $7D, $7D, $7D, $7D, $7D, $7D, $01
+
+picture_octave:
+  .DEF $FF, $FF, $FF, $FF, $FF, $FF, $FF
+  .DEF $0F, $EF, $E1, $0F, $EF, $EF, $E1
+  .DEF $0F, $EF, $E1, $0F, $EF, $EF, $E1
+  .DEF $0F, $EF, $E1, $0F, $EF, $EF, $E1
+  .DEF $0F, $EF, $E1, $0F, $EF, $EF, $E1
+  .DEF $0F, $EF, $E1, $0F, $EF, $EF, $E1
+  .DEF $0F, $EF, $E1, $0F, $EF, $EF, $E1
+  .DEF $0F, $EF, $E1, $0F, $EF, $EF, $E1
+  .DEF $0F, $EF, $E1, $0F, $EF, $EF, $E1
+  .DEF $0F, $EF, $E1, $0F, $EF, $EF, $E1
+  .DEF $0F, $EF, $E1, $0F, $EF, $EF, $E1
+  .DEF $0F, $EF, $E1, $0F, $EF, $EF, $E1
+  .DEF $0F, $EF, $E1, $0F, $EF, $EF, $E1
+  .DEF $0F, $EF, $E1, $0F, $EF, $EF, $E1
+  .DEF $0F, $EF, $E1, $0F, $EF, $EF, $E1
+  .DEF $0F, $EF, $E1, $0F, $EF, $EF, $E1
+  .DEF $0F, $EF, $E1, $0F, $EF, $EF, $E1
+  .DEF $0F, $EF, $E1, $0F, $EF, $EF, $E1
+  .DEF $0F, $EF, $E1, $0F, $EF, $EF, $E1
+  .DEF $0F, $EF, $E1, $0F, $EF, $EF, $E1
+  .DEF $0F, $EF, $E1, $0F, $EF, $EF, $E1
+  .DEF $0F, $EF, $E1, $0F, $EF, $EF, $E1
+  .DEF $01, $01, $01, $01, $01, $01, $01
+  .DEF $01, $01, $01, $01, $01, $01, $01
+  .DEF $01, $01, $01, $01, $01, $01, $01
+  .DEF $01, $01, $01, $01, $01, $01, $01
+  .DEF $01, $01, $01, $01, $01, $01, $01
+  .DEF $01, $01, $01, $01, $01, $01, $01
+  .DEF $01, $01, $01, $01, $01, $01, $01
+  .DEF $01, $01, $01, $01, $01, $01, $01
+  .DEF $01, $01, $01, $01, $01, $01, $01
+  .DEF $01, $01, $01, $01, $01, $01, $01
+  .DEF $01, $01, $01, $01, $01, $01, $01
+  .DEF $01, $01, $01, $01, $01, $01, $01
+  .DEF $01, $01, $01, $01, $01, $01, $01
+  .DEF $01, $01, $01, $01, $01, $01, $01
+  .DEF $01, $01, $01, $01, $01, $01, $01
+  .DEF $01, $01, $01, $01, $01, $01, $01
+  .DEF $01, $01, $01, $01, $01, $01, $01
+  .DEF $FF, $FF, $FF, $FF, $FF, $FF, $FF
+
+;------------------------------------ Data ------------------------------------
+
+playing:     .RES 1
+repeating:   .RES 1
+place:       .RES 2 ; The next step
+length:      .RES 2 ; Of the tune in steps
+last_step:   .RES 1
+speed:       .RES 1
+columns:     .RES 1 ; Of the bar
+column_steps: .RES 1
+voice:       .RES 1
+note:        .RES 1
+index:       .RES 1
+count:       .RES 1
+count_2:     .RES 1
+frames:      .RES 1
+frames_2:    .RES 2
+key_down:    .RES 1
+result:      .RES 1
+number:      .RES 1
+line_number: .RES 2
+line_length: .RES 1
+line_place:  .RES 1
+line_ends:   .RES 1
+counts:      .RES VOICES * 2
+pressed:     .RES VOICES ; The notes on the keyboard, or 0
+waves:       .RES VOICES
+volumes:     .RES VOICES
+fades:       .RES VOICES
+title:       .RES TITLE_BYTES
+tune_name:   .RES NAME_BYTES ; Of the file
+load_from:   .RES 2
+black_picture: .RES BLACK_ROWS * 2
+
+note_sound:  .RES 2 ; See SOUND
+note_wave:   .RES 1
+note_volume: .RES 1
+note_fade:   .RES 1
+note_length: .RES 1
+  .DEF 0, 1
+
+program_end:
+  .RES steps - program_end ; An error here means that the program is too long
+
+mark = words + 8

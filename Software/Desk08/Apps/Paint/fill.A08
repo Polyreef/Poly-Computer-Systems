@@ -4,9 +4,8 @@
 ; the area first, 8 pixels at once, then the difference from undo_picture gets
 ; the pattern. So a pattern cannot stop it.
 fill:
-  LDI X, STYLE_NORMAL
-  INT SET_STYLE
-  WRITE 1, STATUS_ROW, text_filling
+  TEXT text_filling
+  CALL status_text
   LDI X, 0
   STORE queue_first, X
   STORE queue_last, X

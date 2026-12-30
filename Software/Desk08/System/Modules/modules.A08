@@ -1,0 +1,101 @@
+; Desk08 - The modules in the file of the system, see ../modules.A08
+;
+; They are after each other here, but they are made for MODULE_START. A new module
+; needs a number, a place here, and MODULES in ../modules.A08 is the last number.
+
+MODULE_DIALOG  = 1
+MODULE_MOVE    = 2
+MODULE_PICTURE = 3
+MODULE_USING   = 4
+MODULE_SHOW    = 5
+MODULE_CHOOSE  = 6
+MODULE_SWITCH  = 7
+MODULE_APPS    = 8
+MODULE_LIST    = 9
+MODULE_FIELD   = 10
+MODULE_BAR     = 11
+MODULE_PICK    = 12
+MODULE_FOLDER  = 13
+
+module_images = MODULE_START
+
+.MAC MODULE_BEGIN number
+  .ORG module_images + ((number) - 1) * MODULE_BYTES
+  .RUN MODULE_START
+.CAM
+
+; An error here means that the module is too long
+.MAC MODULE_END
+@here:
+  .RES MODULE_START + MODULE_BYTES - @here
+.CAM
+
+; ASK is in another module, so the texts of this one would not be there any more: this
+; copies them to KEEP_START, Y stays the same
+.MAC KEEP_TEXTS from, to
+  LDI Z, 0
+@copy:
+  POINT from
+  LDR O, Z
+  LDM X
+  POINT KEEP_START
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, to - from, @copy
+.CAM
+
+MODULE_BEGIN MODULE_DIALOG
+.INC "dialog.A08"
+MODULE_END
+
+MODULE_BEGIN MODULE_MOVE
+.INC "move.A08"
+MODULE_END
+
+MODULE_BEGIN MODULE_PICTURE
+.INC "picture.A08"
+MODULE_END
+
+MODULE_BEGIN MODULE_USING
+.INC "using.A08"
+MODULE_END
+
+MODULE_BEGIN MODULE_SHOW
+.INC "show.A08"
+MODULE_END
+
+MODULE_BEGIN MODULE_CHOOSE
+.INC "choose.A08"
+MODULE_END
+
+MODULE_BEGIN MODULE_SWITCH
+.INC "switch.A08"
+MODULE_END
+
+MODULE_BEGIN MODULE_APPS
+.INC "apps.A08"
+MODULE_END
+
+MODULE_BEGIN MODULE_LIST
+.INC "list.A08"
+MODULE_END
+
+MODULE_BEGIN MODULE_FIELD
+.INC "field.A08"
+MODULE_END
+
+MODULE_BEGIN MODULE_BAR
+.INC "bar.A08"
+MODULE_END
+
+MODULE_BEGIN MODULE_PICK
+.INC "pick.A08"
+MODULE_END
+
+MODULE_BEGIN MODULE_FOLDER
+.INC "folder.A08"
+MODULE_END
+
+  .ORG module_images + MODULES * MODULE_BYTES - 1
+  .DEF 0 ; The last sector is whole

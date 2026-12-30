@@ -98,6 +98,8 @@ uint8_t FS08_type(const char *name);
 FS08_Result FS08_create_folder(FS08 *fs, const char *path);
 FS08_Result FS08_delete(FS08 *fs, const char *path);
 FS08_Result FS08_rename(FS08 *fs, const char *path, const char *name);
+/* Moves it into the folder TO, "" is the main one */
+FS08_Result FS08_move(FS08 *fs, const char *path, const char *to);
 
 // Writes the program to the reserved sectors, the disk becomes a system disk.
 // Returns false if it is not a valid one: the program must end with SYSTEM_DISK

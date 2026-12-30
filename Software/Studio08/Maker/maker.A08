@@ -11,12 +11,12 @@
 ;                 in a folder with its name.
 
 .INC "../../API/desk08.A08"
-.INC "../../DOS08/System/state.A08" ; For file08.A08
 .INC "../../Library/General/decimal_names.A08"
 .INC "setup_data.A08"
 
 buffer         = $7800 ; For copying, until the end of the memory
 BUFFER_SECTORS = 16
+format_buffer  = buffer
 
 MAX_FILES = 32
 ROWS      = 7
@@ -41,7 +41,7 @@ ON_DISK_DATA = 4 ; And the other files
   JLR a, b
 .CAM
 
-  APP 0, APP_NO_FILES
+  APP KIND_TOOL, APP_NO_FILES
   .DEF %00000000, %00000000, %00000000
   .DEF %00111111, %11111111, %11111000
   .DEF %00100100, %00000000, %10010100
@@ -63,6 +63,9 @@ ON_DISK_DATA = 4 ; And the other files
   .DEF %00111111, %11111111, %11111110
   .DEF %00000000, %00000000, %00000000
   APP_BEGIN
+
+  LDI X, FONT_NARROW
+  INT SET_FONT
 
   LDI X, 0
   STORE target, X
@@ -255,6 +258,8 @@ find_program:
 @desk08:
   PUT data + SETUP_KIND, SETUP_DESK08
   LOAD X, buffer + APP_BANKS
+  LDI Y, KIND_FIRST - 1
+  AND X, Y
   GOTO @banks
 @dos:
   PUT data + SETUP_KIND, SETUP_DOS
@@ -450,6 +455,8 @@ make_disk:
   TEXT disk_label
   CALL disk_format
   IFNZ X, @failed
+  LOAD X, target
+  INT FILE_MOUNT
   CALL write_disk
   IFNZ X, @failed
   PUT busy, 0
@@ -803,7 +810,6 @@ draw:
 
 .INC "../../Library/Desk08/document.A08"
 .INC "../../Library/General/types.A08"
-.INC "../../Library/Files/file08.A08"
 .INC "../../Library/Files/format08.A08"
 
 ;------------------------------------ Texts -----------------------------------
@@ -816,8 +822,9 @@ controls:
   .DEF CONTROL_END
 
 menus:
-  .DEF "Disk", 0, "Title...", 0, "Other drive", 0, "Make disk", 0, "-", 0
-  .DEF "Quit", 0, 0
+  .DEF "Disk", 0, "Title...", 0, "Other drive", 0
+  .DEF "Make disk", MENU_KEY, KEY_F1 + 7, 0, "-", 0
+  .DEF "Quit", MENU_KEY, 'Q', 0, 0
   .DEF 0
 
 text_maker:        .DEF "Disk maker", 0

@@ -1,0 +1,20 @@
+= Notepad
+For short texts (.T08) and the batch files of
+DOS (.B08). A text can have 8.7K.
+
+Arrows     Move, with Shift they select
+Home, End  The start and the end of the line
+Page down  The next part
+Ctrl A     Select all
+Ctrl X C V Cut, copy, paste
+Ctrl F     Find
+F3         Find the next one
+Ctrl R     Replace
+
+The mouse selects too: hold the button down. The
+clipboard is the same in every app, so a text
+can go to Write or to Studio.
+
+Print makes A4 pages.
+
+> Open and save

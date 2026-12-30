@@ -1,0 +1,375 @@
+; Files, part 1 - What the user wants with the selected entries
+;
+; A job has a kind, the folder where the entries are, and one entry. If there are more, all
+; of them are in a file in the folder System. The clipboard is the same, see JOB_... in
+; files.A08.
+
+;----------------------------------- Commands ----------------------------------
+
+cut_entries:
+  LDI X, MOVING
+  GOTO remember
+copy_entries:
+  LDI X, COPYING
+remember:
+  STORE kind, X
+  PUT record, clip >> 8
+  GOTO take_entries
+
+paste_entries:
+  LOAD X, clip + JOB_KIND
+  LOAD Y, pane
+  IFEQ X, 0, @nothing
+  IFEQ Y, 0, @nothing
+  LDI Z, 0
+@copy:
+  GET X, clip, Z
+  SET job, Z, X
+  ADI Z, 1
+  IFLT Z, JOB_BYTES, @copy
+  LOAD X, pane
+  CALL target_pane
+  LOAD X, job + JOB_KIND ; What was cut is not there any more after this
+  IFEQ X, COPYING, run_job
+  PUT clip + JOB_KIND, 0
+  GOTO run_job
+@nothing:
+  TEXT text_no_copy
+  GOTO message
+
+; The mouse has moved the selected entries to drop_pane
+drop_entries:
+  LOAD X, dropped
+  CALL take_job
+  IFEQ X, 0, @end
+  LOAD X, drop_pane
+  CALL target_pane
+  LOAD X, drop_entry
+  IFEQ X, NONE, run_job
+  LOAD Y, pane ; A folder in that window
+  PSH Y
+  PSH X
+  LOAD X, drop_pane
+  SUI X, panes >> 8
+  CALL select_pane
+  POP X
+  CALL entry_address
+  STORE2 entry
+  CALL is_back
+  STORE result, X
+  POP X
+  SUI X, panes >> 8
+  CALL select_pane
+  CALL target_end
+  LOAD X, result
+  IFNZ X, @above
+  IFLT Y, JOB_PATH + PATH_BYTES - NAME_BYTES, @fits
+  LDI X, ERROR_TOO_DEEP
+  GOTO error_message
+@fits: ; Its name is after the path
+  STORE put_to + 1, Y
+  PUT put_to, target >> 8
+  LOAD2 entry
+  LDI X, NAME_BYTES
+  CALL copy
+  GOTO run_job
+@above: ; Z = the start of the last name
+  LDI X, 0
+  SET target, Z, X
+  GOTO run_job
+@end:
+  RTS
+
+; The files go to the trash if they are on the drive of Desk08. From there and from other
+; drives they are deleted.
+delete_entries:
+  LDI X, TRASHING
+  CALL take_job
+  IFEQ X, 0, @end
+  LOAD X, job + JOB_DRIVE
+  LOAD Y, dos_home
+  EOR X, Y
+  IFNZ X, @delete
+  CALL in_trash
+  IFNZ X, @delete
+  COPY target + JOB_DRIVE, dos_home
+  LDI Z, 0
+@path:
+  GET X, name_trash, Z
+  SET target + JOB_PATH, Z, X
+  ADI Z, 1
+  IFLT Z, name_trash_end - name_trash, @path
+  LOAD X, dos_home
+  INT FILE_MOUNT
+  TEXT name_trash
+  INT FOLDER_CREATE ; It can be there already
+  GOTO run_job
+@delete:
+  PUT job + JOB_KIND, DELETING
+  LOAD X, job + JOB_COUNT
+  IFEQ X, 1, @one
+  TEXT text_delete_all
+  GOTO @ask
+@one:
+  LDI Z, 0
+@name:
+  GET X, job + JOB_ONE, Z
+  SET text_delete_name, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @name
+  TEXT text_delete
+  LOAD X, job + JOB_ONE + ENTRY_TYPE
+  IFEQ X, TYPE_FOLDER, @folder
+  GOTO @ask
+@folder:
+  TEXT text_delete_folder
+@ask:
+  LDI X, 1
+  INT ASK
+  IFNZ X, run_job
+@end:
+  RTS
+
+; The selected files of the trash go to the folders where they were
+put_back:
+  LDI X, BACK
+  CALL take_job
+  IFEQ X, 0, @end
+  CALL in_trash
+  IFNZ X, run_job
+  TEXT text_not_trash
+  GOTO message
+@end:
+  RTS
+
+empty_trash:
+  TEXT text_empty_trash
+  LDI X, 1
+  INT ASK
+  IFEQ X, 0, @end
+  PUT job + JOB_KIND, EMPTYING
+  GOTO run_job
+@end:
+  RTS
+
+; X is not 0 if the folder of the job is the trash
+in_trash:
+  LDI Z, 0
+@next:
+  GET X, name_trash, Z
+  GET Y, job + JOB_PATH, Z
+  EOR X, Y
+  IFNZ X, @no
+  ADI Z, 1
+  IFNZ Y, @next
+  LDI X, 1
+  RTS
+@no:
+  LDI X, 0
+  RTS
+
+; target = the folder of the pane at page X
+target_pane:
+  SUI X, panes >> 8
+  STORE target + JOB_DRIVE, X
+  ADI X, panes >> 8
+  STORE index, X
+  LDI Z, 0
+@next:
+  LDR Y, Z
+  ADI Y, PANE_PATH
+  LOAD M, index
+  LDR N, Y
+  LDM X
+  SET target + JOB_PATH, Z, X
+  ADI Z, 1
+  IFLT Z, PATH_BYTES, @next
+  RTS
+
+; Y = place of the end of the path of target, Z = the start of its last name
+target_end:
+  LDI Y, JOB_PATH
+  LDR Z, Y
+@next:
+  GET X, target, Y
+  IFEQ X, 0, @end
+  LDR Z, Y
+@letter:
+  GET X, target, Y
+  ADI Y, 1
+  IFNZ X, @letter
+  GOTO @next
+@end:
+  RTS
+
+;--------------------------------- Making a job --------------------------------
+
+; job = the selected entries, for kind X. X is 0 after a message if that is not possible.
+take_job:
+  STORE kind, X
+  PUT record, job >> 8
+
+; The same for the record at page record
+take_entries:
+  LDI X, 0
+  STORE taken, X
+  LOAD X, pane
+  IFEQ X, 0, @nothing
+  LDI X, 0
+@count:
+  STORE index, X
+  CALL next_marked
+  IFEQ X, 0, @counted
+  LOAD X, taken
+  IFNZ X, @more
+  LDI X, JOB_ONE ; The first one
+  CALL record_place
+  LOAD2 entry
+  LDI X, ENTRY_BYTES
+  CALL copy
+@more:
+  INC taken
+  LOAD X, index
+  ADI X, 1
+  GOTO @count
+@counted:
+  LOAD X, taken
+  IFNZ X, @some
+@nothing:
+  CALL nothing_selected
+  LDI X, 0
+  RTS
+@some:
+  LDI X, JOB_PATH
+  CALL record_place
+  LOAD Y, pane
+  LDI Z, PANE_PATH
+  LDI X, PATH_BYTES
+  CALL copy
+  LOAD X, taken
+  LOAD M, record
+  LDI N, JOB_COUNT
+  STM X
+  LOAD X, record
+  SUI X, clip >> 8
+  LOAD M, record
+  LDI N, JOB_FILE
+  STM X
+  LOAD X, pane
+  SUI X, panes >> 8
+  LOAD M, record
+  LDI N, JOB_DRIVE
+  STM X
+  LOAD X, taken
+  IFEQ X, 1, @ready
+  CALL write_entries
+  IFNZ X, @failed
+@ready:
+  LOAD X, kind
+  LOAD M, record
+  LDI N, JOB_KIND
+  STM X
+  LDI X, 1
+  RTS
+@failed:
+  CALL error_message
+  LDI X, 0
+  RTS
+
+; put_to = byte X of the record
+record_place:
+  STORE put_to + 1, X
+  COPY put_to, record
+  RTS
+
+; entry and index = the first selected entry from number index, X is 0 if there are no more
+next_marked:
+  LOAD X, index
+  PANE_GET Y, PANE_COUNT
+  IFLESS X, Y, @look
+  LDI X, 0
+  RTS
+@look:
+  CALL entry_address
+  STORE2 entry
+  LDR M, Y
+  LDR N, Z
+  LDI O, ENTRY_MARK
+  LDM X
+  LDI O, 0
+  IFEQ X, 0, @next
+  CALL is_back
+  IFNZ X, @next
+  LDI X, 1
+  RTS
+@next:
+  INC index
+  GOTO next_marked
+
+; Writes the selected entries to the file of the record, X = FILE_...
+write_entries:
+  LOAD M, record
+  LDI N, JOB_FILE
+  LDM X
+  CALL entries_file
+  IFNZ X, @end
+  TEXT name_entries
+  INT FILE_DELETE
+  TEXT name_entries
+  INT FILE_CREATE
+  IFNZ X, @end
+  LDI X, 0
+  STORE index, X
+@sector:
+  LDI X, 0
+@entry:
+  STORE place_in, X
+  CALL next_marked
+  STORE more_entries, X
+  IFEQ X, 0, @write
+  LOAD X, place_in
+  CALL entry_in_block
+  STORE2 put_to
+  LOAD2 entry
+  LDI X, ENTRY_BYTES
+  CALL copy
+  INC index
+  LOAD X, place_in
+  ADI X, 1
+  IFLT X, 16, @entry
+@write:
+  CALL block_address
+  LDI Y, 2
+  LDI Z, 0
+  INT FILE_WRITE
+  IFNZ X, @failed
+  LOAD X, more_entries
+  IFNZ X, @sector
+  INT FILE_CLOSE
+  RTS
+@failed:
+  PSH X
+  INT FILE_CLOSE
+  TEXT name_entries
+  INT FILE_DELETE
+  POP X
+@end:
+  RTS
+
+;------------------------------------ Texts -----------------------------------
+
+text_no_copy: .DEF "Copy a file first, then\nopen the folder for it.", 0
+text_delete_all: .DEF "Do you want to delete\nall that is selected?", 0
+text_delete_folder: .DEF "Everything in it will be\ndeleted too.\n"
+text_delete: .DEF "Do you want to delete this?\n"
+text_delete_name: .RES NAME_BYTES
+text_not_trash: .DEF "This is for the files in\nthe trash.", 0
+text_empty_trash: .DEF "Delete everything in the\ntrash?", 0
+
+;------------------------------------ Data ------------------------------------
+
+kind:         .RES 1
+record:       .RES 1 ; Page of the record that is made
+taken:        .RES 1
+place_in:     .RES 1
+more_entries: .RES 1

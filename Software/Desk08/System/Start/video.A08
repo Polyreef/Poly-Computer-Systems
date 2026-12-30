@@ -4,12 +4,14 @@
 draw_start:
   LOAD X, SYS_MODEL
   IFEQ X, 2, @model_2
-  TEXT char_fast_mono
-  COPY_TO char_fast, char_fast_mono_end - char_fast_mono
   GOTO @patched
 @model_2:
   TEXT colour_tables
   COPY_TO model_tables, model_tables_end - model_tables
+  TEXT glyph_colour
+  COPY_TO glyph_bytes, 240
+  TEXT glyph_colour + 240
+  COPY_TO glyph_bytes + 240, GLYPH_COLOUR_BYTES - 240
   TEXT patches ; Address and new value, 0 at the end
 @patch:
   LDR M, Y
@@ -75,28 +77,83 @@ row_bytes:
   PUT GPU_MODE, 120
   RTS
 
-; The font of model 2 is in High RAM, with 2 bits for a pixel
+; Makes both fonts of model 2 in bank 0, see glyph_colour. Pictures under a space are only
+; right in the first one.
 expand_font:
   PUT SYS_BANK, 0
   TEXT font
-  PUT font_to, (FONT_COLOUR >> 8) + 1 ; Character $10
-  PUT font_to + 1, 0
+  PUT font_to, FONT_COLOUR >> 8
+  PUT font_to + 1, $E0 ; Character $0E
 @byte:
   LDR M, Y
   LDR N, Z
   LDM X
+  PSH Y
+  PSH Z
   PSH X
   SHR X
   SHR X
   SHR X
   SHR X
   CALL @half
+  STORE char_first, X
   POP X
-  PSH Y
   LDI Y, $0F
   AND X, Y
-  POP Y
   CALL @half
+  STORE char_second, X
+
+  LOAD2 font_to
+  LOAD X, char_first
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LOAD X, char_second
+  LDR M, Y
+  LDR N, Z
+  ADI N, 1
+  STM X
+
+  ; Half a byte later
+  LDR X, Z ; Row * 2 -> row
+  LDI M, $0F
+  AND X, M
+  SHR X
+  LDI M, $F0
+  AND Z, M
+  IOR Z, X
+  ADI Y, (FONT_COLOUR_2 - FONT_COLOUR) >> 8
+  STORE2 char_to
+  LOAD X, char_first
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  CALL @put
+  ADI Z, 8
+  LOAD X, char_first
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  LOAD Y, char_second
+  SHR Y
+  SHR Y
+  SHR Y
+  SHR Y
+  IOR X, Y
+  CALL @put
+
+  LOAD X, font_to + 1
+  ADI X, 2
+  STORE font_to + 1, X
+  IFNZ X, @same_page
+  LOAD X, font_to
+  ADI X, 1
+  STORE font_to, X
+@same_page:
+  POP Z
+  POP Y
   LDI X, 1
   CALL add
   IFEQ Y, font_end >> 8, @last_page
@@ -105,24 +162,17 @@ expand_font:
   IFLT Z, font_end & $FF, @byte
   RTS
 
-@half: ; Writes the 4 pixels in X
-  PSH Y
-  POINT pixel_pairs
+@half: ; X = the 4 pixels in X
+  POINT start_pairs
   LDR O, X
   LDM X
   LDI O, 0
-  LOAD Y, font_to
-  LOAD N, font_to + 1
+  RTS
+@put: ; X -> the page of char_to, byte Z
+  LOAD Y, char_to
   LDR M, Y
+  LDR N, Z
   STM X
-  LOAD X, font_to + 1
-  ADI X, 1
-  STORE font_to + 1, X
-  IFNZ X, @same_page
-  ADI Y, 1
-  STORE font_to, Y
-@same_page:
-  POP Y
   RTS
 
 .MAC PATCH addr, value
@@ -133,7 +183,11 @@ expand_font:
 ; The changes for model 2
 patches:
   PATCH row_bytes + 1, 80
+  PATCH tint_part, OP_NOP
   PATCH column_bytes, OP_SHL_Z
+  PATCH raised_fill + 1, FILL_GREY
+  PATCH raised_keep + 1, $F3
+  PATCH raised_shadow + 1, $08
   PATCH left_masks + 1, $C0
   PATCH right_masks + 1, $03
   PATCH side_limit + 1, 4
@@ -145,14 +199,14 @@ patches:
   PATCH side_loop + 47, 80
   PATCH side_loop + 55, 80
   PATCH keep_page + 1, $BF
+  PATCH keep_first_page + 5, HIGH_RAM >> 8
   PATCH keep_last_page + 5, HIGH_RAM >> 8
-  PATCH char_shift_1, OP_NOP
-  PATCH char_font + 1, FONT_COLOUR >> 8
-  PATCH char_shift_2, OP_SHL_X
-  PATCH char_limit + 5, $DD
-  PATCH char_slow_and + 1, 1
-  PATCH char_slow_shift, OP_SHR_Y
-  PATCH char_slow_end + 5, 16
+  PATCH text_second + 1, 1
+  PATCH glyph_limit + 5, FONT_LIMIT - 1
+  PATCH glyph_shared + 1, 1
+  PATCH glyph_steps, 1
+  PATCH glyph_steps + 1, 2
+  PATCH glyph_steps + 3, 2
   PATCH pointer_bytes + 1, 3
   PATCH pointer_shift_1, OP_SHR_Y
   PATCH pointer_width + 1, 80
@@ -176,21 +230,124 @@ patches:
   PATCH pointer_erase_third + 2, OP_POP_X
   .DEF 0, 0, 0
 
-; The text routine for model 1, it is copied to char_fast
-char_fast_mono:
-  CHAR_START
-  CHAR_BYTE 0
-  CHAR_BYTE 40
-  CHAR_BYTE 80
-  CHAR_BYTE 120
-  CHAR_BYTE 160
-  CHAR_BYTE 200
-  CHAR_BYTE 240
+; The routines for the letters of model 2, they are copied to glyph_bytes. They use the
+; font in bank 0: FONT_COLOUR has the letters that start with a byte, 2 bytes for each
+; row. FONT_COLOUR_2 has those that start in the middle of a byte: 8 first bytes, then
+; the 8 second ones.
+glyph_colour:
+  .RUN glyph_bytes
+  CALL colour_font
+  IFNZ X, @odd
+  LOAD X, char_row
+  SHL X
+  ADD Z, X
+  LDI X, 1
+  GOTO @read
+@odd:
+  LOAD X, char_row
+  ADD Z, X
+  LDI X, 8
+@read: ; X = from the first byte to the second one
+  STORE char_width, X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE char_first, X
+  LOAD X, char_width
+  ADD Z, X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE char_second, X
+  PUT char_width, 2
+  RTS
+
+; Y:Z = the 16 bytes of character X for the next letter, X is not 0 if it starts in the
+; middle of a byte
+colour_font:
+  LDR Y, X
+  SHR Y
+  SHR Y
+  SHR Y
+  SHR Y
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  LDR Z, X
+  ADI Y, FONT_COLOUR >> 8
+  LOAD X, text_letter
+  PSH Y
+  LDI Y, 1
+  AND X, Y
+  POP Y
+  IFEQ X, 0, @even
+  ADI Y, (FONT_COLOUR_2 - FONT_COLOUR) >> 8
+@even:
+  RTS
+
+colour_fast_start:
+  .RES glyph_fast - colour_fast_start ; An error here: glyph_fast has to be later
+  CALL colour_font
+  IFNZ X, @odd
+  GLYPH_START
+  GLYPH_SET 0
+  GLYPH_SET 1
+  GLYPH_SET 80
+  GLYPH_SET 81
+  GLYPH_SET 160
+  GLYPH_SET 161
+  GLYPH_SET 240
+  GLYPH_SET 241
   ADI M, 1
-  CHAR_BYTE 280 - 256
+  GLYPH_SET 320 - 256
+  GLYPH_SET 321 - 256
+  GLYPH_SET 400 - 256
+  GLYPH_SET 401 - 256
+  GLYPH_SET 480 - 256
+  GLYPH_SET 481 - 256
+  ADI M, 1
+  GLYPH_SET 560 - 512
+  GLYPH_SET 561 - 512
   LDI O, 0
-  GOTO char_done
-char_fast_mono_end:
+  GOTO @done
+.MAC COLOUR_ADD offset
+  LDI O, offset
+  POP X
+  GLYPH_ADD
+.CAM
+@odd:
+  GLYPH_START
+  COLOUR_ADD 0
+  COLOUR_ADD 80
+  COLOUR_ADD 160
+  COLOUR_ADD 240
+  ADI M, 1
+  COLOUR_ADD 320 - 256
+  COLOUR_ADD 400 - 256
+  COLOUR_ADD 480 - 256
+  ADI M, 1
+  COLOUR_ADD 560 - 512
+  LDI O, 0
+  GLYPH_PLACE
+  GLYPH_SET 1
+  GLYPH_SET 81
+  GLYPH_SET 161
+  GLYPH_SET 241
+  ADI M, 1
+  GLYPH_SET 321 - 256
+  GLYPH_SET 401 - 256
+  GLYPH_SET 481 - 256
+  ADI M, 1
+  GLYPH_SET 561 - 512
+@done:
+  LDI O, 0
+  RESTORE_STACK
+  RTS
+colour_end:
+GLYPH_COLOUR_BYTES = colour_end - glyph_bytes
+  .RES glyph_end - colour_end ; An error here means that it is too long
+  .ORG glyph_colour + glyph_end - glyph_bytes
 
 ; The tables for model 2, in the order of model_tables
 colour_tables:
@@ -207,3 +364,8 @@ colour_tables:
   .DEF $AA, $AA
 
   .DEF $55, $55, $55, $55, $55, $55, $55, $55
+
+; 2 bits for each pixel of a half byte. The module of the pictures has its own.
+start_pairs:
+  .DEF $00, $03, $0C, $0F, $30, $33, $3C, $3F
+  .DEF $C0, $C3, $CC, $CF, $F0, $F3, $FC, $FF

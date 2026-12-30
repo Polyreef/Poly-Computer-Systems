@@ -1,0 +1,17 @@
+= Help
+F1 opens the topic of the app that is in the
+front. When you close Help, the app is there
+again.
+
+Left, Right  Choose a link
+Enter        Opens it
+Backspace    Goes back
+Up, Down     Scroll
+Ctrl F       Finds a word in the topic
+F1           All the topics
+
+= For your own app
+Make a text with the name of the app and .H08,
+and put it in Desk08\Help. A line that starts
+with "= " is a heading, "> " is a link to
+another topic, and "|" is an example.

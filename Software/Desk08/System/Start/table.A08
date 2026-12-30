@@ -15,7 +15,10 @@ services:
   WORD service_number
   WORD service_picture
   WORD service_tint
-  .RES 4 * 2
+  WORD service_font
+  WORD service_letter
+  WORD service_invert_letters
+  WORD service_raised
   WORD wait_event
   WORD window_open
   WORD window_close
@@ -29,4 +32,8 @@ services:
   WORD poll_event
   WORD apply_settings
   WORD play_sound
+  .RES 2 ; KEEP_VECTOR, see start.A08
+  WORD service_spare
+  WORD service_get_letter
+  WORD pick_file_service
 services_end:

@@ -60,6 +60,8 @@ APP 0, APP_NO_FILES ; It works on both models, and it does not open files
   .DEF %00000000, %00000000, %00000000
 APP_BEGIN
 
+  LDI X, FONT_NARROW
+  INT SET_FONT
   PUT count, 0
   CALL load
   TEXT menus
@@ -141,7 +143,7 @@ window:   WINDOW 8, 60, 24, 60, FLAG_CLOSE, title, draw, controls
 controls: CONTROL CONTROL_BUTTON, 6, 24, 12, text_press
           .DEF CONTROL_END
 
-menus: .DEF "File", 0, "Clear", 0, "-", 0, "Quit", 0, 0
+menus: .DEF "File", 0, "Clear", 0, "-", 0, "Quit", MENU_KEY, 'Q', 0, 0
        .DEF 0
 
 title:      .DEF "Count", 0
@@ -176,6 +178,15 @@ buffer: .RES 512
       the app was started from the desktop. If a file was opened, its name is
       in document, or it is empty. That needs the type of the file after APP,
       for example TYPE_TEXT.
+
+    - MENU_KEY gives an item a key, here Ctrl and Q. The event is the same.
+
+    - FONT_NARROW is for the letters that the other apps have. The Help of an app
+      is a text with its name in the folder Help, for example "Count.H08": a line
+      with "= " is a heading, "> " is a link to another topic.
+
+    - While the app waits for an event, the user can change to another app. This
+      one goes on later as if nothing had happened, only the time is different.
 
     - FILE_READ always reads whole sectors, so the buffer has to be a multiple
       of 512 bytes. FILE_SIZE is the length of the open file.

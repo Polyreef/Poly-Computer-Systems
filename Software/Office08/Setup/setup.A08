@@ -2,8 +2,8 @@
 ; it
 ;
 ; A program for DOS, INSTALL on the disk of Office08. Nothing is written before
-; the user has answered everything. The files of the system are also on the disk:
-; an older Desk08 cannot start Sheet, and its Files does not know the documents.
+; the user has answered everything. It never changes DOS08 or Desk08, it
+; only needs a version of them that can start these apps.
 
 .INC "../../API/dos08.A08"
 
@@ -214,9 +214,17 @@ remove:
   CALL status
   CALL open_base
   IFNZ X, failed
+  TEXT name_old_swap
+  CALL delete_one
+  IFNZ X, failed
+@swap:
   TEXT name_swap
   CALL delete_one
   IFNZ X, failed
+  LOAD X, name_swap + 5
+  ADI X, 1
+  STORE name_swap + 5, X
+  IFLT X, '5', @swap
   LDI X, 0
 @app:
   STORE index, X
@@ -238,6 +246,9 @@ remove:
   LOAD X, index
   ADI X, 1
   IFLT X, APPS, @app
+  TEXT topics
+  CALL delete_topics
+  IFNZ X, failed
   TEXT text_removed
   CALL screen
   TEXT keys_end
@@ -361,18 +372,38 @@ name_write:  .DEF "Write.G08", 0
 name_sheet:  .DEF "Sheet.G08", 0
 name_slides: .DEF "Slides.G08", 0
 name_cards:  .DEF "Cards.G08", 0
-name_swap:   .DEF "Office swap.W08", 0
+name_swap:   .DEF "Swap 1.W08", 0 ; Until 4, see store.A08
+name_old_swap: .DEF "Office swap.W08", 0
 name_letter: .DEF "Office letter.D08", 0
 name_budget: .DEF "Office budget.S08", 0
 name_talk:   .DEF "Office talk.P08", 0
 name_people: .DEF "Office people.C08", 0
 name_chart:  .DEF "Office chart.I08", 0
 
+topics: ; Of Help
+  WORD topic_write
+  WORD topic_sheet
+  WORD topic_slides
+  WORD topic_cards
+  WORD 0
+topic_write: .DEF "Write.H08", 0
+topic_sheet: .DEF "Sheet.H08", 0
+topic_slides: .DEF "Slides.H08", 0
+topic_cards: .DEF "Cards.H08", 0
+
 main_folder = name_apps
 
 ; The files that belong to a part, others are always copied
-PART_FILES = 9
+PART_FILES = 13
 part_files:
+  WORD topic_write
+  .DEF PART_WRITE
+  WORD topic_sheet
+  .DEF PART_SHEET
+  WORD topic_slides
+  .DEF PART_SLIDES
+  WORD topic_cards
+  .DEF PART_CARDS
   WORD name_write
   .DEF PART_WRITE
   WORD name_sheet

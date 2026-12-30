@@ -183,7 +183,8 @@ click:
   CALL row_start
   IFEQ Y, NO_LINE, @above
   CALL go_to_row
-  GOTO show_selection
+  CALL show_selection
+  GOTO loop
 @above:
   LOAD X, row
   SUI X, 1
@@ -192,101 +193,8 @@ click:
 
 ; The other keys change the text or move the cursor, Y = key
 edit_text:
-  IFEQ Y, KEY_BACKSPACE, @delete
-  IFEQ Y, KEY_DELETE, @delete
-  IFEQ Y, KEY_ENTER, @type
-  IFLT Y, ' ', loop
-  IFLT Y, KEY_DELETE, @type
-  IFLT Y, KEY_UP, loop
-  IFLT Y, KEY_PAGE_DOWN + 1, @move
+  CALL edit_block_key
   GOTO loop
-@delete:
-  PSH Y
-  CALL delete_selection
-  POP Y
-  IFEQ X, 0, @key
-  CALL show_all
-  GOTO loop
-@type:
-  PSH Y
-  CALL delete_selection
-  IFEQ X, 0, @typed
-  CALL show_all
-@typed:
-  POP Y
-@key:
-  CALL edit_key
-  CALL unselect
-  GOTO loop
-@move:
-  PSH Y
-  LOAD X, KEY_LAST
-  CALL start_moving
-  POP Y
-  CALL edit_key
-show_selection:
-  LOAD Y, mark
-  ADI Y, 1 ; NO_LINE is 0 after this
-  LOAD X, was_selected
-  IFNZ Y, @selected
-  IFEQ X, 0, loop
-  CALL layout_again ; Nothing is selected any more
-  GOTO loop
-@selected: ; Only the rows between the old and the new place of the cursor
-  CALL follow_cursor
-  LOAD X, row
-  LOAD Y, old_row
-  LOAD Z, starts + 1 ; It was scrolled: everything
-  LOAD N, old_top
-  EOR Z, N
-  IFNZ Z, @everything
-  POINT @order
-  JLR X, Y
-  STORE old_row, X
-  LDR X, Y
-@order: ; Rows X - old_row
-  STORE line_row, X
-@row:
-  LOAD X, line_row
-  CALL row_start
-  CALL read_line
-  CALL draw_line
-  LOAD X, line_row
-  LOAD Y, old_row
-  POINT loop
-  JER X, Y
-  LOAD X, line_row
-  ADI X, 1
-  STM X
-  GOTO @row
-@everything:
-  CALL layout_again
-  GOTO loop
-
-; Before the cursor moves: X = the keys that are held down, Shift selects
-start_moving:
-  PSH X
-  LOAD X, row
-  PSH X
-  CALL find_cursor
-  LOAD X, row
-  STORE old_row, X
-  POP X
-  STORE row, X
-  LOAD X, starts + 1
-  STORE old_top, X
-  POP Z
-  LOAD Y, mark
-  ADI Y, 1
-  STORE was_selected, Y
-  LDI X, 1
-  AND X, Z
-  IFEQ X, 0, unselect
-  IFNZ Y, @end
-  LOAD2 cursor
-  STORE2 mark
-@end:
-  RTS
 
 quit:
   CALL may_leave
@@ -583,16 +491,6 @@ help:
   TEXT text_help
   GOTO con_message
 
-; For edit08_blocks.A08
-open_clipboard:
-  LOAD X, dos_system
-  INT FILE_MOUNT
-  IFNZ X, @end
-  TEXT name_dos
-  INT FOLDER_OPEN
-@end:
-  RTS
-
 ;----------------------------------- Drawing ----------------------------------
 
 draw_all:
@@ -644,49 +542,6 @@ draw_line:
 @invert:
   ADI X, $80
   GOTO @normal
-
-; sel_from and sel_to = the columns of this line that are selected
-selected_columns:
-  LDI X, 0
-  STORE sel_from, X
-  STORE sel_to, X
-  LOAD X, line_start
-  IFEQ X, NO_LINE, @end
-  CALL selection
-  IFEQ X, 0, @end
-  LOAD2 block_from
-  CALL @column
-  STORE sel_from, X
-  LOAD2 block_to
-  CALL @column
-  STORE sel_to, X
-@end:
-  RTS
-@column: ; X = Y:Z - line_start, 0 if it is before that, COLUMNS at most
-  LOAD X, line_start + 1
-  POINT @borrow
-  JLR Z, X
-@low:
-  SUB Z, X
-  LOAD X, line_start
-  POINT @before
-  JLR Y, X
-  SUB Y, X
-  LDI X, COLUMNS
-  IFNZ Y, @found
-  IFLT Z, COLUMNS, @inside
-@found:
-  RTS
-@inside:
-  LDR X, Z
-  RTS
-@before:
-  LDI X, 0
-  RTS
-@borrow: ; Y can be 0, then it is before
-  IFEQ Y, 0, @before
-  SUI Y, 1
-  GOTO @low
 
 ; The name of the text, and * if it is not saved
 draw_title:
@@ -956,6 +811,7 @@ add_path_type:
 .INC "../../Library/General/types.A08"
 .INC "../../Library/General/edit08.A08"
 .INC "../../Library/General/edit08_blocks.A08"
+.INC "../../Library/General/clipboard.A08"
 .INC "../../Library/Console/console.A08"
 .INC "../../Library/Console/menus.A08"
 
@@ -1032,7 +888,6 @@ message_too_big:   .DEF " This file is too big, the limit is 20K.", 0
 
 name_temporary: .DEF "Edit new.W08", 0
 name_clipboard: .DEF "Clipboard.T08", 0
-name_dos:       .DEF "DOS", 0
 
 ;------------------------------------ Data ------------------------------------
 
@@ -1046,12 +901,7 @@ result:   .RES 1
 digit:    .RES 1
 number:   .RES 2
 question: .RES 2
-was_selected: .RES 1
-old_row:      .RES 1
-old_top:      .RES 1
 replace_all:  .RES 1
-sel_from: .RES 1
-sel_to:   .RES 1
 
 program_end:
   .RES buffer - program_end ; An error here means that the program is too long

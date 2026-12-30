@@ -48,10 +48,10 @@ assemble DOS08 Boot.O08=System/boot Command.E08=Command/command Setup.E08=Setup/
   Sort.E08=Programs/sort Tree.E08=Programs/tree Xcopy.E08=Programs/xcopy \
   Shell.E08=Programs/Shell/shell
 
-assemble Desk08 Desk08.E08=System/kernel Setup.E08=Setup/setup Desktop.G08=Apps/desktop \
+assemble Desk08 Desk08.E08=System/kernel Setup.E08=Setup/setup Desktop.G08=Apps/Desktop/desktop \
   Files.G08=Apps/Files/files Notepad.G08=Apps/notepad Paint.G08=Apps/Paint/paint \
   Calculator.G08=Apps/calculator Settings.G08=Apps/settings Snake.G08=Apps/snake \
-  Demo.G08=Apps/demo
+  Demo.G08=Apps/demo Help.G08=Apps/help "Disk tools.G08=Apps/disktools" Music.G08=Apps/music Mines.G08=Apps/mines Solitaire.G08=Apps/solitaire
 
 assemble Office08 Write.G08=Write/write Sheet.G08=Sheet/sheet Slides.G08=Slides/slides \
   Cards.G08=Cards/cards Setup.E08=Setup/setup

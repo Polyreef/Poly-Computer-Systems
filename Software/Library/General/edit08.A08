@@ -690,6 +690,8 @@ load_data:
   IFEQ X, TYPE_SOURCE, @text
   IFEQ X, TYPE_TABLE, @text
   IFEQ X, TYPE_PROJECT, @text
+  IFEQ X, TYPE_TUNE, @text
+  IFEQ X, TYPE_HELP, @text
   TEXT message_not_text
   GOTO @problem
 @text:

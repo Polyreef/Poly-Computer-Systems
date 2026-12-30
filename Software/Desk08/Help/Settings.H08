@@ -1,0 +1,19 @@
+= Settings
+Changes how Desk08 looks and sounds. You can see
+and hear a change at once. Save keeps them in
+the memory with the battery, Cancel goes back to
+the old ones.
+
+The box Try it changes when a double click is
+fast enough for the speed that you have chosen.
+
+Start Desk08 with the computer is a line in the
+file Startup.B08 of DOS.
+
+= Keys
+Tab goes to the next group, the arrows choose
+something in it. Space changes a checkbox.
+
+The settings of the computer itself are in the
+setup of AUTO: press F1 when the computer
+starts.

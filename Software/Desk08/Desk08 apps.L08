@@ -3,5 +3,9 @@ label	Desk08 apps
 file	@DOS08/Install.E08	Install.E08
 folder	Desk08
 folder	Desk08/Apps
+folder	Desk08/Help
+files	More help	Desk08/Help
 file	@Desk08/Snake.G08	Desk08/Apps/Snake.G08
+file	@Desk08/Mines.G08	Desk08/Apps/Mines.G08
+file	@Desk08/Solitaire.G08	Desk08/Apps/Solitaire.G08
 file	@Desk08/Demo.G08	Desk08/Apps/Demo.G08

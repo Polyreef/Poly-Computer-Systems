@@ -65,11 +65,11 @@ load_data:
 @space:
   LDI X, ' '
 @write:
-  LOADW cursor
+  CALL load_cursor
   CALL store_put
   GOTO @next
 @skip:
-  LOADW cursor
+  CALL load_cursor
   GOTO @next
 @end:
   COPY2 length, cursor

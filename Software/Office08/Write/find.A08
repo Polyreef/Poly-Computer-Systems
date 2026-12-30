@@ -19,12 +19,12 @@ find:
 find_next:
   LOAD X, find_text
   IFEQ X, 0, find
-  LOADW cursor
+  CALL load_cursor
 @next:
   STOREW place
   CALL found_here
   IFNZ X, @found
-  LOADW place
+  CALL load_place
   CALL after
   IFLESS2 length, @next
   LDI Y, 0 ; Then from the beginning, until the cursor
@@ -33,7 +33,7 @@ find_next:
   STOREW place
   CALL found_here
   IFNZ X, @found
-  LOADW place
+  CALL load_place
   CALL after
   IFLESS2 cursor, @start
   TEXT text_nothing

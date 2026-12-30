@@ -1,13 +1,8 @@
 ; Write - Insert
 
 insert_picture:
-  PUT pick_type + 5, TYPE_PICTURE
-  PUT pick_type_2 + 5, TYPE_PICTURE
-  LDI X, 0
-  CALL pick
+  CALL pick_picture
   PSH X
-  PUT pick_type + 5, DOCUMENT_TYPE
-  PUT pick_type_2 + 5, DOCUMENT_TYPE_2
   CALL pick_restore
   POP X
   IFEQ X, 0, loop
@@ -26,12 +21,11 @@ insert_picture:
 insert_object:
   STORE letter, X
   CALL replace_selection
-  LOADW cursor
+  CALL load_cursor
   CALL paragraph_end
   CALL go_to
-  LOADW cursor
-  CALL start_edit
-  LOADW cursor ; An empty paragraph is replaced
+  CALL start_edit_here
+  CALL load_cursor ; An empty paragraph is replaced
   LDR X, Y
   IOR X, Z
   IFEQ X, 0, @here

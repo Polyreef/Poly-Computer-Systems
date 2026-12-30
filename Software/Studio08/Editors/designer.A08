@@ -33,7 +33,7 @@ MENU_ROWS   = 11 ; In the window for the menus
 from   = words
 to     = words + 2
 
-  APP 0, APP_NO_FILES
+  APP KIND_TOOL, APP_NO_FILES
   .DEF %00000000, %00000000, %00000000
   .DEF %01111111, %11111111, %11111110
   .DEF %01001000, %00000000, %00000010
@@ -55,6 +55,9 @@ to     = words + 2
   .DEF %00000000, %00000110, %00000000
   .DEF %00000000, %00000000, %00000000
   APP_BEGIN
+
+  LDI X, FONT_NARROW
+  INT SET_FONT
 
   PUT is_open, 0
   CALL start_files
@@ -104,7 +107,6 @@ menu: ; Menu Y, item Z
   GOTO file_menu
 
 key: ; Y = key
-  IFEQ Y, 'S' - $40, @save
   IFEQ Y, KEY_ENTER, change_text
   IFEQ Y, KEY_DELETE, delete_item
   IFEQ Y, KEY_ESCAPE, @window
@@ -120,9 +122,6 @@ key: ; Y = key
   LDI Z, 1
   IFEQ Y, KEY_DOWN, move
   GOTO loop
-@save:
-  LDI Z, 2
-  GOTO file_menu
 @window:
   LDI X, NONE
   GOTO select
@@ -369,8 +368,9 @@ menu_controls:
   .DEF CONTROL_END
 
 menus:
-  .DEF "File", 0, "New", 0, "Open...", 0, "Save  ^S", 0, "Save as...", 0, "-", 0
-  .DEF "Quit", 0, 0
+  .DEF "File", 0, "New", MENU_KEY, 'N', 0, "Open...", MENU_KEY, 'O', 0
+  .DEF "Save", MENU_KEY, 'S', 0, "Save as...", 0, "-", 0
+  .DEF "Quit", MENU_KEY, 'Q', 0, 0
   .DEF "Add", 0, "Button", 0, "Text", 0, "Checkbox", 0, 0
   .DEF "Change", 0, "Text...   Enter", 0, "Delete      Del", 0, "-", 0
   .DEF "Window name...", 0, "Close box", 0, "Draw routine", 0, 0
@@ -386,9 +386,8 @@ text_delete:   .DEF "Delete", 0
 text_ok:       .DEF "OK", 0
 text_text:     .DEF "Text:", 0
 text_name:     .DEF "Name in the source:", 0
-text_menu:     .DEF "Text (- is a line):", 0
+text_menu:     .DEF "Text (- is a line),\nand its key: Quit^Q", 0
 text_full:     .DEF "There are too many controls.", 0
-text_save_as:  .DEF "Save as:", 0
 text_discard:  .DEF "The changes are not saved.\nContinue without them?", 0
 name_temporary: .DEF "Studio new.W08", 0
 
@@ -427,6 +426,10 @@ text_title_name: .DEF "_title", 0
 text_controls_name: .DEF "_controls", 0
 text_text_name: .DEF "_text_", 0
 text_zero:    .DEF ", 0", 0
+text_menu_key:  .DEF "MENU_KEY", 0
+text_comma_key: .DEF ", MENU_KEY, ", 0
+text_key_f1:    .DEF "KEY_F1", 0
+text_plus:      .DEF " + ", 0
 text_control_end: .DEF "  .DEF CONTROL_END", 0
 text_last:    .DEF "  .DEF 0", 0
 text_spaces:  .DEF "  ", 0

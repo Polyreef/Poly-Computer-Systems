@@ -5,6 +5,7 @@
 ; desk08.A08.
 
 MAX_WINDOWS = 6
+SIZE_CORNER = 8 ; Its rows
 
 ; Loads the data of the window at Y:Z to window_col - window_controls, and its
 ; inside becomes the origin of the drawing services
@@ -79,6 +80,25 @@ window_box:
   STORE box_h, X
   RTS
 
+; The box is the corner for changing the size of the window. X is 0 if it has none.
+window_corner:
+  LOAD X, window_col
+  LOAD Y, window_w
+  ADD X, Y
+  SUI X, 1
+  STORE box_col, X
+  LOAD X, window_row
+  LOAD Y, window_h
+  ADD X, Y
+  SUI X, SIZE_CORNER
+  STORE box_row, X
+  PUT box_w, 1
+  PUT box_h, SIZE_CORNER
+  LOAD X, window_flags
+  LDI Y, FLAG_SIZE
+  AND X, Y
+  RTS
+
 ; Draws the loaded window: X = 1 if it is the top one
 window_draw:
   PSH X
@@ -97,6 +117,12 @@ window_draw:
   CALL window_title_bar
   CALL window_box
   CALL draw_frame
+  CALL window_corner
+  IFEQ X, 0, @no_corner
+  LDI X, FILL_GREY
+  CALL draw_fill
+  CALL draw_frame
+@no_corner:
   POP X
 
   LDI Y, FOCUS_NONE
@@ -150,17 +176,28 @@ window_title_bar:
   STORE text_row, X
   LOAD X, window_col
   ADI X, 1
-  STORE text_col, X
+  CALL text_start
   LOAD X, window_flags
   LDI Y, FLAG_CLOSE
   AND X, Y
   IFEQ X, 0, @title
   LDI X, CHAR_CLOSE
-  CALL draw_char
-  LOAD X, text_col
-  ADI X, 1
-  STORE text_col, X
-@title:
+  CALL draw_picture_char
+  PUT text_font, FONT_NARROW
+@title: ; In the middle, but after the button if it is long
+  LOAD2 window_title
+  CALL string_end
+  CALL text_columns
+  LOAD Y, window_w
+  SUB Y, X
+  SHR Y
+  LOAD X, window_col
+  ADD X, Y
+  LOAD Y, text_col
+  POINT @text
+  JLR X, Y
+  CALL text_start
+@text:
   LOAD2 window_title
   GOTO draw_text
 
@@ -433,7 +470,6 @@ window_redraw:
   LOAD X, repair_index
   ADI X, 1
   GOTO @next
-@top:
-  LDI X, 1
-  CALL window_draw
+@top: ; The app may have changed WINDOW_FOCUS
+  CALL window_draw_top
   GOTO pointer_show

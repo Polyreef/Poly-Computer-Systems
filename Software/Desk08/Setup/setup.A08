@@ -7,8 +7,8 @@
 .INC "../../API/dos08.A08"
 
 TARGET_DRIVE = DRIVE_C
-OPTION_ROW   = 14
-SPARE_K      = 8 ; More than the files, for the folders and the table
+OPTION_ROW   = 12
+SPARE_K      = 10 ; More than the files, for the folders and the table
 
 COPY_START     = $6000 ; For copying.A08
 BUFFER_SECTORS = 2     ; 1K, so the bar moves often
@@ -18,8 +18,10 @@ startup_buffer = COPY_START ; Not at the same time
 PART_NOTEPAD  = 0
 PART_PAINT    = 1
 PART_CALC     = 2
-PART_EXAMPLES = 3
-PARTS         = 4
+PART_MUSIC    = 3
+PART_DISKS    = 4
+PART_EXAMPLES = 5
+PARTS         = 6
 
 ; Text of an option
 .MAC OPTION number, text
@@ -100,7 +102,9 @@ choose_parts:
   OPTION 0, option_notepad
   OPTION 1, option_paint
   OPTION 2, option_calculator
-  OPTION 3, option_examples
+  OPTION 3, option_music
+  OPTION 4, option_disks
+  OPTION 5, option_examples
   CALL ask_parts
   IFEQ X, KEY_ESCAPE, look
 
@@ -203,6 +207,9 @@ remove:
   TEXT name_system
   CALL delete_part
   IFNZ X, failed
+  TEXT name_topics_folder
+  CALL delete_part
+  IFNZ X, failed
   CALL open_base ; The program is the last one, then Setup can be repeated
   IFNZ X, failed
   TEXT name_read_me
@@ -279,6 +286,9 @@ text_welcome:
   .DEF "        Notepad      Writes texts\n"
   .DEF "        Paint        Draws pictures\n"
   .DEF "        Calculator   Adds, subtracts, multiplies and divides\n"
+  .DEF "        Music        Plays tunes\n"
+  .DEF "        Disk tools   Checks, formats and copies disks\n"
+  .DEF "        Help         Explains everything here, press F1\n"
   .DEF "        Settings     Colours, sound and the mouse\n\n"
   .DEF "    To continue, press Enter. To go back to DOS, press Esc.\n", 0
 text_new:
@@ -293,7 +303,7 @@ text_found:
   .DEF "    What would you like to do?\n", 0
 text_parts:
   .DEF "\n    Which parts would you like to install?\n\n"
-  .DEF "    The system, Files and Settings are always installed. Parts that are\n"
+  .DEF "    Files, Help and Settings are always installed. Parts that are\n"
   .DEF "    already on the hard drive are not deleted.\n\n"
   .DEF "    Space changes the selected one.\n", 0
 text_startup:
@@ -351,6 +361,8 @@ option_remove:     .DEF " Remove Desk08 ", 0
 option_notepad:    .DEF " Notepad ", 0
 option_paint:      .DEF " Paint ", 0
 option_calculator: .DEF " Calculator ", 0
+option_music:      .DEF " Music, with 5 tunes ", 0
+option_disks:      .DEF " Disk tools ", 0
 option_examples:   .DEF " Examples: a text and a picture ", 0
 option_no_startup: .DEF " Start DOS, and I will write DESK08 ", 0
 option_startup:    .DEF " Start Desk08 with the computer ", 0
@@ -362,6 +374,9 @@ name_read_me:    .DEF "Read me.T08", 0
 name_notepad:    .DEF "Notepad.G08", 0
 name_paint:      .DEF "Paint.G08", 0
 name_calculator: .DEF "Calculator.G08", 0
+name_music:      .DEF "Music.G08", 0
+name_tunes:      .DEF "Music", 0 ; The folder of the tunes
+name_disks:      .DEF "Disk tools.G08", 0
 name_settings:   .DEF "Settings.G08", 0
 name_letter:     .DEF "Welcome.T08", 0
 name_picture:    .DEF "Picture.I08", 0
@@ -369,7 +384,7 @@ name_picture:    .DEF "Picture.I08", 0
 main_folder = name_apps
 
 ; The files that belong to a part, others are always copied
-PART_FILES = 5
+PART_FILES = 8
 part_files:
   WORD name_notepad
   .DEF PART_NOTEPAD
@@ -377,6 +392,12 @@ part_files:
   .DEF PART_PAINT
   WORD name_calculator
   .DEF PART_CALC
+  WORD name_music
+  .DEF PART_MUSIC
+  WORD name_tunes
+  .DEF PART_MUSIC
+  WORD name_disks
+  .DEF PART_DISKS
   WORD name_letter
   .DEF PART_EXAMPLES
   WORD name_picture
@@ -385,6 +406,8 @@ main_files: ; Those that show that a part is installed
   WORD name_notepad
   WORD name_paint
   WORD name_calculator
+  WORD name_music
+  WORD name_disks
   WORD name_letter
 
 ;------------------------------------ Data ------------------------------------
