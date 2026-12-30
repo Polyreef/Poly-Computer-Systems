@@ -1,0 +1,167 @@
+; DOS08 - FIND [/V] [/C] [/N] "text" [files]
+;
+; Prints the lines that contain the text, the size of the letters does not matter.
+; /V: those that do not contain it, /C: only their number, /N: with the number of the
+; line. The result is 1 if there is none.
+
+.INC "../Shared/tool.A08"
+
+wanted = part + $80 ; The text in capitals
+
+DOS_PROGRAM 32, 0
+
+  CALL tool_start
+  CALL get_word
+  IFNZ X, @text
+  TEXT text_usage
+  CALL say_line
+  LDI X, 2
+  INT DOS_RESULT
+  RTS
+@text:
+  LDI Z, 0
+@capital:
+  LDI M, argument >> 8
+  LDR N, Z
+  ADI N, argument & $FF
+  LDM X
+  CALL capital
+  LDI M, wanted >> 8
+  LDR N, Z
+  ADI N, wanted & $FF
+  STM X
+  ADI Z, 1
+  IFNZ X, @capital
+
+  CALL get_word
+  IFNZ X, @files
+  CALL open_text ; From < or |
+  IFNZ X, @end
+  CALL search
+  GOTO @result
+@files:
+  CALL resolve
+  IFNZ X, error
+  CALL make_list
+  IFNZ X, error
+  PUT item, 0
+@file:
+  LOAD X, item
+  CALL take_item
+  IFEQ X, TYPE_FOLDER, @skip
+  SAY text_file
+  TEXT leaf
+  CALL say_line
+  CALL open_found
+  IFNZ X, @end
+  CALL search
+@skip:
+  LOAD X, item
+  ADI X, 1
+  STM X
+  LOAD Y, count
+  IFLESS X, Y, @file
+  CALL get_word
+  IFNZ X, @files
+@result:
+  LOAD X, found_any
+  IFNZ X, @end
+  LDI X, 1
+  INT DOS_RESULT
+@end:
+  RTS
+
+; Searches the open file
+search:
+  LDI X, 0
+  STORE line_number, X
+  STORE line_number + 1, X
+  STORE found, X
+  STORE found + 1, X
+@next:
+  CALL read_line
+  IFEQ X, 0, @end
+  LOAD2 line_number
+  CALL next_byte
+  STORE2 line_number
+  CALL row_has
+  LOAD Y, options + 'V' - 'A'
+  EOR X, Y
+  IFEQ X, 0, @next
+  STORE found_any, X
+  LOAD2 found
+  CALL next_byte
+  STORE2 found
+  IFOPTION 'C', @next
+  IFOPTION 'N', @number
+@print:
+  TEXT row
+  CALL say_line
+  GOTO @next
+@number:
+  LOAD2 line_number
+  CALL @put
+  SAY text_colon
+  GOTO @print
+@end:
+  IFOPTION 'C', @count
+  RTS
+@count:
+  LOAD2 found
+  CALL @put
+  TEXT text_lines
+  GOTO say_line
+@put:
+  STORE2 number + 1
+  PUT number, 0
+  GOTO print_number
+
+; X = 1 if wanted is in row, or 0
+row_has:
+  LDI Z, 0
+@start:
+  STORE start, Z
+  LDI Y, 0
+@next:
+  LDI M, wanted >> 8
+  LDR N, Y
+  ADI N, wanted & $FF
+  LDM X
+  IFEQ X, 0, @yes
+  PSH Y
+  LDR Y, X
+  LDI M, row >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @no
+  CALL capital
+  IFSAME X, Y, @same
+  POP Y
+  LOAD Z, start
+  ADI Z, 1
+  GOTO @start
+@same:
+  POP Y
+  ADI Y, 1
+  ADI Z, 1
+  GOTO @next
+@yes:
+  LDI X, 1
+  RTS
+@no:
+  POP Y
+  RTS
+
+.INC "../Shared/tool_parts.A08"
+
+text_usage: .DEF "FIND [/V] [/C] [/N] ", '"', "text", '"', " [files]", 0
+text_file:  .DEF "---------- ", 0
+text_colon: .DEF ": ", 0
+text_lines: .DEF " line(s)", 0
+
+line_number: .RES 2
+found:       .RES 2
+found_any:   .RES 1
+start:       .RES 1
+
+TOOL_END

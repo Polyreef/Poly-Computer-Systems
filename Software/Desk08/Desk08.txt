@@ -140,7 +140,7 @@ Notepad:
 
     Opens the text that was selected in Files, or starts a new one. Open and
     Save as show the folders: Drive changes the drive, a double click on a
-    folder opens it. The limit for a text is 10.5K, EDIT in DOS has 24K.
+    folder opens it. The limit for a text is 10.5K, EDIT in DOS has 20K.
 
     The arrows, Home, End, Page up, Page down and a click move the cursor.
     Backspace and Delete delete a character. Long lines are divided between

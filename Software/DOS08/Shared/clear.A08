@@ -1,0 +1,24 @@
+; DOS08 - Clears the variables of a program
+;
+; What is reserved after the last text of a program is not in its file, so it has what
+; was there before. This has to be the first call: FILE_SIZE is still the size of the
+; program. The label program_end is the end of the variables.
+
+clear_variables:
+  LOAD2 FILE_SIZE + 1
+  ADI Y, PROGRAM >> 8
+@next:
+  IFEQ Y, program_end >> 8, @maybe
+@clear:
+  LDR M, Y
+  LDR N, Z
+  STM O
+  ADI Z, 1
+  IFNZ Z, @next
+  ADI Y, 1
+  GOTO @next
+@maybe:
+  IFEQ Z, program_end & $FF, @end
+  GOTO @clear
+@end:
+  RTS

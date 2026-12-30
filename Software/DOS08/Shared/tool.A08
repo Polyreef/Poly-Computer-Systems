@@ -1,0 +1,40 @@
+; DOS08 - The start of its small programs, such as TREE and SORT
+;
+; The program is: this, DOS_PROGRAM, CALL tool_start, its code, tool_parts.A08, and
+; TOOL_END as the last line.
+
+.INC "../../API/dos08.A08"
+
+line     = $3800 ; What was written after the name of the program
+argument = $3880 ; The next word of it
+path     = $3900 ; Selected folder of the disk in path_drive
+leaf     = $3980 ; The last part of a path
+part     = $3A00
+row      = $3B00 ; read_line: a line of the text, 255 characters at most
+list     = $3C00 ; Found files
+LIST_END = $4800
+buffer   = $4800 ; Until PROGRAM_END
+
+; Go to addr if the registers are the same, or if a is less than b
+.MAC IFSAME a, b, addr
+  POINT addr
+  JER a, b
+.CAM
+
+.MAC IFLESS a, b, addr
+  POINT addr
+  JLR a, b
+.CAM
+
+; Go to addr if /X was written, letter = 'X'
+.MAC IFOPTION letter, addr
+  LOAD X, options + (letter) - 'A'
+  IFNZ X, addr
+.CAM
+
+.MAC TOOL_END
+program_end:
+  .RES line - program_end ; An error here means that the program is too long
+.CAM
+
+.OPT

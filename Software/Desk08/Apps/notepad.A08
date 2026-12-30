@@ -537,6 +537,7 @@ pressed_row:  .RES 1
 draw_col:   .RES 1
 drawing:    .RES 1
 shown_line: .RES 2
+text_line:  .RES COLUMNS ; For edit08.A08
 
 shown: .RES 768 ; Characters on the screen
 

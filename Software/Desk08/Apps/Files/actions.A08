@@ -41,7 +41,7 @@ open_entry:
   TEXT text_too_deep
   GOTO message
 @fits:
-  STORE2 copy_to
+  STORE2 put_to
   LOAD2 entry
   LDI X, NAME_BYTES
   CALL copy
@@ -82,7 +82,7 @@ open_entry:
 
 @document: ; The app for it is one of those that are installed
   TEXT document
-  STORE2 copy_to
+  STORE2 put_to
   LOAD2 entry
   LDI X, NAME_BYTES
   CALL copy
@@ -138,7 +138,7 @@ find_app:
   RTS
 @program:
   TEXT input_text
-  STORE2 copy_to
+  STORE2 put_to
   TEXT FILE_ENTRY
   LDI X, NAME_BYTES
   CALL copy
@@ -227,12 +227,12 @@ copy_entry:
   STORE clip_type, X
   STORE2 entry
   TEXT clip_name
-  STORE2 copy_to
+  STORE2 put_to
   LOAD2 entry
   LDI X, NAME_BYTES
   CALL copy
   TEXT clip_path
-  STORE2 copy_to
+  STORE2 put_to
   LOAD Y, pane
   LDI Z, PANE_PATH
   LDI X, PATH_BYTES
@@ -250,7 +250,7 @@ paste_entry:
   LOAD X, clip_type
   IFEQ X, TYPE_FOLDER, paste_folder
   TEXT input_text
-  STORE2 copy_to
+  STORE2 put_to
   TEXT clip_name
   LDI X, NAME_BYTES
   CALL copy
@@ -539,7 +539,7 @@ rename_entry:
   IFEQ X, NONE, nothing_selected
   STORE2 entry
   TEXT input_text
-  STORE2 copy_to
+  STORE2 put_to
   LOAD2 entry
   LDI X, NAME_BYTES
   CALL copy
@@ -567,7 +567,7 @@ delete_entry:
   IFEQ X, NONE, nothing_selected
   STORE2 entry
   TEXT text_delete_name
-  STORE2 copy_to
+  STORE2 put_to
   LOAD2 entry
   LDI X, NAME_BYTES
   CALL copy
@@ -610,7 +610,7 @@ free_space:
   STORE place, X
   STORE started, X
   TEXT text_space_number
-  STORE2 copy_to
+  STORE2 put_to
 @place:
   PUT digit, '0'
 @subtract:
@@ -658,7 +658,7 @@ free_space:
 @digit:
   LOAD X, digit
   STORE started, X
-  LOAD2 copy_to
+  LOAD2 put_to
   LDR M, Y
   LDR N, Z
   STM X
@@ -667,7 +667,7 @@ free_space:
   IFNZ Z, @same_page
   ADI Y, 1
 @same_page:
-  STORE2 copy_to
+  STORE2 put_to
   LOAD X, place
   IFLT X, 10, @place
   TEXT text_space_end

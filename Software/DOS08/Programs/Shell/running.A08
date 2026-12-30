@@ -1,0 +1,349 @@
+; SHELL - Commands and programs, and what SHELL remembers while they run
+;
+; DOS_RUN ends this program, and the command line runs a few lines: it goes to the
+; folder of the active panel, runs the command, waits for a key, and starts SHELL.
+
+STATE_BYTES = $80
+
+; Opens the entry at the cursor
+open_entry:
+  LOAD X, active
+  CALL use_panel
+  CALL current_entry
+  IFEQ X, 0, @end
+  LOAD X, entry_type
+  IFEQ X, TYPE_FOLDER, go_down
+  IFEQ X, TYPE_PROGRAM, @run
+  IFEQ X, TYPE_BATCH, @run
+  IFEQ X, TYPE_TEXT, edit
+  IFEQ X, TYPE_SOURCE, edit
+  IFEQ X, TYPE_TABLE, edit
+  IFEQ X, TYPE_PROJECT, edit
+  TEXT text_cannot_open
+  GOTO con_message
+@run: ; CALL, because a batch file would not come back
+  CALL run_start
+  TEXT text_run_call
+  CALL run_add
+  TEXT name
+  STORE2 run_shown
+  CALL run_name
+  GOTO run_and_wait
+@end:
+  RTS
+
+run_command:
+  CALL run_start
+  TEXT text_run_call
+  CALL run_add
+  TEXT command
+  STORE2 run_shown
+  CALL run_add
+  GOTO run_and_wait
+
+view:
+  TEXT text_run_more
+  GOTO run_file
+edit:
+  TEXT text_run_edit
+run_file: ; The command at Y:Z with the file at the cursor
+  PSH Y
+  PSH Z
+  LOAD X, active
+  CALL use_panel
+  CALL current_entry
+  POP Z
+  POP Y
+  IFEQ X, 0, @end
+  LOAD X, entry_type
+  IFEQ X, TYPE_FOLDER, @end
+  PSH Z
+  PSH Y
+  PSH Z
+  CALL run_start
+  POP Z
+  POP Y
+  CALL run_add
+  CALL run_name
+  POP Z
+  IFEQ Z, text_run_edit & $FF, run_again ; It does not have to wait after EDIT
+  GOTO run_and_wait
+@end:
+  RTS
+
+show_tree:
+  TEXT text_run_tree
+  GOTO run_line
+copy_disk:
+  TEXT text_run_copy
+  GOTO run_line
+check_disk:
+  TEXT text_run_check
+  GOTO run_drive
+format_disk:
+  TEXT text_run_format
+run_drive: ; The command at Y:Z with the drive
+  PSH Y
+  PSH Z
+  LOAD X, active
+  CALL use_panel
+  LOAD X, panel_drive
+  ADI X, 'A'
+  STORE text_letter, X
+  CALL run_start
+  POP Z
+  POP Y
+  CALL run_add
+  TEXT text_letter
+  CALL run_add
+  GOTO run_and_wait
+
+run_line: ; The command at Y:Z
+  PSH Y
+  PSH Z
+  CALL run_start
+  POP Z
+  POP Y
+  CALL run_add
+run_and_wait:
+  TEXT text_run_pause
+  CALL run_add
+run_again:
+  TEXT text_run_shell
+  CALL run_add
+run_now:
+  CALL save_state
+  INT CLEAR
+  LOAD X, text_run_letter ; What it does is on the screen, like in the command line
+  STORE text_letter, X
+  LOAD2 run_shown
+  IFEQ Y, 0, @run
+  TEXT text_letter
+  INT PRINT
+  LDI X, '\\'
+  INT PUT_CHAR
+  CALL panel_path
+  INT PRINT
+  LDI X, '>'
+  INT PUT_CHAR
+  LOAD2 run_shown
+  INT PRINT
+  LDI X, '\n'
+  INT PUT_CHAR
+@run:
+  TEXT run_text
+  INT DOS_RUN
+
+quit: ; The command line stays in this folder
+  CALL run_start
+  GOTO run_now
+
+; The first lines: the drive and the folder of the active panel
+run_start:
+  LOAD X, active
+  CALL use_panel
+  LOAD X, panel_drive
+  ADI X, 'A'
+  STORE text_run_letter, X
+  TEXT run_text
+  STORE2 copy_to
+  TEXT text_run_drive
+  CALL run_add
+  CALL panel_path
+  CALL run_add
+  TEXT text_run_end
+; Adds the text at Y:Z
+run_add:
+  STORE2 copy_from
+  LOAD2 copy_to
+  GOTO copy_text
+
+run_name: ; "name"
+  TEXT text_quote
+  CALL run_add
+  TEXT name
+  CALL run_add
+  TEXT text_quote
+  GOTO run_add
+
+;------------------------------------ State -----------------------------------
+
+; The file: active, sort_mode, the panels, then their paths
+save_state:
+  LDI X, 0 ; Both panels have to be in the table
+  CALL use_panel
+  LDI X, 1
+  CALL use_panel
+  LDI X, 0
+  CALL use_panel
+  LOAD X, active
+  STORE state, X
+  LOAD X, sort_mode
+  STORE state + 1, X
+  LDI Z, 0
+@copy:
+  POINT panels
+  LDR O, Z
+  LDM X
+  POINT state + 2
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, PANEL_BYTES * 2, @copy
+  LDI Z, 0 ; The current one is newer
+@current:
+  POINT panel_drive
+  LDR O, Z
+  LDM X
+  POINT state + 2
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, PANEL_BYTES, @current
+  CALL open_dos
+  IFNZ X, @end
+  TEXT name_state
+  INT FILE_DELETE
+  TEXT name_state
+  INT FILE_CREATE
+  IFNZ X, @end
+  PUT IO_ADDR_H, panel_paths >> 8 ; The paths, then the state
+  PUT IO_ADDR_L, panel_paths & $FF
+  LDI Y, 0
+  LDI Z, STATE_BYTES + 2 + PANEL_BYTES * 2
+  INT FILE_WRITE
+  INT FILE_CLOSE
+@end:
+  RTS
+
+open_dos:
+  LOAD X, dos_system
+  INT FILE_MOUNT
+  IFNZ X, @end
+  TEXT name_dos
+  INT FOLDER_OPEN
+@end:
+  RTS
+
+; The active panel shows the current folder of DOS, the other one what it did before
+load_state:
+  LDI Z, 0
+  STORE active, Z
+  STORE sort_mode, Z
+@clear:
+  POINT panel_paths
+  LDR O, Z
+  LDI X, 0
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, STATE_BYTES + 2 + PANEL_BYTES * 2, @clear
+  LOAD X, dos_system
+  STORE panels, X
+  STORE panels + PANEL_BYTES, X
+  CALL open_dos
+  IFNZ X, @current
+  TEXT name_state
+  INT FILE_OPEN
+  IFNZ X, @current
+  PUT IO_ADDR_H, lists >> 8
+  PUT IO_ADDR_L, 0
+  LDI X, 1
+  INT FILE_READ
+  IFNZ X, @current
+  LDI Z, 0
+@paths:
+  POINT lists
+  LDR O, Z
+  LDM X
+  POINT panel_paths
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, STATE_BYTES, @paths
+  LDI Z, 0
+@panels:
+  POINT lists + STATE_BYTES + 2
+  LDR O, Z
+  LDM X
+  POINT panels
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, PANEL_BYTES * 2, @panels
+  LOAD X, lists + STATE_BYTES
+  STORE active, X
+  LOAD X, lists + STATE_BYTES + 1
+  STORE sort_mode, X
+@current:
+  LDI Z, 0 ; panel_drive... = the first panel
+@first:
+  POINT panels
+  LDR O, Z
+  LDM X
+  POINT panel_drive
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, PANEL_BYTES, @first
+  PUT panel, 0
+  LOAD X, active
+  CALL use_panel
+  LOAD X, dos_drive
+  LOAD Y, panel_drive
+  EOR Y, X
+  PSH Y
+  STORE panel_drive, X
+  CALL drive_path ; The cursor stays if it is the same folder
+  STORE2 copy_from
+  STORE2 entry
+  CALL panel_path
+  STORE2 copy_to
+  POP X
+  IFNZ X, @new
+@compare:
+  LOAD2 entry
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL next_byte
+  STORE2 entry
+  PSH X
+  LOAD2 copy_to
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL next_byte
+  STORE2 copy_to
+  POP Y
+  EOR Y, X
+  IFNZ Y, @new
+  IFNZ X, @compare
+  RTS
+@new:
+  LDI X, 0
+  STORE panel_cursor, X
+  STORE panel_top, X
+  CALL panel_path
+  GOTO copy_text
+
+text_run_drive:  .DEF "@"
+text_run_letter: .DEF "C:\n@CD ", '"', "\\", 0
+text_run_call:   .DEF "@CALL ", 0
+text_run_end:    .DEF '"', "\n", 0
+text_run_pause:  .DEF "\n@PAUSE\n", 0
+text_run_shell:  .DEF "\n@SHELL\n", 0
+text_run_more:   .DEF "@MORE ", 0
+text_run_edit:   .DEF "@EDIT ", 0
+text_run_tree:   .DEF "@TREE | MORE", 0
+text_run_copy:   .DEF "@DISKCOPY A: B:", 0
+text_run_check:  .DEF "@CHKDSK ", 0
+text_run_format: .DEF "@FORMAT ", 0
+text_letter:     .DEF "A:", 0
+text_quote:      .DEF '"', 0
+text_cannot_open: .DEF "Only Desk08 can open this file.", 0
+
+run_shown: .DEF 0, 0 ; Address of the text
+
+name_dos:   .DEF "DOS", 0
+name_state: .DEF "Shell.Z08", 0

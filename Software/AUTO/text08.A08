@@ -313,6 +313,12 @@ text_move_cursor:
   STORE cur_l, Z
   RTS
 
+; X = column, Y = row of the cursor
+text_get_cursor:
+  LOAD X, cur_col
+  LOAD Y, scr_row
+  RTS
+
 text_set_colour:
   STORE colour, X
   RTS

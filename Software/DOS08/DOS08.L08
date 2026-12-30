@@ -6,6 +6,19 @@ file	@DOS08/Command.E08	DOS/Command.E08
 file	@DOS08/Format.E08	DOS/Format.E08
 file	@DOS08/Sys.E08	DOS/Sys.E08
 file	@DOS08/Edit.E08	DOS/Edit.E08
+file	@DOS08/Chkdsk.E08	DOS/Chkdsk.E08
+file	@DOS08/Deltree.E08	DOS/Deltree.E08
+file	@DOS08/Diskcopy.E08	DOS/Diskcopy.E08
+file	@DOS08/Find.E08	DOS/Find.E08
+file	@DOS08/Help.E08	DOS/Help.E08
+file	@DOS08/Label.E08	DOS/Label.E08
+file	@DOS08/More.E08	DOS/More.E08
+file	@DOS08/Print.E08	DOS/Print.E08
+file	@DOS08/Shell.E08	DOS/Shell.E08
+file	@DOS08/Sort.E08	DOS/Sort.E08
+file	@DOS08/Tree.E08	DOS/Tree.E08
+file	@DOS08/Xcopy.E08	DOS/Xcopy.E08
+file	Programs/Help.T08	DOS/Help.T08
 file	@DOS08/Setup.E08	Setup.E08
 file	Setup/Startup.B08	Startup.B08
 file	Read me.T08	Read me.T08

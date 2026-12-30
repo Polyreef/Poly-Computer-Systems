@@ -190,6 +190,7 @@ MOVE_CURSOR  = $11 ; Moves the cursor to column X, row Y
 READ_SECTOR  = $12 ; Reads a sector, X is 0 if it worked
 WRITE_SECTOR = $13 ; Writes a sector, X is 0 if it worked
 SET_INVERT   = $14 ; X = $80: PUT_CHAR and PRINT invert the text, 0: normal
+GET_CURSOR   = $15 ; X = column, Y = row of the cursor
 
 ; The sector for READ_SECTOR and WRITE_SECTOR. If they work, they move to the
 ; next sector and to the address after the data.

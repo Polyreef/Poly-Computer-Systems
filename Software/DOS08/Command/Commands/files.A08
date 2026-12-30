@@ -64,38 +64,32 @@ command_type:
   CALL open_leaf
   IFNZ X, error
   PUT rows, 0
+  PUT type, '\n'
 @part:
-  LOAD X, FILE_SIZE + 5 ; What is left, see file_left in file08.A08
-  STORE left, X
-  LOAD2 FILE_SIZE + 6
-  STORE2 left + 1
+  CALL part_size
   LDI X, BUFFER_SECTORS
   CALL read_buffer
-  IFEQ X, FILE_END, new_line
+  IFEQ X, FILE_END, @finish
   IFNZ X, error
   TEXT buffer
   STORE2 entry
 @next:
-  LOAD X, left
-  LOAD Y, left + 1
-  IOR X, Y
-  LOAD Y, left + 2
-  IOR X, Y
-  IFEQ X, 0, new_line
+  LOAD2 amount
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @part
+  IFNZ Z, @no_borrow
+  SUI Y, 1
+@no_borrow:
+  SUI Z, 1
+  STORE2 amount
   LOAD2 entry
-  IFEQ Y, PROGRAM_END >> 8, @part
   LDR M, Y
   LDR N, Z
   LDM X
-  PSH X
   CALL next_byte
   STORE2 entry
-  LOAD X, left + 2 ; left -= 1
-  SUI X, 1
-  STM X
-  IFEQ X, $FF, @borrow
-@counted:
-  POP X
+  STORE type, X
   IFEQ X, '\n', @line
   IFLT X, ' ', @dot
   IFLT X, $7F, @print
@@ -110,19 +104,10 @@ command_type:
   IFNZ X, @next
 @end:
   RTS
-@borrow:
-  LOAD X, left + 1
-  SUI X, 1
-  STM X
-  IFEQ X, $FF, @borrow_high
-  GOTO @counted
-@borrow_high:
-  LOAD X, left
-  SUI X, 1
-  STM X
-  GOTO @counted
+@finish: ; The last line may not have an end
+  LOAD X, type
+  IFEQ X, '\n', @end
+  GOTO new_line
 
 text_use_rd:  .DEF "Use RD to delete a folder.", 0
 text_del_all: .DEF "Delete all of them?", 0
-
-left: .RES 3

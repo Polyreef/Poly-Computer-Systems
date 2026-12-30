@@ -1,31 +1,58 @@
 ; DOS08 - EDIT [file]
 ;
-; A text editor for the whole screen. The text itself is in edit08.A08.
+; A text editor for the whole screen, with menus and the mouse. The text itself is in
+; edit08.A08 and edit08_blocks.A08, the menus and boxes are in the library Console.
 
 .INC "../../API/dos08.A08"
 
-buffer   = $4000 ; Until PROGRAM_END
+buffer   = $5000 ; Until PROGRAM_END
 TEXT_MAX = PROGRAM_END - buffer
 
-line     = $3C00 ; For paths.A08
-argument = $3C80
-path     = $3D00
-leaf     = $3D80
-part     = $3E00
-document = $3E80 ; Path of the text, or empty
-new_name = $3F00
+con_saved = DOS_MEMORY ; There is more space for the text if these are there
+line      = DOS_MEMORY + $200 ; For paths.A08
+argument  = DOS_MEMORY + $280
+path      = DOS_MEMORY + $300
+leaf      = DOS_MEMORY + $380
+part      = DOS_MEMORY + $400
+text_line = DOS_MEMORY + $420 ; For edit08.A08
+document  = DOS_MEMORY + $480 ; Path of the text, or empty
+new_name  = DOS_MEMORY + $500
+con_line  = DOS_MEMORY + $580
+find_text = DOS_MEMORY + $5C0
+print_lines = DOS_MEMORY + $600 ; For DOS_RUN
 
 COLUMNS = 79
-ROWS    = 23 ; Between the title and the last row
-BAR     = 80 ; Characters in those
+ROWS    = 23 ; Between the menus and the last row
+BAR     = 80
 
-TITLE  = VIDEO
-STATUS = VIDEO + 24 * BAR
+NAME_COL = 32 ; Of the document, in the first row
 
-KEY_SAVE    = KEY_F1 + 1 ; F2
-KEY_SAVE_AS = KEY_F1 + 2 ; F3
+; Shift and the keys that move the cursor select the text. Ctrl and a letter is the
+; number of the letter.
+KEY_HELP    = KEY_F1
+KEY_SAVE    = KEY_F1 + 1
+KEY_SAVE_AS = KEY_F1 + 2
+KEY_FIND    = KEY_F1 + 4
+KEY_NEXT    = KEY_F1 + 5
+KEY_REPLACE = KEY_F1 + 6
+KEY_GO_TO   = KEY_F1 + 7
+KEY_ALL     = 1  ; Ctrl + A
+KEY_COPY    = 3  ; C
+KEY_PASTE   = 22 ; V
+KEY_CUT     = 24 ; X
+KEY_NEW     = $A0 ; These are only in the menus
+KEY_OPEN    = $A1
+KEY_PRINT   = $A2
 
-DOS_PROGRAM 32, 0
+MENUS = 4
+
+.MAC ACTION key, routine
+  .DEF key, (routine) >> 8, (routine) & $FF
+.CAM
+
+.OPT
+
+DOS_SYSTEM 32, 0
 
   CALL new_text
   LDI X, 0
@@ -33,17 +60,14 @@ DOS_PROGRAM 32, 0
   STORE message, X
   STORE document, X
   STORE position, X
+  STORE find_text, X
   TEXT dos_arguments
   STORE2 copy_from
   TEXT line
   CALL copy_text
   CALL get_word
   IFEQ X, 0, @start
-  TEXT argument
-  STORE2 copy_from
-  TEXT document
-  CALL copy_text
-  CALL load
+  CALL load_argument
   LOAD2 message
   IFEQ Y, 0, @start
   LOAD X, opened
@@ -54,11 +78,8 @@ DOS_PROGRAM 32, 0
   RTS
 
 @start:
-  INT CLEAR
-  CALL draw_title
-  CALL draw_status
-  LDI X, 0
-  CALL layout_all
+  CALL con_start
+  CALL draw_all
 
 loop:
   CALL follow_cursor
@@ -73,70 +94,527 @@ loop:
   CALL draw_status
 @no_message:
   LOAD X, column
+  STORE con_cursor_col, X
   LOAD Y, row
   ADI Y, 1
-  INT MOVE_CURSOR
-  INT GET_KEY
+  STORE con_cursor_row, Y
+  PUT con_cursor, 1
+  CALL con_event
+  LDI Y, 0
+  STORE con_cursor, Y
   PSH X
   LOAD X, noticed ; A message disappears with the next key
   IFEQ X, 0, @key
   CALL draw_status
 @key:
+  POP X
+  IFEQ X, EVENT_LEFT, click
+  IFEQ X, KEY_F10, open_first_menu
+
+; Does what the key X means, or an item of a menu
+do_key:
+  LDR Y, X
+  LDI Z, 0
+@next:
+  POINT actions
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  IFEQ X, 0, edit_text
+  POINT @found
+  JER X, Y
+  ADI Z, 3
+  GOTO @next
+@found:
+  POINT actions + 1
+  LDR O, Z
+  LDM Y
+  ADI O, 1
+  LDM Z
+  LDI O, 0
+  CALL @jump
+  GOTO loop
+@jump:
+  LDR M, Y
+  LDR N, Z
+  JMP
+
+actions: ; Key and routine
+  ACTION KEY_ESCAPE, quit
+  ACTION KEY_SAVE, save
+  ACTION KEY_SAVE_AS, save_as
+  ACTION KEY_NEW, new_document
+  ACTION KEY_OPEN, open_document
+  ACTION KEY_PRINT, print_document
+  ACTION KEY_CUT, cut
+  ACTION KEY_COPY, copy
+  ACTION KEY_PASTE, paste_text
+  ACTION KEY_ALL, select_all
+  ACTION KEY_FIND, find_new
+  ACTION KEY_NEXT, find_next
+  ACTION KEY_REPLACE, replace
+  ACTION KEY_GO_TO, ask_line
+  ACTION KEY_HELP, help
+  .DEF 0
+
+open_first_menu:
+  LDI X, 0
+open_menu:
+  CALL con_menu
+  IFEQ X, 0, loop
+  GOTO do_key
+
+click:
+  CALL menu_clicked
+  IFLT X, MENUS, open_menu
+  LOAD Y, con_mouse_row
+  IFEQ Y, 0, loop
+  IFLT Y, ROWS + 1, @text
+  GOTO loop
+@text:
+  SUI Y, 1
+  STORE row, Y
+  LOAD X, con_mouse_col
+  STORE wanted, X
+  LOAD X, KEY_MODS ; Shift selects until here
+  CALL start_moving
+@row: ; The last line if there are less
+  LOAD X, row
+  CALL row_start
+  IFEQ Y, NO_LINE, @above
+  CALL go_to_row
+  GOTO show_selection
+@above:
+  LOAD X, row
+  SUI X, 1
+  STORE row, X
+  GOTO @row
+
+; The other keys change the text or move the cursor, Y = key
+edit_text:
+  IFEQ Y, KEY_BACKSPACE, @delete
+  IFEQ Y, KEY_DELETE, @delete
+  IFEQ Y, KEY_ENTER, @type
+  IFLT Y, ' ', loop
+  IFLT Y, KEY_DELETE, @type
+  IFLT Y, KEY_UP, loop
+  IFLT Y, KEY_PAGE_DOWN + 1, @move
+  GOTO loop
+@delete:
+  PSH Y
+  CALL delete_selection
   POP Y
-  IFEQ Y, KEY_ESCAPE, quit
-  IFEQ Y, KEY_SAVE, @save
-  IFEQ Y, KEY_SAVE_AS, @save_as
+  IFEQ X, 0, @key
+  CALL show_all
+  GOTO loop
+@type:
+  PSH Y
+  CALL delete_selection
+  IFEQ X, 0, @typed
+  CALL show_all
+@typed:
+  POP Y
+@key:
   CALL edit_key
+  CALL unselect
   GOTO loop
-@save:
-  CALL save
+@move:
+  PSH Y
+  LOAD X, KEY_LAST
+  CALL start_moving
+  POP Y
+  CALL edit_key
+show_selection:
+  LOAD Y, mark
+  ADI Y, 1 ; NO_LINE is 0 after this
+  LOAD X, was_selected
+  IFNZ Y, @selected
+  IFEQ X, 0, loop
+  CALL layout_again ; Nothing is selected any more
   GOTO loop
-@save_as:
-  CALL save_as
+@selected: ; Only the rows between the old and the new place of the cursor
+  CALL follow_cursor
+  LOAD X, row
+  LOAD Y, old_row
+  LOAD Z, starts + 1 ; It was scrolled: everything
+  LOAD N, old_top
+  EOR Z, N
+  IFNZ Z, @everything
+  POINT @order
+  JLR X, Y
+  STORE old_row, X
+  LDR X, Y
+@order: ; Rows X - old_row
+  STORE line_row, X
+@row:
+  LOAD X, line_row
+  CALL row_start
+  CALL read_line
+  CALL draw_line
+  LOAD X, line_row
+  LOAD Y, old_row
+  POINT loop
+  JER X, Y
+  LOAD X, line_row
+  ADI X, 1
+  STM X
+  GOTO @row
+@everything:
+  CALL layout_again
   GOTO loop
 
+; Before the cursor moves: X = the keys that are held down, Shift selects
+start_moving:
+  PSH X
+  LOAD X, row
+  PSH X
+  CALL find_cursor
+  LOAD X, row
+  STORE old_row, X
+  POP X
+  STORE row, X
+  LOAD X, starts + 1
+  STORE old_top, X
+  POP Z
+  LOAD Y, mark
+  ADI Y, 1
+  STORE was_selected, Y
+  LDI X, 1
+  AND X, Z
+  IFEQ X, 0, unselect
+  IFNZ Y, @end
+  LOAD2 cursor
+  STORE2 mark
+@end:
+  RTS
+
 quit:
+  CALL may_leave
+  IFNZ X, @end
+  RTS
+@end:
+  INT CLEAR
+  INT DOS_EXIT
+
+; Asks if the text should be saved. X is 0 if the user wants to continue with it, or if
+; it was not possible to save it.
+may_leave:
   LOAD X, modified
-  IFEQ X, 0, @end
+  IFEQ X, 0, @yes
   TEXT text_quit
   CALL ask
-  IFEQ X, 'N', @end
+  IFEQ X, 'N', @yes
   IFEQ X, 'Y', @save
   CALL draw_status
-  GOTO loop
+  LDI X, 0
+  RTS
 @save:
   CALL draw_status
   CALL save
   LOAD X, modified
-  IFNZ X, loop ; It was not possible, or it was cancelled
+  IFEQ X, 0, @yes
+  LDI X, 0
+  RTS
+@yes:
+  LDI X, 1
+  RTS
+
+;----------------------------------- Commands ---------------------------------
+
+new_document:
+  CALL may_leave
+  IFEQ X, 0, @end
+  CALL new_text
+  CALL unselect
+  LDI X, 0
+  STORE modified, X
+  STORE document, X
+  GOTO draw_all
 @end:
+  RTS
+
+open_document:
+  CALL may_leave
+  IFEQ X, 0, @end
+  PUT con_line, 0
+  TEXT text_open
+  CALL con_input
+  IFEQ X, 0, @end
+  CALL take_input
+  CALL new_text
+  CALL unselect
+  LDI X, 0
+  STORE modified, X
+  STORE document, X
+  CALL load_argument
+  LOAD X, opened
+  LOAD Y, message
+  IFEQ Y, 0, draw_all
+  IFEQ X, 0, draw_all
+  PUT document, 0 ; It could not be loaded
+  GOTO draw_all
+@end:
+  RTS
+
+; argument = con_line
+take_input:
+  TEXT con_line
+  STORE2 copy_from
+  TEXT argument
+  GOTO copy_text
+
+; PRINT does it, then EDIT starts again
+print_document:
+  CALL may_leave
+  IFEQ X, 0, @end
+  LOAD X, document
+  IFEQ X, 0, @end
+  TEXT text_print
+  STORE2 copy_from
+  TEXT print_lines
+  CALL copy_text
+  CALL @name
+  TEXT text_edit
+  CALL @add
+  CALL @name
   INT CLEAR
+  TEXT print_lines
+  INT DOS_RUN
+@name:
+  TEXT document
+  CALL @add
+  TEXT text_quote
+@add:
+  STORE2 copy_from
+  LOAD2 copy_to
+  GOTO copy_text
+@end:
+  RTS
+
+cut:
+  CALL copy
+  IFNZ X, @end
+  CALL delete_selection
+  GOTO show_all
+@end:
+  RTS
+
+copy:
+  CALL copy_selection
+  IFEQ X, 0, @end
+  IFEQ X, $FF, @nothing
+  CALL set_message
+  LDI X, 1
+@end:
+  RTS
+@nothing:
+  TEXT text_nothing
+  STORE2 message
+  RTS
+
+paste_text:
+  CALL delete_selection
+  CALL paste
+  IFEQ X, 0, show_all
+  IFEQ X, $FF, @full
+  IFEQ X, FILE_NOT_FOUND, @empty
+  CALL set_message
+  GOTO show_all
+@full:
+  TEXT text_full
+@message:
+  STORE2 message
+  GOTO show_all
+@empty:
+  TEXT text_empty_clipboard
+  GOTO @message
+
+select_all:
+  LDI X, 0
+  STORE mark, X
+  STORE mark + 1, X
+  LOAD2 length
+  CALL set_cursor
+  GOTO show_all
+
+find_new:
+  CALL ask_find
+  IFNZ X, find_next
+  RTS
+
+; Asks for find_text, X is 0 if there is none
+ask_find:
+  LDI Z, 0 ; The last one is there
+@copy:
+  POINT find_text
+  LDR O, Z
+  LDM X
+  POINT con_line
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFNZ X, @copy
+  TEXT text_find
+  CALL con_input
+  IFEQ X, 0, @end
+  LDI Z, 0
+@capital:
+  POINT con_line
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  CALL capital
+  POINT find_text
+  LDR O, Z
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFNZ X, @capital
+  LDI X, 1
+@end:
+  RTS
+
+find_next:
+  LOAD X, find_text
+  IFEQ X, 0, find_new
+  PUT find_around, 1
+  CALL find
+  IFNZ X, show_all
+  TEXT text_not_found
+  STORE2 message
+  RTS
+
+replace:
+  CALL ask_find
+  IFEQ X, 0, @end
+  PUT con_line, 0
+  TEXT text_replace_with
+  CALL con_input
+  CALL take_input ; It can be empty: the found ones are deleted
+  LDI X, 0
+  STORE find_around, X
+  STORE replace_all, X
+@next:
+  CALL find
+  IFEQ X, 0, @finished
+  LOAD X, replace_all
+  IFNZ X, @change
+  CALL show_all
+  CALL draw_status
+  TEXT text_replace_it
+  CALL ask
+  IFEQ X, 'N', @next
+  IFEQ X, KEY_ESCAPE, @finished
+  IFEQ X, 'Y', @change
+  STORE replace_all, X
+@change:
+  CALL delete_selection
+  TEXT argument
+  CALL insert_text
+  PUT modified, 1
+  CALL unselect
+  GOTO @next
+@finished:
+  CALL draw_status
+  CALL unselect
+  GOTO show_all
+@end:
+  RTS
+
+ask_line:
+  PUT con_line, 0
+  TEXT text_go_to
+  CALL con_input
+  IFEQ X, 0, @end
+  LDI Y, 0 ; Y:Z = the number
+  LDI Z, 0
+  PUT digit, 0
+@digit:
+  LOAD X, digit
+  POINT con_line
+  LDR O, X
+  LDM X
+  LDI O, 0
+  IFLT X, '0', @last
+  IFLT X, '9' + 1, @add
+@last:
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @end
+  CALL go_to_line
+  CALL unselect
+  GOTO show_all
+@add:
+  SUI X, '0'
+  STORE result, X
+  LDI X, 9 ; Y:Z * 10
+  STORE2 number
+@times:
+  PSH X
+  LOAD X, number + 1
+  ADD Z, X
+  POINT @carry
+  JLR Z, X
+@high:
+  LOAD X, number
+  ADD Y, X
+  POP X
+  SUI X, 1
+  IFNZ X, @times
+  LOAD X, result
+  ADD Z, X
+  POINT @last_carry
+  JLR Z, X
+@added:
+  LOAD X, digit
+  ADI X, 1
+  STM X
+  GOTO @digit
+@carry:
+  ADI Y, 1
+  GOTO @high
+@last_carry:
+  ADI Y, 1
+  GOTO @added
+@end:
+  RTS
+
+help:
+  TEXT text_help
+  GOTO con_message
+
+; For edit08_blocks.A08
+open_clipboard:
+  LOAD X, dos_system
+  INT FILE_MOUNT
+  IFNZ X, @end
+  TEXT name_dos
+  INT FOLDER_OPEN
+@end:
   RTS
 
 ;----------------------------------- Drawing ----------------------------------
 
+draw_all:
+  CALL draw_menus
+  CALL draw_title
+  CALL draw_status
+  GOTO show_all
+
 ; Draws the line in line_row, for edit08.A08
 draw_line:
-  LOAD X, line_row
-  TEXT VIDEO + BAR
-@multiply:
-  IFEQ X, 0, @address
-  SUI X, 1
-  ADI Z, BAR
-  IFLT Z, BAR, @carry
-  GOTO @multiply
-@carry:
+  LDI X, 0
+  LOAD Y, line_row
   ADI Y, 1
-  GOTO @multiply
-@address:
-  STORE2 draw_to
+  CALL con_at
+  CALL selected_columns
   LDI Z, 0
 @next:
   LOAD Y, line_length
   POINT @inside
   JLR Z, Y
   LDI X, ' '
-  GOTO @character
+  GOTO @normal
 @inside:
   POINT text_line
   LDR O, Z
@@ -147,8 +625,15 @@ draw_line:
 @unknown:
   LDI X, '?'
 @character:
-  LOAD Y, draw_to
-  LOAD N, draw_to + 1
+  LOAD Y, sel_from
+  POINT @normal
+  JLR Z, Y
+  LOAD Y, sel_to
+  POINT @invert
+  JLR Z, Y
+@normal:
+  LOAD Y, con_to
+  LOAD N, con_to + 1
   LDR M, Y
   LDR O, Z
   STM X
@@ -156,122 +641,152 @@ draw_line:
   ADI Z, 1
   IFLT Z, COLUMNS, @next
   RTS
+@invert:
+  ADI X, $80
+  GOTO @normal
 
-; The title: name of the text, and * if it is not saved
+; sel_from and sel_to = the columns of this line that are selected
+selected_columns:
+  LDI X, 0
+  STORE sel_from, X
+  STORE sel_to, X
+  LOAD X, line_start
+  IFEQ X, NO_LINE, @end
+  CALL selection
+  IFEQ X, 0, @end
+  LOAD2 block_from
+  CALL @column
+  STORE sel_from, X
+  LOAD2 block_to
+  CALL @column
+  STORE sel_to, X
+@end:
+  RTS
+@column: ; X = Y:Z - line_start, 0 if it is before that, COLUMNS at most
+  LOAD X, line_start + 1
+  POINT @borrow
+  JLR Z, X
+@low:
+  SUB Z, X
+  LOAD X, line_start
+  POINT @before
+  JLR Y, X
+  SUB Y, X
+  LDI X, COLUMNS
+  IFNZ Y, @found
+  IFLT Z, COLUMNS, @inside
+@found:
+  RTS
+@inside:
+  LDR X, Z
+  RTS
+@before:
+  LDI X, 0
+  RTS
+@borrow: ; Y can be 0, then it is before
+  IFEQ Y, 0, @before
+  SUI Y, 1
+  GOTO @low
+
+; The name of the text, and * if it is not saved
 draw_title:
-  TEXT TITLE
-  CALL bar_start
-  TEXT text_title
-  CALL bar_text
+  LDI X, NAME_COL
+  LDI Y, 0
+  CALL con_at
+  PUT con_invert, $80
   LOAD X, document
-  IFEQ X, 0, @no_name
   TEXT document
-  GOTO @name
-@no_name:
+  IFNZ X, @name
   TEXT text_new
 @name:
-  CALL bar_text
+  CALL con_print
   LOAD X, modified
   STORE title_modified, X
-  IFEQ X, 0, bar_end
   TEXT text_modified
-  CALL bar_text
-  GOTO bar_end
+  IFNZ X, @end
+  TEXT con_text_empty
+@end:
+  CALL con_print
+  LOAD Y, con_to + 1 ; Until the end of the first row, it starts at a page
+  LDI X, BAR
+  SUB X, Y
+  LDR Y, X
+  LDI X, ' '
+  CALL con_fill
+  PUT con_invert, 0
+  RTS
 
 ; The last row: the message if there is one, or the keys
 draw_status:
-  TEXT STATUS
-  CALL bar_start
   LOAD2 message
   STORE noticed, Y ; The high byte of an address is never 0
   LDI X, 0
   STORE message, X
-  IFNZ Y, @draw
+  IFNZ Y, draw_bar
   TEXT text_keys
-@draw:
-  CALL bar_text
 
-; Fills the rest of the bar
-bar_end:
-  LOAD Z, bar_column
-@next:
-  IFEQ Z, BAR, @end
-  LDI X, ' ' + $80
-  CALL bar_put
-  GOTO @next
-@end:
+; Shows the text at Y:Z in the last row
+draw_bar:
+  PSH Y
+  PSH Z
+  LDI X, 0
+  LDI Y, 24
+  CALL con_at
+  PUT con_invert, $80
+  POP Z
+  POP Y
+  LDI X, BAR
+  CALL con_print_field
+  PUT con_invert, 0
   RTS
 
-; Starts an inverted row at Y:Z, a row is never on 2 pages
-bar_start:
-  STORE2 bar_to
-  PUT bar_column, 0
-  RTS
-
-; Adds the text at Y:Z to the bar
-bar_text:
+; Shows the question at Y:Z in the last row. X = 'Y', 'N', 'A' or KEY_ESCAPE
+ask:
+  STORE2 question
+  CALL draw_bar
+  LOAD2 question
+  LDI X, 0
+@length:
+  STORE digit, X
   LDR M, Y
   LDR N, Z
   LDM X
-  IFEQ X, 0, @end
-  PSH Y
-  PSH Z
-  ADI X, $80
-  CALL bar_put
-  POP Z
-  POP Y
-  ADI Z, 1
-  IFNZ Z, bar_text
-  ADI Y, 1
-  GOTO bar_text
-@end:
-  RTS
-
-; X = character, Z = the next column
-bar_put:
-  LOAD Z, bar_column
-  IFEQ Z, BAR, @end
-  LOAD Y, bar_to
-  LOAD N, bar_to + 1
-  LDR M, Y
-  LDR O, Z
-  STM X
-  LDI O, 0
-  ADI Z, 1
-  STORE bar_column, Z
-@end:
-  RTS
-
-; Shows the question at Y:Z in the last row. X = 'Y', 'N' or KEY_ESCAPE
-ask:
-  PSH Y
-  PSH Z
-  TEXT STATUS
-  CALL bar_start
-  POP Z
-  POP Y
-  CALL bar_text
-  LOAD X, bar_column
-  PSH X
-  CALL bar_end
-  POP X
-  LDI Y, 24
-  INT MOVE_CURSOR
+  IFEQ X, 0, @ready
+  CALL con_next
+  LOAD X, digit
+  ADI X, 1
+  GOTO @length
+@ready:
+  LOAD X, digit
+  STORE con_cursor_col, X
+  PUT con_cursor_row, 24
+  PUT con_cursor, 1
 @wait:
-  INT GET_KEY
+  CALL con_event
   CALL capital
   IFEQ X, 'Y', @end
   IFEQ X, 'N', @end
+  IFEQ X, 'A', @maybe
   IFEQ X, KEY_ESCAPE, @end
   GOTO @wait
+@maybe: ; Only while replacing
+  LOAD Y, question + 1
+  IFEQ Y, text_replace_it & $FF, @end
+  GOTO @wait
 @end:
+  LDI Y, 0
+  STORE con_cursor, Y
   RTS
 
 ;------------------------------------ Files -----------------------------------
 
 ; Loads the text with the path in argument. If there is no such file, it will be
 ; a new one. If it cannot be loaded, opened is 1 and message is not 0.
-load:
+load_argument:
+  TEXT argument
+  STORE2 copy_from
+  TEXT document
+  CALL copy_text
   PUT opened, 1
   TEXT argument ; A text if there is no extension
   LDI X, TYPE_TEXT
@@ -302,26 +817,32 @@ save:
   GOTO write_file
 
 save_as:
-  LDI Z, 0 ; The question is in the first row
-@clear:
-  LDI M, TITLE >> 8
-  LDR N, Z
-  LDI X, ' '
+  ; A path that is too long for the box starts empty
+  LDI Z, 0
+@copy:
+  POINT document
+  LDR O, Z
+  LDM X
+  POINT con_line
   STM X
+  LDI O, 0
+  IFEQ X, 0, @ask
   ADI Z, 1
-  IFLT Z, BAR, @clear
-  LDI X, 0
-  LDI Y, 0
-  INT MOVE_CURSOR
-  SAY text_save_as
-  INT READ_LINE
-  IFEQ X, 0, draw_title
+  IFLT Z, CON_LINE, @copy
+  PUT con_line, 0
+@ask:
+  TEXT text_save_as
+  CALL con_input
+  IFEQ X, 0, @end
+  TEXT con_line
   STORE2 copy_from
   TEXT new_name
   CALL copy_text
   LDI X, 1
   CALL write_file
   GOTO draw_title
+@end:
+  RTS
 
 ; Writes the text to the path in new_name. If X is not 0, it asks before
 ; replacing a file. The file has another name until it is complete, so the old
@@ -431,21 +952,72 @@ add_path_type:
   GOTO type_append
 
 .INC "../Shared/paths.A08"
+.INC "../../Library/General/text.A08"
 .INC "../../Library/General/types.A08"
 .INC "../../Library/General/edit08.A08"
+.INC "../../Library/General/edit08_blocks.A08"
+.INC "../../Library/Console/console.A08"
+.INC "../../Library/Console/menus.A08"
+
+;------------------------------------ Menus -----------------------------------
+
+menu_table:
+  MENU 1, 7, 16, text_file, items_file
+  MENU 8, 5, 18, text_edit_menu, items_edit
+  MENU 15, 5, 18, text_search, items_search
+  MENU 24, 1, 12, text_help_menu, items_help
+
+text_file:      .DEF " File ", 0
+text_edit_menu: .DEF " Edit ", 0
+text_search:    .DEF " Search ", 0
+text_help_menu: .DEF " Help ", 0
+
+items_file:
+  .DEF KEY_NEW,     "New             ", 0
+  .DEF KEY_OPEN,    "Open...         ", 0
+  .DEF KEY_SAVE,    "Save         F2 ", 0
+  .DEF KEY_SAVE_AS, "Save as...   F3 ", 0
+  .DEF KEY_PRINT,   "Print           ", 0
+  .DEF 0,           "                ", 0
+  .DEF KEY_ESCAPE,  "Quit        Esc ", 0
+items_edit:
+  .DEF KEY_CUT,     "Cut        Ctrl+X ", 0
+  .DEF KEY_COPY,    "Copy       Ctrl+C ", 0
+  .DEF KEY_PASTE,   "Paste      Ctrl+V ", 0
+  .DEF KEY_DELETE,  "Delete     Delete ", 0
+  .DEF KEY_ALL,     "Select all Ctrl+A ", 0
+items_search:
+  .DEF KEY_FIND,    "Find...        F5 ", 0
+  .DEF KEY_NEXT,    "Find next      F6 ", 0
+  .DEF KEY_REPLACE, "Replace...     F7 ", 0
+  .DEF 0,           "                  ", 0
+  .DEF KEY_GO_TO,   "Go to line...  F8 ", 0
+items_help:
+  .DEF KEY_HELP,    "Keys     F1 ", 0
 
 ;------------------------------------ Texts -----------------------------------
 
-text_title:    .DEF " Edit: ", 0
 text_new:      .DEF "New text", 0
 text_modified: .DEF " *", 0
-text_keys:     .DEF " F2 Save   F3 Save as   Esc Quit", 0
-text_save_as:  .DEF "Save as: ", 0
+text_keys:     .DEF " F10 Menu   F2 Save   F3 Save as   F5 Find   F6 Next   Esc Quit", 0
+text_help:     .DEF "Shift and the arrows, or Shift and a click, select a text.", 0
+text_open:     .DEF " Open ", 0
+text_save_as:  .DEF " Save as ", 0
+text_find:     .DEF " Find ", 0
+text_replace_with: .DEF " Replace with ", 0
+text_go_to:    .DEF " Go to line ", 0
 text_quit:     .DEF " Save the text? (Y/N, Esc: continue) ", 0
 text_replace:  .DEF " This file already exists. Replace it? (Y/N) ", 0
+text_replace_it: .DEF " Replace this one? (Y/N, A: all, Esc: stop) ", 0
 text_saved:    .DEF " Saved", 0
 text_new_file: .DEF " New file", 0
 text_full:     .DEF " The text is too long.", 0
+text_nothing:  .DEF " Nothing is selected: hold Shift, and use the arrows.", 0
+text_empty_clipboard: .DEF " Nothing was copied.", 0
+text_not_found: .DEF " The text does not contain this.", 0
+text_print:    .DEF "@PRINT ", '"', 0
+text_edit:     .DEF "@EDIT ", '"', 0
+text_quote:    .DEF '"', "\n", 0
 
 message_error:     .DEF " The disk cannot be used. Is there a disk in the drive?", 0
 message_not_found: .DEF " There is no such folder.", 0
@@ -455,9 +1027,12 @@ message_bad_name:  .DEF " This name cannot be used.", 0
 message_folder:    .DEF " This is a folder.", 0
 message_drive:     .DEF " There is no such drive.", 0
 message_not_text:  .DEF " This file is not a text.", 0
-message_too_big:   .DEF " This file is too big, the limit is 24K.", 0
+message_too_big:   .DEF " This file is too big, the limit is 20K.", 0
+
 
 name_temporary: .DEF "Edit new.W08", 0
+name_clipboard: .DEF "Clipboard.T08", 0
+name_dos:       .DEF "DOS", 0
 
 ;------------------------------------ Data ------------------------------------
 
@@ -468,8 +1043,15 @@ title_modified: .RES 1 ; The same, as it is in the title
 opened:   .RES 1
 asking:   .RES 1
 result:   .RES 1
+digit:    .RES 1
+number:   .RES 2
+question: .RES 2
+was_selected: .RES 1
+old_row:      .RES 1
+old_top:      .RES 1
+replace_all:  .RES 1
+sel_from: .RES 1
+sel_to:   .RES 1
 
-draw_to:    .RES 2
-bar_to:     .RES 2
-bar_column: .RES 1
-program_end: ; Must be before line
+program_end:
+  .RES buffer - program_end ; An error here means that the program is too long

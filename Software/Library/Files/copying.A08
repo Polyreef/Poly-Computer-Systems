@@ -12,6 +12,8 @@
 ;   show_file      Called before each file, item = address of its name
 ;   show_progress  Called after each step
 ;
+; and Library/General/text.A08.
+;
 ; A file has another name until it is complete, so an old one is only replaced
 ; by a good one.
 
@@ -29,12 +31,13 @@ count_folder:
   LDI X, 1
   GOTO copy_or_count
 
-; Copies the folder with the name at Y:Z, X = FILE_...
+; Copies the folder with the name at Y:Z, X = FILE_... If the name is empty, it copies
+; everything in the selected folder.
 copy_folder:
   LDI X, 0
 copy_or_count:
   STORE counting, X
-  STORE2 text_from
+  STORE2 copy_from
   TEXT paths
   CALL copy_text
   PUT path_count, 1
@@ -215,6 +218,10 @@ open_path:
   LOAD X, path_number
   CALL point_path
   STORE2 item
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @end
 @part:
   LDI Y, 0
 @next:
@@ -229,7 +236,7 @@ open_path:
   STORE separator, X
   IFEQ X, 0, @open
   IFEQ X, '\\', @open
-  POINT part
+  POINT folder_part
   LDR O, Y
   STM X
   LDI O, 0
@@ -237,18 +244,18 @@ open_path:
   GOTO @next
 @open:
   LDI X, 0
-  POINT part
+  POINT folder_part
   LDR O, Y
   STM X
   LDI O, 0
   LOAD X, creating
   IFEQ X, 0, @exists
-  TEXT part
+  TEXT folder_part
   INT FOLDER_CREATE
   IFEQ X, FILE_EXISTS, @exists
   IFNZ X, @end
 @exists:
-  TEXT part
+  TEXT folder_part
   INT FOLDER_OPEN
   IFNZ X, @end
   LOAD X, separator
@@ -262,28 +269,30 @@ add_path:
   IFEQ X, MAX_PATHS, @too_many
   LOAD X, path_number
   CALL point_path
-  STORE2 text_from
+  STORE2 copy_from
   LOAD X, path_count
   CALL point_path
   CALL copy_text ; Y:Z = its end
   LDR X, Z
   LDI Y, $3F
   AND X, Y
+  IFEQ X, 0, @name
   IFLT X, PATH_SIZE - NAME_BYTES - 1, @fits
 @too_many:
   LDI X, FILE_DENIED
   RTS
 @fits:
   LDI X, '\\'
-  LOAD M, text_to
+  LOAD M, copy_to
   LDR N, Z
   STM X
-  LOAD Y, text_to
   ADI Z, 1 ; A path does not reach another page
+@name:
+  LOAD Y, copy_to
   PSH Y
   PSH Z
   LOAD2 item
-  STORE2 text_from
+  STORE2 copy_from
   POP Z
   POP Y
   CALL copy_text
@@ -376,37 +385,6 @@ buffer_address:
   PUT IO_ADDR_L, 0
   RTS
 
-; Copies the text at text_from to Y:Z, which will be the address of its end
-copy_text:
-  STORE2 text_to
-@next:
-  LOAD2 text_from
-  LDR M, Y
-  LDR N, Z
-  LDM X
-  PSH X
-  CALL next_byte
-  STORE2 text_from
-  LOAD2 text_to
-  POP X
-  LDR M, Y
-  LDR N, Z
-  STM X
-  IFEQ X, 0, @end
-  CALL next_byte
-  STORE2 text_to
-  GOTO @next
-@end:
-  RTS
-
-; Y:Z += 1
-next_byte:
-  ADI Z, 1
-  IFNZ Z, @end
-  ADI Y, 1
-@end:
-  RTS
-
 name_temporary: .DEF "DOS new.W08", 0
 
 counting:    .RES 1 ; 1: count_folder
@@ -420,7 +398,5 @@ creating:    .RES 1
 separator:   .RES 1
 item:        .RES 2
 kept_item:   .RES 2
-text_from:   .RES 2
-text_to:     .RES 2
 amount:      .RES 2
-part:        .RES PATH_SIZE
+folder_part: .RES PATH_SIZE

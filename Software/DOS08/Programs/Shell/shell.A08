@@ -1,0 +1,421 @@
+; DOS08 - SHELL
+;
+; Two folders next to each other: a full screen way to work with files. The commands and
+; programs run in the command line, which starts SHELL again after them.
+;
+;   panels.A08   Loading, sorting and drawing the folders
+;   files.A08    Copying, moving, deleting, renaming
+;   running.A08  Commands, and what SHELL remembers while they run
+
+.INC "../../../API/dos08.A08"
+
+jobs    = $5700 ; What will be copied or deleted: JOB_BYTES for each, name and type
+orders  = $6200 ; Order of the entries, 128 bytes for each panel
+lists   = $6300 ; The entries, 4K for each panel
+
+con_saved   = DOS_MEMORY
+line        = DOS_MEMORY + $200 ; For paths.A08
+argument    = DOS_MEMORY + $280
+path        = DOS_MEMORY + $300
+leaf        = DOS_MEMORY + $380
+part        = DOS_MEMORY + $400
+con_line    = DOS_MEMORY + $480
+command     = DOS_MEMORY + $4C0 ; What is written in the command line
+run_text    = DOS_MEMORY + $500 ; For DOS_RUN
+panel_paths = DOS_MEMORY + $600 ; 64 bytes for each panel
+state       = DOS_MEMORY + $680 ; For its file
+
+; Copying uses the memory of the lists, they are loaded again after it
+COPY_START     = lists
+BUFFER_SECTORS = (PROGRAM_END - COPY_START - $2000) / 512
+
+JOB_BYTES     = 22
+COMMAND_BYTES = 64
+LIST_MAX      = 128
+ENTRY_TAG     = 31 ; Not 0 if it is selected, this byte of an entry is free
+
+KEY_HELP   = KEY_F1
+KEY_RENAME = KEY_F1 + 1
+KEY_VIEW   = KEY_F1 + 2
+KEY_EDIT   = KEY_F1 + 3
+KEY_COPY   = KEY_F1 + 4
+KEY_MOVE   = KEY_F1 + 5
+KEY_NEW    = KEY_F1 + 6
+KEY_ERASE  = KEY_F1 + 7
+KEY_AGAIN  = 18 ; Ctrl + R
+KEY_ALL    = 1  ; Ctrl + A
+KEY_DRIVE  = $A0 ; These are only in the menus: 3 drives
+KEY_SORT   = $A4 ; 3 orders
+KEY_CHECK  = $A8
+KEY_FORMAT = $A9
+KEY_TREE   = $AA
+KEY_DISKS  = $AB
+
+MENUS      = 5
+MENU_DRIVE = 2
+
+.MAC ACTION key, routine
+  .DEF key, (routine) >> 8, (routine) & $FF
+.CAM
+
+.OPT
+
+DOS_SYSTEM 32, 0
+
+  CALL clear_variables
+  PUT command, 0
+  CALL load_state
+  CALL con_start
+  CALL read_both
+
+; Draws everything
+redraw:
+  CALL draw_menus
+  LDI X, 72
+  LDI Y, 0
+  CALL con_at
+  PUT con_invert, $80
+  TEXT text_name
+  CALL con_print
+  PUT con_invert, 0
+  CALL draw_panels
+  TEXT text_keys
+  CALL draw_bar
+
+loop:
+  CALL draw_command
+  PUT con_cursor, 1
+  CALL con_event
+  LDI Y, 0
+  STORE con_cursor, Y
+  IFEQ X, EVENT_LEFT, click
+  IFEQ X, EVENT_RIGHT, click_right
+  IFEQ X, KEY_F10, first_menu
+  IFEQ X, KEY_F9, drive_menu
+
+; Does what the key X means, or an item of a menu
+do_key:
+  LDR Y, X
+  IFLT X, KEY_DRIVE, @search
+  IFLT X, KEY_DRIVE + 3, change_drive
+  IFLT X, KEY_SORT, loop
+  IFLT X, KEY_SORT + 3, change_order
+@search:
+  LDI Z, 0
+@next:
+  POINT actions
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  IFEQ X, 0, type_command
+  POINT @found
+  JER X, Y
+  ADI Z, 3
+  GOTO @next
+@found:
+  POINT actions + 1
+  LDR O, Z
+  LDM Y
+  ADI O, 1
+  LDM Z
+  LDI O, 0
+  CALL @jump
+  GOTO loop
+@jump:
+  LDR M, Y
+  LDR N, Z
+  JMP
+
+actions: ; Key and routine
+  ACTION KEY_UP, move_up
+  ACTION KEY_DOWN, move_down
+  ACTION KEY_PAGE_UP, move_page_up
+  ACTION KEY_PAGE_DOWN, move_page_down
+  ACTION KEY_HOME, move_first
+  ACTION KEY_END, move_last
+  ACTION KEY_TAB, change_panel
+  ACTION KEY_ENTER, enter_key
+  ACTION KEY_ESCAPE, escape_key
+  ACTION KEY_BACKSPACE, backspace
+  ACTION ' ', space_key
+  ACTION KEY_HELP, help
+  ACTION KEY_RENAME, rename
+  ACTION KEY_VIEW, view
+  ACTION KEY_EDIT, edit
+  ACTION KEY_COPY, copy_files
+  ACTION KEY_MOVE, move_files
+  ACTION KEY_NEW, new_folder
+  ACTION KEY_ERASE, delete_files
+  ACTION KEY_AGAIN, read_again
+  ACTION KEY_ALL, tag_all
+  ACTION KEY_CHECK, check_disk
+  ACTION KEY_FORMAT, format_disk
+  ACTION KEY_TREE, show_tree
+  ACTION KEY_DISKS, copy_disk
+  .DEF 0
+
+first_menu:
+  LDI X, 0
+  GOTO open_menu
+drive_menu:
+  LDI X, MENU_DRIVE
+open_menu:
+  CALL con_menu
+  IFEQ X, 0, loop
+  GOTO do_key
+
+; The first letters go to the command line
+type_command:
+  IFLT Y, ' ', loop
+  IFLT Y, $7F, @letter
+  GOTO loop
+@letter:
+  CALL add_letter
+  GOTO loop
+
+add_letter: ; Y = letter
+  CALL command_end
+  IFEQ Z, COMMAND_BYTES - 1, @end
+  LDI M, command >> 8
+  LDR N, Z
+  ADI N, command & $FF
+  STM Y
+  ADI N, 1
+  STM O
+@end:
+  RTS
+
+; Z = length of the command, M:N = the address of its end
+command_end:
+  LDI Z, 0
+@next:
+  LDI M, command >> 8
+  LDR N, Z
+  ADI N, command & $FF
+  LDM X
+  IFEQ X, 0, @end
+  ADI Z, 1
+  GOTO @next
+@end:
+  LDI M, command >> 8
+  LDR N, Z
+  ADI N, command & $FF
+  RTS
+
+backspace: ; Without a command, it goes to the folder above
+  CALL command_end
+  IFEQ Z, 0, go_up
+  LDI M, command >> 8
+  LDR N, Z
+  ADI N, (command & $FF) - 1
+  STM O
+  RTS
+
+space_key: ; Without a command, it selects a file
+  LDI Y, ' '
+  LOAD X, command
+  IFNZ X, add_letter
+  CALL tag_current
+  GOTO move_down
+
+enter_key:
+  LOAD X, command
+  IFNZ X, run_command
+  GOTO open_entry
+
+escape_key:
+  LOAD X, command
+  IFEQ X, 0, quit
+  PUT command, 0
+  RTS
+
+draw_command:
+  LDI X, 0
+  LDI Y, COMMAND_ROW
+  CALL con_at
+  LOAD X, active
+  CALL use_panel
+  LOAD X, panel_drive
+  ADI X, 'A'
+  CALL con_put
+  TEXT text_prompt
+  CALL con_print
+  LOAD X, con_to + 1
+  PSH X
+  TEXT command
+  LDI X, 77
+  CALL con_print_field
+  CALL command_end
+  POP X ; The low byte of the address is enough for the column: 3 + the length
+  ADI Z, 3
+  STORE con_cursor_col, Z
+  PUT con_cursor_row, COMMAND_ROW
+  RTS
+
+; Shows the text at Y:Z in the last row
+draw_bar:
+  PSH Y
+  PSH Z
+  LDI X, 0
+  LDI Y, 24
+  CALL con_at
+  PUT con_invert, $80
+  POP Z
+  POP Y
+  LDI X, 80
+  CALL con_print_field
+  PUT con_invert, 0
+  RTS
+
+;------------------------------------ Mouse -----------------------------------
+
+; The mouse is on a file: X is not 0, that panel is active, and the cursor is on the
+; file. was_current is 1 if it was there before.
+click_file:
+  LOAD Y, con_mouse_row
+  IFLT Y, LIST_ROW, @no
+  IFLT Y, LIST_ROW + LIST_ROWS, @inside
+@no:
+  LDI X, 0
+  RTS
+@inside:
+  LDI X, 0
+  LOAD Z, con_mouse_col
+  IFLT Z, 40, @panel
+  LDI X, 1
+@panel:
+  LOAD Y, active
+  EOR Y, X
+  STORE was_current, Y
+  STORE active, X
+  CALL use_panel
+  LOAD X, con_mouse_row
+  SUI X, LIST_ROW
+  LOAD Y, panel_top
+  ADD X, Y
+  LOAD Y, panel_count
+  POINT @file
+  JLR X, Y
+  CALL draw_panels
+  GOTO @no
+@file:
+  LOAD Y, panel_cursor
+  STORE panel_cursor, X
+  EOR X, Y
+  LOAD Y, was_current ; It was another panel or another file
+  IOR X, Y
+  PSH X
+  CALL draw_panels
+  POP X
+  LDI Y, 1
+  IFEQ X, 0, @same
+  LDI Y, 0
+@same:
+  STORE was_current, Y
+  LDI X, 1
+  RTS
+
+click:
+  CALL menu_clicked
+  IFLT X, MENUS, open_menu
+  LOAD Y, con_mouse_row
+  IFEQ Y, 24, @keys
+  CALL click_file
+  IFEQ X, 0, loop
+  LOAD X, was_current ; The second click opens it
+  IFEQ X, 0, loop
+  CALL open_entry
+  GOTO loop
+@keys: ; 8 columns for each key
+  LOAD X, con_mouse_col
+  SHR X
+  SHR X
+  SHR X
+  ADI X, KEY_F1
+  IFEQ X, KEY_F9, drive_menu
+  IFEQ X, KEY_F10, first_menu
+  GOTO do_key
+
+click_right: ; Selects it
+  CALL click_file
+  IFEQ X, 0, loop
+  CALL tag_current
+  CALL draw_panels
+  GOTO loop
+
+help:
+  TEXT text_help
+  GOTO con_message
+
+.INC "panels.A08"
+.INC "files.A08"
+.INC "running.A08"
+.INC "../../Shared/clear.A08"
+.INC "../../Shared/paths.A08"
+.INC "../../Shared/screen.A08"
+.INC "../../../Library/General/text.A08"
+.INC "../../../Library/General/types.A08"
+.INC "../../../Library/Files/copying.A08"
+.INC "../../../Library/Files/deltree.A08"
+.INC "../../../Library/Console/console.A08"
+.INC "../../../Library/Console/menus.A08"
+
+;------------------------------------ Texts -----------------------------------
+
+menu_table:
+  MENU 1, 11, 16, text_menu_file, items_file
+  MENU 8, 3, 16, text_menu_folder, items_folder
+  MENU 17, 6, 16, text_menu_drive, items_drive
+  MENU 25, 5, 16, text_menu_view, items_view
+  MENU 32, 1, 12, text_menu_help, items_help
+
+text_menu_file:   .DEF " File ", 0
+text_menu_folder: .DEF " Folder ", 0
+text_menu_drive:  .DEF " Drive ", 0
+text_menu_view:   .DEF " View ", 0
+text_menu_help:   .DEF " Help ", 0
+
+items_file:
+  .DEF KEY_ENTER,  "Open       Enter", 0
+  .DEF KEY_VIEW,   "View          F3", 0
+  .DEF KEY_EDIT,   "Edit          F4", 0
+  .DEF 0,          "                ", 0
+  .DEF KEY_COPY,   "Copy          F5", 0
+  .DEF KEY_MOVE,   "Move          F6", 0
+  .DEF KEY_RENAME, "Rename...     F2", 0
+  .DEF KEY_ERASE,  "Delete        F8", 0
+  .DEF KEY_ALL,    "Select all    ^A", 0
+  .DEF 0,          "                ", 0
+  .DEF KEY_ESCAPE, "Quit         Esc", 0
+items_folder:
+  .DEF KEY_NEW,       "New folder... F7", 0
+  .DEF KEY_BACKSPACE, "Up     Backspace", 0
+  .DEF KEY_TREE,      "Tree            ", 0
+items_drive:
+  .DEF KEY_DRIVE,     "A:  Floppy      ", 0
+  .DEF KEY_DRIVE + 1, "B:  Floppy      ", 0
+  .DEF KEY_DRIVE + 2, "C:  Hard drive  ", 0
+  .DEF KEY_CHECK,     "Check           ", 0
+  .DEF KEY_FORMAT,    "Format          ", 0
+  .DEF KEY_DISKS,     "Diskcopy A: B:  ", 0
+items_view:
+  .DEF KEY_SORT,      "Sort by name    ", 0
+  .DEF KEY_SORT + 1,  "Sort by type    ", 0
+  .DEF KEY_SORT + 2,  "Sort by size    ", 0
+  .DEF 0,             "                ", 0
+  .DEF KEY_AGAIN,     "Read again    ^R", 0
+items_help:
+  .DEF KEY_HELP,      "Keys      F1", 0
+
+text_name:   .DEF " SHELL ", 0
+text_prompt: .DEF ":>", 0
+text_keys:   .DEF "F1 Help F2 Name F3 View F4 Edit F5 Copy F6 Move F7 New  F8 Del  F9 Disk F10 Menu", 0
+text_help:   .DEF "Tab: other panel, Space: select, letters: a command", 0
+
+;------------------------------------ Data ------------------------------------
+
+active:      .RES 1 ; Panel
+was_current: .RES 1
+
+program_end:
+  .RES jobs - program_end ; An error here means that the program is too long

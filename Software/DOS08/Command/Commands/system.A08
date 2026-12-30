@@ -1,8 +1,4 @@
-; Commands: HELP, VER, CLS, MEM, RESTART, and ECHO, PAUSE, REM for batch files
-
-command_help:
-  TEXT text_help
-  GOTO say_line
+; Commands: VER, CLS, MEM, RESTART
 
 command_ver:
   TEXT text_version
@@ -11,21 +7,6 @@ command_ver:
 command_cls:
   INT CLEAR
   RTS
-
-command_rem:
-  RTS
-
-command_echo:
-  LOAD Z, position
-  TEXT line
-  LOAD X, position
-  CALL add
-  GOTO say_line
-
-command_pause:
-  SAY text_pause
-  INT GET_KEY
-  GOTO new_line
 
 command_mem:
   SAY text_mem_model
@@ -45,7 +26,6 @@ command_restart:
   LDI N, 0
   JMP
 
-text_pause:     .DEF "Press a key to continue ", 0
 text_mem_model: .DEF "Poly P08 Model ", 0
 text_mem_main:  .DEF "\nMain memory: 32K, all of it is free for programs\nHigh memory: ", 0
 text_mem_high:  .DEF "K", 0

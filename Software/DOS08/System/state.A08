@@ -3,16 +3,67 @@
 file_table  = $F200 ; Of file08.A08
 file_buffer = $F400
 
-; What DOS remembers while a program is running. It is at the place of the code
+;--------------------------------- Always there -------------------------------
+
+; What DOS remembers while any program is running. It is at the place of the code
 ; that starts DOS, until the end of the first sector. dos_system, dos_drive,
-; dos_paths and dos_arguments in it are for the programs too, see system08.A08.
-DOS_STATE  = $E0C0
-dos_first  = DOS_STATE     ; Not 0 until the command line has started once
-dos_run    = DOS_STATE + 1 ; Not 0 if there are lines from DOS_RUN
-dos_vector = DOS_STATE + 2 ; 2 bytes: the handler of the unused interrupts
-dos_batch  = dos_arguments + DOS_LINE_BYTES ; Batch file: its drive + 1, or 0
-dos_line   = dos_batch + 1 ; 2 bytes: place of its next line
-dos_batch_path = dos_line + 2 ; Its folder, then its name: 78 bytes
+; dos_paths, dos_arguments and dos_result in it are for the programs too, see
+; system08.A08.
+DOS_STATE   = $E0C0
+dos_first   = DOS_STATE     ; Not 0 until the command line has started once
+dos_run     = DOS_STATE + 1 ; Not 0 if there are lines from DOS_RUN
+dos_vector  = DOS_STATE + 2 ; 2 bytes: the handler of the unused interrupts
+dos_swapped = dos_result + 1 ; 1: DOS_RAM is on the disk, 2: it was lost
 
 ; The lines for DOS_RUN are here while the command line is loaded
 RUN_LINES = $9F00
+
+; Only for output.A08, see services.A08
+FOLDER_AGAIN = $1F
+
+;------------------------------ Next to a program -----------------------------
+
+; A bigger system such as Desk08 can use this memory, see DOS_SYSTEM. The command
+; line saves it before that, and loads it again.
+DOS_RAM       = $F690
+DOS_RAM_BYTES = $770
+
+; The file that gets the text of the programs
+OUT_VECTORS = 18 ; Bytes: from PUT_CHAR to PRINT_NUMBER
+out_count   = DOS_RAM       ; 2 bytes: how much is in out_buffer
+out_error   = DOS_RAM + 2   ; FILE_...
+out_vectors = DOS_RAM + 3   ; The services of AUTO
+out_io      = out_vectors + OUT_VECTORS ; 5 bytes: IO_DRIVE... of the program
+out_volume  = out_io + 5
+out_state   = out_volume + 1 ; The open file, FILE_STATE_BYTES
+out_drive   = out_state + FILE_STATE_BYTES
+out_folder  = out_drive + 1 ; 2 bytes
+out_name    = out_folder + 2 ; Its name when it is complete
+
+; The file for DOS_INPUT: drive + 1 or 0, folder, name
+dos_input   = out_name + NAME_BYTES
+INPUT_BYTES = 3 + NAME_BYTES
+
+dos_echo    = dos_input + INPUT_BYTES ; Not 0 if the lines of batch files are shown
+dos_depth   = dos_echo + 1 ; Number of the batch files that wait for another one
+dos_pipe    = dos_echo + 2 ; The last file of a pipe: 1, 2, or 0
+
+dos_history = $F800 ; Earlier commands with a 0 after each, the newest is the first
+out_buffer  = $F900 ; 512 bytes
+
+; The batch file that is running, then those that wait for it
+BATCH_BYTES  = 92
+BATCH_WAITING = 3
+dos_batch    = $FB00
+batch_drive  = dos_batch     ; + 1, or 0 if there is none
+batch_folder = dos_batch + 1 ; 2 bytes: first block
+batch_name   = dos_batch + 3
+batch_line_place = dos_batch + 24 ; 2 bytes: where its next line starts
+batch_args   = dos_batch + 26
+BATCH_ARGS   = BATCH_BYTES - 26
+batch_stack  = dos_batch + BATCH_BYTES
+
+dos_rest     = $FC70 ; The part of the command after a |
+REST_BYTES   = 80
+OUT_CODE     = $FCC0 ; output.A08 runs here
+OUT_CODE_END = $FE00

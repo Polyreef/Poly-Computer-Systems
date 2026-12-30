@@ -1,0 +1,1049 @@
+; SHELL - The panels: loading, sorting and drawing the folders
+;
+; One panel is in use at a time: panel_drive... belong to it, and use_panel changes it.
+
+PANEL_BYTES = 8
+LIST_ROW    = 2  ; First row of the files
+LIST_ROWS   = 19
+INFO_ROW    = 21
+COMMAND_ROW = 23
+
+SORT_NAME = 0
+SORT_TYPE = 1
+SORT_SIZE = 2
+
+; From here, the routines are about panel X
+use_panel:
+  LOAD Y, panel
+  POINT @end
+  JER X, Y
+  PSH X
+  LDR X, Y
+  CALL @address
+@keep:
+  POINT panel_drive
+  LDR O, Z
+  LDM X
+  POINT panels
+  LDR O, Y
+  STM X
+  LDI O, 0
+  ADI Y, 1
+  ADI Z, 1
+  IFLT Z, PANEL_BYTES, @keep
+  POP X
+  STORE panel, X
+  CALL @address
+@load:
+  POINT panels
+  LDR O, Y
+  LDM X
+  POINT panel_drive
+  LDR O, Z
+  STM X
+  LDI O, 0
+  ADI Y, 1
+  ADI Z, 1
+  IFLT Z, PANEL_BYTES, @load
+@end:
+  RTS
+@address: ; Y = X * PANEL_BYTES, Z = 0
+  LDR Y, X
+  SHL Y
+  SHL Y
+  SHL Y
+  LDI Z, 0
+  RTS
+
+; X = the other one
+other_panel:
+  LOAD X, active
+  LDI Y, 1
+  EOR X, Y
+  RTS
+
+; Y:Z = path of the panel
+panel_path:
+  LOAD Z, panel
+  LDI Y, panel_paths >> 8
+  IFEQ Z, 0, @first
+  LDI Z, 64
+@first:
+  ADI Z, panel_paths & $FF
+  RTS
+
+; Y:Z = entry X of the list, not in order
+entry_address:
+  LDR Y, X
+  SHR Y
+  SHR Y
+  SHR Y
+  LDR Z, X
+  LOAD X, panel
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  ADD Y, X
+  ADI Y, lists >> 8
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  RTS
+
+; Y:Z = the entry at place X
+ordered_entry:
+  CALL get_order
+  GOTO entry_address
+
+; X = number of the entry at place X
+get_order:
+  LDR Y, X
+  CALL order_place
+  LDI M, orders >> 8
+  LDR N, Y
+  LDM X
+  RTS
+
+; Its number = Z
+set_order:
+  LDR Y, X
+  CALL order_place
+  LDI M, orders >> 8
+  LDR N, Y
+  STM Z
+  RTS
+
+order_place: ; Y += 128 in panel 1
+  LOAD X, panel
+  IFEQ X, 0, @end
+  ADI Y, 128
+@end:
+  RTS
+
+; Copies the entry at the cursor to name and entry_type. X is 0 if there is none.
+current_entry:
+  LOAD X, panel_count
+  IFEQ X, 0, @none
+  LOAD X, panel_cursor
+  GOTO load_entry
+@none:
+  RTS
+
+; The same with the entry at place X
+load_entry:
+  CALL ordered_entry
+  STORE2 entry
+  STORE2 copy_from
+  TEXT name
+  CALL copy_text
+  LDI Z, ENTRY_TYPE
+  CALL entry_byte
+  STORE entry_type, X
+  LDI X, 1
+  RTS
+
+; X = byte Z of the entry at entry
+entry_byte:
+  LOAD X, entry
+  LOAD N, entry + 1
+  LDR M, X
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  RTS
+
+;----------------------------------- Loading ----------------------------------
+
+read_again:
+  CALL read_both
+  GOTO draw_panels
+
+read_both:
+  CALL other_panel
+  CALL use_panel
+  CALL read_panel
+  LOAD X, active
+  CALL use_panel
+
+; Loads the folder of the panel. panel_error = FILE_...
+read_panel:
+  CALL panel_path
+  LOAD X, panel_drive
+  CALL select
+  IFEQ X, FILE_NOT_FOUND, @lost
+  GOTO @selected
+@lost: ; It does not exist any more
+  CALL panel_path
+  LDR M, Y
+  LDR N, Z
+  STM O
+  CALL panel_path
+  LOAD X, panel_drive
+  CALL select
+@selected:
+  LDI Y, 0
+  STORE panel_count, Y
+  STORE panel_error, X
+  IFNZ X, @fix
+  INT FOLDER_FIRST
+@next:
+  IFEQ X, FILE_END, @done
+  IFNZ X, @problem
+  LOAD X, panel_count
+  IFEQ X, LIST_MAX, @done
+  LDR Z, X
+  CALL set_order
+  LOAD X, panel_count
+  CALL entry_address
+  STORE2 entry
+  LDI Z, 0
+@copy:
+  POINT FILE_ENTRY
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  LOAD Y, entry
+  LOAD N, entry + 1
+  LDR M, Y
+  LDR O, Z
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, ENTRY_BYTES, @copy
+  LDI Z, ENTRY_TAG
+  LOAD Y, entry
+  LOAD N, entry + 1
+  LDR M, Y
+  LDR O, Z
+  LDI X, 0
+  STM X
+  LDI O, 0
+  LOAD X, panel_count
+  ADI X, 1
+  STM X
+  INT FOLDER_NEXT
+  GOTO @next
+@problem:
+  STORE panel_error, X
+@done:
+  INT FILE_SPACE
+  STORE2 panel_free
+  CALL sort_panel
+@fix: ; The cursor can be after the last one
+  LOAD X, panel_cursor
+  LOAD Y, panel_count
+  POINT @end
+  JLR X, Y
+  IFEQ Y, 0, @empty
+  SUI Y, 1
+@empty:
+  STORE panel_cursor, Y
+@end:
+  RTS
+
+; Shell sort of the numbers in orders
+sort_panel:
+  PUT sort_gap, LIST_MAX / 2
+@gap:
+  LOAD X, sort_gap
+  STORE sort_index, X
+@next: ; From sort_gap to the last one
+  LOAD X, sort_index
+  LOAD Y, panel_count
+  POINT @use
+  JLR X, Y
+  LOAD X, sort_gap
+  SHR X
+  STM X
+  IFNZ X, @gap
+  RTS
+@use:
+  CALL get_order
+  STORE sort_moved, X
+  CALL entry_address
+  STORE2 sort_right
+  LOAD X, sort_index
+  STORE sort_place, X
+@back:
+  LOAD X, sort_place
+  LOAD Y, sort_gap
+  POINT @place
+  JLR X, Y
+  SUB X, Y
+  CALL ordered_entry
+  STORE2 sort_left
+  CALL is_after
+  IFEQ X, 0, @place
+  LOAD X, sort_place ; The one before it moves here
+  LOAD Y, sort_gap
+  SUB X, Y
+  CALL get_order
+  LDR Z, X
+  LOAD X, sort_place
+  CALL set_order
+  LOAD X, sort_place
+  LOAD Y, sort_gap
+  SUB X, Y
+  STORE sort_place, X
+  GOTO @back
+@place:
+  LOAD Z, sort_moved
+  LOAD X, sort_place
+  CALL set_order
+  LOAD X, sort_index
+  ADI X, 1
+  STM X
+  GOTO @next
+
+; X is not 0 if the entry at sort_left has to be after the one at sort_right
+is_after:
+  LDI Z, ENTRY_TYPE ; Folders are the first
+  CALL @both
+  IFEQ X, TYPE_FOLDER, @left_folder
+  IFEQ Y, TYPE_FOLDER, @yes
+  LOAD Z, sort_mode
+  IFEQ Z, SORT_NAME, @names
+  IFEQ Z, SORT_SIZE, @sizes
+  POINT @names
+  JER X, Y
+  POINT @no
+  JLR X, Y
+@yes:
+  LDI X, 1
+  RTS
+@left_folder:
+  IFEQ Y, TYPE_FOLDER, @folders
+@no:
+  LDI X, 0
+  RTS
+@folders: ; ".." is the first
+  LOAD2 sort_left
+  CALL is_dots
+  IFNZ X, @no
+  LOAD2 sort_right
+  CALL is_dots
+  IFNZ X, @yes
+@names:
+  LDI Z, 0
+@letter:
+  CALL @both
+  PSH Y
+  CALL capital
+  POP Y
+  PSH X
+  LDR X, Y
+  CALL capital
+  LDR Y, X
+  POP X
+  ADI Z, 1
+  POINT @same
+  JER X, Y
+  POINT @no
+  JLR X, Y
+  GOTO @yes
+@same:
+  IFNZ X, @letter
+  RTS
+@sizes: ; The largest is the first
+  LDI Z, ENTRY_SIZE
+@byte:
+  CALL @both
+  POINT @yes
+  JLR X, Y
+  POINT @no
+  JLR Y, X
+  ADI Z, 1
+  IFLT Z, ENTRY_SIZE + 3, @byte
+  GOTO @names
+@both: ; X and Y = byte Z of the two
+  LOAD X, sort_right
+  LOAD N, sort_right + 1
+  LDR M, X
+  LDR O, Z
+  LDM Y
+  LDI O, 0
+  LOAD X, sort_left
+  LOAD N, sort_left + 1
+  LDR M, X
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  RTS
+
+change_order: ; Y = key
+  SUI Y, KEY_SORT
+  STORE sort_mode, Y
+  CALL other_panel
+  CALL use_panel
+  CALL sort_panel
+  LOAD X, active
+  CALL use_panel
+  CALL sort_panel
+  CALL draw_panels
+  GOTO loop
+
+change_drive: ; Y = key
+  PSH Y
+  LOAD X, active
+  CALL use_panel
+  POP Y
+  SUI Y, KEY_DRIVE
+  STORE panel_drive, Y
+  LDR X, Y
+  CALL drive_path ; The current folder there
+  STORE2 copy_from
+  CALL panel_path
+  CALL copy_text
+  PUT panel_cursor, 0
+  STORE panel_top, X
+  CALL read_panel
+  CALL draw_panels
+  GOTO loop
+
+;----------------------------------- Drawing ----------------------------------
+
+draw_panels:
+  CALL other_panel
+  CALL use_panel
+  CALL draw_panel
+  LOAD X, active
+  CALL use_panel
+
+draw_panel:
+  LOAD X, panel_cursor ; The cursor has to be visible
+  LOAD Y, panel_top
+  POINT @above
+  JLR X, Y
+  ADI Y, LIST_ROWS
+  POINT @visible
+  JLR X, Y
+  SUI X, LIST_ROWS - 1
+@above:
+  STORE panel_top, X
+@visible:
+  LDI X, $14
+  LDI Y, 1
+  CALL @start
+  LDI X, $10
+  CALL con_put
+  LOAD X, panel
+  LOAD Y, active
+  POINT @active
+  JER X, Y
+  GOTO @title
+@active:
+  PUT con_invert, $80
+@title:
+  LDI X, ' '
+  CALL con_put
+  LOAD X, panel_drive
+  ADI X, 'A'
+  CALL con_put
+  LDI X, ':'
+  CALL con_put
+  LDI X, '\\'
+  CALL con_put
+  CALL panel_path
+  STORE2 copy_from
+  LDI X, 0 ; Its end if it is too long for the frame
+@length:
+  STORE left, X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @end_found
+  ADI Z, 1
+  LOAD X, left
+  ADI X, 1
+  GOTO @length
+@end_found:
+  LOAD X, left
+  LOAD2 copy_from
+  IFLT X, 31, @fits
+  SUI X, 30
+  ADD Z, X
+@fits:
+  CALL con_print
+  LDI X, ' '
+  CALL con_put
+  PUT con_invert, 0
+  LOAD Y, con_to + 1 ; Row 1 is in one page: 80 - 159
+  LDI X, 80 + 39
+  LOAD Z, panel
+  IFEQ Z, 0, @width
+  ADI X, 40
+@width:
+  SUB X, Y
+  LDR Y, X
+  LDI X, $10
+  CALL con_fill
+  LDI X, $12
+  CALL con_put
+
+  PUT draw_row, 0
+@row:
+  CALL draw_file
+  LOAD X, draw_row
+  ADI X, 1
+  STM X
+  IFLT X, LIST_ROWS, @row
+
+  LDI X, $11 ; The number of files and the free space
+  LDI Y, INFO_ROW
+  CALL @start
+  CALL draw_info
+  LDI X, $15
+  LDI Y, INFO_ROW + 1
+  CALL @start
+  LDI X, $10
+  LDI Y, 38
+  CALL con_fill
+  LDI X, $13
+  GOTO con_put
+@start: ; Row Y starts with X
+  PSH X
+  CALL panel_column
+  CALL con_at
+  POP X
+  GOTO con_put
+
+panel_column: ; X = first column of the panel
+  LOAD X, panel
+  IFEQ X, 0, @end
+  LDI X, 40
+@end:
+  RTS
+
+; Draws row draw_row of the list
+draw_file:
+  CALL panel_column
+  LOAD Y, draw_row
+  ADI Y, LIST_ROW
+  CALL con_at
+  LDI X, $11
+  CALL con_put
+  LOAD X, draw_row
+  LOAD Y, panel_top
+  ADD X, Y
+  STORE draw_place, X
+  LOAD Y, panel_count
+  POINT @file
+  JLR X, Y
+  LDI X, ' '
+  LDI Y, 38
+  CALL con_fill
+  GOTO @end
+@file:
+  LOAD Y, panel_cursor
+  POINT @cursor
+  JER X, Y
+@normal:
+  CALL ordered_entry
+  STORE2 entry
+  LDI Z, ENTRY_TAG
+  CALL entry_byte
+  IFEQ X, 0, @no_tag
+  LDI X, $7F - ' ' ; »
+@no_tag:
+  ADI X, ' '
+  CALL con_put
+  LOAD2 entry
+  LDI X, 22
+  CALL con_print_field
+  LDI Z, ENTRY_TYPE
+  CALL entry_byte
+  IFEQ X, TYPE_FOLDER, @folder
+  LDI Z, ENTRY_SIZE
+  CALL entry_byte
+  STORE number, X
+  LDI Z, ENTRY_SIZE + 1
+  CALL entry_byte
+  STORE number + 1, X
+  LDI Z, ENTRY_SIZE + 2
+  CALL entry_byte
+  STORE number + 2, X
+  LDI X, 14
+  CALL draw_number
+  GOTO @last
+@folder:
+  TEXT text_folder
+  CALL con_print
+@last:
+  LDI X, ' '
+  CALL con_put
+@end:
+  PUT con_invert, 0
+  LDI X, $11
+  GOTO con_put
+@cursor: ; Only in the active panel
+  LOAD X, panel
+  LOAD Y, active
+  EOR X, Y
+  IFNZ X, @not_active
+  PUT con_invert, $80
+@not_active:
+  LOAD X, draw_place
+  GOTO @normal
+
+draw_info:
+  LOAD X, panel_error
+  IFNZ X, @error
+  CALL count_tags
+  LOAD X, tagged
+  IFNZ X, @tagged
+  LOAD X, panel_count
+  STORE number + 2, X
+  TEXT text_files
+  IFLT X, LIST_MAX, @number
+  TEXT text_more_files
+  GOTO @number
+@tagged:
+  STORE number + 2, X
+  TEXT text_selected
+@number:
+  PSH Y
+  PSH Z
+  LDI X, 0
+  STORE number, X
+  STORE number + 1, X
+  LDI X, 4
+  CALL draw_number
+  POP Z
+  POP Y
+  LDI X, 14
+  CALL con_print_field
+  PUT number, 0
+  LOAD2 panel_free
+  STORE2 number + 1
+  LDI X, 12
+  CALL draw_number
+  TEXT text_free
+  CALL con_print
+  GOTO @end
+@error:
+  TEXT text_no_disk
+  LDI X, 38
+  CALL con_print_field
+@end:
+  LDI X, $11
+  GOTO con_put
+
+; Draws the 3 bytes in number, X characters wide
+draw_number:
+  STORE left, X
+  LDI Z, 0
+  STORE digits, Z
+@divide: ; By 10, the rest is the last digit
+  LDI X, 0
+  STORE rest, X
+  PUT bits, 24
+@bit:
+  LOAD X, number ; rest:number << 1
+  LDR Z, X
+  SHL X
+  STORE number, X
+  LOAD X, number + 1
+  LDR Y, X
+  SHL X
+  IFLT Y, $80, @no_bit_1
+  PSH X
+  LOAD X, number
+  ADI X, 1
+  STM X
+  POP X
+@no_bit_1:
+  STORE number + 1, X
+  LOAD X, number + 2
+  LDR Y, X
+  SHL X
+  STORE number + 2, X
+  IFLT Y, $80, @no_bit_2
+  LOAD X, number + 1
+  ADI X, 1
+  STM X
+@no_bit_2:
+  LOAD X, rest
+  SHL X
+  IFLT Z, $80, @no_bit_3
+  ADI X, 1
+@no_bit_3:
+  IFLT X, 10, @small
+  SUI X, 10
+  LOAD Y, number + 2
+  ADI Y, 1
+  STM Y
+@small:
+  STORE rest, X
+  LOAD X, bits
+  SUI X, 1
+  STM X
+  IFNZ X, @bit
+  LOAD Z, digits
+  LOAD X, rest
+  ADI X, '0'
+  POINT digit_text
+  LDR O, Z
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  STORE digits, Z
+  LOAD X, number
+  LOAD Y, number + 1
+  IOR X, Y
+  LOAD Y, number + 2
+  IOR X, Y
+  IFNZ X, @divide
+
+  LOAD Y, left
+  LOAD X, digits
+  SUB Y, X
+  LDI X, ' '
+  CALL con_fill
+  LOAD Z, digits
+@print:
+  SUI Z, 1
+  POINT digit_text
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  CALL con_put
+  IFNZ Z, @print
+  RTS
+
+;------------------------------------ Moving ----------------------------------
+
+move_up:
+  LDI Y, $FF
+  GOTO move_by
+move_down:
+  LDI Y, 1
+move_by: ; The cursor by Y
+  LOAD X, active
+  PSH Y
+  CALL use_panel
+  POP Y
+  LOAD X, panel_cursor
+  ADD X, Y
+  LOAD Y, panel_count
+  POINT @possible
+  JLR X, Y
+  RTS
+@possible: ; Only two rows change, if it does not scroll
+  LOAD Y, panel_cursor
+  STORE panel_cursor, X
+  PSH Y
+  LOAD Y, panel_top
+  POINT @scroll
+  JLR X, Y
+  ADI Y, LIST_ROWS
+  POINT @rows
+  JLR X, Y
+@scroll:
+  POP Y
+  GOTO draw_panel
+@rows:
+  POP X
+  CALL @row
+  LOAD X, panel_cursor
+@row:
+  LOAD Y, panel_top
+  SUB X, Y
+  STORE draw_row, X
+  GOTO draw_file
+
+move_page_up:
+  LOAD X, active
+  CALL use_panel
+  LOAD X, panel_cursor
+  IFLT X, LIST_ROWS - 1, move_first
+  SUI X, LIST_ROWS - 1
+  GOTO move_to
+move_page_down:
+  LOAD X, active
+  CALL use_panel
+  LOAD X, panel_cursor
+  ADI X, LIST_ROWS - 1
+  LOAD Y, panel_count
+  POINT move_to
+  JLR X, Y
+move_last:
+  LOAD X, active
+  CALL use_panel
+  LOAD X, panel_count
+  IFEQ X, 0, move_to
+  SUI X, 1
+  GOTO move_to
+move_first:
+  LDI X, 0
+move_to:
+  PSH X
+  LOAD X, active
+  CALL use_panel
+  POP X
+  STORE panel_cursor, X
+  GOTO draw_panel
+
+change_panel:
+  CALL other_panel
+  STORE active, X
+  GOTO draw_panels
+
+; Goes to the folder above
+go_up:
+  LOAD X, active
+  CALL use_panel
+  CALL panel_path
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFNZ X, @possible
+  RTS
+@possible:
+  LDI X, 0
+  STORE cut_place, X
+@find: ; Its last "\"
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @cut
+  ADI Z, 1
+  IFEQ X, '\\', @separator
+  GOTO @find
+@separator:
+  STORE cut_place, Z
+  GOTO @find
+@cut: ; name = what is after it, the cursor goes there
+  LOAD X, cut_place
+  IFNZ X, @middle
+  CALL panel_path
+  LDR X, Z
+@middle:
+  LDR Z, X
+  LDI Y, panel_paths >> 8
+  PSH Z
+  STORE2 copy_from
+  TEXT name
+  CALL copy_text
+  POP Z
+  LOAD X, cut_place
+  IFEQ X, 0, @whole
+  SUI Z, 1
+@whole:
+  LDI M, panel_paths >> 8
+  LDR N, Z
+  STM O
+  LDI X, 0
+  STORE panel_cursor, X
+  STORE panel_top, X
+  CALL read_panel
+  CALL find_name
+  GOTO draw_panels
+
+; The cursor goes to the entry with the name in name, if there is one
+find_name:
+  PUT found, 0
+@next:
+  LOAD X, found
+  LOAD Y, panel_count
+  POINT @compare
+  JLR X, Y
+  RTS
+@compare:
+  CALL ordered_entry
+  STORE2 entry
+  LDI Z, 0
+@letter:
+  CALL entry_byte
+  CALL capital
+  PSH X
+  POINT name
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  CALL capital
+  POP Y
+  ADI Z, 1
+  EOR X, Y
+  IFNZ X, @different
+  IFNZ Y, @letter
+  LOAD X, found
+  STORE panel_cursor, X
+  RTS
+@different:
+  LOAD X, found
+  ADI X, 1
+  STM X
+  GOTO @next
+
+; Goes to the folder in name
+go_down:
+  TEXT name
+  CALL is_dots
+  IFNZ X, go_up
+  CALL panel_path ; Is there space for it?
+@length:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @end_found
+  ADI Z, 1
+  GOTO @length
+@end_found:
+  PSH Z
+  CALL panel_path
+  LDR X, Z
+  POP Z
+  PSH Z
+  SUB Z, X ; Its length
+  IFLT Z, DOS_PATH_BYTES - NAME_BYTES - 1, @fits
+  POP Z
+  LDI X, ERROR_LONG
+  GOTO show_error
+@fits:
+  LDR X, Z
+  POP Z
+  LDI Y, panel_paths >> 8
+  IFEQ X, 0, @first
+  LDR M, Y
+  LDR N, Z
+  LDI X, '\\'
+  STM X
+  ADI Z, 1
+@first:
+  PSH Z
+  TEXT name
+  STORE2 copy_from
+  POP Z
+  LDI Y, panel_paths >> 8
+  CALL copy_text
+  LDI X, 0
+  STORE panel_cursor, X
+  STORE panel_top, X
+  CALL read_panel
+  GOTO draw_panels
+
+;------------------------------------ Tags ------------------------------------
+
+; Changes the tag of the entry at the cursor
+tag_current:
+  LOAD X, active
+  CALL use_panel
+  CALL current_entry
+  IFEQ X, 0, @end
+  TEXT name
+  CALL is_dots
+  IFNZ X, @end
+  LDI Z, ENTRY_TAG
+  CALL entry_byte
+  LDI Y, 1
+  EOR X, Y
+  CALL set_tag
+  CALL draw_panel
+@end:
+  RTS
+
+set_tag: ; Of the entry at entry
+  LOAD Y, entry
+  LOAD N, entry + 1
+  LDR M, Y
+  LDI O, ENTRY_TAG
+  STM X
+  LDI O, 0
+  RTS
+
+; Every file, or none of them if all were selected
+tag_all:
+  LOAD X, active
+  CALL use_panel
+  CALL count_tags
+  LOAD X, tagged
+  LDI Y, 1
+  IFEQ X, 0, @start
+  LDI Y, 0
+@start:
+  STORE tag_new, Y
+  PUT found, 0
+@next:
+  LOAD X, found
+  LOAD Y, panel_count
+  POINT @entry
+  JLR X, Y
+  GOTO draw_panel
+@entry:
+  CALL load_entry
+  TEXT name
+  CALL is_dots
+  IFNZ X, @skip
+  LOAD X, tag_new
+  CALL set_tag
+@skip:
+  LOAD X, found
+  ADI X, 1
+  STM X
+  GOTO @next
+
+count_tags:
+  LDI Z, 0
+  STORE tagged, Z
+@next:
+  LOAD X, panel_count
+  POINT @end
+  JER X, Z
+  LDR X, Z
+  PSH Z
+  CALL entry_address
+  STORE2 entry
+  LDI Z, ENTRY_TAG
+  CALL entry_byte
+  LOAD Y, tagged
+  ADD Y, X
+  STM Y
+  POP Z
+  ADI Z, 1
+  GOTO @next
+@end:
+  RTS
+
+text_no_disk:  .DEF " There is no disk, or no files on it", 0
+text_folder:   .DEF "        Folder", 0
+text_files:    .DEF " entries", 0
+text_more_files: .DEF " or more", 0
+text_selected: .DEF " selected", 0
+text_free:     .DEF "K free  ", 0
+
+panel:        .DEF 0
+panel_drive:  .RES 1 ; PANEL_BYTES
+panel_count:  .RES 1
+panel_cursor: .RES 1 ; Place in the order
+panel_top:    .RES 1 ; The first visible one
+panel_error:  .RES 1
+panel_free:   .RES 2 ; K
+              .RES 1
+panels:       .RES PANEL_BYTES * 2
+
+entry:      .RES 2
+entry_type: .RES 1
+name:       .RES NAME_BYTES
+found:      .RES 1
+tagged:     .RES 1
+tag_new:    .RES 1
+cut_place:  .RES 1
+draw_row:   .RES 1
+draw_place: .RES 1
+left:       .RES 1
+
+sort_mode:  .RES 1
+sort_gap:   .RES 1
+sort_index: .RES 1
+sort_place: .RES 1
+sort_moved: .RES 1
+sort_left:  .RES 2
+sort_right: .RES 2
+
+rest:       .RES 1
+bits:       .RES 1
+digits:     .RES 1
+digit_text: .RES 8

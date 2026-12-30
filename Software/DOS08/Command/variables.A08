@@ -1,0 +1,368 @@
+; The command line - The variables: SET, PATH and PROMPT
+;
+; dos_variables is one page: "NAME=value" with a 0 after each, then another 0.
+
+; Looks for the variable with the name in argument (capitals). X is 0 if there is
+; none, Y:Z = its value, variable_start = its place.
+find_variable:
+  LDI Z, 0
+@entry:
+  STORE variable_start, Z
+  LDI M, dos_variables >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @end
+  LDI Y, 0
+@letter:
+  LDI M, argument >> 8
+  LDR N, Y
+  ADI N, argument & $FF
+  LDM X
+  LDI M, dos_variables >> 8
+  LDR N, Z
+  IFEQ X, 0, @name_end
+  PSH Y
+  LDI M, dos_variables >> 8
+  LDR N, Z
+  LDM Y
+  EOR X, Y
+  POP Y
+  ADI Y, 1
+  ADI Z, 1
+  IFEQ X, 0, @letter
+  SUI Z, 1
+  GOTO @skip
+@name_end:
+  LDI M, dos_variables >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, '=', @found
+@skip:
+  LDI M, dos_variables >> 8
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFNZ X, @skip
+  GOTO @entry
+@found:
+  ADI Z, 1
+  LDI Y, dos_variables >> 8
+@end:
+  RTS
+
+; The variable with the name in argument will be the text at Y:Z, or it is deleted
+; if that is empty. X is not 0 if there is no space for it, after a message.
+set_variable:
+  STORE2 variable_value
+  CALL find_variable
+  IFEQ X, 0, @removed
+@length: ; The rest moves to its place
+  LDI M, dos_variables >> 8
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFNZ X, @length
+  LOAD Y, variable_start
+@move:
+  IFEQ Z, 0, @removed
+  LDI M, dos_variables >> 8
+  LDR N, Z
+  LDM X
+  LDR N, Y
+  STM X
+  ADI Y, 1
+  ADI Z, 1
+  GOTO @move
+@removed:
+  LOAD2 variable_value
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFNZ X, @add
+  RTS
+@add:
+  LDI Z, 0
+  LDI Y, 1 ; The end: two zeros, or one at the start
+@end:
+  LDI M, dos_variables >> 8
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IOR Y, X
+  IFEQ Y, 0, @found
+  LDR Y, X
+  IFEQ Z, 1, @maybe_first
+  GOTO @end
+@maybe_first:
+  IFNZ X, @end
+@found:
+  SUI Z, 1
+  STORE variable_start, Z
+  STORE variable_place, Z
+  TEXT argument
+  CALL @text
+  LDI X, '='
+  CALL @put
+  LOAD2 variable_value
+  CALL @text
+  LDI X, 0
+  CALL @put
+  LDI X, 0
+  CALL @put
+  LDI X, 0
+  RTS
+@text: ; Adds the text at Y:Z
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFNZ X, @next
+  RTS
+@next:
+  PSH Y
+  PSH Z
+  CALL @put
+  POP Z
+  POP Y
+  ADI Z, 1
+  IFNZ Z, @text
+  ADI Y, 1
+  GOTO @text
+@put:
+  LOAD Y, variable_place
+  LDI M, dos_variables >> 8
+  LDR N, Y
+  STM X
+  IFEQ Y, 255, @full
+  ADI Y, 1
+  STORE variable_place, Y
+  RTS
+@full: ; Without this one
+  LOAD Z, variable_start
+  LDI M, dos_variables >> 8
+  LDR N, Z
+  STM O
+  LDI T, STACK & $FF
+  TEXT text_variables_full
+  CALL say_line
+  GOTO next_command
+
+; Sets the variable from line: NAME=value. X is 0 if there is no "=" after the
+; name.
+set_from_line:
+  LOAD Z, position
+@space:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFEQ X, ' ', @space
+  SUI Z, 1
+  LDI Y, 0
+@name:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  CALL name_letter
+  LDI M, argument >> 8
+  LDR N, Y
+  ADI N, argument & $FF
+  STM X
+  ADI Y, 1
+  IFNZ X, @name
+  LDI M, line >> 8
+  LDR N, Z
+  SUI N, 1
+  LDM X
+  IFEQ X, '=', @value
+@no:
+  LDI X, 0
+  RTS
+@value:
+  LOAD X, argument
+  IFEQ X, 0, @no
+  LDI Y, line >> 8
+  CALL set_variable
+  LDI X, 1
+  RTS
+
+; Reads the settings: DOS\Settings.Z08 has the lines NAME=value
+load_settings:
+  PUT dos_variables, 0
+  STORE dos_variables + 1, X
+  LOAD X, dos_system
+  TEXT name_dos
+  CALL select
+  IFNZ X, @end
+  TEXT name_settings
+  INT FILE_OPEN
+  IFNZ X, @end
+  LDI X, 1
+  CALL read_buffer
+  IFNZ X, @end
+  LDI Y, buffer >> 8
+  LOAD Z, FILE_SIZE + 2 ; It is never longer than a page
+  LDR M, Y
+  LDR N, Z
+  STM O
+  LDI Z, 0
+@line:
+  PUT position, 0
+  LDI Y, 0
+@letter:
+  LDI M, buffer >> 8
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFLT X, ' ', @line_end
+  IFEQ Y, LINE_BYTES - 1, @letter
+  LDI M, line >> 8
+  LDR N, Y
+  STM X
+  ADI Y, 1
+  GOTO @letter
+@line_end:
+  LDI M, line >> 8
+  LDR N, Y
+  STM O
+  PSH X
+  PSH Z
+  CALL set_from_line
+  POP Z
+  POP X
+  IFNZ X, @line
+@end:
+  RTS
+
+; Writes every variable to the settings, X = FILE_...
+save_settings:
+  LDI Y, 0 ; Place in the buffer
+  LDI Z, 0
+@next:
+  LDI M, dos_variables >> 8
+  LDR N, Z
+  LDM X
+  IFNZ X, @letter
+  IFEQ Z, 0, @end
+  LDR N, Z
+  SUI N, 1
+  LDI M, dos_variables >> 8
+  LDM X
+  IFEQ X, 0, @end
+  LDI X, '\n'
+@letter:
+  LDI M, buffer >> 8
+  LDR N, Y
+  STM X
+  ADI Y, 1
+  ADI Z, 1
+  IFNZ Z, @next
+@end:
+  STORE variable_value, Y
+  LOAD X, dos_system
+  TEXT name_dos
+  CALL select
+  IFNZ X, @error
+  TEXT name_settings
+  INT FILE_DELETE
+  TEXT name_settings
+  INT FILE_CREATE
+  IFNZ X, @error
+  PUT IO_ADDR_H, buffer >> 8
+  PUT IO_ADDR_L, 0
+  LDI Y, 0
+  LOAD Z, variable_value
+  INT FILE_WRITE
+  PSH X
+  INT FILE_CLOSE
+  POP Y
+  IOR X, Y
+@error:
+  RTS
+
+; Prints the prompt, the variable PROMPT can have these: $P folder, $G >, $N drive,
+; $V version, $_ new line, $L <, $B |, $Q =, $$ $
+print_prompt:
+  TEXT name_prompt
+  CALL take_name
+  CALL find_variable
+  IFNZ X, @next
+  TEXT text_prompt
+@next:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFNZ X, @letter
+  RTS
+@letter:
+  CALL next_byte
+  PSH Y
+  PSH Z
+  IFEQ X, '$', @code
+@put:
+  INT PUT_CHAR
+@done:
+  POP Z
+  POP Y
+  GOTO @next
+@code:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @done
+  POP Z
+  POP Y
+  CALL next_byte
+  PSH Y
+  PSH Z
+  CALL capital
+  IFEQ X, 'P', @path
+  IFEQ X, 'N', @drive
+  IFEQ X, 'V', @version
+  LDI Z, 0
+@character:
+  POINT prompt_codes
+  LDR O, Z
+  LDM Y
+  LDI O, 0
+  IFEQ Y, 0, @put ; Itself
+  ADI Z, 2
+  POINT @found
+  JER X, Y
+  GOTO @character
+@found:
+  POINT prompt_codes - 1
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  GOTO @put
+@path:
+  LOAD X, dos_drive
+  CALL print_drive
+  LOAD X, dos_drive
+  CALL drive_path
+  INT PRINT
+  GOTO @done
+@drive:
+  LOAD X, dos_drive
+  ADI X, 'A'
+  GOTO @put
+@version:
+  TEXT text_prompt_version
+  INT PRINT
+  GOTO @done
+
+prompt_codes: .DEF "G>L<B|Q=_\n", 0
+text_prompt:  .DEF "$P$G", 0
+name_prompt:  .DEF "PROMPT", 0
+name_path:    .DEF "PATH", 0
+name_settings: .DEF "Settings.Z08", 0
+text_prompt_version:
+  .DEF "DOS08 "
+  VERSION VERSION_DOS08
+  .DEF 0
+text_variables_full: .DEF "There is no space for more settings.", 0
+
+variable_start: .RES 1
+variable_place: .RES 1 ; Where the next letter goes
+variable_value: .RES 2

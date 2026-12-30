@@ -276,7 +276,7 @@ entry:        .RES 2
 entry_type:   .RES 1
 size:         .RES 2
 path_from:    .RES 2
-copy_to:      .RES 2
+put_to:      .RES 2
 copy_count:   .RES 1
 old_selected: .RES 1
 new_selected: .RES 1
@@ -301,6 +301,7 @@ clip_name:    .RES NAME_BYTES
 clip_path:    .RES PATH_BYTES
 
 .INC "../../../Library/Files/copying.A08"
+.INC "../../../Library/General/text.A08"
 .INC "../../../Library/Files/deltree.A08"
 .INC "../../../Library/General/types.A08"
 .INC "../../../Library/Desk08/icons.A08"

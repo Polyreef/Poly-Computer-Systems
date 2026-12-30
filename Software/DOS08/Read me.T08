@@ -1,6 +1,10 @@
 DOS08 for the Poly P08
 
-Write a command after A:\> and press Enter. HELP shows them.
+Write a command after A:\> and press Enter. HELP shows them, HELP COPY shows
+more about COPY.
+
+SHELL shows two folders, and copies, moves and opens files with a few keys or
+the mouse.
 
 SETUP puts DOS on the hard drive.
 

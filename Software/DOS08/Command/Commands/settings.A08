@@ -1,0 +1,89 @@
+; Commands: SET, PATH, PROMPT
+
+command_set:
+  LOAD X, position
+  PSH X
+  CALL get_word
+  POP Y
+  IFEQ X, 0, @list
+  PSH Y
+  TEXT word_save
+  CALL same_word
+  POP Y
+  IFEQ X, 0, @save
+  STORE position, Y ; The same word again
+  CALL set_from_line
+  IFNZ X, @end
+  TEXT text_set
+  GOTO say_line
+@save:
+  CALL save_settings
+  IFNZ X, error
+  TEXT text_saved
+  GOTO say_line
+@list:
+  LDI Z, 0
+@next:
+  LDI M, dos_variables >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @end
+@letter:
+  LDI M, dos_variables >> 8
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFEQ X, 0, @line
+  PSH Z
+  INT PUT_CHAR
+  POP Z
+  GOTO @letter
+@line:
+  PSH Z
+  CALL new_line
+  POP Z
+  GOTO @next
+@end:
+  RTS
+
+command_path:
+  CALL take_rest
+  LOAD X, tail
+  IFEQ X, 0, @show
+  IFEQ X, ';', @clear
+@set:
+  TEXT name_path
+  CALL take_name
+  TEXT tail
+  GOTO set_variable
+@clear:
+  PUT tail, 0
+  GOTO @set
+@show:
+  TEXT name_path
+  CALL take_name
+  CALL find_variable
+  IFNZ X, @value
+  TEXT text_no_path
+  GOTO say_line
+@value:
+  PSH Y
+  PSH Z
+  SAY name_path
+  LDI X, '='
+  INT PUT_CHAR
+  POP Z
+  POP Y
+  GOTO say_line
+
+command_prompt: ; Without a text, it is the original one
+  CALL take_rest
+  TEXT name_prompt
+  CALL take_name
+  TEXT tail
+  GOTO set_variable
+
+word_save:    .DEF "/S", 0
+text_set:     .DEF "Write it like this: SET NAME=value. SET /S saves every setting.", 0
+text_saved:   .DEF "DOS will use these settings after every start.", 0
+text_no_path: .DEF "There is no PATH.", 0

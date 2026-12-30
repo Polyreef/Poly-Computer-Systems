@@ -31,6 +31,7 @@ exit:
   IFNZ X, @missing
   GOTO PROGRAM + DOS_HEADER
 @missing:
+  CALL screen_output
   PUT GPU_MODE, 80
   INT CLEAR
   SAY text_missing

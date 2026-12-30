@@ -1,4 +1,7 @@
-; The command line - Lists of files, for every command that uses more of them
+; DOS08 - Lists of files, for every command that uses more of them
+
+LIST_BYTES = 32 ; Name and type
+LIST_MAX   = (LIST_END - list) / LIST_BYTES
 
 ; Reads X sectors at most to buffer
 read_buffer:
@@ -9,8 +12,22 @@ read_buffer:
   INT FILE_READ
   RTS
 
+; amount = how much of the open file the next read_buffer will load
+part_size:
+  LOAD X, FILE_LEFT
+  LOAD Y, FILE_LEFT + 1
+  LOAD Z, FILE_LEFT + 2
+  IFNZ X, @full
+  IFLT Y, BUFFER_SECTORS * 2, @amount
+@full:
+  LDI Y, BUFFER_SECTORS * 2
+  LDI Z, 0
+@amount:
+  STORE2 amount
+  RTS
+
 ; Finds the files that match leaf in the selected folder. "*" means any
-; characters, there can be one. X = FILE_..., count = number of files.
+; characters, "?" one character. X = FILE_..., count = number of files.
 make_list:
   LDI X, 0
   STORE count, X
@@ -38,6 +55,9 @@ make_list:
   IFNZ X, @error
   CALL matches
   IFEQ X, 0, @skip
+  LOAD X, dos_output ; The file that gets this text does not belong to the list
+  IFNZ X, @maybe_output
+@use:
   LOAD X, count
   IFEQ X, LIST_MAX, @end
   ADI X, 1
@@ -65,6 +85,20 @@ make_list:
 @skip:
   INT FOLDER_NEXT
   GOTO @next
+@maybe_output:
+  LDI Z, 0
+@compare:
+  POINT FILE_ENTRY
+  LDR O, Z
+  LDM X
+  POINT name_output
+  LDM Y
+  LDI O, 0
+  EOR X, Y
+  IFNZ X, @use
+  ADI Z, 1
+  IFNZ Y, @compare
+  GOTO @skip
 @end:
   LDI X, 0
   LOAD Y, count
@@ -78,65 +112,57 @@ matches:
   LOAD X, FILE_ENTRY
   IFEQ X, '.', @maybe_dots
 @start:
-  LDI Z, 0
-  PUT match_skip, 0
+  LDI Z, 0 ; Place in leaf
+  LDI Y, 0 ; Place in the name
+  PUT match_star, $FF
 @next:
   LDI M, leaf >> 8
   LDR N, Z
   ADI N, leaf & $FF
   LDM X
   IFEQ X, '*', @star
-@compare:
-  CALL capital
-  PSH X
-  LOAD Y, match_skip
-  ADD Y, Z
+  STORE match_leaf, X
   POINT FILE_ENTRY
   LDR O, Y
   LDM X
   LDI O, 0
+  IFEQ X, 0, @name_end
   CALL capital
-  LDR Y, X
+  PSH X
+  LOAD X, match_leaf
+  IFEQ X, '?', @any
+  CALL capital
+  POP M
+  EOR X, M
+  IFNZ X, @different
+@same:
+  ADI Y, 1
+  ADI Z, 1
+  GOTO @next
+@any:
   POP X
-  POINT @same
-  JER X, Y
+  GOTO @same
+@star: ; It is nothing at first, then one character more each time
+  STORE match_star, Z
+  STORE match_name, Y
+  ADI Z, 1
+  GOTO @next
+@different:
+  LOAD Z, match_star
+  IFEQ Z, $FF, @no
+  ADI Z, 1
+  LOAD Y, match_name
+  ADI Y, 1
+  STORE match_name, Y
+  GOTO @next
+@name_end:
+  LOAD X, match_leaf
+  IFNZ X, @no
+  LDI X, 1
+  RTS
 @no:
   LDI X, 0
   RTS
-@same:
-  ADI Z, 1
-  IFNZ X, @next
-@yes:
-  LDI X, 1
-  RTS
-@star: ; The rest has to be the end of the name
-  STORE match_star, Z
-  LDI Y, 0
-@name_length:
-  POINT FILE_ENTRY
-  LDR O, Y
-  LDM X
-  LDI O, 0
-  ADI Y, 1
-  IFNZ X, @name_length
-@leaf_length: ; Y = length of the name - length of leaf + 1
-  LDI M, leaf >> 8
-  LDR N, Z
-  ADI N, leaf & $FF
-  LDM X
-  SUI Y, 1
-  ADI Z, 1
-  IFNZ X, @leaf_length
-  LOAD Z, match_star
-  SUB Y, Z ; It is at least the place of the "*"
-  IFLT Y, $80, @enough
-  IFEQ Y, $FF, @enough ; "*" can be nothing
-  GOTO @no
-@enough:
-  ADD Y, Z
-  STORE match_skip, Y
-  ADI Z, 1
-  GOTO @next
 @maybe_dots:
   LOAD X, FILE_ENTRY + 1
   IFEQ X, '.', @second
@@ -145,16 +171,6 @@ matches:
   LOAD X, FILE_ENTRY + 2
   IFEQ X, 0, @no
   GOTO @start
-
-; Y:Z += X
-add:
-  ADD Z, X
-  POINT @carry
-  JLR Z, X
-  RTS
-@carry:
-  ADI Y, 1
-  RTS
 
 ; Copies the name of file X in the list to leaf, X = its type
 take_item:
@@ -194,7 +210,7 @@ item_address:
 @end:
   RTS
 
-; X is not 0 if there is a "*" in leaf
+; X is not 0 if there is a "*" or "?" in leaf
 has_star:
   LDI Z, leaf & $FF
 @next:
@@ -204,6 +220,7 @@ has_star:
   ADI Z, 1
   IFEQ X, 0, @end
   IFEQ X, '*', @end
+  IFEQ X, '?', @end
   GOTO @next
 @end:
   RTS
@@ -223,7 +240,11 @@ leaf_type:
   LDI X, 0
   GOTO take_item
 
-match_skip: .RES 1
+name_output: .DEF "DOS out.W08", 0
+
+amount:     .RES 2
+match_leaf: .RES 1
+match_name: .RES 1
 match_star: .RES 1
 count:      .RES 1
 item:       .RES 1

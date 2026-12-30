@@ -1,0 +1,506 @@
+; The command line - Files instead of the screen and the keyboard
+;
+;   DIR > List.T08       The text goes to a file, >> writes it to the end of one
+;   DIR > PRN            To the printer
+;   SORT < List.T08      The program gets this text from DOS_INPUT
+;   DIR | SORT | MORE    A command gets the text of the one before it
+;
+; A pipe is a file in the folder DOS. The rest of the line waits in dos_rest until
+; the first command has ended.
+
+; Takes < > | out of the line, and prepares them. X is not 0 if there was an error,
+; after its message.
+split_line:
+  LDI X, 0
+  STORE out_target, X
+  STORE in_target, X
+  STORE split_append, X
+  STORE split_pipe, X
+  STORE split_quoted, X
+  CALL get_word ; These need the whole line
+  LOAD X, argument
+  IFEQ X, ':', split_done
+  TEXT word_if
+  CALL same_word
+  IFEQ X, 0, split_done
+  TEXT word_for
+  CALL same_word
+  IFEQ X, 0, split_done
+  TEXT word_rem
+  CALL same_word
+  IFEQ X, 0, split_done
+  LDI Z, 0
+@next:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, split_targets
+  IFEQ X, '"', @quote
+  LOAD Y, split_quoted
+  IFNZ Y, @skip
+  IFEQ X, '|', @pipe
+  IFEQ X, '>', @out
+  IFEQ X, '<', @in
+@skip:
+  ADI Z, 1
+  GOTO @next
+@quote:
+  LOAD X, split_quoted
+  LDI Y, 1
+  EOR X, Y
+  STM X
+  GOTO @skip
+@out:
+  CALL @blank
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, '>', @append
+@out_name:
+  CALL @word
+  TEXT out_target
+@take:
+  PSH X
+  CALL copy_word
+  POP Z
+  LOAD X, argument
+  IFNZ X, @next
+  TEXT text_missing
+  CALL say_line
+  GOTO split_failed
+@append:
+  STORE split_append, X
+  CALL @blank
+  GOTO @out_name
+@in:
+  CALL @blank
+  CALL @word
+  TEXT in_target
+  GOTO @take
+@pipe:
+  PUT split_pipe, 1
+  LDI M, line >> 8
+  LDR N, Z
+  STM O
+  LDI Y, 0
+@rest:
+  ADI Z, 1
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  IFLT Y, REST_BYTES - 1, @fits
+  LDI X, 0
+@fits:
+  LDI M, dos_rest >> 8
+  LDR N, Y
+  ADI N, dos_rest & $FF
+  STM X
+  ADI Y, 1
+  IFNZ X, @rest
+  GOTO split_targets
+@blank: ; A space instead of this character
+  LDI M, line >> 8
+  LDR N, Z
+  LDI X, ' '
+  STM X
+  ADI Z, 1
+  RTS
+
+; argument = the name from character Z, X = place of its end. Spaces replace it.
+@word:
+  LDI Y, 0
+@space:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFEQ X, ' ', @space
+  SUI Z, 1
+@letter:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @word_end
+  IFEQ X, '"', @word_quote
+  IFEQ X, '<', @word_end
+  IFEQ X, '>', @word_end
+  IFEQ X, '|', @word_end
+  IFEQ X, ' ', @word_space
+@word_add:
+  LDI M, argument >> 8
+  LDR N, Y
+  ADI N, argument & $FF
+  STM X
+  ADI Y, 1
+@word_skip:
+  CALL @blank
+  GOTO @letter
+@word_quote:
+  LOAD X, split_quoted
+  PSH Y
+  LDI Y, 1
+  EOR X, Y
+  POP Y
+  STM X
+  GOTO @word_skip
+@word_space:
+  LOAD X, split_quoted
+  IFEQ X, 0, @word_end
+  LDI X, ' '
+  GOTO @word_add
+@word_end:
+  LDI M, argument >> 8
+  LDR N, Y
+  ADI N, argument & $FF
+  STM O
+  ADI N, 1
+  STM O
+  PUT split_quoted, 0
+  LDR X, Z
+  RTS
+
+split_targets: ; The spaces before them do not belong to the command
+  LDI Z, 0
+@length:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @trim
+  ADI Z, 1
+  GOTO @length
+@trim:
+  LOAD X, in_target
+  LOAD Y, out_target
+  IOR X, Y
+  LOAD Y, split_pipe
+  IOR X, Y
+  IFEQ X, 0, split_done
+@last:
+  IFEQ Z, 0, @trimmed
+  SUI Z, 1
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, ' ', @last
+  ADI Z, 1
+@trimmed:
+  LDI M, line >> 8
+  LDR N, Z
+  STM O
+  LOAD X, in_target
+  IFEQ X, 0, @output
+  TEXT in_target
+  CALL take_name
+  CALL resolve_text
+  IFNZ X, split_error
+  CALL open_leaf
+  IFNZ X, split_error
+  INT FILE_CLOSE
+  CALL set_input
+@output:
+  LOAD X, split_pipe
+  IFNZ X, split_to_pipe
+  LOAD X, out_target
+  IFEQ X, 0, split_done
+  TEXT out_target
+  CALL take_name
+  TEXT word_printer
+  CALL same_word
+  IFEQ X, 0, split_to_printer
+  CALL resolve_text
+  IFNZ X, split_error
+  CALL start_output
+  IFNZ X, split_error
+split_done:
+  PUT position, 0
+  LDI X, 0
+  RTS
+split_to_printer:
+  TEXT word_print
+  STORE2 copy_from
+  TEXT dos_rest
+  CALL copy_text
+split_to_pipe:
+  LOAD X, dos_pipe
+  LDI Y, 1
+  IFEQ X, 1, @second
+  GOTO @number
+@second:
+  LDI Y, 2
+@number:
+  STORE dos_pipe, Y
+  LDR X, Y
+  CALL select_pipe
+  IFNZ X, split_error
+  STORE split_append, X
+  CALL start_output
+  IFEQ X, 0, split_done
+split_error:
+  CALL error
+split_failed:
+  PUT dos_rest, 0
+  LDI X, 1
+  RTS
+
+; The path in argument, it is a text if it has no extension
+resolve_text:
+  CALL resolve
+  IFNZ X, @end
+  TEXT leaf
+  LDI X, TYPE_TEXT
+  CALL add_type
+  LDI X, 0
+@end:
+  RTS
+
+; Copies argument to Y:Z
+copy_word:
+  PSH Y
+  PSH Z
+  TEXT argument
+  STORE2 copy_from
+  POP Z
+  POP Y
+  GOTO copy_text
+
+; Selects the folder DOS, leaf = the name of pipe X. X = FILE_...
+select_pipe:
+  ADI X, '0'
+  STORE name_pipe + 5, X
+  TEXT name_pipe
+  STORE2 copy_from
+  TEXT leaf
+  CALL copy_text
+select_dos:
+  LOAD X, dos_system
+  TEXT name_dos
+  GOTO select
+
+; DOS_INPUT opens leaf in the selected folder
+set_input:
+  LOAD X, path_drive
+  ADI X, 1
+  STORE dos_input, X
+  LOAD2 FOLDER_NOW + 1
+  STORE2 dos_input + 1
+  TEXT leaf
+  STORE2 copy_from
+  TEXT dos_input + 3
+  GOTO copy_text
+
+; The next command after a |, line = the command, and X is not 0. If there is none,
+; the files of the pipes are deleted.
+next_part:
+  PUT dos_input, 0
+  LOAD X, dos_rest
+  IFEQ X, 0, @none
+  TEXT dos_rest
+  STORE2 copy_from
+  TEXT line
+  CALL copy_text
+  PUT dos_rest, 0
+  LOAD X, dos_pipe
+  CALL select_pipe
+  IFNZ X, @end
+  CALL set_input
+@end:
+  LDI X, 1
+  RTS
+@none:
+  LOAD X, dos_pipe
+  IFNZ X, @delete
+  RTS
+@delete:
+  LDI X, 1
+  CALL select_pipe
+  TEXT name_pipe
+  INT FILE_DELETE
+  LDI X, 2
+  CALL select_pipe
+  TEXT name_pipe
+  INT FILE_DELETE
+  PUT dos_pipe, 0
+  RTS
+
+; The text goes to the file leaf in the selected folder. It has another name until
+; it is complete. X = FILE_...
+start_output:
+  LOAD X, leaf
+  IFNZ X, @named
+  LDI X, FILE_BAD_NAME
+@end:
+  RTS
+@named:
+  LOAD X, path_drive
+  STORE out_drive, X
+  LOAD2 FOLDER_NOW + 1
+  STORE2 out_folder
+  TEXT leaf
+  STORE2 copy_from
+  TEXT out_name
+  CALL copy_text
+  LDI X, 0
+  STORE out_error, X
+  STORE out_count, X
+  STORE out_count + 1, X
+  LOAD X, split_append
+  IFEQ X, 0, @create
+  CALL open_leaf
+  IFEQ X, 0, @old
+  IFEQ X, FILE_NOT_FOUND, @new
+  RTS
+@new:
+  PUT split_append, 0
+  GOTO @create
+@old:
+  INT FILE_SWAP
+@create:
+  TEXT name_output
+  INT FILE_DELETE
+  TEXT name_output
+  INT FILE_CREATE
+  IFNZ X, @end
+  LOAD X, split_append
+  IFEQ X, 0, @start
+
+  ; >> copies the old text first, the last sector stays in out_buffer
+@part:
+  INT FILE_SWAP
+  CALL part_size
+  LDI X, BUFFER_SECTORS
+  CALL read_buffer
+  PSH X
+  INT FILE_SWAP
+  POP X
+  IFEQ X, FILE_END, @start
+  IFNZ X, @end
+  PUT IO_ADDR_H, buffer >> 8
+  PUT IO_ADDR_L, 0
+  LOAD Y, amount
+  LDI X, $FE
+  AND Y, X
+  LDI Z, 0
+  IFEQ Y, 0, @written
+  INT FILE_WRITE
+  IFNZ X, @end
+@written:
+  LOAD2 amount
+  LDI X, 1
+  AND X, Y
+  STORE out_count, X
+  STORE out_count + 1, Z
+  IOR X, Z
+  IFEQ X, 0, @part
+  LDI X, $FE
+  AND Y, X
+  ADI Y, buffer >> 8
+  LDI Z, 0
+  STORE2 block_from
+  MOVE_TO out_buffer, 512
+  GOTO @part
+
+@start:
+  LDI Z, 0
+@keep:
+  POINT FILE_STATE
+  LDR O, Z
+  LDM X
+  POINT out_state
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, FILE_STATE_BYTES, @keep
+  PUT file_mode, 0
+  STORE file_other, X
+  TEXT output_image
+  STORE2 block_from
+  MOVE_TO OUT_CODE, out_code_end - OUT_CODE
+  LDI Z, 0
+@vector:
+  POINT IVT + PUT_CHAR * 2
+  LDR O, Z
+  LDM X
+  POINT out_vectors
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, OUT_VECTORS, @vector
+  HANDLER PUT_CHAR, out_char
+  HANDLER PRINT, out_print
+  HANDLER PRINT_HEX, out_hex
+  HANDLER PRINT_NUMBER, out_number
+  PUT dos_output, 1
+  LDI X, 0
+  RTS
+
+; The text goes to the screen again, and the file is complete
+end_output:
+  LOAD X, dos_output
+  IFNZ X, @on
+  RTS
+@on:
+  LDI Z, 0
+@vector:
+  POINT out_vectors
+  LDR O, Z
+  LDM X
+  POINT IVT + PUT_CHAR * 2
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, OUT_VECTORS, @vector
+  PUT dos_output, 0
+  LOAD2 out_count
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @written
+  CALL out_write
+@written:
+  CALL out_swap
+  INT FILE_CLOSE
+  PSH X
+  CALL out_swap
+  PUT file_mode, 0
+  POP X
+  LOAD Y, out_error
+  IOR X, Y
+  IFEQ X, 0, @good
+  LDI X, FILE_ERROR
+  IFEQ Y, 0, @failed
+  LDR X, Y
+@failed:
+  PSH X
+  CALL @folder
+  TEXT name_output
+  INT FILE_DELETE
+  PUT dos_rest, 0
+  POP X
+  GOTO error
+@good:
+  CALL @folder
+  IFNZ X, error
+  TEXT out_name
+  INT FILE_DELETE
+  TEXT out_name
+  STORE2 FILE_NEW
+  TEXT name_output
+  INT FILE_RENAME
+  IFNZ X, error
+  RTS
+@folder:
+  LOAD X, out_drive
+  INT FILE_MOUNT
+  LOAD2 out_folder
+  STORE2 fs_folder
+  RTS
+
+word_if:      .DEF "IF", 0
+word_for:     .DEF "FOR", 0
+word_rem:     .DEF "REM", 0
+word_printer: .DEF "PRN", 0
+word_print:   .DEF "PRINT", 0
+name_pipe:    .DEF "Pipe 1.W08", 0
+
+split_append: .RES 1
+split_pipe:   .RES 1
+split_quoted: .RES 1

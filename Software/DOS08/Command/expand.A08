@@ -1,0 +1,223 @@
+; The command line - Puts the values of the variables and arguments into the line
+;
+;   %NAME%   A variable, see SET
+;   %1 - %9  An argument of the batch file, %0 is its name, %* is all of them
+;   %%       A single %
+
+; line = the text with the values. X is not 0 if it is too long, after a message.
+expand:
+  LDI X, 0
+  STORE text_place, X
+  STORE text_full, X
+  STORE made, X ; An empty line stays empty
+  LDI Z, 0
+@next:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFEQ X, 0, @end
+  IFEQ X, '%', @value
+@letter:
+  CALL add_char
+  GOTO @next
+@end:
+  LOAD X, text_full
+  IFNZ X, line_too_long
+  TEXT made
+  STORE2 copy_from
+  TEXT line
+  CALL copy_text
+  LDI X, 0
+  RTS
+
+@value:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, '%', @skip
+  IFEQ X, '*', @all
+  IFLT X, '0', @percent
+  IFLT X, '9' + 1, @argument
+
+  ; A name has only letters, numbers and _
+  STORE index, Z
+  LDI Y, 0
+@name:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  CALL name_letter
+  IFEQ X, 0, @name_end
+  LDI M, argument >> 8
+  LDR N, Y
+  ADI N, argument & $FF
+  STM X
+  ADI Y, 1
+  ADI Z, 1
+  GOTO @name
+@name_end:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, '%', @variable
+@not_name:
+  LOAD Z, index
+@percent:
+  LDI X, '%'
+  GOTO @letter
+@variable:
+  IFEQ Y, 0, @not_name
+  LDI M, argument >> 8
+  LDR N, Y
+  ADI N, argument & $FF
+  STM O
+  ADI Z, 1
+  STORE index, Z
+  CALL find_variable
+  IFEQ X, 0, @back
+  CALL add_text
+@back:
+  LOAD Z, index
+  GOTO @next
+@skip:
+  ADI Z, 1
+  GOTO @percent
+@all:
+  ADI Z, 1
+  STORE index, Z
+  TEXT batch_args
+  LOAD X, batch_drive
+  IFEQ X, 0, @back
+  CALL add_text
+  GOTO @back
+
+@argument:
+  ADI Z, 1
+  STORE index, Z
+  LOAD Y, batch_drive
+  IFEQ Y, 0, @back
+  SUI X, '0'
+  IFEQ X, 0, @own_name
+  CALL find_argument
+@argument_letter: ; A quoted word stays quoted
+  CALL argument_char
+  IFEQ X, 0, @back
+  CALL add_char
+  ADI Z, 1
+  GOTO @argument_letter
+@own_name:
+  TEXT batch_name
+  CALL add_text
+  GOTO @back
+
+line_too_long:
+  TEXT text_line_long
+  CALL say_line
+  LDI X, 1
+  RTS
+
+; Z = place of argument X of the batch file
+find_argument:
+  LDI Z, 0
+  STORE argument_quoted, Z
+@word:
+  POINT batch_args
+  LDR O, Z
+  LDM Y
+  LDI O, 0
+  IFEQ Y, ' ', @space
+  SUI X, 1
+  IFEQ X, 0, @end
+  PSH X
+@skip:
+  CALL argument_char
+  ADI Z, 1
+  IFNZ X, @skip
+  SUI Z, 1
+  POP X
+  POINT batch_args
+  LDR O, Z
+  LDM Y
+  LDI O, 0
+  IFNZ Y, @word
+@end:
+  RTS
+@space:
+  ADI Z, 1
+  GOTO @word
+
+; X = character Z of the word in batch_args, or 0 at its end
+argument_char:
+  POINT batch_args
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  IFEQ X, '"', @quote
+  IFEQ X, ' ', @space
+  RTS
+@quote:
+  LOAD X, argument_quoted
+  LDI Y, 1
+  EOR X, Y
+  STM X
+  LDI X, '"'
+  RTS
+@space:
+  LOAD Y, argument_quoted
+  IFNZ Y, @end
+  LDI X, 0
+@end:
+  RTS
+
+; X = X as a capital if a name can have it, or 0
+name_letter:
+  CALL capital
+  IFEQ X, '_', @end
+  IFLT X, '0', @no
+  IFLT X, '9' + 1, @end
+  IFLT X, 'A', @no
+  IFLT X, 'Z' + 1, @end
+@no:
+  LDI X, 0
+@end:
+  RTS
+
+; Adds X to made. Only X, M and N change.
+add_char:
+  PSH Y
+  LOAD Y, text_place
+  IFEQ Y, LINE_BYTES - 1, @full
+  LDI M, made >> 8
+  LDR N, Y
+  STM X
+  ADI N, 1
+  STM O
+  ADI Y, 1
+  STORE text_place, Y
+  POP Y
+  RTS
+@full:
+  STORE text_full, Y
+  POP Y
+  RTS
+
+; Adds the text at Y:Z
+add_text:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFNZ X, @letter
+  RTS
+@letter:
+  CALL add_char
+  ADI Z, 1
+  IFNZ Z, add_text
+  ADI Y, 1
+  GOTO add_text
+
+text_line_long: .DEF "The command is too long.", 0
+
+text_place:      .RES 1
+text_full:       .RES 1
+argument_quoted: .RES 1

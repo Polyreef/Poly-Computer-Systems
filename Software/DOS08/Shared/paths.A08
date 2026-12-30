@@ -8,7 +8,7 @@
 ; get_word uses line, with position = 0 at the start.
 ;
 ; To use a path: copy it to argument, call resolve, then the folder is selected
-; and leaf is the name of the file.
+; and leaf is the name of the file. It uses Library/General/text.A08.
 
 ERROR_DRIVE = 10 ; Results after FILE_...
 ERROR_LONG  = 11
@@ -304,29 +304,6 @@ open_leaf:
   INT FILE_OPEN
   RTS
 
-; Copies the text at copy_from to Y:Z
-copy_text:
-  STORE2 copy_to
-@next:
-  LOAD2 copy_from
-  LDR M, Y
-  LDR N, Z
-  LDM X
-  PSH X
-  CALL next_byte
-  STORE2 copy_from
-  LOAD2 copy_to
-  POP X
-  LDR M, Y
-  LDR N, Z
-  STM X
-  IFEQ X, 0, @end
-  CALL next_byte
-  STORE2 copy_to
-  GOTO @next
-@end:
-  RTS
-
 ; Y:Z = current folder of drive X
 drive_path:
   TEXT dos_paths
@@ -342,21 +319,14 @@ drive_path:
 @end:
   RTS
 
-; Y:Z += 1
-next_byte:
-  ADI Z, 1
-  IFNZ Z, @end
+; Y:Z += X
+add:
+  ADD Z, X
+  POINT @carry
+  JLR Z, X
+  RTS
+@carry:
   ADI Y, 1
-@end:
-  RTS
-
-capital:
-  IFLT X, 'a', @end
-  IFLT X, 'z' + 1, @small
-@end:
-  RTS
-@small:
-  SUI X, 'a' - 'A'
   RTS
 
 ; X = letter -> number, or $FF
@@ -368,14 +338,68 @@ drive_number:
 @end:
   RTS
 
+; argument = the text at Y:Z
+take_name:
+  STORE2 copy_from
+  TEXT argument
+  GOTO copy_text
+
+; X is 0 if argument is the word at Y:Z, which has capitals and is in one page
+same_word:
+  STORE2 copy_from
+  LDI Z, 0
+@next:
+  LDI M, argument >> 8
+  LDR N, Z
+  ADI N, argument & $FF
+  LDM X
+  CALL capital
+  LOAD Y, copy_from
+  LOAD N, copy_from + 1
+  LDR M, Y
+  LDR O, Z
+  LDM Y
+  LDI O, 0
+  EOR X, Y
+  IFNZ X, @end
+  ADI Z, 1
+  IFNZ Y, @next
+@end:
+  RTS
+
+; X is not 0 if the name at Y:Z is "." or ".."
+is_dots:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, '.', @one
+@no:
+  LDI X, 0
+  RTS
+@one:
+  CALL next_byte
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @yes
+  IFEQ X, '.', @two
+  GOTO @no
+@two:
+  CALL next_byte
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFNZ X, @no
+@yes:
+  LDI X, 1
+  RTS
+
 text_empty: .DEF 0
 
 position:     .RES 1 ; In line
 word_length:  .RES 1
 quoted:       .RES 1
 index:        .RES 1
-copy_from:    .RES 2
-copy_to:      .RES 2
 path_drive:   .RES 1
 path_index:   .RES 1
 has_folder:   .RES 1 ; Not 0 if there was a drive or a folder in the path

@@ -1,7 +1,28 @@
 ; Command: DIR
 
 command_dir:
+  LDI X, 0
+  STORE dir_wide, X
+  STORE argument, X
+  STORE argument + 1, X
+  STORE dir_name, X
+@word:
   CALL get_word
+  IFEQ X, 0, @start
+  TEXT word_wide
+  CALL same_word
+  IFEQ X, 0, @wide
+  TEXT argument
+  STORE2 copy_from
+  TEXT dir_name
+  CALL copy_text
+  GOTO @word
+@wide:
+  PUT dir_wide, 1
+  GOTO @word
+@start:
+  TEXT dir_name
+  CALL take_name
   CALL resolve ; The current folder if there is no word
   IFNZ X, error
   CALL has_star
@@ -40,12 +61,14 @@ command_dir:
   CALL new_line
 
   CALL make_list
-  IFNZ X, @problem
+  IFNZ X, dir_problem
   PUT item, 0
-@next:
+dir_next:
   LOAD X, item
   CALL take_item
   STORE type, X
+  LOAD X, dir_wide
+  IFNZ X, wide_item
   LDI X, ' '
   INT PUT_CHAR
   SAY leaf
@@ -84,14 +107,15 @@ command_dir:
 @no_size:
   CALL new_line
   CALL count_line
-  IFEQ X, 0, @end
+  IFEQ X, 0, dir_end
+next_item:
   LOAD X, item
   ADI X, 1
   STM X
   LOAD Y, count
-  POINT @next
+  POINT dir_next
   JLR X, Y
-@space:
+dir_space:
   LDI X, ' '
   INT PUT_CHAR
   LOAD X, count
@@ -103,10 +127,62 @@ command_dir:
   CALL print_number
   TEXT text_dir_free
   GOTO say_line
-@problem:
-  IFEQ X, FILE_NOT_FOUND, @space
+dir_problem:
+  IFEQ X, FILE_NOT_FOUND, dir_space
   GOTO error
-@end:
+dir_end:
+  RTS
+
+; DIR /W: 3 names in a row
+wide_item:
+  LDI X, ' '
+  INT PUT_CHAR
+  LOAD X, type
+  IFEQ X, TYPE_FOLDER, @folder
+  SAY leaf
+  GOTO @pad
+@folder:
+  LDI X, '['
+  INT PUT_CHAR
+  SAY leaf
+  LDI X, ']'
+  INT PUT_CHAR
+@pad:
+  LOAD X, dir_wide ; The number of the column
+  ADI X, 1
+  STM X
+  IFEQ X, 4, @row_end
+  LOAD X, item ; The last one does not need spaces
+  ADI X, 1
+  LOAD Y, count
+  POINT @row_end
+  JER X, Y
+  LDI Z, 0
+@length:
+  LDI M, leaf >> 8
+  LDR N, Z
+  ADI N, leaf & $FF
+  LDM X
+  ADI Z, 1
+  IFNZ X, @length
+  LOAD X, type
+  IFEQ X, TYPE_FOLDER, @brackets
+  GOTO @space
+@brackets:
+  ADI Z, 2
+@space:
+  PSH Z
+  LDI X, ' '
+  INT PUT_CHAR
+  POP Z
+  ADI Z, 1
+  IFLT Z, 26, @space
+  GOTO next_item
+@row_end:
+  PUT dir_wide, 1
+  CALL new_line
+  CALL count_line
+  IFNZ X, next_item
   RTS
 
 ; Prints the name of type, 9 characters
@@ -130,6 +206,8 @@ print_type:
   CALL add
   INT PRINT
   RTS
+
+word_wide: .DEF "/W", 0
 
 text_dir_disk:   .DEF " Disk in drive ", 0
 text_dir_label:  .DEF ": ", 0
@@ -158,3 +236,6 @@ text_types: ; 11 bytes for each: type and name, the last one is for the others
   .DEF TYPE_INDEX, "Index    ", 0
   .DEF TYPE_SETTINGS, "Settings ", 0
   .DEF 0, "         ", 0
+
+dir_wide: .RES 1
+dir_name = in_target ; Not needed any more

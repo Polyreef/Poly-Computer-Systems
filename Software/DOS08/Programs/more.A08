@@ -1,0 +1,39 @@
+; DOS08 - MORE [file]
+;
+; Shows a text and waits after each screen, also for the text of another command:
+; DIR | MORE
+
+.INC "../Shared/tool.A08"
+
+DOS_PROGRAM 32, 0
+
+  CALL tool_start
+  CALL get_word
+  CALL open_text
+  IFNZ X, @end
+@next:
+  CALL read_line
+  IFEQ X, 0, @end
+  TEXT row
+  CALL say_line
+  LDI Z, 0 ; A long line is more rows on the screen
+@length:
+  LDI M, row >> 8
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFNZ X, @length
+@rows:
+  PSH Z
+  CALL count_line
+  POP Z
+  IFEQ X, 0, @end
+  IFLT Z, 81, @next
+  SUI Z, 80
+  GOTO @rows
+@end:
+  RTS
+
+.INC "../Shared/tool_parts.A08"
+
+TOOL_END

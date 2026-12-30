@@ -1,0 +1,613 @@
+; Library - Full screen programs in text mode: characters anywhere, the mouse, boxes
+;
+; Used by EDIT and SHELL of DOS08. A row has 80 characters, the screen has 25 rows. An
+; inverted character is + $80, con_invert is $80 or 0. The screen must not be scrolled,
+; so nothing can be printed at its end.
+;
+; The program contains these:
+;
+;   con_saved      512 bytes at the start of a page: what is under a box, so it cannot have
+;                  more characters
+;   con_line       CON_LINE bytes on one page: the text for con_input
+
+CON_LINE  = 64
+CON_FIELD = CON_LINE - 1 ; Characters
+
+EVENT_LEFT  = $F0 ; Results of con_event after the keys
+EVENT_RIGHT = $F1
+
+; Start and end of the program: no old click, no pointer until the mouse moves
+con_start:
+  LDI X, 0
+  STORE con_pointer, X
+  STORE con_invert, X
+  STORE con_cursor, X
+  LOAD X, MOUSE_STATUS
+  INT CLEAR
+  RTS
+
+;--------------------------------- Characters ---------------------------------
+
+; The next character goes to column X, row Y
+con_at:
+  LDI M, VIDEO >> 8
+  LDR Z, X
+  LDR X, Y
+  LDR Y, M
+@next:
+  IFEQ X, 0, @end
+  SUI X, 1
+  ADI Z, 80
+  IFLT Z, 80, @carry
+  GOTO @next
+@carry:
+  ADI Y, 1
+  GOTO @next
+@end:
+  STORE2 con_to
+  RTS
+
+; Draws X, Y and Z do not change
+con_put:
+  PSH Y
+  LOAD Y, con_invert
+  EOR X, Y
+  LOAD Y, con_to
+  LOAD N, con_to + 1
+  LDR M, Y
+  STM X
+  LOAD X, con_to + 1
+  ADI X, 1
+  STM X
+  IFNZ X, @end
+  LOAD X, con_to
+  ADI X, 1
+  STM X
+@end:
+  POP Y
+  RTS
+
+; Draws the text at Y:Z
+con_print:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @end
+  CALL con_put
+  ADI Z, 1
+  IFNZ Z, con_print
+  ADI Y, 1
+  GOTO con_print
+@end:
+  RTS
+
+; Draws the text at Y:Z in a field of X characters: spaces after it, or without its end
+con_print_field:
+  STORE con_left, X
+@next:
+  LOAD X, con_left
+  IFEQ X, 0, @end
+  SUI X, 1
+  STORE con_left, X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @space
+  CALL con_put
+  ADI Z, 1
+  IFNZ Z, @next
+  ADI Y, 1
+  GOTO @next
+@space:
+  LDI X, ' '
+  CALL con_put
+  GOTO @next
+@end:
+  RTS
+
+; Draws X Y times
+con_fill:
+  IFEQ Y, 0, @end
+  PSH X
+  CALL con_put
+  POP X
+  SUI Y, 1
+  GOTO con_fill
+@end:
+  RTS
+
+; Inverts Y characters from column X, row con_row
+con_flip:
+  STORE con_left, Y
+  LOAD Y, con_row
+  CALL con_at
+  LOAD2 con_to ; It can continue on another page
+  LOAD X, con_left
+@next:
+  IFEQ X, 0, @end
+  SUI X, 1
+  PSH X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  ADI X, $80
+  STM X
+  POP X
+  ADI Z, 1
+  IFNZ Z, @next
+  ADI Y, 1
+  GOTO @next
+@end:
+  RTS
+
+;----------------------------------- Events -----------------------------------
+
+; Waits for a key or a click. X = the key, EVENT_LEFT or EVENT_RIGHT: these with
+; con_mouse_col and con_mouse_row. If con_cursor is not 0, the cursor blinks in column
+; con_cursor_col, row con_cursor_row.
+con_event:
+  LDI X, 0
+  STORE con_blink, X
+  STORE con_shown, X
+  CALL con_toggle_cursor
+  CALL con_toggle_pointer
+@wait:
+  LOAD X, KEY_STATUS
+  IFNZ X, @key
+  LOAD X, MOUSE_STATUS
+  IFNZ X, @mouse
+  LOAD X, GPU_STATUS
+  IFEQ X, 0, @wait
+  LOAD X, con_blink
+  ADI X, 1
+  STM X
+  LDI Y, $1F
+  AND X, Y
+  IFNZ X, @wait
+  CALL con_toggle_cursor
+  GOTO @wait
+@key:
+  CALL @hide
+  LOAD X, KEY_DATA
+  RTS
+@hide:
+  CALL con_toggle_pointer
+  LOAD X, con_shown
+  IFNZ X, con_toggle_cursor
+  RTS
+@mouse:
+  PSH X
+  CALL con_toggle_pointer
+  LOAD Y, MOUSE_X_H ; Pixels / 4 and / 8
+  LOAD Z, MOUSE_X_L
+  SHR Z
+  SHR Z
+  IFEQ Y, 0, @left_part
+  ADI Z, 64
+@left_part:
+  STORE con_mouse_col, Z
+  LOAD Y, MOUSE_Y
+  SHR Y
+  SHR Y
+  SHR Y
+  STORE con_mouse_row, Y
+  PUT con_pointer, 1
+  CALL con_toggle_pointer
+  POP X
+  LDR Y, X
+  LDI Z, 2
+  AND Y, Z
+  IFNZ Y, @left
+  LDI Z, 4
+  AND X, Z
+  IFEQ X, 0, @wait
+  LDI X, EVENT_RIGHT
+  GOTO @click
+@left:
+  LDI X, EVENT_LEFT
+@click:
+  PSH X
+  CALL @hide
+  POP X
+  RTS
+
+con_event_end: ; For tests: the program waits before this
+con_toggle_pointer:
+  LOAD X, con_pointer
+  IFEQ X, 0, @end
+  LOAD X, con_mouse_col
+  LOAD Y, con_mouse_row
+  GOTO con_toggle
+@end:
+  RTS
+
+con_toggle_cursor:
+  LOAD X, con_cursor
+  IFEQ X, 0, con_toggle_end
+  LOAD X, con_shown
+  LDI Y, 1
+  EOR X, Y
+  STM X
+  LOAD X, con_cursor_col
+  LOAD Y, con_cursor_row
+
+; Inverts the character in column X, row Y
+con_toggle:
+  LOAD M, con_to ; These can be in use
+  PSH M
+  LOAD M, con_to + 1
+  PSH M
+  CALL con_at
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  ADI X, $80
+  STM X
+  POP Z
+  POP Y
+  STORE2 con_to
+con_toggle_end:
+  RTS
+
+;------------------------------------ Boxes -----------------------------------
+
+; Opens a box in column box_col, row box_row, with box_width and box_height with the
+; frame. The title is at Y:Z. There can be one at a time.
+con_open:
+  PSH Y
+  PSH Z
+  LDI X, 0
+  CALL con_copy_box
+  LOAD X, con_invert
+  PSH X
+  PUT con_invert, 0
+  LOAD X, box_col
+  LOAD Y, box_row
+  CALL con_at
+  LDI X, $14 ; Corners and sides, see the font in G020.txt
+  LDI Y, $10
+  LDI Z, $12
+  CALL @row
+  PUT con_row, 1
+@side:
+  LOAD X, box_col
+  LOAD Y, box_row
+  LOAD Z, con_row
+  ADD Y, Z
+  CALL con_at
+  LOAD X, con_row
+  ADI X, 1
+  STM X
+  LOAD Y, box_height
+  POINT @bottom
+  JER X, Y
+  LDI X, $11
+  LDI Y, ' '
+  LDI Z, $11
+  CALL @row
+  GOTO @side
+@bottom:
+  LDI X, $15
+  LDI Y, $10
+  LDI Z, $13
+  CALL @row
+  POP X
+  STORE con_invert, X
+  LOAD X, box_col
+  ADI X, 2
+  LOAD Y, box_row
+  CALL con_at
+  POP Z
+  POP Y
+  GOTO con_print
+@row: ; X, then Y until the last one, Z
+  PSH Z
+  PSH Y
+  CALL con_put
+  POP X
+  LOAD Y, box_width
+  SUI Y, 2
+  CALL con_fill
+  POP X
+  GOTO con_put
+
+; Puts back what was under the box
+con_close:
+  LDI X, 1
+
+; Copies the characters of the box to con_saved, or back if X is not 0
+con_copy_box:
+  STORE con_back, X
+  PUT con_from, con_saved >> 8
+  PUT con_from + 1, 0
+  STORE con_row, X
+@row:
+  LOAD X, box_col
+  LOAD Y, box_row
+  LOAD Z, con_row
+  ADD Y, Z
+  CALL con_at
+  LOAD X, box_width
+  STORE con_left, X
+@next:
+  LOAD X, con_back
+  IFNZ X, @restore
+  LOAD2 con_to
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LOAD2 con_from
+  GOTO @store
+@restore:
+  LOAD2 con_from
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LOAD2 con_to
+@store:
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LOAD2 con_to
+  CALL con_next
+  STORE2 con_to
+  LOAD2 con_from
+  CALL con_next
+  STORE2 con_from
+  LOAD X, con_left
+  SUI X, 1
+  STM X
+  IFNZ X, @next
+  LOAD X, con_row
+  ADI X, 1
+  STM X
+  LOAD Y, box_height
+  POINT @row
+  JLR X, Y
+  RTS
+
+con_next: ; Y:Z += 1
+  ADI Z, 1
+  IFNZ Z, @end
+  ADI Y, 1
+@end:
+  RTS
+
+; Goes to column 2 of row X in the box
+con_box_row:
+  LOAD Y, box_row
+  ADD Y, X
+  LOAD X, box_col
+  ADI X, 2
+  GOTO con_at
+
+; Shows the text at Y:Z (56 characters) in the middle, and waits for a key
+con_message:
+  PUT con_answers, 0
+con_show_box:
+  STORE2 con_from_text
+  PUT box_col, 10
+  PUT box_row, 9
+  PUT box_width, 60
+  PUT box_height, 6
+  TEXT con_text_empty
+  CALL con_open
+  LDI X, 2
+  CALL con_box_row
+  LOAD2 con_from_text
+  CALL con_print
+  LDI X, 4
+  CALL con_box_row
+  LOAD X, con_answers
+  IFEQ X, 0, @key_text
+  TEXT con_text_answers
+  CALL con_print
+  GOTO @wait
+@key_text:
+  TEXT con_text_key
+  CALL con_print
+@wait:
+  CALL con_event
+  LDR Y, X
+  LOAD X, con_answers
+  IFEQ X, 0, @close
+  IFEQ Y, KEY_ESCAPE, @close
+  IFEQ Y, EVENT_LEFT, @click
+  LDI X, $DF ; The same as a capital
+  AND Y, X
+  IFEQ Y, 'Y', @close
+  IFEQ Y, 'N', @close
+  GOTO @wait
+@click: ; On the row of the answers: [Yes]  [No]  [Cancel]
+  LOAD X, con_mouse_row
+  IFEQ X, 13, @row
+  GOTO @wait
+@row:
+  LOAD X, con_mouse_col
+  LDI Y, 'Y'
+  IFLT X, 12, @wait
+  IFLT X, 17, @close
+  LDI Y, 'N'
+  IFLT X, 19, @wait
+  IFLT X, 23, @close
+  LDI Y, KEY_ESCAPE
+  IFLT X, 25, @wait
+  IFLT X, 33, @close
+  GOTO @wait
+@close:
+  PSH Y
+  CALL con_close
+  POP X
+  RTS
+
+; The same with a question, X = 'Y', 'N' or KEY_ESCAPE
+con_question:
+  PUT con_answers, 1
+  GOTO con_show_box
+
+con_text_empty:   .DEF 0
+con_text_key:     .DEF "Press a key", 0
+con_text_answers: .DEF "[Yes]  [No]  [Cancel]", 0
+
+; The user changes the text in con_line, Y:Z = the title. X = its length, or 0 if it was
+; cancelled.
+con_input:
+  PUT box_col, 7
+  PUT box_row, 10
+  PUT box_width, CON_FIELD + 4
+  PUT box_height, 3
+  CALL con_open
+  PUT con_cursor, 1
+  PUT con_cursor_row, 11
+  CALL @length
+  STORE con_fresh, Z ; The first letter replaces the old text
+@draw:
+  LDI X, 1
+  CALL con_box_row
+  LOAD X, con_fresh
+  IFEQ X, 0, @normal
+  LDI X, $80
+@normal:
+  STORE con_invert, X
+  TEXT con_line
+  LDI X, CON_FIELD
+  CALL con_print_field
+  PUT con_invert, 0
+@key:
+  LOAD X, con_place
+  ADI X, 9
+  STORE con_cursor_col, X
+  CALL con_event
+  LOAD Y, con_fresh
+  IFNZ Y, @first
+@use:
+  LOAD Z, con_place
+  IFEQ X, KEY_ENTER, @enter
+  IFEQ X, KEY_ESCAPE, @cancel
+  IFEQ X, KEY_LEFT, @left
+  IFEQ X, KEY_RIGHT, @right
+  IFEQ X, KEY_HOME, @home
+  IFEQ X, KEY_END, @end
+  IFEQ X, KEY_BACKSPACE, @backspace
+  IFEQ X, KEY_DELETE, @delete
+  IFLT X, ' ', @key
+  IFLT X, $7F, @insert
+  GOTO @key
+@first:
+  LDI Y, 0
+  STORE con_fresh, Y
+  IFEQ X, KEY_BACKSPACE, @replace
+  IFLT X, ' ', @again
+  IFLT X, $7F, @replace
+@again:
+  PSH X
+  LDI X, 1
+  CALL con_box_row
+  TEXT con_line
+  LDI X, CON_FIELD
+  CALL con_print_field
+  POP X
+  GOTO @use
+@replace:
+  STORE con_line, Y
+  STORE con_place, Y
+  IFEQ X, KEY_BACKSPACE, @draw
+  GOTO @use
+@left:
+  IFEQ Z, 0, @key
+  SUI Z, 1
+  GOTO @moved
+@right:
+  CALL con_get
+  IFEQ X, 0, @key
+  ADI Z, 1
+@moved:
+  STORE con_place, Z
+  GOTO @key
+@end:
+  CALL @length
+  GOTO @key
+@length: ; con_place = Z = length of the text
+  LDI Z, 0
+@next:
+  CALL con_get
+  ADI Z, 1
+  IFNZ X, @next
+  SUI Z, 1
+  STORE con_place, Z
+  RTS
+@home:
+  LDI Z, 0
+  GOTO @moved
+@insert:
+  LDI M, (con_line + CON_FIELD - 1) >> 8 ; Is it full?
+  LDI N, (con_line + CON_FIELD - 1) & $FF
+  LDM Y
+  IFNZ Y, @key
+  LDR Y, X
+@shift: ; Y = what comes to this place
+  CALL con_get
+  STM Y
+  ADI Z, 1
+  IFEQ Y, 0, @shifted
+  LDR Y, X
+  GOTO @shift
+@shifted:
+  LOAD Z, con_place
+  ADI Z, 1
+  STORE con_place, Z
+  GOTO @draw
+@backspace:
+  IFEQ Z, 0, @key
+  SUI Z, 1
+  STORE con_place, Z
+@delete:
+  CALL con_get
+  IFEQ X, 0, @draw
+@pull:
+  ADI Z, 1
+  CALL con_get
+  SUI N, 1
+  STM X
+  IFNZ X, @pull
+  GOTO @draw
+@cancel:
+  PUT con_line, 0
+@enter:
+  PUT con_cursor, 0
+  CALL con_close
+  LOAD X, con_line
+  RTS
+
+; X = character Z of con_line, M:N = its address
+con_get:
+  LDI M, con_line >> 8
+  LDR N, Z
+  ADI N, con_line & $FF
+  LDM X
+  RTS
+
+con_invert:     .RES 1
+con_to:         .RES 2
+con_from:       .RES 2
+con_from_text:  .RES 2
+con_left:       .RES 1
+con_row:        .RES 1
+con_back:       .RES 1
+con_answers:    .RES 1
+con_place:      .RES 1
+con_fresh:      .RES 1
+
+con_cursor:     .RES 1
+con_cursor_col: .RES 1
+con_cursor_row: .RES 1
+con_blink:      .RES 1
+con_shown:      .RES 1
+con_pointer:    .RES 1 ; Not 0 after the mouse has moved
+con_mouse_col:  .RES 1
+con_mouse_row:  .RES 1
+
+box_col:    .RES 1
+box_row:    .RES 1
+box_width:  .RES 1
+box_height: .RES 1

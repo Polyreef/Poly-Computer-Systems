@@ -1,0 +1,89 @@
+; DOS08 - LABEL [drive:] [label]
+;
+; Changes the label of a disk, or asks for a new one
+
+.INC "../Shared/tool.A08"
+
+LABEL_PLACE = $1EC ; In the first sector, see FS08.txt
+LABEL_BYTES = 13
+
+DOS_PROGRAM 32, 0
+
+  CALL tool_start
+  CALL line_drive
+  IFNZ X, @end
+  LOAD X, path_drive ; It has to be an FS08 disk
+  INT FILE_MOUNT
+  IFNZ X, error
+  CALL first_sector
+  INT READ_SECTOR
+  IFNZ X, error
+
+  LOAD Z, position
+@space:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFEQ X, ' ', @space
+  SUI Z, 1
+  LDI Y, line >> 8
+  IFNZ X, @new
+  SAY text_now
+  TEXT buffer + LABEL_PLACE
+  CALL say_line
+  SAY text_ask
+  INT READ_LINE
+  IFEQ X, 0, @end
+@new:
+  STORE2 copy_from
+  LDI Z, 0
+@copy:
+  LOAD X, copy_from
+  LOAD N, copy_from + 1
+  LDR M, X
+  LDR O, Z
+  LDM X
+  POINT buffer + LABEL_PLACE
+  STM X
+  LDI O, 0
+  IFEQ X, 0, @clear
+  ADI Z, 1
+  IFLT Z, LABEL_BYTES, @copy
+  LDI X, 1
+  INT DOS_RESULT
+  TEXT text_long
+  GOTO say_line
+@clear: ; The rest of the old one
+  POINT buffer + LABEL_PLACE
+  LDR O, Z
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, LABEL_BYTES, @clear
+  CALL first_sector
+  INT WRITE_SECTOR
+  IFNZ X, error
+@end:
+  RTS
+
+first_sector:
+  LOAD X, path_drive
+  STORE IO_DRIVE, X
+  LDI X, 0
+  STORE IO_SECTOR_H, X
+  STORE IO_SECTOR_L, X
+  STORE IO_ADDR_L, X
+  PUT IO_ADDR_H, buffer >> 8
+  RTS
+
+.INC "../Shared/tool_words.A08"
+.INC "../Shared/paths.A08"
+.INC "../Shared/screen.A08"
+.INC "../../Library/General/text.A08"
+
+text_now:  .DEF "The label of this disk is ", 0
+text_ask:  .DEF "New label, Enter keeps the old one: ", 0
+text_long: .DEF "The label can be 12 characters long.", 0
+
+TOOL_END

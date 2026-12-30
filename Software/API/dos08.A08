@@ -15,3 +15,13 @@ DOS_HEADER  = 8     ; Bytes before the first instruction
   .ORG PROGRAM
   .DEF 'E', VERSION_DOS08, main, high, 0, 0, 0, 0
 .CAM
+
+; The same for a bigger program that replaces DOS until it ends, such as Desk08: it can
+; also use the memory from $F690 to $FDFF. DOS puts what it has there on the disk.
+DOS_MEMORY       = $F700 ; Its whole pages
+DOS_MEMORY_BYTES = $700
+
+.MAC DOS_SYSTEM main, high
+  .ORG PROGRAM
+  .DEF 'E', VERSION_DOS08, main, high, 1, 0, 0, 0
+.CAM

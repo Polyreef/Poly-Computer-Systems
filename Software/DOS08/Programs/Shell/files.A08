@@ -1,0 +1,494 @@
+; SHELL - Copying, moving, deleting and renaming
+;
+; The selected entries, or the one at the cursor, become a list of jobs first, because
+; copying needs the memory of the panels.
+
+; job_count = number of the jobs, X is 0 if there are none
+make_jobs:
+  LOAD X, active
+  CALL use_panel
+  CALL count_tags
+  LDI X, 0
+  STORE job_count, X
+  STORE found, X
+  LOAD X, tagged
+  IFNZ X, @next
+  CALL current_entry ; Only this one
+  IFEQ X, 0, @end
+  CALL @add
+@end:
+  LOAD X, job_count
+  RTS
+@next:
+  LOAD X, found
+  LOAD Y, panel_count
+  POINT @entry
+  JLR X, Y
+  GOTO @end
+@entry:
+  CALL load_entry
+  LDI Z, ENTRY_TAG
+  CALL entry_byte
+  IFEQ X, 0, @skip
+  CALL @add
+@skip:
+  LOAD X, found
+  ADI X, 1
+  STM X
+  GOTO @next
+@add:
+  TEXT name
+  CALL is_dots
+  IFNZ X, @not_this
+  TEXT name
+  STORE2 copy_from
+  LOAD X, job_count
+  CALL job_address
+  STORE2 job
+  CALL copy_text
+  LOAD2 job
+  LDI X, JOB_BYTES - 1
+  CALL add
+  LOAD X, entry_type
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LOAD X, job_count
+  ADI X, 1
+  STM X
+@not_this:
+  RTS
+
+; Y:Z = address of job X
+job_address:
+  TEXT jobs
+@next:
+  IFEQ X, 0, @end
+  PSH X
+  LDI X, JOB_BYTES
+  CALL add
+  POP X
+  SUI X, 1
+  GOTO @next
+@end:
+  RTS
+
+; Loads job job_number to job, name and entry_type. X is 0 if there are no more.
+next_job:
+  LOAD X, job_number
+  LOAD Y, job_count
+  POINT @load
+  JLR X, Y
+  LDI X, 0
+  RTS
+@load:
+  CALL job_address
+  STORE2 job
+  STORE2 copy_from
+  TEXT name
+  CALL copy_text
+  LOAD2 job
+  LDI X, JOB_BYTES - 1
+  CALL add
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE entry_type, X
+  LOAD X, job_number
+  ADI X, 1
+  STM X
+  LDI X, 1
+  RTS
+
+; Asks the question at Y:Z about the jobs, X is not 0 if the answer is yes
+ask_jobs:
+  STORE2 copy_from
+  TEXT con_line ; "Copy" and the name, or the number
+  CALL copy_text
+  LOAD X, job_count
+  IFEQ X, 1, @one
+  LDI Y, 0
+@hundreds:
+  IFLT X, 100, @tens
+  SUI X, 100
+  ADI Y, 1
+  GOTO @hundreds
+@tens:
+  STORE text_digit, Y ; 0, so no digit was written
+  PSH X
+  LDR X, Y
+  CALL @maybe_digit
+  POP X
+  LDI Y, 0
+@count_tens:
+  IFLT X, 10, @ones
+  SUI X, 10
+  ADI Y, 1
+  GOTO @count_tens
+@ones:
+  PSH X
+  LDR X, Y
+  CALL @maybe_digit
+  POP X
+  CALL @digit
+  TEXT text_selected
+  GOTO @last
+@one:
+  TEXT jobs
+@last:
+  CALL @add
+  TEXT text_question
+  CALL @add
+  TEXT con_line
+  CALL con_question
+  IFEQ X, 'Y', @yes
+  LDI X, 0
+@yes:
+  RTS
+@maybe_digit: ; Without zeros at the start
+  LOAD Y, text_digit
+  IOR Y, X
+  IFNZ Y, @digit
+  RTS
+@digit:
+  ADI X, '0'
+  STORE text_digit, X
+  TEXT text_digit
+@add:
+  STORE2 copy_from
+  LOAD2 copy_to
+  GOTO copy_text
+
+move_files:
+  LDI X, 1
+  GOTO copy_or_move
+copy_files:
+  LDI X, 0
+copy_or_move:
+  STORE moving, X
+  CALL make_jobs
+  IFEQ X, 0, @end
+  CALL other_panel
+  CALL use_panel
+  LOAD X, panel_error
+  IFNZ X, show_error
+  LOAD X, panel_drive
+  STORE to_drive, X
+  CALL panel_path
+  STORE2 to_path
+  LOAD X, active
+  CALL use_panel
+  LOAD X, panel_drive
+  STORE from_drive, X
+  CALL panel_path
+  STORE2 from_path
+  LDI Z, 0
+  CALL is_below ; The same folder?
+  IFEQ X, 2, @same
+  LOAD X, moving
+  TEXT text_copy
+  IFEQ X, 0, @ask
+  TEXT text_move
+@ask:
+  CALL ask_jobs
+  IFEQ X, 0, @end
+  PUT job_number, 0
+@next:
+  CALL next_job
+  IFEQ X, 0, @finish
+  CALL copy_job
+  IFEQ X, 0, @next
+  IFEQ X, $FF, @finish ; It was cancelled, or the message was shown
+  CALL show_error
+@finish:
+  CALL read_both
+  GOTO redraw_all
+@end:
+  RTS
+@same:
+  TEXT text_same
+  GOTO con_message
+
+; The boxes of the menus are not important any more, and the last row has names
+redraw_all:
+  CALL draw_panels
+  TEXT text_keys
+  GOTO draw_bar
+
+; X = 2 if the target is the folder of the source, 1 if it is in the folder name there,
+; else 0
+is_below:
+  LOAD X, from_drive
+  LOAD Y, to_drive
+  EOR X, Y
+  IFNZ X, @no
+  LOAD2 from_path
+  STORE2 copy_from
+  LOAD2 to_path
+  STORE2 copy_to
+@same: ; Both paths are on one page
+  CALL @both
+  IFEQ X, 0, @end
+  EOR X, Y
+  IFEQ X, 0, @same
+@no:
+  LDI X, 0
+  RTS
+@end: ; Y = what comes after it in the target
+  IFEQ Y, 0, @equal
+  LOAD2 from_path ; The main folder does not have a "\" after it
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @main
+  GOTO @inside
+@main:
+  LOAD Z, copy_to + 1
+  SUI Z, 1
+  STM Z
+@inside:
+  TEXT name
+  STORE2 copy_from
+@name:
+  CALL @both
+  IFEQ X, 0, @name_end
+  EOR X, Y
+  IFEQ X, 0, @name
+  GOTO @no
+@name_end:
+  LDI X, 1
+  IFEQ Y, 0, @yes
+  IFEQ Y, '\\', @yes
+  GOTO @no
+@yes:
+  RTS
+@equal:
+  LDI X, 2
+  RTS
+@both: ; X = the next one at copy_from, Y = at copy_to
+  LOAD2 copy_to
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL next_byte
+  STORE2 copy_to
+  PSH X
+  LOAD2 copy_from
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL next_byte
+  STORE2 copy_from
+  POP Y
+  RTS
+
+; Copies the file or folder in name, X = FILE_... or $FF
+copy_job:
+  LOAD X, entry_type
+  IFEQ X, TYPE_FOLDER, @folder
+  CALL open_target
+  IFNZ X, @end
+  TEXT name
+  INT FILE_OPEN
+  IFEQ X, FILE_NOT_FOUND, @copy
+  IFNZ X, @end
+  INT FILE_CLOSE
+  TEXT name ; Replace it?
+  STORE2 copy_from
+  TEXT con_line
+  CALL copy_text
+  STORE2 copy_to
+  TEXT text_replace
+  STORE2 copy_from
+  LOAD2 copy_to
+  CALL copy_text
+  TEXT con_line
+  CALL con_question
+  IFEQ X, 'Y', @copy
+  IFEQ X, 'N', @not_this
+  LDI X, $FF
+@end:
+  RTS
+@not_this:
+  LDI X, 0
+  RTS
+@copy:
+  LDI X, 0
+  STORE paths, X
+  STORE path_number, X
+  STORE counting, X
+  TEXT name
+  STORE2 item
+  CALL copy_one
+  IFNZ X, @end
+  LOAD X, moving
+  IFEQ X, 0, @end
+  CALL open_source
+  IFNZ X, @end
+  TEXT name
+  INT FILE_DELETE
+  RTS
+@folder:
+  CALL is_below
+  IFNZ X, @inside
+  TEXT name
+  CALL copy_folder
+  IFNZ X, @end
+  LOAD X, moving
+  IFEQ X, 0, @end
+  TEXT name
+  GOTO delete_tree
+@inside:
+  TEXT text_inside
+  CALL con_message
+  LDI X, $FF
+  RTS
+
+; For copying.A08 and deltree.A08
+open_source:
+  LOAD X, from_drive
+  LOAD2 from_path
+  GOTO select
+
+open_target:
+  LOAD X, to_drive
+  LOAD2 to_path
+  GOTO select
+
+open_base = open_source
+
+wanted_file: ; Everything
+  LDI X, 1
+  RTS
+
+show_file:
+  LOAD2 item
+  GOTO draw_bar
+
+show_deleted:
+  TEXT tree_name
+  GOTO draw_bar
+
+show_progress:
+  RTS
+
+delete_files:
+  CALL make_jobs
+  IFEQ X, 0, @end
+  TEXT text_delete
+  CALL ask_jobs
+  IFEQ X, 0, @end
+  LOAD X, panel_drive
+  STORE from_drive, X
+  CALL panel_path
+  STORE2 from_path
+  PUT job_number, 0
+@next:
+  CALL next_job
+  IFEQ X, 0, @finish
+  LOAD X, entry_type
+  IFEQ X, TYPE_FOLDER, @folder
+  CALL open_source
+  IFNZ X, @error
+  TEXT name
+  INT FILE_DELETE
+@check:
+  IFEQ X, 0, @next
+@error:
+  CALL show_error
+@finish:
+  CALL read_both
+  GOTO redraw_all
+@folder:
+  TEXT name
+  CALL delete_tree
+  GOTO @check
+@end:
+  RTS
+
+; The message of error X in a box
+show_error:
+  CALL error_text
+  GOTO con_message
+
+rename:
+  LOAD X, active
+  CALL use_panel
+  CALL current_entry
+  IFEQ X, 0, @end
+  TEXT name
+  CALL is_dots
+  IFNZ X, @end
+  TEXT name
+  STORE2 copy_from
+  TEXT con_line
+  CALL copy_text
+  TEXT text_rename
+  CALL con_input
+  IFEQ X, 0, @end
+  CALL select_panel
+  IFNZ X, show_error
+  TEXT con_line
+  STORE2 FILE_NEW
+  TEXT name
+  INT FILE_RENAME
+  GOTO changed
+@end:
+  RTS
+
+new_folder:
+  PUT con_line, 0
+  TEXT text_new_folder
+  CALL con_input
+  IFEQ X, 0, @end
+  LOAD X, active
+  CALL use_panel
+  CALL select_panel
+  IFNZ X, show_error
+  TEXT con_line
+  INT FOLDER_CREATE
+  GOTO changed
+@end:
+  RTS
+
+; Loads the folder again, X = FILE_... The cursor goes to the name in con_line.
+changed:
+  IFNZ X, show_error
+  LDI Z, 0
+@copy:
+  POINT con_line
+  LDR O, Z
+  LDM X
+  POINT name
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @copy
+  CALL read_both
+  CALL find_name
+  GOTO draw_panels
+
+select_panel:
+  CALL panel_path
+  LOAD X, panel_drive
+  GOTO select
+
+text_copy:       .DEF "Copy ", 0
+text_move:       .DEF "Move ", 0
+text_delete:     .DEF "Delete ", 0
+text_question:   .DEF "?", 0
+text_digit:      .DEF "0", 0
+text_replace:    .DEF " already exists. Replace it?", 0
+text_same:       .DEF "Both panels show the same folder.", 0
+text_inside:     .DEF "A folder cannot be copied into itself.", 0
+text_rename:     .DEF " New name ", 0
+text_new_folder: .DEF " New folder ", 0
+
+job:        .RES 2
+job_count:  .RES 1
+job_number: .RES 1
+moving:     .RES 1
+from_drive: .RES 1
+to_drive:   .RES 1
+from_path:  .RES 2 ; Address
+to_path:    .RES 2

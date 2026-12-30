@@ -1,0 +1,410 @@
+; Commands for batch files: CALL, CHOICE, ECHO, GOTO, IF, PAUSE, REM, SHIFT
+
+command_call:
+  PUT call_on, 1
+  CALL take_rest
+  TEXT tail
+  STORE2 copy_from
+  TEXT line
+  CALL copy_text
+  CALL run_line
+  PUT call_on, 0
+  RTS
+
+command_rem:
+  RTS
+
+command_echo:
+  LOAD Z, position
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, '.', new_line
+  PSH Z
+  CALL get_word
+  POP Z
+  LOAD X, argument
+  IFEQ X, 0, @show
+  PSH Z
+  TEXT word_on
+  CALL same_word
+  IFEQ X, 0, @on
+  TEXT word_off
+  CALL same_word
+  IFEQ X, 0, @off
+  POP Z
+  LDI Y, line >> 8
+  GOTO say_line
+@on:
+  LDI X, 1
+@set:
+  POP Z
+  STORE dos_echo, X
+  RTS
+@off:
+  LDI X, 0
+  GOTO @set
+@show:
+  SAY text_echo
+  LOAD X, dos_echo
+  TEXT text_off
+  IFEQ X, 0, say_line
+  TEXT text_on
+  GOTO say_line
+
+command_pause:
+  SAY text_pause
+  INT GET_KEY
+  GOTO new_line
+
+command_shift:
+  LDI Z, 0
+  STORE argument_quoted, Z
+@space:
+  POINT batch_args
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  ADI Z, 1
+  IFEQ X, ' ', @space
+  SUI Z, 1
+@word:
+  CALL argument_char
+  IFEQ X, 0, @move
+  ADI Z, 1
+  GOTO @word
+@move:
+  LDI Y, 0
+@next:
+  POINT batch_args
+  LDR O, Z
+  LDM X
+  LDR O, Y
+  STM X
+  LDI O, 0
+  ADI Y, 1
+  ADI Z, 1
+  IFNZ X, @next
+  RTS
+
+; CHOICE [letters] [question], the result is the number of the letter
+command_choice:
+  CALL get_word
+  IFNZ X, @letters
+  TEXT text_yes_no_keys
+  CALL take_name
+@letters:
+  LOAD Z, position
+  LDI Y, line >> 8
+  INT PRINT
+  LDI X, ' '
+  INT PUT_CHAR
+  LDI X, '['
+  INT PUT_CHAR
+  LDI Z, 0
+@list:
+  LDI M, argument >> 8
+  LDR N, Z
+  ADI N, argument & $FF
+  LDM X
+  IFEQ X, 0, @listed
+  CALL capital
+  LDI M, argument >> 8
+  LDR N, Z
+  ADI N, argument & $FF
+  STM X
+  PSH Z
+  PSH X
+  LDI X, ','
+  IFEQ Z, 0, @first
+  INT PUT_CHAR
+@first:
+  POP X
+  INT PUT_CHAR
+  POP Z
+  ADI Z, 1
+  GOTO @list
+@listed:
+  LDI X, ']'
+  INT PUT_CHAR
+@key:
+  INT GET_KEY
+  CALL capital
+  LDI Z, 0
+@compare:
+  LDI M, argument >> 8
+  LDR N, Z
+  ADI N, argument & $FF
+  LDM Y
+  ADI Z, 1
+  IFEQ Y, 0, @key
+  POINT @found
+  JER X, Y
+  GOTO @compare
+@found:
+  STORE dos_result, Z
+  INT PUT_CHAR
+  GOTO new_line
+
+command_goto:
+  LOAD X, batch_drive
+  IFEQ X, 0, only_batch
+  CALL get_word
+  IFEQ X, 0, @missing
+@file: ; Not in the lines of FOR or a program
+  TEXT batch_name
+  CALL get_type
+  IFEQ X, TYPE_WORK, @leave
+  CALL load_batch
+  IFNZ X, @not_found
+  LDI X, 0
+  STORE entry, X
+  STORE entry + 1, X
+@line:
+  CALL batch_byte
+  IFEQ Y, 0, @not_found
+  IFEQ X, ' ', @line
+  IFEQ X, ':', @label
+@skip:
+  IFEQ X, '\n', @line
+  CALL batch_byte
+  GOTO @skip
+@label:
+  LDI Z, argument & $FF
+  LOAD X, argument
+  IFEQ X, ':', @after
+  GOTO @compare
+@after:
+  ADI Z, 1
+@compare:
+  PSH Z
+  CALL batch_byte
+  POP Z
+  CALL capital
+  LDR Y, X
+  LDI M, argument >> 8
+  LDR N, Z
+  LDM X
+  CALL capital
+  ADI Z, 1
+  IFEQ X, 0, @name_end
+  PSH Y
+  EOR Y, X
+  POP X
+  IFEQ Y, 0, @compare
+  GOTO @skip
+@name_end:
+  LDR X, Y
+  IFLT X, ' ' + 1, @found
+  GOTO @skip
+@found:
+  IFEQ X, '\n', @here
+  CALL batch_byte
+  GOTO @found
+@here:
+  LOAD2 entry
+  STORE2 batch_line_place
+  RTS
+@leave:
+  CALL end_batch
+  LOAD X, batch_drive
+  IFNZ X, @file
+@not_found:
+  CALL stop_batches
+  SAY text_no_label
+  TEXT argument
+  GOTO say_line
+@missing:
+  TEXT text_missing
+  GOTO say_line
+only_batch:
+  TEXT text_only_batch
+  GOTO say_line
+
+; IF [NOT] EXIST file command
+; IF [NOT] ERRORLEVEL number command
+; IF [NOT] text==text command
+command_if:
+  PUT if_not, 0
+@word:
+  LOAD X, position
+  STORE if_place, X
+  CALL get_word
+  TEXT word_not
+  CALL same_word
+  IFNZ X, @test
+  LOAD X, if_not
+  LDI Y, 1
+  EOR X, Y
+  STM X
+  GOTO @word
+@test:
+  TEXT word_exist
+  CALL same_word
+  IFEQ X, 0, @exist
+  TEXT word_errorlevel
+  CALL same_word
+  IFEQ X, 0, @errorlevel
+  GOTO @compare
+
+@exist:
+  CALL get_word
+  IFEQ X, 0, @wrong
+  CALL resolve
+  IFNZ X, @no
+  LOAD X, leaf
+  IFEQ X, 0, @yes
+  CALL make_list
+  IFEQ X, 0, @yes
+@no:
+  LDI X, 0
+  GOTO @decide
+@yes:
+  LDI X, 1
+@decide:
+  LOAD Y, if_not
+  EOR X, Y
+  IFNZ X, @run
+  RTS
+@run:
+  CALL take_rest
+  TEXT tail
+  STORE2 copy_from
+  TEXT line
+  CALL copy_text
+  GOTO run_text
+
+@errorlevel:
+  CALL get_word
+  IFEQ X, 0, @wrong
+  CALL read_number
+  LOAD Y, dos_result
+  POINT @no
+  JLR Y, X
+  GOTO @yes
+
+@compare: ; if_place - if_end is the first text
+  LOAD Z, if_place
+  CALL @spaces
+  STORE if_place, Z
+@equal:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFEQ X, 0, @wrong
+  IFEQ X, '=', @maybe
+  GOTO @equal
+@maybe:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, '=', @found
+  GOTO @equal
+@found:
+  LDR Y, Z
+  SUI Y, 1
+  STORE if_end, Y
+  ADI Z, 1
+  CALL @spaces
+@letter: ; Z is in the second one
+  LOAD Y, if_place
+  LOAD X, if_end
+  POINT @first_ended
+  JER X, Y
+  LDI M, line >> 8
+  LDR N, Y
+  LDM X
+  ADI Y, 1
+  STORE if_place, Y
+  CALL capital
+  PSH X
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  CALL capital
+  POP Y
+  IFEQ X, 0, @different
+  ADI Z, 1
+  EOR X, Y
+  IFEQ X, 0, @letter
+  SUI Z, 1
+@different:
+  LDI X, 0
+  GOTO @second_end
+@first_ended:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, ' ', @same
+  IFEQ X, 0, @same
+  GOTO @different
+@same:
+  LDI X, 1
+@second_end: ; The command is after the second one
+  PSH X
+@skip:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @skipped
+  IFEQ X, ' ', @skipped
+  ADI Z, 1
+  GOTO @skip
+@skipped:
+  STORE position, Z
+  POP X
+  GOTO @decide
+@spaces:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFEQ X, ' ', @spaces
+  SUI Z, 1
+  RTS
+@wrong:
+  TEXT text_if
+  GOTO say_line
+
+; X = the number in argument, 0 - 255
+read_number:
+  LDI Y, 0
+  LDI Z, argument & $FF
+@next:
+  LDI M, argument >> 8
+  LDR N, Z
+  LDM X
+  IFLT X, '0', @end
+  IFLT X, '9' + 1, @digit
+@end:
+  LDR X, Y
+  RTS
+@digit:
+  SUI X, '0'
+  SHL Y ; * 10
+  ADD X, Y
+  SHL Y
+  SHL Y
+  ADD Y, X
+  ADI Z, 1
+  GOTO @next
+
+text_pause:       .DEF "Press a key to continue ", 0
+text_echo:        .DEF "ECHO is ", 0
+text_on:          .DEF "on", 0
+text_off:         .DEF "off", 0
+text_no_label:    .DEF "The batch file does not have this label: ", 0
+text_only_batch:  .DEF "This is only for batch files.", 0
+text_if:          .DEF "IF needs EXIST file, ERRORLEVEL number or text==text.", 0
+text_yes_no_keys: .DEF "YN", 0
+
+word_on:         .DEF "ON", 0
+word_off:        .DEF "OFF", 0
+word_not:        .DEF "NOT", 0
+word_exist:      .DEF "EXIST", 0
+word_errorlevel: .DEF "ERRORLEVEL", 0
+
+if_not:   .RES 1
+if_place: .RES 1
+if_end:   .RES 1

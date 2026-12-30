@@ -102,6 +102,7 @@ start:
   HANDLER READ_SECTOR, disk_read
   HANDLER WRITE_SECTOR, disk_write
   HANDLER SET_INVERT, text_set_invert
+  HANDLER GET_CURSOR, text_get_cursor
 
   PUT invert, 0
   CALL load_settings

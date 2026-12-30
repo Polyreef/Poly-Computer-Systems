@@ -31,66 +31,164 @@ Installing it on the hard drive:
 Commands:
 
     +------------------+-----------------------------------------------------+
-    | DIR [path]       | Shows the files: DIR, DIR B:, DIR GAMES\*.T08       |
+    | DIR [path] [/W]  | Shows the files: DIR, DIR B:, DIR Games\*.T08.      |
+    |                  | /W shows only the names.                            |
     | CD [folder]      | Changes the current folder, or shows it             |
     | A: B: C:         | Changes the current drive                           |
     | TYPE file        | Shows a text                                        |
-    | EDIT [file]      | Writes a text, see below                            |
     | COPY file [path] | Copies files to a folder, to the current one, or    |
     |                  | with a new name. It asks before replacing a file.   |
+    | MOVE file path   | Moves files to another folder or drive              |
     | DEL file         | Deletes files                                       |
     | REN file name    | Renames a file or a folder                          |
     | MD folder        | Creates a folder                                    |
     | RD folder        | Deletes an empty folder                             |
-    | MEM              | Shows the memory                                    |
-    | VER, HELP        | Version, list of the commands                       |
-    | CLS              | Clears the screen                                   |
+    | MEM, VER, CLS    | The memory, the version, clears the screen          |
     | RESTART          | Starts the computer again                           |
     +------------------+-----------------------------------------------------+
-    | ECHO text        | Writes the text, for batch files                    |
-    | PAUSE            | Waits for a key                                     |
-    | REM text         | A comment, or start the line with :                 |
+    | SET, PATH,       | Settings, see below                                 |
+    | PROMPT           |                                                     |
     +------------------+-----------------------------------------------------+
+    | CALL, CHOICE,    | For batch files, see below                          |
+    | ECHO, FOR, GOTO, |                                                     |
+    | IF, PAUSE, REM,  |                                                     |
+    | SHIFT            |                                                     |
+    +------------------+-----------------------------------------------------+
+
+    These are in the command line itself. The others are programs in the folder
+    DOS:
+
+    +------------------+-----------------------------------------------------+
+    | SHELL            | Two folders next to each other, see below           |
+    | EDIT [file]      | Writes a text, see below                            |
+    | HELP [command]   | The list of the commands, or a page about one       |
+    | MORE [file]      | Shows a text, and waits after each screen           |
+    | FIND "text" file | Shows the lines with the text. /V: the others, /C:  |
+    |                  | their number, /N: with the numbers of the lines     |
+    | SORT [file]      | Shows the lines in order, /R is backwards           |
+    | PRINT file       | Prints a text on the printer                        |
+    | TREE [folder]    | Shows the folders, /F with the files                |
+    | XCOPY folder     | Copies a folder with everything in it               |
+    | [folder]         |                                                     |
+    | DELTREE folder   | Deletes a folder with everything in it. /Y does not |
+    |                  | ask.                                                |
     | FORMAT drive:    | Deletes everything from a disk. A label can follow: |
-    |                  | FORMAT B: GAMES                                     |
+    |                  | FORMAT B: Games                                     |
+    | LABEL drive:name | Changes the label of a disk                         |
+    | DISKCOPY A: B:   | Copies a whole floppy disk                          |
+    | CHKDSK [drive:]  | Checks a disk, /F repairs what is wrong             |
     | SYS drive:       | Copies DOS to a formatted disk, the computer can    |
     |                  | start from that too                                 |
     +------------------+-----------------------------------------------------+
 
-    EDIT, FORMAT and SYS are programs in the folder DOS, the others are in the
-    command line itself.
-
     The size of the letters does not matter. "*" in a name means any
-    characters. Names with spaces need "": TYPE "READ ME.T08". In a path, \
-    and / are the same, and .. is the folder above. Each drive has its own
-    current folder: DIR B: shows that one.
+    characters, "?" means one. Names with spaces need "": TYPE "Read me.T08".
+    In a path, \ and / are the same, and .. is the folder above. Each drive has
+    its own current folder: DIR B: shows that one.
 
-    A command can be 60 characters long, a line of a batch file 80, its
-    arguments 60, a path 56, and a list has the first
-    192 files of a folder.
+    A command can be 100 characters long, the arguments of a program 80, a path
+    56, and a list has the first 192 files of a folder.
+
+Writing a command:
+
+    +------------------+-----------------------------------------------------+
+    | Left, Right,     | Move in the line, letters are inserted there        |
+    | Home, End        |                                                     |
+    | Up, Down         | The earlier commands. DOS remembers 255 characters  |
+    |                  | of them, also while a program is running.           |
+    | Tab              | Completes the name of a file, again: the next one   |
+    | Esc              | Deletes the line                                    |
+    +------------------+-----------------------------------------------------+
+
+    DIR > List           The text goes to the file List.T08, not to the screen
+    DIR >> List          To the end of that file
+    DIR > PRN            To the printer
+    SORT < List.T08      The program gets the text from a file
+    DIR | SORT | MORE    A command gets the text of the one before it
+
+    The file gets its name when it is complete, so the old one stays if there is
+    a problem. A pipe is a file in the folder DOS, because only one program is
+    in the memory.
+
+Settings:
+
+    SET NAME=value makes a variable, SET NAME= deletes it, SET shows all of
+    them. %NAME% in a command is its value. PATH and PROMPT are variables too:
+
+        PATH C:\Tools;C:\Games    More folders where DOS looks for programs
+        PROMPT $N$G               What is before the commands, see HELP PROMPT
+
+    SET /S keeps them for the next start, in DOS\Settings.Z08. They are 255
+    characters long together.
+
+Batch files:
+
+    A text with commands (.B08), its name starts it. Startup.B08 in the main
+    folder is the first one that runs. A line that starts with @ is not shown,
+    and ECHO OFF is the same for all the lines after it.
+
+    +------------------+-----------------------------------------------------+
+    | %1 - %9, %*, %0  | What is after its name, all of that, its own name   |
+    | :name, GOTO name | A label, and continuing there                       |
+    | IF [NOT] ...     | EXIST file, ERRORLEVEL number or text==text, then   |
+    |                  | the command                                         |
+    | CALL command     | Runs another batch file, then continues. Without    |
+    |                  | CALL, this one ends. 3 can wait for others.         |
+    | FOR %%F IN (*.T08| Runs the command with each of them. In the command  |
+    | Name) DO command | line, it is %F.                                     |
+    | SHIFT            | %2 becomes %1, and so on                            |
+    | CHOICE keys text | Waits for one of the keys, ERRORLEVEL is its number |
+    | PAUSE            | Waits for a key                                     |
+    | REM text         | A comment                                           |
+    +------------------+-----------------------------------------------------+
+
+    ERRORLEVEL is the result of the last command: 0 if it worked. Ctrl stops a
+    batch file between two lines. A line can be 127 characters long.
+
+SHELL:
+
+    Two folders next to each other. Letters write a command, Enter runs it, and
+    SHELL comes back after it.
+
+    +------------------+-----------------------------------------------------+
+    | Tab              | The other panel                                     |
+    | Enter            | Opens a folder, a program or a text                 |
+    | Backspace        | The folder above                                    |
+    | Space, Ctrl + A  | Selects a file, or all of them                      |
+    | F2               | Another name                                        |
+    | F3, F4           | Shows a text with MORE, or opens it in EDIT         |
+    | F5, F6           | Copies or moves the selected files to the folder in |
+    |                  | the other panel                                     |
+    | F7, F8           | Makes a folder, deletes the selected files          |
+    | F9, F10          | The menus: other drives, tools, order of the files  |
+    | Esc              | Ends it, the current folder is the one in the panel |
+    +------------------+-----------------------------------------------------+
+
+    With the mouse, a click chooses a file, a second one opens it, and the right
+    button selects it. The last row can be clicked too. A panel shows the first
+    128 files of a folder. SHELL remembers its folders in DOS\Shell.Z08.
 
 EDIT:
 
-    EDIT NOTES opens the text Notes.T08, or starts a new one with that name. The
-    limit is 24K. It can write batch files too, for example Startup:
+    EDIT Notes opens the text Notes.T08, or starts a new one with that name. The
+    limit is 20K. It can write batch files too, for example Startup:
 
-        EDIT C:\STARTUP.B08
+        EDIT C:\Startup.B08
 
     +------------------+-----------------------------------------------------+
-    | F2               | Saves the text                                      |
-    | F3               | Saves it with another name. Enter without a name    |
-    |                  | goes back.                                          |
+    | F10              | The menus, a click opens them too                   |
+    | F2, F3           | Saves the text, F3 with another name                |
+    | F5, F6           | Finds a text, and the next one                      |
+    | F7, F8           | Replaces a text, goes to a line                     |
+    | Shift + arrows   | Selects a part of the text, Ctrl + A all of it. The |
+    |                  | mouse does it too: Shift and a click.               |
+    | Ctrl + X, C, V   | Cut, copy, paste. The clipboard is a file in the    |
+    |                  | folder DOS, so it stays for another text.           |
     | Esc              | Ends it, and asks if the text is not saved          |
-    | Arrows, Home,    | Move the cursor                                     |
-    | End, Page up,    |                                                     |
-    | Page down        |                                                     |
-    | Backspace,       | Delete a character                                  |
-    | Delete           |                                                     |
     +------------------+-----------------------------------------------------+
 
-    Long lines are divided between words, but only on the screen. In a batch
-    file, a command can be 80 characters long. Characters that the font does
-    not have are shown as "?", they stay in the text.
+    Long lines are divided between words, but only on the screen. Characters
+    that the font does not have are shown as "?", they stay in the text.
 
     The text is saved with another name first, so the old one is not lost if
     the disk is full.
@@ -103,13 +201,9 @@ Starting programs:
 
         1. The current folder, or the folder in the path
         2. The folder DOS
-        3. The folder with the same name in the main folder of the current
+        3. The folders of PATH
+        4. The folder with the same name in the main folder of the current
            drive, then of the drive of DOS. GAME is C:\Game\Game.E08.
-
-    A text with commands is a batch file (.B08), its name starts it too. A line
-    that starts with @ is not shown. A batch file can start another one, but does
-    not continue after that. If there is a batch file with the name Startup.B08
-    in the main folder, DOS starts it first.
 
     If a program needs more memory than the computer has, it does not start:
     "Not enough memory". Apps of Desk08 only run in Desk08, see Desk08.txt.
@@ -156,17 +250,27 @@ Writing a program:
     model 2 only. Bank 0 is the first one.
 
     A program starts with its header, DOS_PROGRAM makes it: "E", the version of
-    DOS that it was made for, the memory that it needs in K (main, high), then 4
-    bytes with 0. DOS does not start it if it is for another major version, or
-    for a newer minor one.
+    DOS that it was made for, the memory that it needs in K (main, high), then 1
+    if it uses the memory of DOS, and 3 bytes with 0. DOS does not start it if it
+    is for another major version, or for a newer minor one.
 
     It ends with RTS or DOS_EXIT. After that, the command line is loaded again
     from the disk, and it sets the screen, the sound and the interrupts, so the
     program can leave them in any state. O must be 0 for every INT.
 
     The system uses E000 - F68F and FE00 - FFFF: the files, AUTO, the interrupts
-    and the stack. F690 - FDFF is free for the data of programs. API/API.txt has
-    the rules for everything that a program can use.
+    and the stack. F690 - FDFF has the settings, the earlier commands and the
+    batch files that wait. A bigger program that needs it starts with DOS_SYSTEM
+    instead of DOS_PROGRAM, as EDIT, SHELL and Desk08 do: DOS puts what it has
+    there into DOS\Memory.W08 first, and loads it again after the program. The
+    text of such a program cannot go to a file with >.
+
+    API/API.txt has the rules for everything that a program can use.
+
+    What the program prints with the services of AUTO goes to the file after >.
+    dos_output is not 0 then, so it should not wait for keys. DOS_INPUT opens
+    the text from < or |. SORT shows how a small program can do these, with
+    Shared/tool.A08.
 
     +----+---------------+---------------------------------------------------+
     | NO | NAME          | DESCRIPTION                                       |
@@ -179,12 +283,16 @@ Writing a program:
     | 1B | DOS_RUN       | Ends the program, then the command line runs the  |
     |    |               | lines at Y:Z, at most 256 bytes with the 0        |
     | 1C | DOS_VERSION   | X = version of DOS, $10 is 1.0                    |
+    | 1D | DOS_RESULT    | The result of the program is X, for ERRORLEVEL.   |
+    |    |               | 0 means that it worked.                           |
+    | 1E | DOS_INPUT     | Opens the text from < or |, X = FILE_...          |
     | 20 | FILE_MOUNT... | Files and folders, 20 - 2E, see File08.txt. They  |
     |    |               | have the same names with capital letters.         |
     +----+---------------+---------------------------------------------------+
 
     dos_arguments is the text after the name, dos_drive is the current drive,
-    dos_system is the drive of DOS.
+    dos_system is the drive of DOS, dos_result is the result of the last
+    command, dos_variables are the settings.
 
 Files:
 
@@ -194,27 +302,38 @@ Files:
     |                | memory                                                  |
     |  programs.A08  | Starting and ending programs                            |
     |  services.A08  | The services for programs                               |
+    |  output.A08    | The text of a program goes to a file                    |
     |  state.A08     | Private memory of the system                            |
     +----------------+---------------------------------------------------------+
-    | Shell          | The command line, DOS/Command.E08:                      |
+    | Command        | The command line, DOS/Command.E08:                      |
     |  command.A08   | Its start, and the list of its modules                  |
+    |  input.A08     | Writing a line, and the earlier ones                    |
+    |  complete.A08  | Tab                                                     |
+    |  expand.A08    | %NAME% and %1                                           |
+    |  redirect.A08  | > < |                                                   |
     |  line.A08      | Runs a line                                             |
     |  programs.A08  | Finds and starts programs                               |
     |  batch.A08     | Batch files                                             |
-    |  files.A08     | Lists of files, "*"                                     |
-    |  screen.A08    | Messages, questions, numbers                            |
-    |  table.A08     | The table of the commands, and the text of HELP         |
-    |  Commands      | The commands: system, folders, files, dir, copy         |
+    |  variables.A08 | Settings                                                |
+    |  memory.A08    | Gives F690 - FDFF to a bigger program                   |
+    |  table.A08     | The table of the commands                               |
+    |  Commands      | The commands: system, settings, batch, for, folders,    |
+    |                | files, dir, copy                                        |
     +----------------+---------------------------------------------------------+
-    | Programs       | Programs in the folder DOS:                             |
+    | Programs       | Programs in the folder DOS, each command has its own.   |
+    |                | These are not commands or have more parts:              |
     |  edit.A08      | EDIT, the text itself is in General/edit08.A08          |
-    |  format.A08    | FORMAT                                                  |
-    |  sys.A08       | SYS                                                     |
+    |  Shell         | SHELL: shell, panels, files, running                    |
+    |  Help.T08      | The pages of HELP                                       |
     |  install.A08   | The program Install for other disks                     |
-    |  tools.A08     | Questions and messages for these                        |
+    |  tools.A08     | Questions and messages for FORMAT, SYS and Install      |
     +----------------+---------------------------------------------------------+
-    | Shared         | paths.A08: paths like B:\Games\Notes.T08, for the       |
-    |                | command line and EDIT                                   |
+    | Shared         | For the command line and the programs:                  |
+    |  paths.A08     | Paths like B:\Games\Notes.T08                           |
+    |  lists.A08     | Lists of files, "*" and "?"                             |
+    |  screen.A08    | Messages, questions, numbers                            |
+    |  clear.A08     | Clears the variables of a program                       |
+    |  tool...A08    | The common part of the small programs                   |
     +----------------+---------------------------------------------------------+
     | Setup          | Only on the disk of DOS: Setup, and the batch file that |
     |                | starts it                                               |
@@ -225,8 +344,9 @@ Files:
     API/dos08.A08 is what every program includes, and the file routines and what
     the setups share are in Software/Library.
 
-    A new command needs three things: a routine in a file of Shell/Commands, its
-    name in table.A08, and a line in the text of HELP there. A new service needs
+    A new command needs a routine in a file of Command/Commands, its name in
+    table.A08, and a page in Programs/Help.T08. If it is a program, it needs a
+    line in build.sh and in DOS08.L08 instead of the table. A new service needs
     a routine, its address in boot.A08, and its number in API/system08.A08.
 
     Command is only in the memory while there is no program, so a program can

@@ -14,6 +14,7 @@ Y:Z is its address, X its length.
 = CLEAR - Clears the screen
 = MOVE_CURSOR - Column X, row Y
 There are 80 columns and 25 rows.
+= GET_CURSOR - X = column, Y = row
 = SET_COLOUR - X = background * 16 + text
 Only model 2 has colours.
 = SET_INVERT - X = $80: inverted text, 0: normal

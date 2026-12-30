@@ -62,7 +62,7 @@ So far, it runs a BIOS with a setup screen, a DOS, and a graphical system with w
 | P08 emulator: two models, floppy drives, hard drive, mouse, setup memory, a toolbar for everything | |
 | PolyASM assembler, PolyDisk for disk images | |
 | AUTO (the BIOS), and an API for programs | |
-| DOS08: command line, batch files, a text editor, a setup program, and installation of programs from floppy disks | |
+| DOS08: command line with pipes and history, batch files, settings, disk tools, a file manager, a text editor, help, a setup program, and installation of programs from floppy disks | |
 | Desk08: desktop, file manager, notepad, paint, calculator, settings, Snake, and its own setup program | |
 | Office08: word processor, spreadsheet with charts, presentations, database, and its own setup program | |
 | Studio08: source editor, assembler, debugger, designers, help with tutorials, and its own setup program, on the P08 itself | |
@@ -71,6 +71,10 @@ So far, it runs a BIOS with a setup screen, a DOS, and a graphical system with w
 DOS08 is the operating system. It has the usual commands, and everything else is installed from it, from its own floppy disk. A program gets the whole main memory, and if it needs more than the computer has, then too bad: "Not enough memory".
 
 ![DOS08 on both models](Images/dos.png)
+
+SHELL is a file manager with two folders next to each other, and EDIT is a text editor with menus. Both work with the keyboard and the mouse.
+
+![SHELL on model 1, EDIT on model 2](Images/shell.png)
 
 ![Setup puts DOS08 on the hard drive](Images/dos_setup.png)
 

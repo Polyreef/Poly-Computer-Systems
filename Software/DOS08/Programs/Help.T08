@@ -1,0 +1,297 @@
+[HELP]
+ Files     DIR  TYPE  COPY  MOVE  REN  DEL  FIND  SORT  MORE  PRINT  EDIT
+ Folders   CD  MD  RD  TREE  XCOPY  DELTREE
+ Disks     FORMAT  SYS  LABEL  DISKCOPY  CHKDSK
+ Settings  SET  PATH  PROMPT
+ Batch     CALL  CHOICE  ECHO  FOR  GOTO  IF  PAUSE  REM  SHIFT
+ System    SHELL  VER  MEM  CLS  RESTART
+
+ HELP COPY shows more about COPY. There are pages about these too:
+
+   HELP KEYS     Writing a command: earlier ones, and names with Tab
+   HELP NAMES    Files, folders and drives
+   HELP PIPES    Text into a file, a printer or another command: > < |
+   HELP BATCH    Files with commands
+   HELP PROGRAMS Starting and installing programs
+[KEYS]
+ Left, Right, Home, End   Move in the line
+ Backspace, Delete        Delete a character
+ Up, Down                 The earlier commands
+ Tab                      Completes the name of a file or a folder, again: the
+                          next one
+ Esc                      Deletes the line
+[NAMES]
+[FILES]
+ C:\Games\Snake.E08 is the file Snake.E08 in the folder Games on drive C.
+
+ A and B are the floppy drives, C is the hard drive. A: goes to drive A.
+ .. is the folder above this one, and \ is the main folder of the drive.
+ A name with spaces needs quotation marks: TYPE "Read me.T08"
+
+ The end of a name is the type of the file: .T08 is a text, .B08 a batch file,
+ .E08 a program. The size of the letters does not matter.
+
+ * is any part of a name, ? is one letter: DIR *.T08, DEL A*.T08, DIR Part?.T08
+[PIPES]
+ DIR > List      Writes the text to the file List.T08 instead of the screen
+ DIR >> List     Writes it to the end of the file
+ DIR > PRN       Prints it on the printer
+ SORT < List     SORT gets its text from the file
+ DIR | SORT      SORT gets the text of DIR
+ DIR | FIND "Text" | MORE
+[BATCH]
+ A batch file is a text with a command in each line, its name ends with .B08.
+ Its name starts it: EDIT Work.B08 writes one, WORK runs it. Hold Ctrl to stop
+ it.
+
+ %1 is the first word after its name, %2 the second, %* all of them, %0 its
+ own name. %NAME% is the value of a setting, see SET. %% is one %.
+
+ A line that starts with @ is not shown, ECHO OFF is for all of them.
+ A line that starts with : is a label for GOTO.
+
+ The commands in Startup.B08 in the main folder run when DOS starts.
+
+ See also CALL, CHOICE, ECHO, FOR, GOTO, IF, PAUSE, REM and SHIFT.
+[PROGRAMS]
+[INSTALL]
+ The name of a program starts it, without .E08. DOS looks for it here, in
+ order:
+
+   the current folder, the folder DOS, the folders of PATH,
+   and a folder with the same name: GAME is Game\Game.E08
+
+ To install something, insert its disk, go there with A: and write INSTALL or
+ SETUP.
+[DIR]
+ DIR [folder or files] [/W]
+
+ Shows what is in a folder: names, types and sizes. /W shows only the names.
+
+   DIR        DIR A:        DIR *.T08        DIR C:\DOS /W
+[TYPE]
+ TYPE file
+
+ Shows a text. See also MORE, FIND and SORT.
+[COPY]
+ COPY files [folder or new name]
+
+ Copies files, to the current folder if there is no other. It asks before it
+ replaces one. XCOPY copies whole folders.
+
+   COPY A:Notes.T08          COPY *.T08 B:          COPY Notes.T08 Old.T08
+[MOVE]
+ MOVE files [folder or new name]
+
+ Copies files, then deletes the original ones.
+
+   MOVE *.T08 C:\Texts
+[REN]
+ REN file name
+
+ Gives a new name to a file or a folder. Its type has to be written too.
+
+   REN Notes.T08 Ideas.T08
+[DEL]
+ DEL files
+
+ Deletes files. It asks before it deletes more of them. DELTREE deletes a
+ folder.
+
+   DEL Notes.T08        DEL B:*.W08
+[FIND]
+ FIND [/V] [/C] [/N] "text" [files]
+
+ Shows the lines that contain the text. The size of the letters does not
+ matter.
+
+   /V  Lines that do not contain it
+   /C  Only how many there are
+   /N  The number of each line too
+
+ The result is 1 if there is none, see IF.
+
+   FIND "poly" *.T08        DIR | FIND "Program"
+[SORT]
+ SORT [/R] [file]
+
+ Shows the lines of a text in the order of the alphabet, /R is backwards.
+
+   SORT Names.T08 > Sorted.T08        DIR | SORT
+[MORE]
+ MORE [file]
+
+ Shows a text, and waits after each screen. Esc stops it.
+
+   MORE Notes.T08        TREE C: /F | MORE
+[PRINT]
+ PRINT [file]
+
+ Prints a text on the printer. DIR > PRN prints the text of a command.
+[EDIT]
+ EDIT [file]
+
+ The text editor, its menu shows the keys. If the file does not exist, EDIT
+ makes it.
+[SHELL]
+ SHELL
+
+ Shows two folders next to each other. Tab goes to the other one, Enter opens a
+ folder, a program or a text, and the arrows and the mouse choose a file.
+
+   Space        Selects a file, or more of them. Ctrl + A selects everything.
+   F2           Another name
+   F3, F4       Shows the text, or edits it
+   F5, F6       Copies or moves the selected files to the other panel
+   F7           A new folder
+   F8           Deletes the selected files
+   F9, F10      The menus: other drives, and the order of the files
+
+ Letters write a command, Enter runs it, and then SHELL comes back.
+[CD]
+ CD [folder]
+
+ Goes to a folder, or shows the current one. Each drive has its own.
+
+   CD Games        CD ..        CD \
+[MD]
+ MD folder
+
+ Makes a new folder.
+[RD]
+ RD folder
+
+ Deletes an empty folder. DELTREE deletes one with everything in it.
+[TREE]
+ TREE [folder] [/F]
+
+ Shows every folder in a folder. /F shows the files too.
+[XCOPY]
+ XCOPY folder [folder]
+
+ Copies everything in a folder to another one, with the folders in it. The
+ second one is created if it does not exist.
+
+   XCOPY A: C:\Backup
+[DELTREE]
+ DELTREE [/Y] folder
+
+ Deletes a folder with everything in it. /Y does not ask before it.
+[FORMAT]
+ FORMAT drive: [label]
+
+ Prepares a new disk. Everything on it will be deleted.
+
+   FORMAT B: Letters
+[SYS]
+ SYS drive:
+
+ Copies DOS to a formatted disk, so the computer can start from it.
+[LABEL]
+ LABEL [drive:] [label]
+
+ Changes the label of a disk, it can be 12 characters long.
+[DISKCOPY]
+ DISKCOPY drive: drive:
+
+ Copies a whole floppy disk. Everything on the second one will be deleted.
+
+   DISKCOPY A: B:
+[CHKDSK]
+ CHKDSK [drive:] [/F]
+
+ Checks the folders and files of a disk, and shows how much space they use. /F
+ repairs what is wrong, for example after the computer was turned off while a
+ program was writing.
+[SET]
+ SET [NAME=value] [/S]
+
+ Shows the settings, or changes one. SET NAME= deletes it. %NAME% in a command
+ is its value. They are forgotten when the computer is turned off, but SET /S
+ saves them for every start.
+
+   SET FRIEND=Anna        ECHO Hello %FRIEND%        SET /S
+[PATH]
+ PATH [folders]
+
+ Where DOS looks for programs that are not in the current folder, with ;
+ between the folders. PATH ; deletes it.
+
+   PATH C:\Tools;C:\Games
+[PROMPT]
+ PROMPT [text]
+
+ Changes the text before the commands. Without a text, it is the usual one
+ again.
+
+   $P  Drive and folder     $N  Drive        $V  Version of DOS
+   $G  >     $L  <     $B  |     $Q  =     $_  New line     $$  $
+
+   PROMPT $P$_$G
+[CALL]
+ CALL command
+
+ Runs another batch file, then continues this one. Without CALL, this one
+ ends. It can be any other command too.
+[CHOICE]
+ CHOICE [letters] [question]
+
+ Waits until one of the letters is pressed, they are Y and N if there is no
+ other. The result is 1 for the first one, 2 for the second one. See IF.
+
+   CHOICE ABC Which one?
+   IF ERRORLEVEL 3 GOTO C
+[ECHO]
+ ECHO [ON or OFF] [text]
+
+ Shows a text. ECHO. is an empty line. After ECHO OFF, the lines of a batch
+ file are not shown while they are running.
+[FOR]
+ FOR %letter IN (names) DO command
+
+ Runs a command for each name or file. In a batch file, it needs two %.
+
+   FOR %F IN (*.T08) DO COPY %F B:
+[GOTO]
+ GOTO label
+
+ Continues the batch file after the line :label.
+[IF]
+ IF [NOT] EXIST file command
+ IF [NOT] text==text command
+ IF [NOT] ERRORLEVEL number command
+
+ Runs the command only if this is true. ERRORLEVEL is the result of the last
+ command: 0 if it worked. It is true if the result is the number, or more.
+
+   IF NOT EXIST Notes.T08 GOTO END
+   IF "%1"=="" ECHO Write a name after it.
+[PAUSE]
+ PAUSE
+
+ Waits for a key.
+[REM]
+ REM text
+
+ A comment, it does nothing. A line that starts with : is one too.
+[SHIFT]
+ SHIFT
+
+ Moves the words of a batch file: %2 will be %1. So it can use any number of
+ them.
+[VER]
+ VER
+
+ Shows the version of DOS and of the computer.
+[MEM]
+ MEM
+
+ Shows the memory of the computer.
+[CLS]
+ CLS
+
+ Clears the screen.
+[RESTART]
+ RESTART
+
+ Starts the computer again.

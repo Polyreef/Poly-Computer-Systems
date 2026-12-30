@@ -1,0 +1,143 @@
+; DOS08 - XCOPY folder [folder]
+;
+; Copies everything in a folder to another one, also the folders in it. The other
+; one is created if it does not exist: XCOPY A: C:\Backup
+
+.INC "../Shared/tool.A08"
+
+from_path      = $3C00 ; Instead of the list of tool.A08
+to_path        = $3C80
+COPY_START     = $4000 ; For copying.A08
+BUFFER_SECTORS = 32
+
+DOS_PROGRAM 32, 0
+
+  CALL tool_start
+  CALL need_path
+  IFNZ X, end
+  CALL enter
+  IFNZ X, error
+  LOAD X, path_drive
+  STORE from_drive, X
+  TEXT path
+  STORE2 copy_from
+  TEXT from_path
+  CALL copy_text
+
+  CALL get_word
+  CALL resolve
+  IFNZ X, error
+  LOAD X, leaf
+  IFEQ X, 0, @opened
+  CALL enter
+  IFEQ X, FILE_NOT_FOUND, @create
+  IFNZ X, error
+  GOTO @opened
+@create:
+  TEXT leaf
+  INT FOLDER_CREATE
+  IFNZ X, error
+  CALL enter
+  IFNZ X, error
+@opened:
+  LOAD X, path_drive
+  STORE to_drive, X
+  TEXT path
+  STORE2 copy_from
+  TEXT to_path
+  CALL copy_text
+
+  CALL is_inside
+  IFNZ X, @inside
+  TEXT text_empty ; The files of the folder itself
+  CALL copy_folder
+  IFNZ X, error
+  LDI X, ' '
+  INT PUT_CHAR
+  LOAD2 copied
+  STORE2 number + 1
+  PUT number, 0
+  LDI X, 1
+  CALL print_number
+  TEXT text_copied
+  GOTO say_line
+@inside:
+  LDI X, 1
+  INT DOS_RESULT
+  TEXT text_inside
+  GOTO say_line
+end:
+  RTS
+
+; X is not 0 if the target is the source, or it is in that
+is_inside:
+  LOAD X, from_drive
+  LOAD Y, to_drive
+  IFSAME X, Y, @same_drive
+@no:
+  LDI X, 0
+  RTS
+@same_drive:
+  LDI Z, 0
+@next:
+  LDI M, to_path >> 8
+  LDR N, Z
+  ADI N, to_path & $FF
+  LDM Y
+  LDI M, from_path >> 8
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFEQ X, 0, @end
+  IFSAME X, Y, @next
+  GOTO @no
+@end: ; Games is not in Game
+  IFEQ Z, 1, @yes ; Everything is in the main folder
+  IFEQ Y, 0, @yes
+  IFEQ Y, '\\', @yes
+  GOTO @no
+@yes:
+  LDI X, 1
+  RTS
+
+; For copying.A08
+open_source:
+  LOAD X, from_drive
+  TEXT from_path
+  GOTO select
+
+open_target:
+  LOAD X, to_drive
+  TEXT to_path
+  GOTO select
+
+wanted_file: ; Everything
+  LDI X, 1
+  RTS
+
+show_file:
+  LOAD2 copied
+  CALL next_byte
+  STORE2 copied
+  SAY text_space
+  LOAD2 item
+  GOTO say_line
+
+show_progress:
+  RTS
+
+.INC "../Shared/tool_words.A08"
+.INC "../Shared/paths.A08"
+.INC "../Shared/screen.A08"
+.INC "../../Library/General/text.A08"
+.INC "../../Library/Files/copying.A08"
+
+text_space:  .DEF "  ", 0
+text_copied: .DEF " file(s) copied", 0
+text_inside: .DEF "A folder cannot be copied into itself.", 0
+
+from_drive: .RES 1
+to_drive:   .RES 1
+copied:     .RES 2
+
+TOOL_END

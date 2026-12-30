@@ -1,0 +1,191 @@
+; The command line - The Tab key finishes the name of a file
+;
+; The next Tab replaces it with the next name that fits.
+
+complete:
+  LOAD X, complete_on
+  IFNZ X, @show
+
+  ; The word before the cursor: complete_start, and argument without its "
+  LDI X, 0
+  STORE complete_start, X
+  STORE complete_quoted, X
+  STORE index, X
+  LDI Z, 0
+@letter:
+  LOAD X, input_place
+  POINT @word
+  JER X, Z
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFEQ X, '"', @quote
+  IFEQ X, ' ', @space
+@add:
+  LOAD Y, index
+  LDI M, argument >> 8
+  LDR N, Y
+  ADI N, argument & $FF
+  STM X
+  ADI Y, 1
+  STORE index, Y
+  GOTO @letter
+@quote:
+  LOAD X, complete_quoted
+  LDI Y, 1
+  EOR X, Y
+  STM X
+  GOTO @letter
+@space:
+  LOAD Y, complete_quoted
+  IFNZ Y, @add
+  STORE complete_start, Z
+  PUT index, 0
+  GOTO @letter
+@word:
+  LOAD Y, index
+  LDI M, argument >> 8
+  LDR N, Y
+  ADI N, argument & $FF
+  STM O
+  ADI N, 1
+  STM O
+  LDI Y, line >> 8 ; What is after the cursor stays
+  STORE2 copy_from
+  TEXT tail
+  CALL copy_text
+
+  CALL resolve
+  IFNZ X, input_key
+  LDI Z, 0 ; The files that start like this
+@length:
+  LDI M, leaf >> 8
+  LDR N, Z
+  ADI N, leaf & $FF
+  LDM X
+  IFEQ X, '*', input_key
+  IFEQ X, 0, @star
+  ADI Z, 1
+  GOTO @length
+@star:
+  LDI M, leaf >> 8
+  LDR N, Z
+  ADI N, leaf & $FF
+  LDI X, '*'
+  STM X
+  ADI N, 1
+  STM O
+  CALL make_list
+  IFNZ X, input_key
+  LDI X, 0
+  STORE complete_index, X
+  LDI Z, 0 ; argument = only the drive and the folders
+  LDI Y, 0
+@prefix:
+  LDI M, argument >> 8
+  LDR N, Z
+  ADI N, argument & $FF
+  LDM X
+  ADI Z, 1
+  IFEQ X, 0, @cut
+  IFEQ X, ':', @after
+  IFEQ X, '\\', @after
+  IFEQ X, '/', @after
+  GOTO @prefix
+@after:
+  LDR Y, Z
+  GOTO @prefix
+@cut:
+  LDI M, argument >> 8
+  LDR N, Y
+  ADI N, argument & $FF
+  STM O
+  PUT complete_on, 1
+
+@show: ; made = the start of the line, the name, and the tail
+  LOAD X, complete_index
+  CALL take_item
+  LDI X, 0
+  STORE text_place, X
+  STORE text_full, X
+  LDI Z, 0
+@start:
+  LOAD X, complete_start
+  POINT @started
+  JER X, Z
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  CALL add_char
+  ADI Z, 1
+  GOTO @start
+@started:
+  TEXT argument
+  CALL has_space
+  PSH X
+  TEXT leaf
+  CALL has_space
+  POP Y
+  IOR X, Y
+  STORE complete_quoted, X
+  CALL @mark
+  TEXT argument
+  CALL add_text
+  TEXT leaf
+  CALL add_text
+  CALL @mark
+  LOAD X, text_place
+  PSH X
+  TEXT tail
+  CALL add_text
+  POP Y
+  LOAD X, text_full
+  IFNZ X, input_key
+  LOAD X, text_place
+  IFLT X, INPUT_MAX + 1, @fits
+  GOTO input_key
+@fits:
+  PSH Y
+  LOAD X, complete_index
+  ADI X, 1
+  LOAD Y, count
+  POINT @next_ok
+  JLR X, Y
+  LDI X, 0
+@next_ok:
+  STORE complete_index, X
+  LOAD X, input_length
+  STORE input_blank, X
+  TEXT made
+  STORE2 copy_from
+  TEXT line
+  CALL copy_text
+  STORE input_length, Z
+  POP Y
+  STORE input_place, Y
+  LDI Z, 0
+  GOTO input_draw_key
+@mark: ; A " if there is a space in the name
+  LOAD X, complete_quoted
+  IFNZ X, @put
+  RTS
+@put:
+  LDI X, '"'
+  GOTO add_char
+
+; X is not 0 if there is a space in the text at Y:Z, in one page
+has_space:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFEQ X, ' ', @end
+  IFNZ X, has_space
+@end:
+  RTS
+
+complete_on:     .RES 1 ; Not 0 after a Tab
+complete_index:  .RES 1 ; Next file in the list
+complete_start:  .RES 1 ; Of the word in line
+complete_quoted: .RES 1

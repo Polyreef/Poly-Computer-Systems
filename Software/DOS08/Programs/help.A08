@@ -1,0 +1,80 @@
+; DOS08 - HELP [command]
+;
+; Shows a page of DOS\Help.T08. There, [NAME] is the start of a page, and more of
+; them before a page mean that they are the same. The first page is [HELP].
+
+.INC "../Shared/tool.A08"
+
+DOS_PROGRAM 32, 0
+
+  CALL tool_start
+  CALL get_word
+  IFNZ X, @named
+  TEXT text_first
+  CALL take_name
+@named:
+  LOAD X, dos_system
+  TEXT name_dos
+  CALL select
+  IFNZ X, error
+  TEXT name_help
+  STORE2 copy_from
+  TEXT leaf
+  CALL copy_text
+  CALL open_found
+  IFNZ X, @end
+
+@search:
+  CALL read_line
+  IFEQ X, 0, @no_page
+  LOAD X, row
+  IFEQ X, '[', @heading
+  GOTO @search
+@heading:
+  LDI Z, 0
+@letter:
+  LDI M, argument >> 8
+  LDR N, Z
+  ADI N, argument & $FF
+  LDM X
+  CALL capital
+  LDR Y, X
+  ADI Z, 1
+  LDI M, row >> 8
+  LDR N, Z
+  LDM X
+  IFSAME X, Y, @letter
+  IFNZ Y, @search
+  IFEQ X, ']', @names
+  GOTO @search
+@names: ; It can have more
+  CALL read_line
+  IFEQ X, 0, @end
+  LOAD X, row
+  IFEQ X, '[', @names
+@line:
+  TEXT row
+  CALL say_line
+  CALL count_line
+  IFEQ X, 0, @end
+  CALL read_line
+  IFEQ X, 0, @end
+  LOAD X, row
+  IFEQ X, '[', @end
+  GOTO @line
+@end:
+  RTS
+@no_page:
+  LDI X, 1
+  INT DOS_RESULT
+  TEXT text_no_page
+  GOTO say_line
+
+.INC "../Shared/tool_parts.A08"
+
+name_dos:     .DEF "DOS", 0
+name_help:    .DEF "Help.T08", 0
+text_first:   .DEF "HELP", 0
+text_no_page: .DEF "There is no page about this. HELP shows every command.", 0
+
+TOOL_END

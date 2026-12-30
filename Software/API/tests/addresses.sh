@@ -2,6 +2,8 @@
 # Makes addresses.h with the addresses that the C tests look at, written there
 # as ADDRESS(program, name): addresses.sh FOLDER
 #
+# If more products have a program with this name, it is studio08_help, for example.
+#
 # A program with its names after it is assembled for this, the addresses are the
 # last bytes. FOLDER is build/Tests.
 set -e
@@ -16,8 +18,10 @@ wanted=$(cat Software/*/tests/*.c | tr -d '\n' | grep -oE 'ADDRESS\([a-z0-9_]+, 
   echo "enum {"
   for program in $(cut -d ' ' -f 1 <<< "$wanted" | uniq); do
     # Modules can have the same name, but only a program has one of these
-    source=$(find Software -name "${program#*08_}.A08" -not -path "*/tests/*" -print0 |
-      xargs -0 grep -lE '^ +(APP|DOS_PROGRAM) |^ *(DOS_PROGRAM|APP|\.ORG (MAIN_RAM|BOOT_AREA|\$0000))\b' || true)
+    folder_of=
+    [[ $program == *08_* ]] && folder_of=$(find Software -maxdepth 1 -iname "${program%%_*}")
+    source=$(find "${folder_of:-Software}" -name "${program#*08_}.A08" -not -path "*/tests/*" -print0 |
+      xargs -0 grep -lE '^ +(APP|DOS_PROGRAM|DOS_SYSTEM) |^ *(DOS_PROGRAM|DOS_SYSTEM|APP|\.ORG (MAIN_RAM|BOOT_AREA|\$0000))\b' || true)
     if [ "$(wc -l <<< "$source")" != 1 ] || [ ! "$source" ]; then
       echo "addresses.sh: which program is $program?" >&2
       exit 1

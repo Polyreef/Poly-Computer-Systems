@@ -1,0 +1,205 @@
+; DOS08 - PRINT [file]
+;
+; Prints a text on the R080 with the letters of the screen: 80 characters in a row, 60
+; rows on a page. DIR > PRN does the same with the text of a command.
+
+.INC "../Shared/tool.A08"
+
+font      = list ; 16 bytes for each character, from bank $10 of the graphics chip
+FONT_BANK = $10
+FONT_BYTES_8  = $400
+FONT_BYTES_16 = $800
+
+COLUMNS   = 80
+MARGIN    = 8  ; Bytes on both sides, a row of the printer is 96
+TOP       = 64 ; Empty rows of the printer
+ROWS      = 60 ; Of text
+
+DOS_PROGRAM 32, 0
+
+  CALL tool_start
+  CALL get_word
+  CALL open_text
+  IFNZ X, @end
+  CALL load_font
+  PUT PRINT_MODE, 0
+  SAY text_printing
+  LDI X, 0
+  STORE row_number, X
+@next:
+  CALL read_line
+  IFEQ X, 0, @finish
+  LDI Z, 0
+@part: ; A long line is more rows
+  STORE column, Z
+  LOAD X, row_number
+  IFEQ X, ROWS, @page
+  IFNZ X, @started
+@top:
+  PUT PRINT_FEED, TOP
+  CALL wait
+@started:
+  CALL print_row
+  LOAD X, row_number
+  ADI X, 1
+  STM X
+  LOAD Z, column
+  LDI Y, 0
+@count: ; Is there more of it?
+  LDI M, row >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @next
+  ADI Y, 1
+  ADI Z, 1
+  IFLT Y, COLUMNS, @count
+  LDI M, row >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @next
+  GOTO @part
+@page:
+  CALL wait
+  PUT PRINT_COMMAND, 2
+  CALL wait
+  PUT row_number, 0
+  GOTO @top
+@finish:
+  CALL wait
+  PUT PRINT_COMMAND, 3
+  CALL wait
+  TEXT text_ready
+  GOTO say_line
+@end:
+  RTS
+
+; Prints a row of text from character column of the line
+print_row:
+  PUT scan, 0
+@row:
+  CALL margin
+  LOAD Z, column
+  LDI Y, COLUMNS
+@character: ; Y = how many are left, Z = place in the line
+  LDI M, row >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @rest
+  PSH Y
+  PSH Z
+  LDR Y, X ; font + character * 16 + scan
+  SHR Y
+  SHR Y
+  SHR Y
+  SHR Y
+  LDI Z, 7
+  AND Y, Z
+  ADI Y, font >> 8
+  LDR Z, X
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  LOAD X, scan
+  ADD Z, X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE PRINT_DATA, X
+  POP Z
+  POP Y
+  ADI Z, 1
+  SUI Y, 1
+  IFNZ Y, @character
+  GOTO @row_end
+@rest:
+  LDI X, 0
+@empty:
+  STORE PRINT_DATA, X
+  SUI Y, 1
+  IFNZ Y, @empty
+@row_end:
+  CALL margin
+  CALL wait ; The last byte printed it
+  LOAD X, scan
+  ADI X, 1
+  STM X
+  IFLT X, 16, @row
+  RTS
+
+margin:
+  LDI X, 0
+  LDI Y, MARGIN
+@next:
+  STORE PRINT_DATA, X
+  SUI Y, 1
+  IFNZ Y, @next
+  RTS
+
+wait:
+  LOAD X, PRINT_STATUS
+  IFLT X, $80, @end
+  GOTO wait
+@end:
+  RTS
+
+; The letters of the G020 have 8 rows, those of the G160 have 16
+load_font:
+  LOAD X, GPU_BANK
+  PSH X
+  PUT GPU_BANK, FONT_BANK
+  LOAD X, SYS_MODEL
+  IFEQ X, 1, @small
+  LDI Y, 0
+  LDI Z, 0
+@byte:
+  LDR M, Y
+  ADI M, VIDEO >> 8
+  LDR N, Z
+  LDM X
+  LDR M, Y
+  ADI M, font >> 8
+  STM X
+  CALL next_byte
+  IFLT Y, FONT_BYTES_16 >> 8, @byte
+  GOTO @end
+@small: ; Each row twice
+  TEXT font
+  STORE2 copy_to
+  LDI Y, 0
+  LDI Z, 0
+@row:
+  LDR M, Y
+  ADI M, VIDEO >> 8
+  LDR N, Z
+  LDM X
+  CALL next_byte
+  PSH Y
+  PSH Z
+  LOAD2 copy_to
+  LDR M, Y
+  LDR N, Z
+  STM X
+  ADI N, 1
+  STM X
+  LDI X, 2
+  CALL add
+  STORE2 copy_to
+  POP Z
+  POP Y
+  IFLT Y, FONT_BYTES_8 >> 8, @row
+@end:
+  POP X
+  STORE GPU_BANK, X
+  RTS
+
+.INC "../Shared/tool_parts.A08"
+
+text_printing: .DEF "Printing... ", 0
+text_ready:    .DEF "Ready", 0
+
+row_number: .RES 1
+column:     .RES 1
+scan:       .RES 1
+
+TOOL_END

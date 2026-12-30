@@ -81,6 +81,11 @@ run_line:
   STORE position, X
 @found:
   LOAD2 entry
+  IFLT Z, commands_quiet & $FF, @result
+  GOTO @start
+@result: ; An error changes it, see screen.A08
+  PUT dos_result, 0
+@start:
   LDR M, Y
   LDR N, Z
   LDM X
@@ -102,23 +107,3 @@ change_drive:
   LOAD X, path_drive
   STORE dos_drive, X
   RTS
-
-; Loads the argument, and resolves it. X is not 0 if there was a problem, and
-; the message was printed.
-need_path:
-  CALL get_word
-  IFNZ X, @word
-  TEXT text_missing
-  CALL say_line
-  LDI X, 1
-  RTS
-@word:
-  CALL resolve
-  IFNZ X, @error
-  RTS
-@error:
-  CALL error
-  LDI X, 1
-  RTS
-
-text_missing: .DEF "Something is missing after the command, see HELP.", 0

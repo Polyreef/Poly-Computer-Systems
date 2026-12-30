@@ -24,8 +24,9 @@ MOVED_BYTES = 126
 
 .ORG MAIN_RAM
 
-; The header of DOS programs: 32K main memory, 0K high memory
-  .DEF TYPE_PROGRAM, VERSION_DOS08, 32, 0, 0, 0, 0, 0
+; The header of DOS programs, see DOS_SYSTEM: 32K main memory, 0K high memory, and
+; the memory of DOS too
+  .DEF TYPE_PROGRAM, VERSION_DOS08, 32, 0, 1, 0, 0, 0
 
 kernel:
   LDI O, 0

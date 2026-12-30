@@ -1,0 +1,180 @@
+; DOS08 - TREE [folder] [/F]
+;
+; Shows the folders in a folder, and those in them. /F shows the files too.
+
+.INC "../Shared/tool.A08"
+
+MAX_LEVELS = 16
+
+DOS_PROGRAM 32, 0
+
+  CALL tool_start
+  CALL get_word
+  CALL resolve
+  IFNZ X, error
+  CALL enter
+  IFNZ X, error
+  LOAD X, path_drive
+  ADI X, 'A'
+  STORE text_drive, X
+  SAY text_drive
+  TEXT path
+  CALL say_line
+  PUT rows, 1
+
+@folder: ; It was opened
+  IFOPTION 'F', @files
+@from_first:
+  LDI X, 0
+@next: ; Folder X of this one
+  STORE number_now, X
+  CALL find_folder
+  IFNZ X, error
+  LOAD X, name
+  IFEQ X, 0, @up
+  CALL draw_lines
+  LOAD X, more_now
+  TEXT text_branch
+  IFNZ X, @branch
+  TEXT text_last
+@branch:
+  INT PRINT
+  TEXT name
+  CALL say_line
+  CALL count_line
+  IFEQ X, 0, @end
+  LOAD X, level
+  IFEQ X, MAX_LEVELS, @skip
+  TEXT name
+  INT FOLDER_OPEN
+  IFNZ X, error
+  LOAD Z, level
+  LOAD X, number_now
+  LOAD Y, more_now
+  POINT numbers
+  LDR O, Z
+  STM X
+  POINT more
+  STM Y
+  LDI O, 0
+  ADI Z, 1
+  STORE level, Z
+  GOTO @folder
+@skip:
+  LOAD X, number_now
+  ADI X, 1
+  GOTO @next
+@up:
+  LOAD X, level
+  IFEQ X, 0, @end
+  SUI X, 1
+  STORE level, X
+  TEXT text_up
+  INT FOLDER_OPEN
+  IFNZ X, error
+  LOAD Z, level
+  POINT numbers
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  ADI X, 1
+  GOTO @next
+@end:
+  RTS
+
+@files:
+  INT FOLDER_FIRST
+@file:
+  IFEQ X, FILE_END, @from_first
+  IFNZ X, error
+  LOAD X, FILE_ENTRY + ENTRY_TYPE
+  IFEQ X, TYPE_FOLDER, @not_file
+  CALL draw_lines
+  SAY text_space
+  TEXT FILE_ENTRY
+  CALL say_line
+  CALL count_line
+  IFEQ X, 0, @end
+@not_file:
+  INT FOLDER_NEXT
+  GOTO @file
+
+; name = the folder number_now in the open one, or empty. more_now = is there one
+; more after it? X = FILE_...
+find_folder:
+  LDI X, 0
+  STORE name, X
+  STORE more_now, X
+  STORE counted, X
+  INT FOLDER_FIRST
+@next:
+  IFEQ X, FILE_END, @end
+  IFNZ X, @error
+  LOAD X, FILE_ENTRY + ENTRY_TYPE
+  IFEQ X, TYPE_FOLDER, @folder
+@skip:
+  INT FOLDER_NEXT
+  GOTO @next
+@folder:
+  TEXT FILE_ENTRY
+  CALL is_dots
+  IFNZ X, @skip
+  LOAD X, counted
+  LOAD Y, number_now
+  ADI X, 1
+  STORE counted, X
+  SUI X, 1
+  IFSAME X, Y, @this
+  IFLESS X, Y, @skip
+  PUT more_now, 1
+@end:
+  LDI X, 0
+@error:
+  RTS
+@this:
+  TEXT FILE_ENTRY
+  STORE2 copy_from
+  TEXT name
+  CALL copy_text
+  GOTO @skip
+
+; The lines of the folders above
+draw_lines:
+  LDI Z, 0
+@next:
+  LOAD X, level
+  IFSAME X, Z, @end
+  POINT more
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  PSH Z
+  TEXT text_space
+  IFEQ X, 0, @print
+  TEXT text_line
+@print:
+  INT PRINT
+  POP Z
+  ADI Z, 1
+  GOTO @next
+@end:
+  RTS
+
+.INC "../Shared/tool_parts.A08"
+
+text_drive:  .DEF "A:\\", 0
+text_branch: .DEF "+---", 0
+text_last:   .DEF "\\---", 0
+text_line:   .DEF "|   ", 0
+text_space:  .DEF "    ", 0
+text_up:     .DEF "..", 0
+
+level:      .DEF 0
+number_now: .RES 1
+more_now:   .RES 1
+counted:    .RES 1
+name:       .RES NAME_BYTES
+numbers:    .RES MAX_LEVELS
+more:       .RES MAX_LEVELS
+
+TOOL_END

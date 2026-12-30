@@ -1,6 +1,12 @@
-; Command: COPY
+; Commands: COPY, MOVE
 
+command_move:
+  LDI X, 1
+  GOTO copy_or_move
 command_copy:
+  LDI X, 0
+copy_or_move:
+  STORE moving, X
   CALL need_path
   IFNZ X, @end
   CALL has_star
@@ -67,7 +73,10 @@ command_copy:
   INT PUT_CHAR
   LOAD X, done
   INT PRINT_NUMBER
+  LOAD X, moving
   TEXT text_copied
+  IFEQ X, 0, say_line
+  TEXT text_moved
   GOTO say_line
 @end:
   RTS
@@ -124,16 +133,7 @@ copy_file:
   IFNZ X, copy_error
 @part:
   INT FILE_SWAP
-  LOAD X, FILE_SIZE + 5 ; What is left of it
-  LOAD Y, FILE_SIZE + 6
-  LOAD Z, FILE_SIZE + 7
-  IFNZ X, @full
-  IFLT Y, BUFFER_SECTORS * 2, @amount
-@full:
-  LDI Y, BUFFER_SECTORS * 2
-  LDI Z, 0
-@amount:
-  STORE2 amount
+  CALL part_size
   LDI X, BUFFER_SECTORS
   CALL read_buffer
   PSH X
@@ -161,6 +161,16 @@ copy_file:
   TEXT name_temporary
   INT FILE_RENAME
   IFNZ X, @failed
+  LOAD X, moving
+  IFEQ X, 0, @done
+  LOAD X, from_drive ; MOVE deletes the old one after that
+  TEXT from_path
+  CALL select
+  IFNZ X, copy_error
+  TEXT leaf
+  INT FILE_DELETE
+  IFNZ X, copy_error
+@done:
   LOAD X, done
   ADI X, 1
   STM X
@@ -202,11 +212,12 @@ same_file:
 text_replace: .DEF " already exists. Replace it?", 0
 text_itself:  .DEF "A file cannot be copied to itself.", 0
 text_copied:  .DEF " file(s) copied", 0
+text_moved:   .DEF " file(s) moved", 0
 
 name_temporary: .DEF "DOS new.W08", 0
 
+moving:     .RES 1
 star:       .RES 1
 from_drive: .RES 1
 to_drive:   .RES 1
 new_name:   .RES 2
-amount:     .RES 2

@@ -1,34 +1,48 @@
 ; DOS08 - The command line: DOS/Command.E08
 ;
-; It is loaded again after every program, so it only remembers what is in
-; DOS_STATE. A buffer for a text starts at the beginning of a page or its half,
-; so a register is enough to go through it.
+; It is loaded again after every program, so it only remembers what is in the
+; memory of state.A08. A buffer for a text starts at the beginning of a page or its
+; half, so a register is enough to go through it.
 ;
-; This file starts it and reads the commands, everything else is in its modules,
-; see the end.
+; This file starts it and has the main loop, everything else is in its modules, see
+; the end.
 
 .INC "../../API/dos08.A08"
 .INC "../System/state.A08"
 .INC "../../Library/Files/file08_data.A08"
 
-line     = $5000 ; What the user wrote, or a line of a batch file
-argument     = $5080 ; The next word of it
-path     = $5100 ; Selected folder of the disk in path_drive
-leaf     = $5180 ; The last part of a path: a name that may not exist
-from_path = $5200 ; For copying
-to_path  = $5280
-to_name  = $5300
-part     = $5380
-list     = $5400 ; Found files, LIST_BYTES for each
-LIST_END = $6C00
-buffer   = $6C00 ; Until PROGRAM_END
+line      = $6000 ; The command, LINE_BYTES
+argument  = $6080 ; The next word of it
+path      = $6100 ; Selected folder of the disk in path_drive
+leaf      = $6180 ; The last part of a path: a name that may not exist
+from_path = $6200 ; For copying
+to_path   = $6280
+to_name   = $6300
+part      = $6380
+made      = $6400 ; A line that is being made
+tail      = $6480 ; What is after the cursor or the word
+out_target = $6500 ; The names after > and <
+in_target  = $6580
+list      = $6600 ; Found files, LIST_BYTES for each
+LIST_END  = $7E00
+buffer    = $7E00 ; Until PROGRAM_END
 BUFFER_SECTORS = (PROGRAM_END - buffer) / 512
-BATCH_LINE     = 81 ; A line of a batch file and a 0
 
-LIST_BYTES = 32 ; Name and type
-LIST_MAX   = (LIST_END - list) / LIST_BYTES
+LINE_BYTES = 128 ; With the 0 at the end
 
-PAGE_ROWS = 22 ; DIR and TYPE stop after this many lines
+; Copies count bytes from block_from to another place
+.MAC MOVE_TO to, count
+  BLOCK_SIZE count
+  TEXT to
+  CALL move_block
+.CAM
+
+.MAC BLOCK_SIZE count
+  PUT block_count, (count + 255) >> 8
+  PUT block_count + 1, (count) & $FF
+.CAM
+
+.OPT
 
 DOS_PROGRAM 32, 0
 
@@ -64,13 +78,14 @@ DOS_PROGRAM 32, 0
   INT CLEAR
 @text_mode:
   LOAD X, dos_first
-  IFNZ X, @first_start
+  IFNZ X, first_start
+  CALL swap_in
   LOAD X, dos_run
   IFEQ X, 0, next_command
   CALL run_lines
   GOTO next_command
 
-@first_start:
+first_start:
   LDI X, 0
   LDI Z, 0
 @clear:
@@ -79,56 +94,54 @@ DOS_PROGRAM 32, 0
   STM X
   LDI O, 0
   ADI Z, 1
-  IFLT Z, dos_batch_path - dos_drive, @clear
+  IFLT Z, DOS_STATE + $100 - dos_drive, @clear
   STORE dos_first, X
-  STORE dos_batch_path, X
   LOAD X, dos_system
   STORE dos_drive, X
+  CALL start_memory
   SAY text_version
   SAY text_help_hint
 
   ; The commands in Startup are the first ones
   LOAD X, dos_system
-  INT FILE_MOUNT
-  TEXT name_startup
-  INT FILE_OPEN
+  TEXT text_empty
+  CALL select
   IFNZ X, next_command
-  LOAD X, dos_system
-  ADI X, 1
-  STORE dos_batch, X
   TEXT name_startup
   STORE2 copy_from
-  TEXT dos_batch_path + DOS_PATH_BYTES
+  TEXT leaf
   CALL copy_text
+  CALL open_leaf
+  IFNZ X, next_command
+  PUT tail, 0
+  CALL start_batch
 
 next_command:
   LDI T, STACK & $FF
-  LOAD X, dos_batch
+  CALL end_output ; Of the last command
+  CALL next_part
+  IFNZ X, run_text ; There was a | in the last command
+  LOAD X, batch_drive
   IFNZ X, @batch
+  PUT dos_echo, 1
   CALL new_line
-@ask:
   CALL print_prompt
-  INT READ_LINE
-  STORE2 copy_from
-  TEXT line
-  CALL copy_text
+  CALL read_command
   GOTO @run
 @batch:
   CALL batch_line
   IFEQ X, 0, next_command
 @run:
+  CALL expand ; %NAME%
+  IFNZ X, next_command
+
+; Runs the text in line
+run_text:
+  PUT position, 0
+  CALL split_line ; < > |
+  IFNZ X, next_command
   CALL run_line
   GOTO next_command
-
-print_prompt:
-  LOAD X, dos_drive
-  CALL print_drive
-  LOAD X, dos_drive
-  CALL drive_path
-  INT PRINT
-  LDI X, '>'
-  INT PUT_CHAR
-  RTS
 
 ; Prints "A:\" for drive X
 print_drive:
@@ -146,24 +159,38 @@ text_version:
   .DEF "\n", 0
 text_help_hint: .DEF "HELP shows the commands.\n", 0
 
+name_startup: .DEF "Startup.B08", 0
+name_dos:     .DEF "DOS", 0
+
 entry: .RES 2
 
 ;----------------------------------- Modules ----------------------------------
 
+.INC "input.A08"
+.INC "complete.A08"
+.INC "expand.A08"
+.INC "variables.A08"
+.INC "redirect.A08"
 .INC "line.A08"
 .INC "programs.A08"
+.INC "memory.A08"
 .INC "batch.A08"
-.INC "files.A08"
-.INC "screen.A08"
+.INC "../Shared/lists.A08"
+.INC "../Shared/screen.A08"
 .INC "../Shared/paths.A08"
+.INC "../../Library/General/text.A08"
 .INC "../../Library/General/types.A08"
 
 .INC "Commands/system.A08"
+.INC "Commands/settings.A08"
+.INC "Commands/batch.A08"
+.INC "Commands/for.A08"
 .INC "Commands/folders.A08"
 .INC "Commands/files.A08"
 .INC "Commands/dir.A08"
 .INC "Commands/copy.A08"
 .INC "table.A08"
+.INC "../System/output.A08"
 
 command_end:
   .RES line - command_end ; An error here means that it is too long

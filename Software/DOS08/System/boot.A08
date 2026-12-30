@@ -7,6 +7,7 @@
 .INC "../../API/dos08.A08"
 .INC "state.A08"
 
+.OPT
 .ORG BOOT_AREA
 
   GOTO boot
@@ -25,6 +26,8 @@ boot:
   LDI X, 0
   STORE file_mode, X
   STORE file_other, X
+  STORE dos_output, X
+  STORE dos_swapped, X
   LDI Z, 0
 @vector:
   POINT file_services
@@ -40,6 +43,9 @@ boot:
   HANDLER DOS_HOME, home
   HANDLER DOS_RUN, run
   HANDLER DOS_VERSION, version
+  HANDLER DOS_RESULT, result
+  HANDLER DOS_INPUT, input
+  HANDLER FOLDER_AGAIN, folder_again
   GOTO exit
 
 ; A new service needs its address here, and its number in API/system08.A08

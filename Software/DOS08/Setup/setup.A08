@@ -261,6 +261,7 @@ open_source:
 
 .INC "../../Library/Setup/screen.A08"
 .INC "../../Library/Files/copying.A08"
+.INC "../../Library/General/text.A08"
 .INC "../../Library/Setup/bootcopy.A08"
 .INC "../../Library/Files/file08.A08"
 .INC "../../Library/Files/format08.A08"
@@ -297,7 +298,7 @@ text_warning:
   .DEF "    Are you sure?\n", 0
 text_copying:
   .DEF "\n    Setup is installing DOS08 on the hard drive.\n\n"
-  .DEF "    This takes a few seconds.\n", 0
+  .DEF "    This takes about half a minute.\n", 0
 text_ready:
   .DEF "\n    DOS08 is installed.\n\n"
   .DEF "    Take the disk out of the drive, then press Enter to restart the\n"

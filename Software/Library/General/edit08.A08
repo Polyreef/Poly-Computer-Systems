@@ -12,6 +12,7 @@
 ;   buffer, TEXT_MAX   At the start of a page, a multiple of 512 bytes
 ;   COLUMNS, ROWS      Size of the text on the screen. The cursor can be in the
 ;                      column after the last one.
+;   text_line          COLUMNS bytes, for the characters of one line
 ;   draw_line          Draws the row line_row: line_length characters at
 ;                      text_line, the rest of it is empty
 ;   message            2 bytes: this puts the address of a text there if there
@@ -109,6 +110,15 @@ insert: ; Y = character
   IOR Y, Z
   IFEQ Y, 0, @full
   CALL prepare_edit
+  CALL insert_pressed
+  PUT delta, 1
+  GOTO edited
+@full: ; It cannot ask during drawing
+  TEXT text_full
+  STORE2 message
+  RTS
+
+insert_pressed: ; Only in the memory
   LOAD2 cursor
   ADI Y, buffer >> 8
   LOAD X, pressed
@@ -118,11 +128,6 @@ insert: ; Y = character
   INC2 cursor
   INC2 length
   DEC2 gap
-  PUT delta, 1
-  GOTO edited
-@full: ; It cannot ask during drawing
-  TEXT text_full
-  STORE2 message
   RTS
 
 backspace:
@@ -748,7 +753,6 @@ cursor: .RES 2
 gap:    .RES 2 ; Free bytes at the cursor
 
 starts:     .RES (ROWS + 1) * 2 ; Of the visible lines, and the one after them
-text_line:  .RES COLUMNS        ; Loaded by read_line
 line_start: .RES 2
 next_start: .RES 2
 line_length: .RES 1

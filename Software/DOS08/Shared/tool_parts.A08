@@ -1,0 +1,114 @@
+; DOS08 - What the small programs have in common, see tool.A08: reading texts
+
+BUFFER_SECTORS = (PROGRAM_END - buffer) / 512
+
+; Opens the text for next_char: the file in argument, or what comes from < or | if
+; there is no word in it. X is not 0 if there is nothing, after a message.
+open_text:
+  LOAD X, argument
+  IFEQ X, 0, open_input
+  CALL resolve
+  IFNZ X, open_error
+  TEXT leaf
+  LDI X, TYPE_TEXT
+  CALL add_type
+open_found: ; The file leaf in the selected folder
+  CALL open_leaf
+  IFNZ X, open_error
+open_start:
+  LDI X, 0
+  STORE amount, X
+  STORE amount + 1, X
+  STORE text_place, X
+  STORE text_place + 1, X
+  RTS
+open_input:
+  INT DOS_INPUT
+  IFEQ X, 0, open_start
+  LDI X, 1
+  INT DOS_RESULT
+  TEXT text_missing
+  CALL say_line
+  LDI X, 1
+  RTS
+open_error:
+  CALL error
+  LDI X, 1
+  RTS
+
+; X = the next character of the text. Y is 0 at its end.
+next_char:
+  LOAD2 text_place
+  LOAD X, amount
+  IFSAME X, Y, @same_page
+@inside:
+  LDR M, Y
+  ADI M, buffer >> 8
+  LDR N, Z
+  LDM X
+  CALL next_byte
+  STORE2 text_place
+  LDI Y, 1
+  RTS
+@same_page:
+  LOAD X, amount + 1
+  IFSAME X, Z, @load
+  GOTO @inside
+@load:
+  CALL part_size
+  LDI X, BUFFER_SECTORS
+  CALL read_buffer
+  IFNZ X, @end
+  LDI Y, 0
+  LDI Z, 0
+  GOTO @inside
+@end:
+  LDI Y, 0
+  STORE amount, Y
+  STORE amount + 1, Y
+  STORE text_place, Y
+  STORE text_place + 1, Y
+  RTS
+
+; row = the next line, X is 0 if there is none
+read_line:
+  LDI Z, 0
+@next:
+  PSH Z
+  CALL next_char
+  POP Z
+  IFEQ Y, 0, @text_end
+  IFEQ X, '\n', @end
+  IFEQ X, KEY_TAB, @tab
+  IFLT X, ' ', @next
+@add:
+  LDI M, row >> 8
+  LDR N, Z
+  STM X
+  ADI Z, 1
+  IFEQ Z, 255, @end
+  GOTO @next
+@tab:
+  LDI X, ' '
+  GOTO @add
+@text_end:
+  IFEQ Z, 0, @none
+@end:
+  LDI M, row >> 8
+  LDR N, Z
+  STM O
+  LDI X, 1
+  RTS
+@none:
+  LDI X, 0
+  RTS
+
+entry:      .RES 2
+text_place: .RES 2
+
+.INC "tool_words.A08"
+.INC "paths.A08"
+.INC "lists.A08"
+.INC "screen.A08"
+.INC "../../Library/General/types.A08"
+.INC "../../Library/General/text.A08"

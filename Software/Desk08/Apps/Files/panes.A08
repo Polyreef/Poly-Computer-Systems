@@ -142,7 +142,7 @@ load_pane:
   GET X, PANE_COUNT
   IFEQ X, MAX_ENTRIES, @complete
   CALL entry_address
-  STORE2 copy_to
+  STORE2 put_to
   TEXT FILE_ENTRY
   LDI X, ENTRY_BYTES
   CALL copy
@@ -186,7 +186,7 @@ redraw_pane:
   INT WINDOW_REDRAW
   RTS
 
-; Copies X bytes from Y:Z to copy_to
+; Copies X bytes from Y:Z to put_to
 copy:
   STORE copy_count, X
 @next:
@@ -195,7 +195,7 @@ copy:
   LDM X
   PSH Y
   PSH Z
-  LOAD2 copy_to
+  LOAD2 put_to
   LDR M, Y
   LDR N, Z
   STM X
@@ -203,7 +203,7 @@ copy:
   IFNZ Z, @same_to
   ADI Y, 1
 @same_to:
-  STORE2 copy_to
+  STORE2 put_to
   POP Z
   POP Y
   ADI Z, 1
@@ -219,8 +219,8 @@ copy:
 ; The title is the last folder of the path, or "Main folder"
 make_title:
   LOAD Y, pane
-  STORE copy_to, Y
-  PUT copy_to + 1, PANE_TITLE + 3
+  STORE put_to, Y
+  PUT put_to + 1, PANE_TITLE + 3
   CALL last_folder
   IFNZ X, @copy
   TEXT text_main

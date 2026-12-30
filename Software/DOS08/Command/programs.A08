@@ -1,8 +1,8 @@
 ; The command line - Finds and starts programs. Every check of a header is here.
 
-; Looks for the program or batch file in the current folder, in DOS, then in the
-; folder with the same name on the current drive and on the drive of DOS: Game
-; is Game\Game
+; Looks for the program or batch file in the current folder, in DOS, in the folders
+; of the variable PATH, then in the folder with the same name on the current drive
+; and on the drive of DOS: Game is Game\Game
 run_program:
   CALL resolve
   IFNZ X, unknown
@@ -16,10 +16,12 @@ run_program:
   LOAD X, dos_system
   TEXT name_dos
   CALL select
-  IFNZ X, @own_folder
+  IFNZ X, @path
   CALL open_program
   IFEQ X, 0, @found
-@own_folder:
+@path:
+  CALL search_path
+  IFEQ X, 0, @found
   LOAD X, dos_drive
   TEXT leaf
   CALL select
@@ -35,11 +37,14 @@ run_program:
   IFNZ X, unknown
 @found:
   LOAD X, FILE_ENTRY + ENTRY_TYPE
-  IFEQ X, TYPE_BATCH, start_batch
+  IFEQ X, TYPE_BATCH, @batch
   IFEQ X, TYPE_PROGRAM, @program
   IFEQ X, TYPE_APP, @app
   TEXT text_not_program
   GOTO say_line
+@batch:
+  CALL take_rest
+  GOTO start_batch
 @program:
   LOAD X, FOLDER_NOW ; The folder where it was found
   STORE dos_home, X
@@ -96,16 +101,23 @@ run_program:
   GOTO say_line
 
 @fits:
-  LDI Z, 0 ; The arguments are the rest of the line, without the first spaces
-  LOAD Y, position
-@space:
-  LDI M, line >> 8
-  LDR N, Y
-  LDM X
-  IFEQ X, ' ', @skip
+  LOAD X, buffer + 4 ; It needs the memory of DOS too, see DOS_SYSTEM
+  IFEQ X, 0, @arguments
+  PUT dos_rest, 0
+  CALL end_output
+  CALL swap_out
+  LOAD X, dos_home
+  INT FILE_MOUNT
+  IFNZ X, error
+  LOAD2 dos_home + 1
+  STORE2 fs_folder
+@arguments:
+  CALL take_rest
+  LDI Z, 0
 @copy:
-  LDI M, line >> 8
-  LDR N, Y
+  LDI M, tail >> 8
+  LDR N, Z
+  ADI N, tail & $FF
   LDM X
   IFLT Z, DOS_LINE_BYTES - 1, @argument_fits
   LDI X, 0
@@ -114,9 +126,9 @@ run_program:
   LDR O, Z
   STM X
   LDI O, 0
-  ADI Y, 1
   ADI Z, 1
   IFNZ X, @copy
+  STORE dos_result, X
   CALL open_leaf
   IFNZ X, error
   LOAD X, dos_drive ; The program starts in the current folder
@@ -125,9 +137,90 @@ run_program:
   POP X
   CALL select
   INT DOS_START
-@skip:
-  ADI Y, 1
-  GOTO @space
+
+; tail = the rest of the line, without the first spaces
+take_rest:
+  LOAD Z, position
+@space:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFEQ X, ' ', @space
+  SUI Z, 1
+  LDI Y, line >> 8
+  STORE2 copy_from
+  TEXT tail
+  GOTO copy_text
+
+; Looks for leaf in the folders of PATH, for example C:\Tools;C:\Games. X = FILE_...
+search_path:
+  TEXT leaf
+  STORE2 copy_from
+  TEXT to_name
+  CALL copy_text
+  PUT path_place, 0
+@folder:
+  TEXT name_path
+  CALL take_name
+  CALL find_variable
+  IFEQ X, 0, @none
+  LOAD X, path_place
+  CALL add
+  LDI X, 0
+@letter: ; argument = the next one with a \ after it
+  PSH X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL next_byte
+  POP Y
+  IFEQ X, 0, @end
+  IFEQ X, ';', @end
+  LDI M, argument >> 8
+  LDR N, Y
+  ADI N, argument & $FF
+  STM X
+  LDR X, Y
+  ADI X, 1
+  LDI Y, dos_variables >> 8
+  GOTO @letter
+@end:
+  PSH X
+  LDI M, argument >> 8
+  LDR N, Y
+  ADI N, argument & $FF
+  LDI X, '\\'
+  STM X
+  ADI N, 1
+  STM O
+  LOAD X, path_place ; After this one
+  ADD X, Y
+  ADI X, 1
+  STM X
+  IFEQ Y, 0, @next
+  CALL resolve
+  IFNZ X, @next
+  TEXT to_name
+  STORE2 copy_from
+  TEXT leaf
+  CALL copy_text
+  CALL open_program
+  IFNZ X, @next
+  POP Y
+  RTS
+@next:
+  POP X
+  IFNZ X, @folder
+@none:
+  TEXT to_name
+  STORE2 copy_from
+  TEXT leaf
+  CALL copy_text
+  LDI X, FILE_NOT_FOUND
+  RTS
+
+path_place: .RES 1
 
 ; Opens the program leaf, X = FILE_... Without an extension, it can be a program,
 ; a batch file, or an app in this order, and leaf gets the right one.
@@ -167,6 +260,7 @@ open_program:
   GOTO @none
 
 unknown:
+  PUT dos_result, 1
   TEXT text_unknown
   GOTO say_line
 
@@ -178,5 +272,3 @@ text_no_memory:   .DEF "Not enough memory.\n", 0
 text_needs:       .DEF "This program needs ", 0
 text_needs_end:   .DEF "K, this computer has ", 0
 text_k_dot:       .DEF "K for programs.", 0
-
-name_dos: .DEF "DOS", 0

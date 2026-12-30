@@ -91,7 +91,16 @@ for model in 1 2; do
   for part in 1 2 3 4 5 6 7; do
     run test_studio_${model}_$part "Software/Studio08/tests/test_studio.c $DISK $MACHINE" "build $model $part"
   done
-  for part in 1 2; do
+  for part in 1 2 3; do
+    run test_command_${model}_$part "Software/DOS08/tests/test_command.c $DISK $MACHINE" "build $model $part"
+  done
+  for part in 1 2 3; do
+    run test_tools_${model}_$part "Software/DOS08/tests/test_tools.c $DISK $MACHINE" "build $model $part"
+  done
+  for part in 1 2 3 4; do
+    run test_shell_${model}_$part "Software/DOS08/tests/test_shell.c $DISK $MACHINE" "build $model $part"
+  done
+  for part in 1 2 3; do
     run test_edit_${model}_$part "Software/DOS08/tests/test_edit.c Tools/PolyDisk/src/fs08.c -I Tools/PolyDisk/src $MACHINE" "build $model $part"
   done
 done

@@ -1,0 +1,245 @@
+; Command: FOR %F IN (*.T08 Name) DO command
+;
+; It writes a batch file with one line for each name, and runs that. So the commands
+; can delete or rename the files.
+
+for_prefix = from_path ; The drive and folders of the word
+for_value  = to_path   ; What replaces %F
+
+command_for:
+  CALL get_word
+  LOAD X, argument
+  IFEQ X, '%', @letter
+@wrong:
+  TEXT text_for
+  GOTO say_line
+@letter:
+  LOAD X, argument + 1
+  CALL name_letter
+  IFEQ X, 0, @wrong
+  STORE for_letter, X
+  LOAD X, argument + 2
+  IFNZ X, @wrong
+  CALL get_word
+  TEXT word_in
+  CALL same_word
+  IFNZ X, @wrong
+  LOAD Z, position
+@open:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFEQ X, ' ', @open
+  IFEQ X, '(', @names
+  GOTO @wrong
+@names:
+  STORE for_place, Z
+@close:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFEQ X, 0, @wrong
+  IFEQ X, ')', @closed
+  GOTO @close
+@closed: ; The names end here for get_word
+  LDI M, line >> 8
+  LDR N, Z
+  SUI N, 1
+  STM O
+  STORE position, Z
+  CALL get_word
+  TEXT word_do
+  CALL same_word
+  IFNZ X, @wrong
+  CALL take_rest
+  LOAD X, tail
+  IFEQ X, 0, @wrong
+  TEXT buffer
+  STORE2 for_out
+
+@word:
+  LOAD X, for_place
+  STORE position, X
+  CALL get_word
+  IFEQ X, 0, @written
+  LOAD X, position
+  STORE for_place, X
+  LDI Z, argument & $FF ; Is there a "*" or "?"?
+  LDI Y, 0
+@star:
+  LDI M, argument >> 8
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFEQ X, '*', @files
+  IFEQ X, '?', @files
+  IFNZ X, @star
+  TEXT for_value
+  CALL copy_word
+  CALL for_line
+  IFEQ X, 0, @word
+  GOTO @long
+
+@files:
+  LDI Y, 0
+  LDI Z, 0
+@prefix: ; Y = after the last \ or :
+  LDI M, argument >> 8
+  LDR N, Z
+  ADI N, argument & $FF
+  LDM X
+  LDI M, for_prefix >> 8
+  LDR N, Z
+  STM X
+  ADI Z, 1
+  IFEQ X, 0, @prefix_end
+  IFEQ X, '\\', @after
+  IFEQ X, '/', @after
+  IFEQ X, ':', @after
+  GOTO @prefix
+@after:
+  LDR Y, Z
+  GOTO @prefix
+@prefix_end:
+  LDI M, for_prefix >> 8
+  LDR N, Y
+  STM O
+  CALL resolve
+  IFNZ X, error
+  CALL make_list
+  IFEQ X, FILE_NOT_FOUND, @word
+  IFNZ X, error
+  PUT item, 0
+@file:
+  LOAD X, item
+  CALL take_item
+  IFEQ X, TYPE_FOLDER, @skip
+  TEXT for_prefix
+  STORE2 copy_from
+  TEXT for_value
+  CALL copy_text
+  STORE2 for_end
+  TEXT leaf
+  STORE2 copy_from
+  LOAD2 for_end
+  CALL copy_text
+  CALL for_line
+  IFNZ X, @long
+@skip:
+  LOAD X, item
+  ADI X, 1
+  STM X
+  LOAD Y, count
+  POINT @file
+  JLR X, Y
+  GOTO @word
+@long:
+  TEXT text_line_long
+  GOTO say_line
+
+@written:
+  LOAD2 for_out
+  SUI Y, buffer >> 8
+  STORE2 amount
+  IOR Y, Z
+  IFNZ Y, @run
+  RTS
+@run:
+  LOAD X, dos_depth
+  ADI X, '1'
+  STORE name_for + 4, X
+  PUT call_on, 1
+  TEXT name_for
+  GOTO run_buffer
+
+; Adds the command with for_value to the buffer. X is not 0 if it is too long.
+for_line:
+  LDI X, 0
+  STORE text_place, X
+  STORE text_full, X
+  STORE for_quoted, X
+  LDI Z, 0
+@next:
+  LDI M, tail >> 8
+  LDR N, Z
+  ADI N, tail & $FF
+  LDM X
+  ADI Z, 1
+  IFEQ X, 0, @end
+  IFEQ X, '%', @maybe
+  IFEQ X, '"', @quote
+@add:
+  CALL add_char
+  GOTO @next
+@quote:
+  LOAD X, for_quoted
+  LDI Y, 1
+  EOR X, Y
+  STM X
+  LDI X, '"'
+  GOTO @add
+@maybe:
+  LDI M, tail >> 8
+  LDR N, Z
+  ADI N, tail & $FF
+  LDM X
+  CALL capital
+  LOAD Y, for_letter
+  EOR X, Y
+  LDI Y, '%'
+  IFEQ X, 0, @value
+  LDR X, Y
+  GOTO @add
+@value:
+  ADI Z, 1
+  PSH Z
+  TEXT for_value
+  CALL has_space
+  LOAD Y, for_quoted
+  IFEQ Y, 0, @marks
+  LDI X, 0
+@marks:
+  STORE for_mark, X
+  CALL @mark
+  TEXT for_value
+  CALL add_text
+  CALL @mark
+  POP Z
+  GOTO @next
+@mark:
+  LOAD X, for_mark
+  IFNZ X, @put_mark
+  RTS
+@put_mark:
+  LDI X, '"'
+  GOTO add_char
+@end:
+  LOAD X, text_full
+  IFNZ X, @done
+  LDI X, '\n'
+  CALL add_char
+  LOAD Y, for_out
+  LDI X, 1 ; Too many files
+  IFEQ Y, (PROGRAM_END >> 8) - 1, @done
+  TEXT made
+  STORE2 copy_from
+  LOAD2 for_out
+  CALL copy_text
+  STORE2 for_out
+  LDI X, 0
+@done:
+  RTS
+
+text_for: .DEF "Write it like this: FOR %F IN (*.T08 Name) DO command", 0
+word_in:  .DEF "IN", 0
+word_do:  .DEF "DO", 0
+name_for: .DEF "For 1.W08", 0
+
+for_letter: .RES 1
+for_place:  .RES 1
+for_quoted: .RES 1
+for_mark:   .RES 1
+for_out:    .RES 2
+for_end:    .RES 2

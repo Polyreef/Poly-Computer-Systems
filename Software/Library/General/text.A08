@@ -1,0 +1,45 @@
+; Library - Texts, they end with 0
+
+; Copies the text at copy_from to Y:Z, which will be the address of its end
+copy_text:
+  STORE2 copy_to
+@next:
+  LOAD2 copy_from
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  PSH X
+  CALL next_byte
+  STORE2 copy_from
+  LOAD2 copy_to
+  POP X
+  LDR M, Y
+  LDR N, Z
+  STM X
+  IFEQ X, 0, @end
+  CALL next_byte
+  STORE2 copy_to
+  GOTO @next
+@end:
+  RTS
+
+; Y:Z += 1
+next_byte:
+  ADI Z, 1
+  IFNZ Z, @end
+  ADI Y, 1
+@end:
+  RTS
+
+; X = the same letter as a capital
+capital:
+  IFLT X, 'a', @end
+  IFLT X, 'z' + 1, @small
+@end:
+  RTS
+@small:
+  SUI X, 'a' - 'A'
+  RTS
+
+copy_from: .RES 2
+copy_to:   .RES 2

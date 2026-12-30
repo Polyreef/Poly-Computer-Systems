@@ -1,0 +1,269 @@
+; The command line - Batch files, also for DOS_RUN, FOR and Startup.B08
+;
+; One is running, and at most BATCH_WAITING are waiting for it: see state.A08
+
+; The batch file leaf in the selected folder will be the next one, tail = its
+; arguments. After CALL, the present one continues when this ends.
+start_batch:
+  LOAD X, call_on
+  IFEQ X, 0, @start
+  PUT call_on, 0
+  CALL push_batch
+  IFEQ X, 0, @start
+  TEXT text_batch_deep
+  GOTO say_line
+@start:
+  LOAD X, path_drive
+  ADI X, 1
+  STORE batch_drive, X
+  LOAD2 FOLDER_NOW + 1
+  STORE2 batch_folder
+  LDI X, 0
+  STORE batch_line_place, X
+  STORE batch_line_place + 1, X
+  TEXT leaf
+  STORE2 copy_from
+  TEXT batch_name
+  CALL copy_text
+  LDI Z, 0
+@argument:
+  LDI M, tail >> 8
+  LDR N, Z
+  ADI N, tail & $FF
+  LDM X
+  IFLT Z, BATCH_ARGS - 1, @fits
+  LDI X, 0
+@fits:
+  POINT batch_args
+  LDR O, Z
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFNZ X, @argument
+  RTS
+
+; Y:Z = the place for the next one that waits
+batch_place:
+  LOAD X, dos_depth
+  TEXT batch_stack
+@next:
+  IFEQ X, 0, @end
+  PSH X
+  LDI X, BATCH_BYTES
+  CALL add
+  POP X
+  SUI X, 1
+  GOTO @next
+@end:
+  RTS
+
+; The present batch file has to wait. X is not 0 if there are too many.
+push_batch:
+  LOAD X, batch_drive
+  IFEQ X, 0, @end
+  LOAD X, dos_depth
+  IFEQ X, BATCH_WAITING, @end
+  TEXT dos_batch
+  STORE2 block_from
+  CALL batch_place
+  BLOCK_SIZE BATCH_BYTES
+  CALL move_block
+  LOAD X, dos_depth
+  ADI X, 1
+  STM X
+  LDI X, 0
+@end:
+  RTS
+
+; The one that was waiting continues, if there is one
+end_batch:
+  LOAD X, dos_depth
+  IFEQ X, 0, @last
+  SUI X, 1
+  STORE dos_depth, X
+  CALL batch_place
+  STORE2 block_from
+  MOVE_TO dos_batch, BATCH_BYTES
+  RTS
+@last:
+  PUT batch_drive, 0
+  RTS
+
+; Loads the batch file to buffer, X = FILE_...
+load_batch:
+  LOAD X, batch_drive
+  SUI X, 1
+  INT FILE_MOUNT
+  IFNZ X, @end
+  LOAD2 batch_folder
+  STORE2 fs_folder
+  TEXT batch_name
+  INT FILE_OPEN
+  IFNZ X, @end
+  LDI X, BUFFER_SECTORS
+  GOTO read_buffer
+@end:
+  RTS
+
+; X = the byte at entry in the buffer, then entry moves. Y is 0 at the end.
+batch_byte:
+  LOAD2 entry
+  IFLT Y, BUFFER_SECTORS * 2, @maybe
+  GOTO @end
+@maybe:
+  LOAD X, FILE_SIZE + 1
+  POINT @inside
+  JLR Y, X
+  POINT @end
+  JLR X, Y
+  LOAD X, FILE_SIZE + 2
+  POINT @inside
+  JLR Z, X
+@end:
+  LDI X, '\n'
+  LDI Y, 0
+  RTS
+@inside:
+  ADI Y, buffer >> 8
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  SUI Y, buffer >> 8
+  CALL next_byte
+  STORE2 entry
+  LDI Y, 1
+  RTS
+
+; Loads the next line of the batch file to line, X is 0 if there is none. The file
+; is read again for each, because the last line could be a program.
+batch_line:
+  LOAD X, KEY_MODS ; Control stops it
+  LDI Y, 2
+  AND X, Y
+  IFNZ X, @ask
+@load:
+  CALL load_batch
+  IFEQ X, 0, @loaded
+  IFEQ X, FILE_END, batch_finished
+  CALL stop_batches
+  TEXT text_no_batch
+  CALL say_line
+  LDI X, 0
+  RTS
+@ask:
+  TEXT text_stop
+  CALL ask
+  IFEQ X, 0, @load
+  GOTO stop_batches
+@loaded:
+  LOAD2 batch_line_place
+  STORE2 entry
+  LDI Z, 0
+@next:
+  PSH Z
+  CALL batch_byte
+  POP Z
+  IFNZ Y, @character
+  IFEQ Z, 0, batch_finished
+@character:
+  IFEQ X, '\n', @line_end
+  IFLT X, ' ', @next
+  IFEQ Z, LINE_BYTES - 1, @next
+  LDI M, line >> 8
+  LDR N, Z
+  STM X
+  ADI Z, 1
+  GOTO @next
+@line_end:
+  LDI M, line >> 8
+  LDR N, Z
+  STM O
+  LOAD2 entry
+  STORE2 batch_line_place
+  LOAD X, line
+  IFEQ X, '@', @quiet ; It is not shown
+  LOAD X, dos_echo
+  IFEQ X, 0, @end
+  LOAD X, line
+  IFEQ X, 0, @end
+  IFEQ X, ':', @end
+  CALL print_prompt
+  TEXT line
+  CALL say_line
+@end:
+  LDI X, 1
+  RTS
+@quiet:
+  PUT line, ' '
+  LDI X, 1
+  RTS
+batch_finished:
+  CALL end_batch
+  LDI X, 0
+  RTS
+
+stop_batches:
+  LDI X, 0
+  STORE dos_depth, X
+  STORE batch_drive, X
+  RTS
+
+; The last program wants to run the lines at RUN_LINES: they become a batch file
+run_lines:
+  PUT dos_run, 0
+  LDI Z, 0
+@copy:
+  LDI M, RUN_LINES >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @copied
+  LDI M, buffer >> 8
+  LDR N, Z
+  STM X
+  ADI Z, 1
+  IFNZ Z, @copy
+  SUI Z, 1
+@copied:
+  LDI Y, 0
+  STORE2 amount
+  PUT call_on, 1
+  TEXT batch_name ; Lines from a program that was started by lines like these
+  CALL take_name
+  TEXT name_run
+  CALL same_word
+  IFNZ X, @name
+  STORE call_on, X
+@name:
+  TEXT name_run
+
+; Runs amount bytes in the buffer as the batch file Y:Z in the folder DOS
+run_buffer:
+  STORE2 copy_from
+  TEXT leaf
+  CALL copy_text
+  CALL select_dos
+  IFNZ X, error
+  TEXT leaf
+  INT FILE_DELETE
+  TEXT leaf
+  INT FILE_CREATE
+  IFNZ X, error
+  PUT IO_ADDR_H, buffer >> 8
+  PUT IO_ADDR_L, 0
+  LOAD2 amount
+  INT FILE_WRITE
+  PSH X
+  INT FILE_CLOSE
+  POP Y
+  IOR X, Y
+  IFNZ X, error
+  PUT tail, 0
+  GOTO start_batch
+
+text_no_batch:   .DEF "The batch file is missing.", 0
+text_batch_deep: .DEF "Too many batch files are waiting for each other.", 0
+text_stop:       .DEF "Stop the batch file?", 0
+
+name_run: .DEF "RUN.W08", 0
+
+call_on: .DEF 0

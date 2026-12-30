@@ -1,0 +1,448 @@
+; Library - Selecting, copying, searching: more for edit08.A08, EDIT of DOS08 uses it
+;
+; The selected part is between mark and the cursor. The program contains these:
+;
+;   find_text        FIND_BYTES: the text to search, in capitals
+;   open_clipboard   Selects the folder of the clipboard, X = FILE_...
+;   name_clipboard
+
+FIND_BYTES = 64
+
+.MAC COPY2 to, from
+  LOAD2 from
+  STORE2 to
+.CAM
+
+;----------------------------------- Selection --------------------------------
+
+unselect:
+  PUT mark, NO_LINE
+  RTS
+
+; block_from and block_to = the selected part, X is 0 if there is none
+selection:
+  LOAD X, mark
+  IFEQ X, NO_LINE, @none
+  IFSAME mark, cursor, @none
+  IFLESS mark, cursor, @forward
+  COPY2 block_from, cursor
+  COPY2 block_to, mark
+  GOTO @yes
+@forward:
+  COPY2 block_from, mark
+  COPY2 block_to, cursor
+@yes:
+  LDI X, 1
+  RTS
+@none:
+  LDI X, 0
+  RTS
+
+; Deletes the selected part, X is 0 if there was none
+delete_selection:
+  CALL selection
+  IFEQ X, 0, @end
+  LOAD2 block_to
+  CALL set_cursor
+  LOAD2 block_to ; Its length
+  LOAD X, block_from + 1
+  POINT @borrow
+  JLR Z, X
+@low:
+  SUB Z, X
+  LOAD X, block_from
+  SUB Y, X
+  STORE2 block_size
+  LOAD X, block_size + 1 ; gap += it
+  LOAD Y, gap + 1
+  ADD Y, X
+  STM Y
+  LOAD Z, gap
+  POINT @carry
+  JLR Y, X
+@high:
+  LOAD X, block_size
+  ADD Z, X
+  STORE gap, Z
+  LOAD2 length ; length -= it
+  LOAD X, block_size + 1
+  POINT @borrow_length
+  JLR Z, X
+@length_low:
+  SUB Z, X
+  LOAD X, block_size
+  SUB Y, X
+  STORE2 length
+  COPY2 cursor, block_from
+  CALL unselect
+  PUT modified, 1
+@end:
+  RTS
+@borrow:
+  SUI Y, 1
+  GOTO @low
+@carry:
+  ADI Z, 1
+  GOTO @high
+@borrow_length:
+  SUI Y, 1
+  GOTO @length_low
+
+; Draws everything after a bigger change, the cursor will be visible
+show_all:
+  IFLESS cursor, starts, show_find
+  CALL layout_again
+  CALL find_cursor
+  LOAD X, row
+  IFLT X, ROWS, show_end
+show_find: ; The line of the cursor, then half a window back
+  LOAD2 cursor
+  ADI Z, 1
+  IFNZ Z, @same_page
+  ADI Y, 1
+@same_page:
+  CALL line_before
+  STORE2 starts
+  PUT show_left, ROWS / 2
+@back:
+  LOAD2 starts
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, layout_again
+  CALL line_before
+  STORE2 starts
+  LOAD X, show_left
+  SUI X, 1
+  STM X
+  IFNZ X, @back
+layout_again:
+  LDI X, 0
+  GOTO layout_all
+show_end:
+  RTS
+
+;----------------------------------- Clipboard --------------------------------
+
+; The selected part goes to the clipboard, which is a file. X = FILE_..., or $FF if
+; nothing is selected.
+copy_selection:
+  CALL selection
+  IFNZ X, @start
+  LDI X, $FF
+  RTS
+@start:
+  COPY2 block_keep, cursor
+  LOAD2 block_to ; It has to be in one piece
+  CALL set_cursor
+  CALL open_clipboard
+  IFNZ X, @end
+  TEXT name_clipboard
+  INT FILE_DELETE
+  TEXT name_clipboard
+  INT FILE_CREATE
+  IFNZ X, @end
+  LOAD2 block_from
+  ADI Y, buffer >> 8
+  STORE2 IO_ADDR_H
+  LOAD2 block_to
+  LOAD X, block_from + 1
+  POINT @borrow
+  JLR Z, X
+@low:
+  SUB Z, X
+  LOAD X, block_from
+  SUB Y, X
+  INT FILE_WRITE
+  PSH X
+  INT FILE_CLOSE
+  POP Y
+  IOR X, Y
+@end:
+  PSH X
+  LOAD2 block_keep
+  CALL set_cursor
+  POP X
+  RTS
+@borrow:
+  SUI Y, 1
+  GOTO @low
+
+; Inserts the clipboard at the cursor. X = FILE_..., or $FF if it does not fit.
+paste:
+  CALL open_clipboard
+  IFNZ X, @end
+  TEXT name_clipboard
+  INT FILE_OPEN
+  IFNZ X, @end
+  LOAD X, FILE_SIZE
+  IFNZ X, @too_long
+  LOAD2 FILE_SIZE + 1
+  STORE2 block_size
+  IOR Y, Z
+  IFEQ Y, 0, @nothing
+  LOAD Y, block_size ; It is read in sectors
+  ADI Y, 2
+  STORE block_from, Y
+  PUT block_from + 1, 0
+  IFLESS gap, block_from, @too_long
+  LOAD2 cursor
+  ADI Y, buffer >> 8
+  STORE2 IO_ADDR_H
+  LDI X, TEXT_MAX / 512
+  INT FILE_READ
+  IFNZ X, @end
+  LOAD X, block_size + 1 ; cursor and length += size
+  LOAD2 cursor
+  CALL @add
+  STORE2 cursor
+  LOAD X, block_size + 1
+  LOAD2 length
+  CALL @add
+  STORE2 length
+  LOAD2 gap
+  LOAD X, block_size + 1
+  POINT @borrow
+  JLR Z, X
+@low:
+  SUB Z, X
+  LOAD X, block_size
+  SUB Y, X
+  STORE2 gap
+  PUT modified, 1
+@nothing:
+  LDI X, 0
+@end:
+  RTS
+@too_long:
+  LDI X, $FF
+  RTS
+@borrow:
+  SUI Y, 1
+  GOTO @low
+@add: ; Y:Z += block_size
+  ADD Z, X
+  POINT @carry
+  JLR Z, X
+@high:
+  LOAD X, block_size
+  ADD Y, X
+  RTS
+@carry:
+  ADI Y, 1
+  GOTO @high
+
+;------------------------------------ Search ----------------------------------
+
+; Finds find_text after the cursor, then from the start of the text if find_around is not
+; 0. It will be selected. X is 0 if there is none.
+find:
+  LOAD X, find_text ; Letters: the bit of small ones does not matter for the first
+  LDI Y, $20
+  IOR X, Y
+  STORE find_first, X
+  LOAD2 cursor ; What is after the cursor is in one piece
+  LOAD X, gap + 1
+  ADD Z, X
+  POINT @carry
+  JLR Z, X
+@high:
+  LOAD X, gap
+  ADD Y, X
+  ADI Y, buffer >> 8
+  PUT find_after, 1
+  PUT find_end, PROGRAM_END >> 8
+  PUT find_end + 1, 0
+  CALL @search
+  IFNZ X, @found
+  LOAD X, find_around
+  IFEQ X, 0, @none
+  LDI X, 0
+  STORE find_after, X
+  LOAD2 cursor
+  ADI Y, buffer >> 8
+  STORE2 find_end
+  LDI Y, buffer >> 8
+  LDI Z, 0
+  CALL @search
+  IFNZ X, @found
+@none:
+  RTS
+@found:
+  COPY2 mark, find_place
+  LDI Y, find_text & $FF ; Its end
+@length:
+  LDI M, find_text >> 8
+  LDR N, Y
+  LDM X
+  ADI Y, 1
+  IFNZ X, @length
+  SUI Y, (find_text & $FF) + 1
+  LDR X, Y
+  LOAD2 find_place
+  ADD Z, X
+  POINT @end_carry
+  JLR Z, X
+@go:
+  CALL set_cursor
+  LDI X, 1
+  RTS
+@end_carry:
+  ADI Y, 1
+  GOTO @go
+@carry:
+  ADI Y, 1
+  GOTO @high
+
+@search: ; From the address Y:Z to find_end
+  LOAD X, find_end
+  POINT @fast
+  JLR Y, X
+  JER X, Y
+  LDI X, 0
+  RTS
+@fast: ; This is the only part that has to be fast
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LOAD N, find_first
+  EOR X, N
+  IFEQ X, 0, @maybe
+  IFEQ X, $20, @maybe
+@next:
+  ADI Z, 1
+  IFNZ Z, @fast
+  ADI Y, 1
+  GOTO @search
+@maybe:
+  LOAD X, find_end
+  POINT @compare
+  JLR Y, X
+  LOAD X, find_end + 1
+  POINT @compare
+  JLR Z, X
+  LDI X, 0
+  RTS
+@compare:
+  STORE2 find_address
+  SUI Y, buffer >> 8 ; Its place in the text
+  LOAD X, find_after
+  IFEQ X, 0, @placed
+  LOAD X, gap + 1
+  POINT @borrow
+  JLR Z, X
+@place_low:
+  SUB Z, X
+  LOAD X, gap
+  SUB Y, X
+@placed:
+  STORE2 find_place
+  CALL find_same
+  IFNZ X, @yes
+  LOAD2 find_address
+  GOTO @next
+@yes:
+  RTS
+@borrow:
+  SUI Y, 1
+  GOTO @place_low
+
+next_place:
+  INC2 find_now
+  RTS
+
+; X is not 0 if find_text is at find_place
+find_same:
+  COPY2 find_now, find_place
+  LDI Z, find_text & $FF
+@next:
+  LDI M, find_text >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @yes
+  STORE find_wanted, X
+  PSH Z
+  IFSAME find_now, length, @no
+  LOAD2 find_now
+  CALL text_address
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL capital
+  LOAD Y, find_wanted
+  EOR X, Y
+  IFNZ X, @no
+  CALL next_place
+  POP Z
+  ADI Z, 1
+  GOTO @next
+@yes:
+  LDI X, 1
+  RTS
+@no:
+  POP Z
+  LDI X, 0
+  RTS
+
+; Inserts the text at Y:Z at the cursor, without drawing. X is 0 if it did not fit.
+insert_text:
+  STORE2 find_now
+@next:
+  LOAD2 find_now
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE pressed, X
+  IFEQ X, 0, @done
+  LOAD2 gap
+  IOR Y, Z
+  IFEQ Y, 0, @full
+  CALL insert_pressed
+  CALL next_place
+  GOTO @next
+@done:
+  LDI X, 1
+@full:
+  RTS
+
+; Moves the cursor to the start of line Y:Z, the first one is 1. If there are less, it
+; will be at the end.
+go_to_line:
+  STORE2 block_size
+  LDI Y, 0
+  LDI Z, 0
+  STORE2 find_now
+@line:
+  DEC2 block_size
+  LOAD2 block_size
+  IOR Y, Z
+  IFEQ Y, 0, @found
+@next:
+  IFSAME find_now, length, @found
+  LOAD2 find_now
+  CALL text_address
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  PSH X
+  CALL next_place
+  POP X
+  IFEQ X, '\n', @line
+  GOTO @next
+@found:
+  LOAD2 find_now
+  GOTO set_cursor
+
+mark:         .DEF NO_LINE, 0
+block_from:   .RES 2
+block_to:     .RES 2
+block_size:   .RES 2
+block_keep:   .RES 2
+show_left:    .RES 1
+find_around:  .RES 1
+find_after:   .RES 1
+find_first:   .RES 1
+find_wanted:  .RES 1
+find_end:     .RES 2
+find_address: .RES 2
+find_place:   .RES 2
+find_now:     .RES 2

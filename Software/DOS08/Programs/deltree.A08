@@ -1,0 +1,64 @@
+; DOS08 - DELTREE [/Y] folder
+;
+; Deletes a folder with everything in it, /Y does not ask before it
+
+.INC "../Shared/tool.A08"
+
+DOS_PROGRAM 32, 0
+
+  CALL tool_start
+  CALL need_path
+  IFNZ X, end
+  LOAD X, leaf
+  IFEQ X, 0, not_possible ; The main folder, see FORMAT
+  TEXT leaf
+  CALL is_dots
+  IFNZ X, not_possible
+  TEXT leaf
+  INT FOLDER_OPEN
+  IFNZ X, error
+  LOAD X, path_drive
+  STORE base_drive, X
+  TEXT path
+  STORE2 copy_from
+  TEXT base_path
+  CALL copy_text
+  IFOPTION 'Y', @delete
+  SAY leaf
+  TEXT text_question
+  CALL ask
+  IFEQ X, 0, end
+@delete:
+  TEXT leaf
+  CALL delete_tree
+  IFNZ X, error
+end:
+  RTS
+not_possible:
+  LDI X, FILE_DENIED
+  GOTO error
+
+; For deltree.A08
+open_base:
+  LOAD X, base_drive
+  TEXT base_path
+  GOTO select
+
+show_deleted:
+  SAY text_space
+  TEXT tree_name
+  GOTO say_line
+
+.INC "../Shared/tool_words.A08"
+.INC "../Shared/paths.A08"
+.INC "../Shared/screen.A08"
+.INC "../../Library/General/text.A08"
+.INC "../../Library/Files/deltree.A08"
+
+text_question: .DEF ": delete it with everything in it?", 0
+text_space:    .DEF "  ", 0
+
+base_drive: .RES 1
+base_path:  .RES DOS_PATH_BYTES
+
+TOOL_END

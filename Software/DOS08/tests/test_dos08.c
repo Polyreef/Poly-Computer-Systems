@@ -18,214 +18,7 @@
 | DESCRIPTION | DOS08 - test program                                           |
 +-------------+---------------------------------------------------------------*/
 
-#include "fs08.h"
-#include "p08.h"
-
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-static P08 p08;
-static uint8_t image[P08_DISK_SIZE];
-static uint8_t hard[P08_HARD_SIZE];
-static uint8_t buffer[P08_HARD_SIZE];
-static const char *folder;
-static int checks = 0;
-static int failures = 0;
-
-/*---------------------------------- Screen ----------------------------------*/
-
-static void frames(int count) {
-  while (count--) {
-    P08_run_frame(&p08);
-  }
-}
-
-/* Reads a row of the screen without the spaces at its end */
-static const char *row(int number) {
-  static char text[81];
-  bool model_2 = p08.model == P08_MODEL_2;
-  const uint8_t *vram = model_2 ? p08.g160.vram : p08.g020.vram;
-  int scroll = model_2 ? p08.g160.scroll : p08.g020.scroll;
-  int length = 0;
-  for (int i = 0; i < 80; i++) {
-    uint8_t c = vram[(number + scroll) % 25 * 80 + i] & 0x7F; /* Inverted */
-    text[i] = c < 0x20 || c > 0x7E ? ' ' : c;
-    if (text[i] != ' ') {
-      length = i + 1;
-    }
-  }
-  text[length] = '\0';
-  return text;
-}
-
-static bool on_screen(const char *text) {
-  for (int i = 0; i < 25; i++) {
-    if (strstr(row(i), text)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-static bool text_mode(void) {
-  uint8_t mode = p08.model == P08_MODEL_2 ? p08.g160.mode : p08.g020.mode;
-  return mode == 80;
-}
-
-/* The text of the last row that is not empty */
-static const char *last_row(void) {
-  for (int i = 24; i > 0; i--) {
-    if (*row(i)) {
-      return row(i);
-    }
-  }
-  return row(0);
-}
-
-static void check(int line, bool ok, const char *what) {
-  checks++;
-  if (!ok) {
-    failures++;
-    if (failures <= 5) {
-      printf("FAIL line %d (model %d): %s\n", line, p08.model, what);
-      for (int i = 0; i < 25; i++) {
-        if (*row(i)) {
-          printf("  |%s\n", row(i));
-        }
-      }
-    }
-  }
-}
-
-#define CHECK(condition) check(__LINE__, condition, #condition)
-
-/* Waits until the text is on the screen */
-static bool wait_for(const char *text) {
-  for (int i = 0; i < 3000; i++) {
-    if (text_mode() && on_screen(text)) {
-      return true;
-    }
-    frames(1);
-  }
-  return false;
-}
-
-/* The prompt is there, and nothing is running */
-static bool wait_prompt(void) {
-  for (int i = 0; i < 3000; i++) {
-    const char *text = last_row();
-    size_t length = strlen(text);
-    if (text_mode() && length > 3 && text[1] == ':' && text[2] == '\\' &&
-        text[length - 1] == '>') {
-      return true;
-    }
-    frames(1);
-  }
-  return false;
-}
-
-static void type(const char *text) {
-  for (; *text; text++) {
-    P08_press_key(&p08, *text);
-    frames(2);
-  }
-}
-
-/* Writes a command to an empty screen, and waits until it ends */
-static bool run(const char *command) {
-  type("cls\n");
-  frames(4);
-  wait_prompt();
-  type(command);
-  type("\n");
-  frames(4);
-  return wait_prompt();
-}
-
-#define RUN(command) CHECK(run(command))
-#define SHOWS(command, text) CHECK(run(command) && on_screen(text))
-
-/*----------------------------------- Disks ----------------------------------*/
-
-static size_t load(const char *name, uint8_t *data, size_t max) {
-  char path[1024];
-  snprintf(path, sizeof(path), "%s/%s", folder, name);
-  FILE *file = fopen(path, "rb");
-  if (!file) {
-    printf("Cannot open %s\n", path);
-    exit(1);
-  }
-  size_t size = fread(data, 1, max, file);
-  fclose(file);
-  return size;
-}
-
-static FS08 disk(int drive) {
-  FS08 fs;
-  P08_Drive *d = &p08.drives[drive];
-  memset(&fs, 0, sizeof(fs));
-  if (FS08_open(&fs, d->data, drive == 2 ? P08_HARD_SIZE : P08_DISK_SIZE) !=
-      FS08_OK) {
-    printf("Drive %d has no file system\n", drive);
-    exit(1);
-  }
-  return fs;
-}
-
-static bool exists(int drive, const char *path) {
-  FS08 fs = disk(drive);
-  FS08_Entry file;
-  return FS08_find(&fs, path, &file) == FS08_OK;
-}
-
-static bool same(int drive, const char *path, int other, const char *path_2) {
-  static uint8_t data[2][100000];
-  FS08 fs[2] = {disk(drive), disk(other)};
-  FS08_Entry file[2];
-  if (FS08_find(&fs[0], path, &file[0]) != FS08_OK ||
-      FS08_find(&fs[1], path_2, &file[1]) != FS08_OK ||
-      file[0].size != file[1].size || file[0].type != file[1].type) {
-    return false;
-  }
-  FS08_read(&fs[0], &file[0], data[0]);
-  FS08_read(&fs[1], &file[1], data[1]);
-  return memcmp(data[0], data[1], file[0].size) == 0;
-}
-
-static void report(const char *problem) { printf("  %s\n", problem); }
-
-static bool no_damage(void) {
-  int problems = 0;
-  for (int i = 0; i < P08_DRIVE_COUNT; i++) {
-    if (p08.drives[i].inserted) {
-      FS08 fs = disk(i);
-      problems += FS08_check(&fs, report);
-    }
-  }
-  return problems == 0;
-}
-
-static void insert(int drive, const char *name) {
-  load(name, buffer, P08_DISK_SIZE);
-  P08_insert_disk(&p08, drive, buffer, P08_DISK_SIZE, false);
-}
-
-/* B is an empty disk */
-static void turn_on(P08_Model model, bool hard_drive) {
-  static uint8_t rom[P08_AUTO_ROM_SIZE];
-  size_t size = load("Release/AUTO.R08", rom, sizeof(rom));
-  P08_init(&p08, model);
-  P08_load_rom(&p08, rom, size);
-  P08_insert_disk(&p08, 0, image, sizeof(image), false);
-  FS08_format(buffer, P08_DISK_SIZE, "Second");
-  P08_insert_disk(&p08, 1, buffer, P08_DISK_SIZE, false);
-  if (hard_drive) {
-    memset(hard, 0, sizeof(hard));
-    P08_insert_disk(&p08, 2, hard, sizeof(hard), false);
-  }
-  CHECK(wait_for("DOS08 version") && wait_prompt());
-}
+#include "dos_test.h"
 
 /*---------------------------------- Commands --------------------------------*/
 
@@ -237,7 +30,7 @@ static void test_commands(P08_Model model) {
   SHOWS("VeR", "DOS08 version 1.0");
   SHOWS("mem", model == P08_MODEL_2 ? "High memory: 128K" : "High memory: 0K");
   SHOWS("", "A:\\>");
-  SHOWS("   help  ", "FORMAT drive:");
+  SHOWS("   help  ", "FORMAT  SYS");
   SHOWS("nothing", "There is no such command or program.");
   SHOWS("dirx", "There is no such command or program.");
   SHOWS("c:", "The disk cannot be used");
@@ -624,18 +417,6 @@ static void test_install(P08_Model model) {
         same(0, "Big/Big.E08", 2, "Big/Big.E08") && no_damage());
 }
 
-/* The disk of DOS without Setup, it starts with the prompt */
-static void load_prompt_disk(void) {
-  static const char text[] = "@FORMAT C: Hard drive\n@SYS C:\n@ECHO Ready\n";
-  FS08 fs;
-  load("Release/Disks/DOS08.K08", image, sizeof(image));
-  FS08_open(&fs, image, sizeof(image));
-  FS08_delete(&fs, "Startup.B08");
-  FS08_delete(&fs, "Setup.E08");
-  FS08_write(&fs, "Install.B08", (const uint8_t *)text,
-             sizeof(text) - 1);
-}
-
 /*----------------------------------- Setup ----------------------------------*/
 
 static void start(P08_Model model, bool hard_drive) {
@@ -795,7 +576,7 @@ static void test_setup(P08_Model model) {
   P08_press_key(&p08, '\n');
   int last = 0;
   bool bar_is_good = true;
-  for (int i = 0; i < 1200 && !on_screen("DOS08 is installed."); i++) {
+  for (int i = 0; i < 3000 && !on_screen("DOS08 is installed."); i++) {
     frames(1);
     int percent;
     if (sscanf(row(12) + strspn(row(12), " "), "%d%%", &percent) == 1) {

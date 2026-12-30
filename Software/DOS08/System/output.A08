@@ -1,0 +1,155 @@
+; DOS08 - The text of a program goes to a file instead of the screen
+;
+; This is a part of the command line, which copies it to OUT_CODE when a command
+; needs it: DIR > List.T08. It replaces the services of AUTO that print, and
+; writes a sector to the disk every time when there are 512 bytes.
+
+output_image:
+.RUN OUT_CODE
+
+out_char:
+  LOAD2 out_count
+  ADI Y, out_buffer >> 8
+  LDR M, Y
+  LDR N, Z
+  STM X
+  ADI Z, 1
+  STORE out_count + 1, Z
+  IFNZ Z, @end
+  LOAD Y, out_count
+  ADI Y, 1
+  STM Y
+  IFEQ Y, 2, out_sector
+@end:
+  RTS
+
+out_print:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFNZ X, @next
+  RTS
+@next:
+  PSH Y
+  PSH Z
+  CALL out_char
+  POP Z
+  POP Y
+  ADI Z, 1
+  IFNZ Z, out_print
+  ADI Y, 1
+  GOTO out_print
+
+out_hex:
+  PSH X
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  CALL @digit
+  POP X
+  LDI Y, $0F
+  AND X, Y
+@digit:
+  ADI X, '0'
+  IFLT X, '9' + 1, out_char
+  ADI X, 'A' - '9' - 1
+  GOTO out_char
+
+out_number:
+  LDI Z, 0 ; Not 0 after the first digit
+  LDI Y, 100
+  CALL @digit
+  LDI Y, 10
+  CALL @digit
+  ADI X, '0'
+  GOTO out_char
+@digit: ; Prints X / Y, X = the rest
+  PSH Z
+  LDI Z, '0'
+@subtract:
+  POINT @divided
+  JLR X, Y
+  SUB X, Y
+  ADI Z, 1
+  GOTO @subtract
+@divided:
+  POP Y
+  PSH X
+  LDR X, Y
+  IFNZ X, @print
+  IFEQ Z, '0', @skip
+@print:
+  LDR X, Z
+  CALL out_char
+  LDI Z, 1
+  POP X
+  RTS
+@skip:
+  LDI Z, 0
+  POP X
+  RTS
+
+out_sector:
+  LDI Y, 2
+  LDI Z, 0
+
+; Writes Y:Z bytes. The program can be reading files at the same time.
+out_write:
+  LOAD X, out_error
+  IFNZ X, @end ; The rest cannot help
+  PSH Y
+  PSH Z
+  CALL @swap_io
+  LOAD X, fs_volume
+  STORE out_volume, X
+  CALL out_swap
+  PUT IO_ADDR_H, out_buffer >> 8
+  PUT IO_ADDR_L, 0
+  POP Z
+  POP Y
+  INT FILE_WRITE
+  STORE out_error, X
+  CALL out_swap
+  INT FOLDER_AGAIN
+  CALL @swap_io
+@end:
+  PUT out_count, 0
+  STORE out_count + 1, X
+  RTS
+@swap_io: ; IO_DRIVE... of the program and of this
+  LDI Z, 0
+@next:
+  POINT IO_DRIVE
+  LDR O, Z
+  LDM X
+  POINT out_io
+  LDM Y
+  STM X
+  POINT IO_DRIVE
+  STM Y
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, 5, @next
+  RTS
+
+; Swaps the open file of the program and this one
+out_swap:
+  LDI Z, 0
+@next:
+  POINT FILE_STATE
+  LDR O, Z
+  LDM X
+  POINT out_state
+  LDM Y
+  STM X
+  POINT FILE_STATE
+  STM Y
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, FILE_STATE_BYTES, @next
+  RTS
+
+out_code_end:
+  .RES OUT_CODE_END - out_code_end ; An error here means that it is too long
+.ORG output_image + out_code_end - OUT_CODE

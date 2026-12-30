@@ -24,7 +24,7 @@ Layers:
     +--------+----------------+-----------------------------------------------+
     | Desk08 | 30 - 4C        | Windows, menus, mouse, drawing, sounds        |
     | DOS08  | 18 - 2E        | Starting and ending programs, files, folders  |
-    | AUTO   | 08 - 14        | BIOS in ROM: text screen, keyboard, sectors   |
+    | AUTO   | 08 - 15        | BIOS in ROM: text screen, keyboard, sectors   |
     +--------+----------------+-----------------------------------------------+
 
     Each one is built on those below it. A DOS program can use the services of
@@ -85,6 +85,11 @@ Services of DOS08:
     |    |               | lines at Y:Z like a batch file. At most RUN_BYTES  |
     |    |               | with the 0 at the end.                             |
     | 1C | DOS_VERSION   | X = version                                        |
+    | 1D | DOS_RESULT    | The result of the program is X, 0 means that it    |
+    |    |               | worked. For IF ERRORLEVEL.                         |
+    | 1E | DOS_INPUT     | Opens the text that comes from < or |, FILE_READ   |
+    |    |               | reads it. X = FILE_..., FILE_NOT_FOUND if there is |
+    |    |               | none.                                              |
     | 20 | FILE_MOUNT... | Files and folders, 20 - 2E, see                    |
     |    |               | Library/Files/File08.txt                           |
     +----+---------------+----------------------------------------------------+
@@ -94,7 +99,13 @@ Services of DOS08:
 Information:
 
     system08.A08 has the names of DOS08: the open file (FILE_SIZE...), the disk
-    (DISK_BLOCK...), the drives, the current folders and dos_arguments.
+    (DISK_BLOCK...), the drives, the current folders, dos_arguments, the result
+    of the last command, and the settings (dos_variables). dos_output is not 0
+    while the text of the program goes to a file.
+
+    A DOS program that needs more memory starts with DOS_SYSTEM instead of
+    DOS_PROGRAM. It can use DOS_MEMORY, DOS_MEMORY_BYTES long, where DOS has its
+    settings otherwise: dos_variables and dos_output do not exist for it.
 
     desk08.A08 has those of Desk08. They are all in one block at system_data:
 

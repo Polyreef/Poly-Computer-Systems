@@ -1,0 +1,343 @@
+; Library - The menus of a full screen program, in the first row. It uses console.A08.
+;
+; An item of a menu is the same as a key: the program gets its code, so there is only
+; one place for both. The program contains these:
+;
+;   MENUS          Number of the menus
+;   menu_table     MENU_BYTES for each: MENU column, items, width, title, texts
+;
+; The texts are one after another for each item: its key, then width characters and 0.
+; An item without a key is a line between the others.
+
+MENU_BYTES = 8
+
+.MAC MENU column, count, width, title, texts
+  .DEF column, count, width, (title) >> 8, (title) & $FF, (texts) >> 8, (texts) & $FF, 0
+.CAM
+
+; Draws the titles in the first row, the rest of it is empty
+draw_menus:
+  LDI X, 0
+  LDI Y, 0
+  CALL con_at
+  PUT con_invert, $80
+  LDI X, ' '
+  LDI Y, 80
+  CALL con_fill
+  LDI X, 0
+@next:
+  CALL menu_load
+  LOAD X, menu_column
+  LDI Y, 0
+  CALL con_at
+  LOAD2 menu_title
+  CALL con_print
+  LOAD X, menu_number
+  ADI X, 1
+  IFLT X, MENUS, @next
+  PUT con_invert, 0
+  RTS
+
+; Loads menu X
+menu_load:
+  STORE menu_number, X
+  SHL X
+  SHL X
+  SHL X
+  LDI Y, 0
+@copy:
+  POINT menu_table
+  LDR O, X
+  LDM Z
+  LDR O, Y
+  POINT menu_column
+  STM Z
+  LDI O, 0
+  ADI X, 1
+  ADI Y, 1
+  IFLT Y, MENU_BYTES, @copy
+  RTS
+
+; X = the menu that was clicked, or $FF
+menu_clicked:
+  LOAD X, con_mouse_row
+  IFNZ X, @none
+@next: ; X = 0 at first
+  CALL menu_load
+  CALL menu_width
+  LOAD Y, menu_column
+  ADD X, Y
+  LDR Z, X
+  LOAD X, con_mouse_col
+  POINT @before
+  JLR X, Y
+  POINT @this
+  JLR X, Z
+@before:
+  LOAD X, menu_number
+  ADI X, 1
+  IFLT X, MENUS, @next
+@none:
+  LDI X, $FF
+  RTS
+@this:
+  LOAD X, menu_number
+  RTS
+
+menu_width: ; X = length of the title
+  PUT menu_left, 0
+  LOAD2 menu_title
+@next:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @end
+  CALL con_next
+  LOAD X, menu_left
+  ADI X, 1
+  STM X
+  GOTO @next
+@end:
+  LOAD X, menu_left
+  RTS
+
+; Opens menu X, the user selects an item. X = its key, or 0
+con_menu:
+  CALL menu_load
+  CALL menu_flip
+  LOAD X, menu_column
+  STORE box_col, X
+  PUT box_row, 1
+  LOAD X, menu_items
+  ADI X, 2
+  STORE box_height, X
+  LOAD X, menu_item_width
+  ADI X, 4
+  STORE box_width, X
+  TEXT con_text_empty
+  CALL con_open
+  LDI X, 0
+@item: ; Draws every one
+  STORE menu_item, X
+  LOAD X, box_col
+  LOAD Y, menu_item
+  ADI Y, 2
+  CALL con_at
+  CALL menu_get
+  IFEQ X, 0, @line
+  LDI X, $11
+  CALL con_put
+  LDI X, ' '
+  CALL con_put
+  CALL con_print
+  GOTO @drawn
+@line:
+  LDI X, $19
+  CALL con_put
+  LDI X, $10
+  LOAD Y, box_width
+  SUI Y, 2
+  CALL con_fill
+  LDI X, $18
+  CALL con_put
+@drawn:
+  LOAD X, menu_item
+  ADI X, 1
+  LOAD Y, menu_items
+  POINT @item
+  JLR X, Y
+  PUT menu_item, 0
+  CALL menu_mark
+
+@wait:
+  CALL con_event
+  IFEQ X, KEY_ESCAPE, @cancel
+  IFEQ X, KEY_F10, @cancel
+  IFEQ X, KEY_ENTER, @enter
+  IFEQ X, KEY_DOWN, @down
+  IFEQ X, KEY_UP, @up
+  IFEQ X, KEY_LEFT, @before
+  IFEQ X, KEY_RIGHT, @after
+  IFEQ X, EVENT_LEFT, @click
+  IFLT X, 'A', @wait
+  IFLT X, 'z' + 1, @letter
+  GOTO @wait
+@down:
+  LDI X, 1
+  GOTO @move
+@up:
+  LDI X, $FF
+@move:
+  STORE menu_step, X
+  CALL menu_mark
+@step:
+  LOAD X, menu_item
+  LOAD Y, menu_step
+  ADD X, Y
+  LOAD Y, menu_items
+  IFEQ X, $FF, @last
+  POINT @inside
+  JLR X, Y
+  LDI X, 0
+  GOTO @inside
+@last:
+  LDR X, Y
+  SUI X, 1
+@inside:
+  STORE menu_item, X
+  CALL menu_get
+  IFEQ X, 0, @step
+  CALL menu_mark
+  GOTO @wait
+@letter: ; The first item with this letter
+  LDI Y, $DF
+  AND X, Y
+  STORE menu_letter, X
+  LDI X, 0
+@search:
+  STORE menu_found, X
+  LOAD Y, menu_items
+  POINT @wait
+  JER X, Y
+  CALL menu_get_item
+  IFEQ X, 0, @different
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LDI Y, $DF
+  AND X, Y
+  LOAD Y, menu_letter
+  POINT @this_letter
+  JER X, Y
+@different:
+  LOAD X, menu_found
+  ADI X, 1
+  GOTO @search
+@this_letter:
+  LOAD X, menu_found
+  STORE menu_item, X
+@enter:
+  CALL @close
+  GOTO menu_get
+@before:
+  LOAD X, menu_number
+  IFNZ X, @left
+  LDI X, MENUS
+@left:
+  SUI X, 1
+  GOTO @other
+@after:
+  LOAD X, menu_number
+  ADI X, 1
+  IFLT X, MENUS, @other
+  LDI X, 0
+@other:
+  PSH X
+  CALL @close
+  POP X
+  GOTO con_menu
+@click:
+  CALL menu_number_clicked
+  IFEQ X, $FF, @in_box
+  LOAD Y, menu_number
+  POINT @cancel ; The same one closes it
+  JER X, Y
+  GOTO @other
+@in_box:
+  LOAD X, con_mouse_row
+  SUI X, 2
+  LOAD Y, menu_items
+  POINT @row
+  JLR X, Y
+  GOTO @cancel
+@row:
+  STORE menu_found, X
+  LOAD X, con_mouse_col
+  LOAD Y, box_col
+  POINT @cancel
+  JLR X, Y
+  LOAD Z, box_width
+  ADD Y, Z
+  POINT @clicked
+  JLR X, Y
+@cancel:
+  CALL @close
+  LDI X, 0
+  RTS
+@clicked:
+  LOAD X, menu_found
+  CALL menu_get_item
+  IFEQ X, 0, @wait
+  GOTO @this_letter
+@close:
+  CALL con_close
+
+; Inverts the title of the open menu
+menu_flip:
+  PUT con_row, 0
+  CALL menu_width
+  LDR Y, X
+  LOAD X, menu_column
+  GOTO con_flip
+
+; menu_clicked without losing the open one
+menu_number_clicked:
+  LOAD X, menu_number
+  PSH X
+  CALL menu_clicked
+  POP Y
+  PSH X
+  LDR X, Y
+  CALL menu_load
+  POP X
+  RTS
+
+; Inverts the selected item
+menu_mark:
+  LOAD X, menu_item
+  ADI X, 2
+  STORE con_row, X
+  LOAD Y, menu_item_width
+  ADI Y, 2
+  LOAD X, box_col
+  ADI X, 1
+  GOTO con_flip
+
+; X = key of the selected item, Y:Z = its text
+menu_get:
+  LOAD X, menu_item
+menu_get_item: ; Of item X
+  STORE menu_left, X
+  LOAD2 menu_texts
+@next:
+  LOAD X, menu_left
+  IFEQ X, 0, @found
+  SUI X, 1
+  STORE menu_left, X
+  LOAD X, menu_item_width
+  ADI X, 2
+  ADD Z, X
+  POINT @carry
+  JLR Z, X
+  GOTO @next
+@carry:
+  ADI Y, 1
+  GOTO @next
+@found:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  GOTO con_next
+
+menu_column:     .RES 1 ; The same order as in the table
+menu_items:      .RES 1
+menu_item_width: .RES 1
+menu_title:      .RES 2
+menu_texts:      .RES 2
+                 .RES 1
+menu_number: .RES 1
+menu_item:   .RES 1
+menu_step:   .RES 1
+menu_letter: .RES 1
+menu_found:  .RES 1
+menu_left:   .RES 1

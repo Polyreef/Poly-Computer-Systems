@@ -1,4 +1,6 @@
-; The command line - Messages, questions and numbers
+; DOS08 - Messages, questions and numbers
+
+PAGE_ROWS = 22 ; count_line stops after this many lines
 
 say_line:
   INT PRINT
@@ -7,14 +9,38 @@ new_line:
   INT PUT_CHAR
   RTS
 
+; Loads the argument, and resolves it. X is not 0 if there was a problem, and
+; the message was printed.
+need_path:
+  CALL get_word
+  IFNZ X, @word
+  TEXT text_missing
+  CALL say_line
+  LDI X, 1
+  RTS
+@word:
+  CALL resolve
+  IFNZ X, @error
+  RTS
+@error:
+  CALL error
+  LDI X, 1
+  RTS
+
 bad_drive:
   LDI X, ERROR_DRIVE
 
 ; Prints the message of error X
 error:
+  STORE dos_result, X
+  CALL error_text
+  GOTO say_line
+
+; Y:Z = the message of error X
+error_text:
   TEXT error_texts
 @next:
-  IFEQ X, 1, say_line
+  IFEQ X, 1, @end
   PSH X
 @skip:
   LDR M, Y
@@ -25,6 +51,8 @@ error:
   POP X
   SUI X, 1
   GOTO @next
+@end:
+  RTS
 
 ; Asks a question, X is not 0 if the answer is yes
 ask:
@@ -51,6 +79,8 @@ ask:
 ; One more line was printed, it waits at the end of the screen. X is 0 if the
 ; user pressed Escape.
 count_line:
+  LOAD X, dos_output
+  IFNZ X, @end
   LOAD X, rows
   ADI X, 1
   STM X
@@ -178,6 +208,8 @@ error_texts: ; From FILE_ERROR
   .DEF "The file has ended.", 0
   .DEF "There is no such drive.", 0
   .DEF "The path is too long.", 0
+
+text_missing: .DEF "Something is missing after the command, see HELP.", 0
 
 text_yes_no: .DEF " (Y/N) ", 0
 text_yes:    .DEF "Yes", 0

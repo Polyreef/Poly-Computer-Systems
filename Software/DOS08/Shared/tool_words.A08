@@ -1,0 +1,95 @@
+; DOS08 - The arguments of the small programs, see tool.A08
+
+.INC "clear.A08"
+
+; line = the arguments, options = those like /R, which are taken out of the line
+tool_start:
+  CALL clear_variables
+  TEXT dos_arguments
+  STORE2 copy_from
+  TEXT line
+  CALL copy_text
+  LDI Z, 0
+  STORE position, Z
+  LDI Y, ' ' ; The character before this one, or " in a name
+@next:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @end
+  IFEQ Y, '"', @in_name
+  IFEQ X, '/', @maybe
+@keep:
+  LDR Y, X
+@skip:
+  ADI Z, 1
+  GOTO @next
+@in_name:
+  IFEQ X, '"', @name_end
+  GOTO @skip
+@name_end:
+  LDI Y, 0
+  GOTO @skip
+@maybe:
+  IFEQ Y, ' ', @first
+  GOTO @keep
+@first:
+  LDI M, line >> 8
+  LDR N, Z
+  ADI N, 2
+  LDM Y
+  IFEQ Y, 0, @option
+  IFEQ Y, ' ', @option
+  GOTO @keep
+@option:
+  LDI M, line >> 8
+  LDR N, Z
+  ADI N, 1
+  LDM X
+  CALL capital
+  IFLT X, 'A', @other
+  IFLT X, 'Z' + 1, @letter
+@other: ; /? and others are not possible
+  LDI X, 'H'
+@letter:
+  SUI X, 'A'
+  LDR Y, X
+  LDI X, 1
+  POINT options
+  LDR O, Y
+  STM X
+  LDI O, 0
+  LDI Y, ' '
+  LDI M, line >> 8
+  LDR N, Z
+  STM Y
+  ADI N, 1
+  STM Y
+  GOTO @skip
+@end:
+  RTS
+
+; path_drive = the drive at the start of the line, or the current one. X is not 0 if it
+; does not exist, after a message.
+line_drive:
+  LOAD X, dos_drive
+  STORE path_drive, X
+  LOAD X, line + 1
+  IFEQ X, ':', @drive
+@end:
+  LDI X, 0
+  RTS
+@drive:
+  LOAD X, line
+  CALL drive_number
+  IFEQ X, $FF, @wrong
+  STORE path_drive, X
+  PUT position, 2
+  GOTO @end
+@wrong:
+  LDI X, ERROR_DRIVE
+  CALL error
+  LDI X, 1
+  RTS
+
+options: .RES 26

@@ -1242,8 +1242,8 @@ static void test_debugger(P08_Model model) {
 /* The examples of the first tutorial are copied to Studio one by one, that is a
    complete app */
 static void test_help(P08_Model model) {
-  uint16_t topic = ADDRESS(help, topic);
-  uint16_t top = ADDRESS(help, top);
+  uint16_t topic = ADDRESS(studio08_help, topic);
+  uint16_t top = ADDRESS(studio08_help, top);
   static char tutorial[20000];
   int length = 0, blocks = 0;
   bool inside = false;

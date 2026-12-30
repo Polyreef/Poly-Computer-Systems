@@ -61,8 +61,21 @@ ask_parts:
   RTS
 
 ; Selects the apps that are installed. The examples are not: the user could have
-; changed them.
+; changed them. If the last setup was interrupted, any of them could be missing, so
+; they are all selected.
 find_parts:
+  CALL open_base
+  TEXT main_folder
+  INT FOLDER_OPEN
+  IFNZ X, @find
+  TEXT name_temporary
+  INT FILE_OPEN
+  IFNZ X, @find
+  INT FILE_CLOSE
+  CALL select_all
+  PUT parts + PART_EXAMPLES, 0
+  RTS
+@find:
   LDI X, 0
 @part:
   STORE index, X

@@ -40,9 +40,13 @@ assemble() { # Folder in Software, then: program=source without .A08
 
 assemble AUTO AUTO.R08=auto
 
-assemble DOS08 Boot.O08=System/boot Command.E08=Shell/command Setup.E08=Setup/setup \
+assemble DOS08 Boot.O08=System/boot Command.E08=Command/command Setup.E08=Setup/setup \
   Format.E08=Programs/format Sys.E08=Programs/sys Edit.E08=Programs/edit \
-  Install.E08=Programs/install
+  Install.E08=Programs/install Chkdsk.E08=Programs/chkdsk Deltree.E08=Programs/deltree \
+  Diskcopy.E08=Programs/diskcopy Find.E08=Programs/find Help.E08=Programs/help \
+  Label.E08=Programs/label More.E08=Programs/more Print.E08=Programs/print \
+  Sort.E08=Programs/sort Tree.E08=Programs/tree Xcopy.E08=Programs/xcopy \
+  Shell.E08=Programs/Shell/shell
 
 assemble Desk08 Desk08.E08=System/kernel Setup.E08=Setup/setup Desktop.G08=Apps/desktop \
   Files.G08=Apps/Files/files Notepad.G08=Apps/notepad Paint.G08=Apps/Paint/paint \

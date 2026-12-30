@@ -61,6 +61,7 @@ text_file: .DEF "  ", 0
 
 .INC "tools.A08"
 .INC "../../Library/Files/copying.A08"
+.INC "../../Library/General/text.A08"
 .INC "../../Library/Setup/bootcopy.A08"
 
 name_dos:   .DEF "DOS", 0

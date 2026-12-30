@@ -1,0 +1,102 @@
+; The command line - What DOS keeps in the memory next to a program
+;
+; A bigger system such as Desk08 needs that memory too, so it is a file until it
+; ends: DOS\Memory.W08
+
+; The settings, and nothing else
+start_memory:
+  TEXT DOS_RAM
+@clear:
+  LDR M, Y
+  LDR N, Z
+  STM O
+  CALL next_byte
+  IFLT Y, IVT >> 8, @clear
+  PUT dos_echo, 1
+  GOTO load_settings
+
+swap_out:
+  PUT dos_swapped, 2
+  CALL select_dos
+  IFNZ X, @end
+  TEXT name_memory
+  INT FILE_DELETE
+  TEXT name_memory
+  INT FILE_CREATE
+  IFNZ X, @end
+  PUT IO_ADDR_H, DOS_RAM >> 8
+  PUT IO_ADDR_L, DOS_RAM & $FF
+  LDI Y, DOS_RAM_BYTES >> 8
+  LDI Z, DOS_RAM_BYTES & $FF
+  INT FILE_WRITE
+  PSH X
+  INT FILE_CLOSE
+  POP Y
+  IOR X, Y
+  IFNZ X, @end
+  PUT dos_swapped, 1
+@end:
+  RTS
+
+swap_in:
+  LOAD X, dos_swapped
+  IFNZ X, @needed
+  RTS
+@needed:
+  LDR Y, X
+  LDI X, 0
+  STORE dos_swapped, X
+  STORE dos_output, X
+  IFEQ Y, 2, start_memory ; It was lost, for example on a full disk
+  CALL select_dos
+  IFNZ X, start_memory
+  TEXT name_memory
+  INT FILE_OPEN
+  IFNZ X, start_memory
+  LOAD X, FILE_SIZE + 1
+  IFEQ X, DOS_RAM_BYTES >> 8, @right
+  GOTO start_memory
+@right:
+  LDI X, 4
+  CALL read_buffer
+  IFNZ X, start_memory
+  TEXT buffer
+  STORE2 block_from
+  MOVE_TO DOS_RAM, DOS_RAM_BYTES
+  TEXT name_memory
+  INT FILE_DELETE
+  RTS
+
+; Copies block_count bytes from block_from to Y:Z
+move_block:
+  STORE2 block_to
+@next:
+  LOAD2 block_from
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  PSH X
+  CALL next_byte
+  STORE2 block_from
+  LOAD2 block_to
+  POP X
+  LDR M, Y
+  LDR N, Z
+  STM X
+  CALL next_byte
+  STORE2 block_to
+  LOAD X, block_count + 1
+  SUI X, 1
+  STM X
+  IFNZ X, @next
+  LOAD X, block_count
+  SUI X, 1
+  STM X
+  IFNZ X, @next
+  RTS
+
+name_memory: .DEF "Memory.W08", 0
+
+block_from:  .RES 2
+block_to:    .RES 2
+block_count: .RES 2 ; The high byte is 1 more if the low one is not 0

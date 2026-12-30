@@ -240,6 +240,7 @@ no_desk08:
 .INC "../../Library/Setup/installer.A08"
 .INC "../../Library/Setup/screen.A08"
 .INC "../../Library/Files/copying.A08"
+.INC "../../Library/General/text.A08"
 .INC "../../Library/Files/deltree.A08"
 
 ;------------------------------------ Texts -----------------------------------

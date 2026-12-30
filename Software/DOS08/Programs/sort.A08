@@ -1,0 +1,263 @@
+; DOS08 - SORT [/R] [file]
+;
+; Prints the lines of a text in the order of the alphabet, /R is backwards. The size
+; of the letters does not matter.
+
+.INC "../Shared/tool.A08"
+
+lines     = list ; 2 bytes for each: address of its text
+LINES_END = LIST_END
+
+DOS_PROGRAM 32, 0
+
+  CALL tool_start
+  CALL get_word
+  CALL open_text
+  IFNZ X, @end
+  LOAD X, FILE_SIZE ; It needs a place for one more 0
+  IFNZ X, @too_long
+  LOAD X, FILE_SIZE + 1
+  IFLT X, (PROGRAM_END - buffer) >> 8, @fits
+@too_long:
+  LDI X, 1
+  INT DOS_RESULT
+  TEXT text_too_long
+  GOTO say_line
+@fits:
+  LOAD2 FILE_SIZE + 1
+  STORE2 size
+  IOR Y, Z
+  IFEQ Y, 0, @end
+  LDI X, BUFFER_SECTORS
+  CALL read_buffer
+  IFNZ X, error
+  CALL find_lines
+  IFNZ X, @too_long
+  CALL sort_lines
+
+  TEXT lines
+  STORE2 left_line
+@next:
+  LOAD2 left_line
+  LOAD X, lines_end
+  IFSAME X, Y, @maybe_end
+@print:
+  CALL load_word
+  CALL say_line
+  LOAD2 left_line
+  LDI X, 2
+  CALL add
+  STORE2 left_line
+  GOTO @next
+@maybe_end:
+  LOAD X, lines_end + 1
+  IFSAME X, Z, @end
+  GOTO @print
+@end:
+  RTS
+
+; Fills lines, X is not 0 if there are too many
+find_lines:
+  TEXT lines
+  STORE2 lines_end
+  TEXT buffer
+@line: ; Y:Z = its start
+  STORE2 text
+  LOAD2 size
+  IOR Y, Z
+  IFEQ Y, 0, @done
+  LOAD2 lines_end
+  IFEQ Y, LINES_END >> 8, @many
+  LOAD X, text
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LOAD X, text + 1
+  LDR M, Y
+  LDR N, Z
+  ADI N, 1
+  STM X
+  LDI X, 2
+  CALL add
+  STORE2 lines_end
+@character:
+  LOAD2 size
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @last
+  IFNZ Z, @same_page
+  SUI Y, 1
+@same_page:
+  SUI Z, 1
+  STORE2 size
+  LOAD2 text
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL next_byte
+  STORE2 text
+  IFEQ X, '\n', @line_end
+  GOTO @character
+@line_end: ; Y:Z = the next one
+  PSH Y
+  PSH Z
+  IFNZ Z, @before
+  SUI Y, 1
+@before:
+  SUI Z, 1
+  LDR M, Y
+  LDR N, Z
+  STM O
+  POP Z
+  POP Y
+  GOTO @line
+@last:
+  LOAD2 text
+  LDR M, Y
+  LDR N, Z
+  STM O
+@done:
+  LDI X, 0
+@many: ; X is not 0 here, it is a part of an address
+  RTS
+
+; Y:Z = the 2 bytes at Y:Z, which are on the same page
+load_word:
+  LDR M, Y
+  LDR N, Z
+  LDM Y
+  ADI N, 1
+  LDM Z
+  RTS
+
+; Shell sort: compares lines that are far from each other, then closer ones
+sort_lines:
+  LOAD2 lines_end
+  SUI Y, lines >> 8
+  STORE2 gap
+@gap: ; The half of it
+  LOAD2 gap
+  LDI X, 1
+  AND X, Y
+  IFEQ X, 0, @even
+  LDI X, $80
+@even:
+  SHR Y
+  SHR Z
+  IOR Z, X
+  LDI X, $FE
+  AND Z, X
+  STORE2 gap
+  IOR Y, Z
+  IFNZ Y, @start
+  RTS
+@start:
+  LOAD2 gap
+  ADI Y, lines >> 8
+  STORE2 current
+@next:
+  LOAD2 current
+  LOAD X, lines_end
+  IFSAME X, Y, @maybe_end
+@use:
+  STORE2 right_line
+  CALL load_word
+  STORE2 moved
+@back:
+  LOAD2 right_line ; left_line = right_line - gap
+  LOAD X, gap + 1
+  IFLESS Z, X, @borrow
+  GOTO @low
+@borrow:
+  SUI Y, 1
+@low:
+  SUB Z, X
+  LOAD X, gap
+  SUB Y, X
+  IFLT Y, lines >> 8, @place
+  STORE2 left_line
+  CALL load_word
+  STORE2 left
+  CALL is_after
+  IFEQ X, 0, @place
+  LOAD2 left_line
+  CALL load_word
+  CALL store_right
+  LOAD2 left_line
+  STORE2 right_line
+  GOTO @back
+@place:
+  LOAD2 moved
+  CALL store_right
+  LOAD2 current
+  LDI X, 2
+  CALL add
+  STORE2 current
+  GOTO @next
+@maybe_end:
+  LOAD X, lines_end + 1
+  IFSAME X, Z, @gap
+  GOTO @use
+
+; Stores Y:Z at right_line
+store_right:
+  LOAD X, right_line
+  LOAD N, right_line + 1
+  LDR M, X
+  STM Y
+  ADI N, 1
+  STM Z
+  RTS
+
+; X is not 0 if the text at left has to be after the one at moved
+is_after:
+  LOAD2 moved
+  STORE2 right
+@next:
+  LOAD2 left
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL next_byte
+  STORE2 left
+  CALL capital
+  PSH X
+  LOAD2 right
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL next_byte
+  STORE2 right
+  CALL capital
+  POP Y
+  IFSAME X, Y, @same
+  IFLESS X, Y, @larger
+  IFOPTION 'R', @yes
+@no:
+  LDI X, 0
+  RTS
+@larger:
+  IFOPTION 'R', @no
+@yes:
+  LDI X, 1
+  RTS
+@same:
+  IFNZ X, @next
+  RTS
+
+.INC "../Shared/tool_parts.A08"
+
+text_too_long: .DEF "This text is too long for SORT.", 0
+
+size:       .RES 2 ; What is left of the text
+text:       .RES 2
+lines_end:  .RES 2
+gap:        .RES 2 ; In bytes
+current:    .RES 2
+moved:      .RES 2 ; The text of the current line
+left_line:  .RES 2
+right_line: .RES 2
+left:       .RES 2
+right:      .RES 2
+
+TOOL_END

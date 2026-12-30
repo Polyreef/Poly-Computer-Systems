@@ -14,11 +14,17 @@ names of the systems and their services are in the folder API instead.
     |  stream.A08    | A file as single bytes                                 |
     +----------------+--------------------------------------------------------+
     | General        |                                                        |
-    |  edit08.A08    | Editing a text: EDIT, Notepad and the others           |
+    |  text.A08      | Copying a text, capital letters                        |
+    |  edit08.A08    | Editing a text: EDIT and Notepad                       |
+    |  edit08_blocks | Selecting, copying, finding and replacing for it       |
     |  types.A08     | Extensions of files                                    |
     |  decimal.A08   | Decimal numbers: Calculator and Sheet                  |
     |  words.A08     | Arithmetic with 2 bytes                                |
     |  small_font.A08| Small letters                                          |
+    +----------------+--------------------------------------------------------+
+    | Console        | Full screen programs of DOS: EDIT and SHELL            |
+    |  console.A08   | Characters, keys, the mouse, boxes and questions       |
+    |  menus.A08     | The menus in the first row                             |
     +----------------+--------------------------------------------------------+
     | Desk08         | Only for apps                                          |
     |  document.A08  | Selects the folder that is open in Files               |

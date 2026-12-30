@@ -1,0 +1,305 @@
+; The command line - Writing a command, with the earlier ones
+
+INPUT_MAX = 100 ; Characters
+
+.MAC KEY code, addr
+  IFEQ X, code, addr
+.CAM
+
+; line = what the user wrote. It can continue in the next row of the screen.
+read_command:
+  INT GET_CURSOR
+  STORE input_column, X
+  STORE input_row, Y
+  LDI X, 0
+  STORE line, X
+  STORE input_length, X
+  STORE input_place, X
+  STORE input_blank, X
+  STORE input_history, X
+  STORE complete_on, X
+input_key:
+  INT GET_KEY
+  KEY KEY_TAB, complete
+  LDI Y, 0
+  STORE complete_on, Y
+  KEY KEY_ENTER, input_enter
+  KEY KEY_BACKSPACE, input_back
+  KEY KEY_DELETE, input_delete
+  KEY KEY_LEFT, input_left
+  KEY KEY_RIGHT, input_right
+  KEY KEY_HOME, input_home
+  KEY KEY_END, input_end
+  KEY KEY_UP, input_older
+  KEY KEY_DOWN, input_newer
+  KEY KEY_ESCAPE, input_clear
+  IFLT X, ' ', input_key
+  IFLT X, KEY_DELETE, @character
+  GOTO input_key
+
+@character: ; The rest moves to the right
+  LOAD Z, input_length
+  IFEQ Z, INPUT_MAX, input_key
+  STORE input_char, X
+  LOAD Y, input_place
+@move:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  ADI N, 1
+  STM X
+  POINT @moved
+  JER Y, Z
+  SUI Z, 1
+  GOTO @move
+@moved:
+  LOAD X, input_char
+  LDI M, line >> 8
+  LDR N, Y
+  STM X
+  LOAD X, input_length
+  ADI X, 1
+  STM X
+  LDR Z, Y
+  ADI Y, 1
+  STORE input_place, Y
+input_draw_key:
+  CALL input_draw
+  GOTO input_key
+
+input_back:
+  LOAD Z, input_place
+  IFEQ Z, 0, input_key
+  SUI Z, 1
+  STORE input_place, Z
+input_delete:
+  LOAD Z, input_place
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, input_key
+@move:
+  LDI M, line >> 8
+  LDR N, Z
+  ADI N, 1
+  LDM X
+  SUI N, 1
+  STM X
+  ADI Z, 1
+  IFNZ X, @move
+  LOAD X, input_length
+  SUI X, 1
+  STM X
+  LOAD Z, input_place
+  GOTO input_draw_key
+
+input_left:
+  LOAD Z, input_place
+  IFEQ Z, 0, input_key
+  SUI Z, 1
+  GOTO input_place_at
+input_right:
+  LOAD Z, input_place
+  LOAD X, input_length
+  POINT input_key
+  JER X, Z
+  ADI Z, 1
+  GOTO input_place_at
+input_home:
+  LDI Z, 0
+  GOTO input_place_at
+input_end:
+  LOAD Z, input_length
+input_place_at:
+  STORE input_place, Z
+  CALL input_move
+  GOTO input_key
+
+input_enter:
+  LOAD Z, input_length
+  CALL input_move
+  CALL new_line
+  LOAD X, line
+  IFNZ X, keep_command
+  RTS
+
+input_clear:
+  PUT made, 0
+  STORE input_history, X
+input_replace: ; The whole line becomes the one in made
+  LOAD X, input_length
+  STORE input_blank, X
+  TEXT made
+  STORE2 copy_from
+  TEXT line
+  CALL copy_text
+  STORE input_length, Z ; line is at the start of a page
+  STORE input_place, Z
+  LDI Z, 0
+  GOTO input_draw_key
+
+; Command number input_history is the one in line, 0 is what is not finished yet
+input_older:
+  LOAD X, input_history
+  ADI X, 1
+  CALL find_command
+  IFEQ Y, 0, input_key
+  LOAD X, input_history
+  ADI X, 1
+  STM X
+  GOTO input_take
+input_newer:
+  LOAD X, input_history
+  IFEQ X, 0, input_key
+  SUI X, 1
+  STORE input_history, X
+  IFEQ X, 0, input_clear
+  CALL find_command
+input_take:
+  LDI Y, dos_history >> 8
+  STORE2 copy_from
+  TEXT made
+  CALL copy_text
+  GOTO input_replace
+
+; Z = place of command X in the history, Y is 0 if there is none
+find_command:
+  LDI Z, 0
+@next:
+  LDI M, dos_history >> 8
+  LDR N, Z
+  LDM Y
+  IFEQ Y, 0, @end
+  SUI X, 1
+  IFEQ X, 0, @end
+@skip:
+  LDI M, dos_history >> 8
+  LDR N, Z
+  LDM Y
+  ADI Z, 1
+  IFNZ Y, @skip
+  IFNZ Z, @next
+@end:
+  RTS
+
+; line becomes the newest command in the history
+keep_command:
+  LDI Z, 0 ; Is it the same as the last one?
+@compare:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  LDI M, dos_history >> 8
+  LDM Y
+  ADI Z, 1
+  POINT @same
+  JER X, Y
+  GOTO @new
+@same:
+  IFNZ X, @compare
+  RTS
+@new:
+  LOAD Y, input_length
+  ADI Y, 1
+  LDI Z, 255
+@move:
+  LDR X, Z
+  SUB X, Y
+  LDI M, dos_history >> 8
+  LDR N, X
+  LDM X
+  LDR N, Z
+  STM X
+  POINT @moved
+  JER Z, Y
+  SUI Z, 1
+  GOTO @move
+@moved:
+  LDI Z, 0
+@copy:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  LDI M, dos_history >> 8
+  STM X
+  ADI Z, 1
+  IFNZ X, @copy
+  LDI Z, 254 ; The oldest one could lose its end
+@cut:
+  LDI M, dos_history >> 8
+  LDR N, Z
+  LDM X
+  STM O
+  SUI Z, 1
+  IFNZ X, @cut
+  PUT dos_history + 255, 0
+  RTS
+
+; Draws the line from character Z, with input_blank spaces after it if it was longer
+input_draw:
+  PSH Z
+  CALL input_move
+  POP Z
+  LDI Y, line >> 8
+  INT PRINT
+  LOAD X, input_length ; At least one, so there is a place for the cursor
+  LOAD Y, input_blank
+  STORE input_drawn, X
+  POINT @spaces
+  JLR X, Y
+  STORE input_blank, X
+@spaces:
+  LDI X, ' '
+  INT PUT_CHAR
+  LOAD X, input_drawn
+  ADI X, 1
+  STM X
+  LOAD Y, input_blank
+  POINT @drawn
+  JLR Y, X
+  GOTO @spaces
+@drawn:
+  PUT input_blank, 0
+
+  ; The start of the line is higher if the screen has moved
+  LOAD X, input_drawn
+  LOAD Y, input_column
+  ADD X, Y
+  LOAD Z, input_row
+@row:
+  IFLT X, 80, @rows
+  SUI X, 80
+  ADI Z, 1
+  GOTO @row
+@rows:
+  PSH Z
+  INT GET_CURSOR
+  POP Z
+  SUB Z, Y
+  LOAD X, input_row
+  SUB X, Z
+  STM X
+  LOAD Z, input_place
+
+; Moves the cursor to character Z
+input_move:
+  LOAD X, input_column
+  LOAD Y, input_row
+  ADD X, Z
+@row:
+  IFLT X, 80, @move
+  SUI X, 80
+  ADI Y, 1
+  GOTO @row
+@move:
+  INT MOVE_CURSOR
+  RTS
+
+input_column:  .RES 1 ; Where the line starts
+input_row:     .RES 1
+input_length:  .RES 1
+input_place:   .RES 1 ; Of the cursor
+input_blank:   .RES 1 ; The line had this many characters
+input_drawn:   .RES 1
+input_history: .RES 1
+input_char:    .RES 1

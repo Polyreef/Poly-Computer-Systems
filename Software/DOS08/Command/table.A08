@@ -1,0 +1,62 @@
+; The command line - The table of the commands
+;
+; A new command: its routine is command_... in a file of the folder Commands, and
+; command.A08 includes that. Then its name and address are added here, and a page to
+; Programs/Help.T08. get_word and need_path give the words after it.
+
+table_start:
+; It fits on one page, so the addresses can be loaded easily
+.ORG (table_start + $FF) & $FF00
+commands:
+  .DEF "VER", 0
+  WORD command_ver
+  .DEF "CLS", 0
+  WORD command_cls
+  .DEF "DIR", 0
+  WORD command_dir
+  .DEF "CD", 0
+  WORD command_cd
+  .DEF "MD", 0
+  WORD command_md
+  .DEF "RD", 0
+  WORD command_rd
+  .DEF "COPY", 0
+  WORD command_copy
+  .DEF "MOVE", 0
+  WORD command_move
+  .DEF "DEL", 0
+  WORD command_del
+  .DEF "REN", 0
+  WORD command_ren
+  .DEF "TYPE", 0
+  WORD command_type
+  .DEF "MEM", 0
+  WORD command_mem
+  .DEF "RESTART", 0
+  WORD command_restart
+  .DEF "SET", 0
+  WORD command_set
+  .DEF "PATH", 0
+  WORD command_path
+  .DEF "PROMPT", 0
+  WORD command_prompt
+commands_quiet: ; These do not change the result of the last command
+  .DEF "ECHO", 0
+  WORD command_echo
+  .DEF "PAUSE", 0
+  WORD command_pause
+  .DEF "REM", 0
+  WORD command_rem
+  .DEF "CALL", 0
+  WORD command_call
+  .DEF "GOTO", 0
+  WORD command_goto
+  .DEF "IF", 0
+  WORD command_if
+  .DEF "FOR", 0
+  WORD command_for
+  .DEF "SHIFT", 0
+  WORD command_shift
+  .DEF "CHOICE", 0
+  WORD command_choice
+  .DEF 0

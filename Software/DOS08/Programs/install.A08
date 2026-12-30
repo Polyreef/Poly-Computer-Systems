@@ -163,7 +163,7 @@ check_program:
 ; Opens the program with the same name as its folder, X = FILE_...
 open_main:
   LOAD2 name
-  STORE2 text_from
+  STORE2 copy_from
   TEXT main_name
   CALL copy_text
   TEXT main_name
@@ -205,7 +205,7 @@ find_names:
   LOAD X, name_count
   IFEQ X, MAX_NAMES, @skip
   LOAD2 item
-  STORE2 text_from
+  STORE2 copy_from
   LOAD X, name_count
   CALL point_name
   CALL copy_text
@@ -250,6 +250,7 @@ text_file: .DEF "  ", 0
 .INC "tools.A08"
 .INC "../../Library/General/types.A08"
 .INC "../../Library/Files/copying.A08"
+.INC "../../Library/General/text.A08"
 
 text_usage:   .DEF "INSTALL [drive:], for example: INSTALL C:", 0
 text_same:    .DEF "Install it on another drive, for example: INSTALL C:", 0

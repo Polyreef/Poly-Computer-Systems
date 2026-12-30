@@ -31,3 +31,57 @@ run:
   IFNZ X, @next
   PUT dos_run, 1
   GOTO exit
+
+result:
+  STORE dos_result, X
+  RTS
+
+; The command line has found the file, see redirect.A08
+input:
+  LOAD X, dos_input
+  IFEQ X, 0, @none
+  SUI X, 1
+  INT FILE_MOUNT
+  IFNZ X, @end
+  LOAD2 dos_input + 1
+  STORE2 fs_folder
+  TEXT dos_input + 3
+  INT FILE_OPEN
+@end:
+  RTS
+@none:
+  LDI X, FILE_NOT_FOUND
+  RTS
+
+; Private: the text goes to the screen again, see output.A08
+screen_output:
+  LOAD X, dos_output
+  IFNZ X, @on
+  RTS
+@on:
+  LDI Z, 0
+@next:
+  POINT out_vectors
+  LDR O, Z
+  LDM X
+  POINT IVT + PUT_CHAR * 2
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT Z, OUT_VECTORS, @next
+  RTS
+
+; Private: output.A08 has written to another disk, out_volume was the selected one.
+; A list of files can continue after this.
+folder_again:
+  LOAD X, out_volume
+  LOAD Y, fs_volume
+  POINT @same
+  JER X, Y
+  IFEQ X, $FF, @same
+  FS_START
+  CALL fs_load_volume
+  CALL fs_read_place
+  GOTO fs_done
+@same:
+  RTS
