@@ -1,5 +1,5 @@
 ; The assembler of Studio08: PolyASM on the P08. PolyASM.txt describes the
-; language, the only difference is that .OPT does nothing here.
+; language, both of them make the same program.
 ;
 ; The program that includes this has to contain:
 ;
@@ -7,62 +7,130 @@
 ;   output_name        Name of the new program
 ;   project_folder     Selects the folder of the project, X = FILE_...
 ;   library_folder     Selects the folder with the files of Desk08
-;   show_progress      Called after every few lines, X is 1 to stop
+;   show_progress      Called sometimes, X is 1 to stop
 ;
 ; assemble returns 0 in X if it worked, 1 if there are errors (see error_list),
 ; 2 if it was stopped.
 ;
-; The names, the macros and the lines for the debugger are in the document memory
-; (store.A08). An entry for a name is never divided between two pages:
+; It works in 3 steps:
+;
+;   1  Every source file is read once. What the lines make goes to the work file
+;      as short records: bytes that are ready, and what still needs an address.
+;   2  It goes through the work file to find the addresses, again and again until
+;      nothing changes: .OPT makes the program shorter, that moves the labels, and
+;      then there may be more to leave out.
+;   3  It goes through it once more and writes the program, then the file for the
+;      debugger.
+;
+; The document memory (store.A08) contains, from its start:
+;
+;   0000  The places of the source files, 2 bytes for each. A file is 1 if it
+;         belongs to Desk08 or 0, the length of its name, the name: "File.A08" or
+;         "Folder/File.A08".
+;   0100  The errors, 32 bytes for each: ERROR_..., file, line (2), the name, 0, and at
+;         ERROR_PLACE the number of the line in the work file
+;   0300  The names and the macros
+;
+; and from its end the symbols, 4 bytes for each: value (3), SYMBOL_... flags. Step 1
+; never reads them, because on model 1 they are often not in the main memory. A symbol
+; is known by its address. Names without @ have an entry, which is never divided
+; between two pages:
 ;
 ;   0  Next one in the list, 2 bytes. 0 if this is the last one.
-;   2  Value, 3 bytes
-;   5  Flags: bit 0 = label, bits 1 - 3 = the run that has defined it
+;   2  WORD_...
+;   3  Its symbol, the opcode, the place of the macro or the number of the
+;      directive, 2 bytes, or its final value, 3 bytes
 ;   6  Length of the name
-;   7  The name. A local one starts with the number of its scope: 2 bytes, both
-;      with bit 7. An instruction or a macro starts with "!", a directive with ".".
+;   7  The name. An instruction or a macro starts with "!", a directive with ".".
 ;
-; The value of an instruction is 1, opcode, 0. The value of a macro is 2 and the
-; place of its lines, the value of a directive is 3 and its number.
+; The names with @ are only needed for a short time, so they are in the page
+; locals: length, hash, symbol (2), the name.
 ;
-; A macro starts with the number of its parameters, its flags and its size if
-; that is always the same (or 0). A line is: what it is, 2 bytes for that, the
-; text, 0. The text contains these codes, + the number of the parameter:
+; A macro starts with the number of its parameters and its flags. A line is: what
+; it is, 2 bytes for that, the text, 0. The text contains these codes, + the number
+; of the parameter:
 ;
 ;   80  The parameter
 ;   A0  Its high byte, it was: (name) >> 8
 ;   C0  Its low byte, it was:  (name) & $FF
 ;
-; assemble_macros.A08 and assemble_start.A08 belong to this too, a program can load
-; them as parts: prepare must be called before assemble.
+; macros.A08, files.A08, start.A08 and
+; layout.A08 with writing.A08 belong to this too, a program can
+; load them as parts: 0, 0, 1 and 2. debug.A08
+; is in part 1, joining.A08 in part 3. prepare must be called before assemble.
 ;
-; When a macro is used, a parameter that is a known value stays a value, it does
-; not have to be a text. That is a code in the line, then the number of the value:
-; 2 = the value, 3 = its high byte, 4 = its low byte. 1 is a local name with its
-; scope.
+; When a macro is used, a parameter that has a value stays a value, it does not have
+; to be a text. That is a code in the line, then the number of the value: 2 = the
+; value, 3 = its high byte, 4 = its low byte. 1 is a name with @ from outside the
+; macro: its symbol / 4 in 2 bytes, 7 bits in each.
+;
+; An expression can use names that do not have an address yet. Its result is value,
+; plus the symbol in base if that is not 0, then its high byte (form = 1) or its low
+; byte (form = 2). Anything more complicated becomes a new symbol, and step 2
+; calculates it.
 
-ENTRY_VALUE  = 2
-ENTRY_FLAGS  = 5
+ENTRY_KIND   = 2
+ENTRY_VALUE  = 3
 ENTRY_LENGTH = 6
 ENTRY_TEXT   = 7
 NAME_MAX     = 40
 
+WORD_NAME        = 0 ; It has been used, but it does not have a value yet
 WORD_INSTRUCTION = 1
 WORD_MACRO       = 2
 WORD_DIRECTIVE   = 3
+WORD_LOCAL       = 4 ; It is only kept for an error: it has no value
+WORD_DEFINED     = 5
+WORD_FINAL       = 6 ; Its value cannot change
+WORD_VALUE       = 13
 LINE_END         = $FE ; End of a macro
 LINE_PAGE        = $FF ; It continues in the next page
 
+SYMBOL_BYTES   = 4
+SYMBOL_KNOWN   = 1 ; Step 2 has found its value
+SYMBOL_LABEL   = 8 ; The part of the program is in the highest 4 bits
+
+LOCAL_DEFINED = $80 ; Added to the length of a name with @
+
+FORM_HIGH = 1
+FORM_LOW  = 2
+
 MACRO_LOCALS  = 1 ; It has names with @
 MACRO_TEXTUAL = 2 ; Its parameters must stay texts
+MACRO_LOOSE   = 4 ; A parameter is next to an operator
 
-MAX_FILES    = 16
-MAX_INCLUDES = 6
+MAX_FILES    = 127
+MAX_INCLUDES = 8
 MAX_MACROS   = 15 ; Inside each other
 MAX_PARAMS   = 12
-MAX_ERRORS   = 12
+MAX_ARGS     = 32 ; Of all macros that are inside each other
+PATH_BYTES   = NAME_BYTES * 2
+
+; The records of the work file. Less than $80 is that many bytes of the program,
+; they are after it. More than $C0 is a new line of the source: how many lines were
+; between them. s is a symbol, v a value with 3 bytes. The ones with forms have 6
+; numbers: the value, its high byte, its low byte, then the same with s + v.
+OP_END    = $80
+OP_LABEL  = $81 ; s
+OP_ASSIGN = $82 ; s, s + v
+OP_CALC   = $83 ; s, operator, s + v, s + v
+OP_ORG    = $84 ; s + v
+OP_RES    = $85 ; s + v
+OP_RUN    = $86 ; s + v
+OP_SETM   = $87 ; What M is before the next one
+OP_REF    = $88 ; s: a byte, with forms
+OP_CAND   = $8E ; s: LDI M that is left out if M is the same already, with forms
+OP_MLOAD  = $94 ; s: LDI M that is always there, with forms
+OP_NLOW   = $9A ; s: LDI N with the low byte, 9B is with s + v
+OP_FILE   = $9C ; File, line (2)
+OP_LINE   = $C0
+
+MAX_ERRORS   = 16
 ERROR_BYTES  = 32
 ERROR_NAME   = 24 ; Characters
+ERROR_PLACE  = 29
+ERRORS_PAGE  = 1  ; Of the document memory
+NAMES_PAGE   = 3
 
 ERROR_UNKNOWN_NAME  = 1
 ERROR_USED_NAME     = 2
@@ -116,35 +184,37 @@ arg_texts  = SPARE_START + $500
 includes   = SPARE_START + $600
 taken      = args      ; These are only for .MAC
 params     = arg_texts
+locals     = line_bits + 512 ; Always
+pieces     = args      ; Only in step 3, 16 bytes for each:
+MAX_PIECES = 16        ; Its start and its end (3), file, line (2), work_lines (2)
+PIECE_USED = 15        ; PIECE_DONE if it is in the new file
+PIECE_DONE = 1
 
-.INC "assemble_passes.A08"
-.INC "assemble_lines.A08"
-.INC "assemble_names.A08"
-.INC "assemble_expressions.A08"
-.INC "assemble_calculating.A08"
-.INC "assemble_instructions.A08"
-.INC "assemble_directives.A08"
-.INC "assemble_reading.A08"
-.INC "assemble_output.A08"
+.INC "Assembler/passes.A08"
+.INC "Assembler/lines.A08"
+.INC "Assembler/names.A08"
+.INC "Assembler/expressions.A08"
+.INC "Assembler/calculating.A08"
+.INC "Assembler/instructions.A08"
+.INC "Assembler/directives.A08"
+.INC "Assembler/reading.A08"
+.INC "Assembler/work.A08"
+.INC "Assembler/errors.A08"
 
 ;------------------------------------ Data ------------------------------------
 
-PARAM_BYTES = 20
-MAX_DEBUG   = 64
+cand_count: .RES 2 ; Records with OP_CAND
+
+PARAM_BYTES  = 20
+LOCALS_BYTES = 448
 
 assemble_t: .RES 1
 run_t:      .RES 1
-pass:       .RES 1 ; 1: finding the values, 2: writing the program
-run_number: .RES 1
+pass:       .RES 1 ; The step
+runs:       .RES 1 ; Of step 2
 changed:    .RES 1
-unknown_constants: .RES 1
-events:     .RES 2 ; Counts the labels, and what changes the address
-
-address: .RES 2
-moved:   .RES 2 ; .RUN: a label has the address + this
 
 error_count: .RES 1
-error_at:    .RES 2
 fatal:       .RES 1
 quiet:       .RES 1
 quiet_t:     .RES 1
@@ -158,28 +228,41 @@ kept_name:   .RES NAME_MAX + 1
 kept_length: .RES 1
 kept_hash:   .RES 1
 
-value:     .RES 3
-left:      .RES 3
-factor:    .RES 3
-rest:      .RES 3
-new_value: .RES 3
-new_label: .RES 1
-unknown:   .RES 1
+value:       .RES 3 ; The result of an expression
+base:        .RES 2
+form:        .RES 1
+left:        .RES 6 ; The same for what is before the operator
+VALUE_BYTES  = 6
+unknown:     .RES 1 ; It has a name that was not defined yet
+factor:      .RES 3
+rest:        .RES 3
 result_sign: .RES 1
 rest_sign:   .RES 1
 
-heap:        .RES 2
-entry:       .RES 2
-entry_flags: .RES 1
-labelled:    .RES 1
+heap:         .RES 2
+symbols_low:  .RES 2 ; The last symbol
+entry:        .RES 2
+word_page:    .RES 1
+word_low:     .RES 1
+new_kind:     .RES 1
+new_value:    .RES 3
+kind:         .RES 1
+kept_slot:    .RES 2
+slot:         .RES 2 ; A symbol
+labelled:     .RES 1
+locals_start: .RES 2 ; The scope of the names with @
+locals_end:   .RES 2
 
-scope_last: .RES 2 ; A scope is a number for the local names after a label
+optimize: .RES 1 ; .OPT
+m_state:  .RES 1 ; What M is: 0 = nobody knows, 1 = m_value, 2 = only step 2 knows
+m_value:  .RES 1
+op_code:  .RES 1
+op_byte:  .RES 1
+op_first: .RES 1
 
 macro_depth:  .RES 1
 macro_params: .RES 1
 macro_flags:  .RES 1
-macro_size:   .RES 1
-macro_fixed:  .RES 1
 macro_start:  .RES 2
 macro_place:  .RES 32
 macro_args:   .RES 16
@@ -205,37 +288,48 @@ take_operand: .RES 1
 take_length:  .RES 1
 take_place:   .RES 1
 
-file_count:  .RES 1
-file_wanted: .RES 1
-file_index:  .RES 1
-file_offset: .RES 1
-files_page:  .RES 1
-folder_now:  .RES 1
+file_count:   .RES 1
+folder_now:   .RES 1
 include_depth: .RES 1
-word_index:  .RES 1
+word_index:   .RES 1
+path_library: .RES 1
+path_text:    .RES PATH_BYTES ; Of a source file, see get_path
 
 source_state: .RES FILE_STATE_BYTES ; These are kept while another file is included
 source_low:   .RES 1
 source_high:  .RES 1
 line_number:  .RES 2
 file_now:     .RES 1
-old_address:  .RES 2
-old_events:   .RES 2
-scope:        .RES 2
+source_scope: .RES 2 ; locals_start of the file that includes the next one
 source_end:
 SOURCE_BYTES = source_end - source_state
 
 read_quote: .RES 1
 
-line_address: .RES 2
-emitted:      .RES 1
-debug_page:   .RES 1
-debug_low:    .RES 1
-debug_count:  .RES 1
-debug_pages:  .RES MAX_DEBUG
+work_lits:    .RES 1 ; Bytes in the record that is not finished
+work_pending: .RES 1 ; The line is not in the work file yet
+work_file:    .RES 1 ; The last line there
+work_line:    .RES 2
+work_lines:   .RES 2 ; How many lines are there
 
-output_started: .RES 1
-output_address: .RES 2
-output_first:   .RES 2
-output_size:    .RES 2
-output_place:   .RES 2
+output_size:    .RES 3 ; The high byte first
+
+; Step 3
+mode:         .RES 1
+emitted:      .RES 1 ; The line has made something
+line_address: .RES 2 ; These 6 bytes are a line in the file for the debugger
+done_line:    .RES 2
+done_file:    .RES 1
+line_part:    .RES 1
+output_first: .RES 3
+last_here:    .RES 2 ; The address after the program, with the memory of .RES
+piece_count:  .RES 1
+page_part:    .RES 1
+start_heap:   .RES 2 ; After the main file
+saved_state:  .RES 1 ; 0 at the start, 1: the library has to be saved, 2: it is ready
+saved_work:   .RES 2
+page_address: .RES 2
+debug_pages:  .RES 1
+page_line:    .RES 1
+
+output_temporary: .DEF "Studio new.W08", 0

@@ -1,0 +1,499 @@
+; Part 4 of Studio: the lists of places in the project, see Shared/results.A08. The
+; errors, what was found, the files, and the routines of the open file.
+;
+; Errors and what was found stay in a file of their own, so "Next result" can go on
+; with them.
+
+PLACE_ROWS    = 7
+PLACE_LETTERS = 45 ; More does not fit in the list
+
+place_sector: .RES 512 ; This is at the start of a page
+
+list_results:
+  LDI X, LIST_FOUND
+
+; The user chooses from the list X
+show_places:
+  CALL places_open
+  IFNZ X, places_none
+  LOAD X, places_count
+  IFEQ X, 0, places_none
+  STORE places_list + LISTBOX_COUNT, X
+  LDI Z, 0
+  LOAD X, list_kind
+  IFLT X, LIST_FILES, @last
+  IFEQ X, LIST_FILES, @selected
+  LOAD Z, routine_here
+  GOTO @selected
+@last: ; The same as before
+  LOAD Z, place_index
+  LOAD X, places_count
+  IFLESS Z, X, @selected
+  LDI Z, 0
+@selected:
+  STORE places_list + LISTBOX_SELECTED, Z
+  LDI X, 0
+  IFLT Z, PLACE_ROWS, @top
+  LDR X, Z
+  SUI X, PLACE_ROWS / 2
+  LOAD Y, places_count
+  SUI Y, PLACE_ROWS
+  IFLESS X, Y, @top
+  LDR X, Y
+@top:
+  STORE places_list + LISTBOX_TOP, X
+  LOAD Z, list_kind
+  SHL Z
+  GET X, places_titles, Z
+  STORE places_window + WINDOW_TITLE, X
+  ADI Z, 1
+  GET X, places_titles, Z
+  STORE places_window + WINDOW_TITLE + 1, X
+  LDI X, 1
+  TEXT places_window
+  CALL dialog_place
+  IFEQ X, 0, @cancel
+  LOAD X, places_list + LISTBOX_SELECTED
+  STORE chosen_place, X
+  TEXT places_window
+  INT WINDOW_CLOSE
+  LOAD X, list_kind
+  IFLT X, LIST_FILES, @keep
+  GOTO go_to_place
+@keep:
+  COPY place_index, chosen_place
+  GOTO go_to_place
+@cancel:
+  TEXT places_window
+  INT WINDOW_CLOSE
+  GOTO loop
+places_none:
+  TEXT text_no_places
+  LDI X, 0
+  INT ASK
+  GOTO loop
+
+dialog_place: ; X is 0 if nothing was chosen
+  INT WINDOW_OPEN
+@wait:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_CLOSE, @cancel
+  IFEQ X, EVENT_KEY, @key
+  IFEQ X, EVENT_CONTROL, @control
+  GOTO @wait
+@key:
+  IFEQ Y, KEY_ESCAPE, @cancel
+  GOTO @wait
+@control:
+  IFEQ Y, 1, @chosen
+  IFEQ Y, 2, @cancel
+  IFEQ Z, 0, @wait
+@chosen:
+  LDI X, 1
+  RTS
+@cancel:
+  LDI X, 0
+  RTS
+
+show_found: ; What Find in files has made
+  LDI X, LIST_FOUND
+  LOAD Y, search_names
+  IFEQ Y, 0, show_places
+  CALL places_open ; There is only one place for a name
+  GOTO go_to_place
+
+next_result: ; Of the list with the errors, or what was found
+  LDI X, LIST_FOUND
+  CALL places_open
+  IFNZ X, places_none
+  LOAD X, places_count
+  IFEQ X, 0, places_none
+  LDR Y, X
+  LOAD X, place_index
+  ADI X, 1
+  IFLESS X, Y, @there
+  LDI X, 0
+@there:
+  STORE place_index, X
+  STORE chosen_place, X
+
+; Opens the file of place chosen_place in the list, and goes to its line
+go_to_place:
+  LOAD X, chosen_place
+  CALL places_read
+  LOAD X, place_data + RESULT_LINE
+  LOAD Y, place_data + RESULT_LINE + 1
+  IOR X, Y
+  IFEQ X, 0, @line_known
+  LOAD2 place_data + RESULT_LINE
+  LDI X, 1
+  CALL sub2
+  STORE2 session_line
+  GOTO @line
+@line_known:
+  PUT2 session_line, 0
+@line:
+  LOAD X, list_kind
+  IFEQ X, LIST_ROUTINES, @here
+  CALL place_folder
+  CALL same_file
+  IFNZ X, @here
+  LOAD X, name
+  LOAD Y, modified
+  IOR X, Y
+  IFEQ X, 0, @open ; An empty window
+  CALL save_first
+  IFEQ X, 0, loop
+  LOAD X, list_kind ; The memory of the folder was used
+  CALL places_open
+  LOAD X, chosen_place
+  CALL places_read
+  CALL place_folder
+@open:
+  CALL @note
+  LDI Z, 0
+@folder:
+  GET X, place_state, Z
+  SET desktop_state, Z, X
+  ADI Z, 1
+  IFLT Z, DESKTOP_STATE_BYTES, @folder
+  GOTO open_there
+@here:
+  CALL @note
+  CALL undo_flush
+  CALL stop_marking
+  GOTO go_there
+@note: ; The errors are shown under the text
+  LOAD X, list_kind
+  IFEQ X, LIST_ERRORS, @error
+  IFEQ X, LIST_WARNINGS, @error
+  RTS
+@error:
+  LDI Z, 0
+@letter:
+  GET X, place_data + RESULT_TEXT, Z
+  SET note, Z, X
+  ADI Z, 1
+  IFLT Z, NOTE_BYTES - 1, @letter
+  LDI X, 0
+  SET note, Z, X
+  PUT note_on, 1
+  RTS
+
+; place_state = the folder of the file in result, input_text = its name
+place_folder:
+  LDI Z, 0
+  LOAD X, place_data + RESULT_LIBRARY
+  IFNZ X, @library
+@project:
+  GET X, places_state, Z
+  SET place_state, Z, X
+  ADI Z, 1
+  IFLT Z, DESKTOP_STATE_BYTES, @project
+  GOTO @path
+@library:
+  LOAD X, dos_home
+  ADI X, 1
+  STORE place_state, X
+@library_name:
+  GET X, library_path, Z
+  SET place_state + 1, Z, X
+  ADI Z, 1
+  IFLT Z, library_path_end - library_path, @library_name
+@path: ; Z = the end of the folder, after the last name
+  LDI Z, 1
+@end_of_name:
+  GET X, place_state, Z
+  IFEQ X, 0, @folder_end
+@skip:
+  ADI Z, 1
+  GET X, place_state, Z
+  IFNZ X, @skip
+  ADI Z, 1
+  GOTO @end_of_name
+@folder_end:
+  LDI Y, 0
+  LDI X, 0
+@next: ; Letters go to input_text until there is a /
+  STORE path_at, X
+  GET X, place_data + RESULT_PATH, X
+  IFEQ X, '/', @slash
+  SET input_text, Y, X
+  IFEQ X, 0, @end
+  ADI Y, 1
+@more:
+  LOAD X, path_at
+  ADI X, 1
+  GOTO @next
+@slash:
+  LDI X, 0
+  SET input_text, Y, X
+  LDI Y, 0
+@copy:
+  GET X, input_text, Y
+  SET place_state, Z, X
+  ADI Y, 1
+  ADI Z, 1
+  IFNZ X, @copy
+  SET place_state, Z, X
+  LDI Y, 0
+  GOTO @more
+@end:
+  RTS
+
+; X is not 0 if place_state and input_text are the file that is open
+same_file:
+  LDI Z, 0
+@name:
+  GET X, input_text, Z
+  GET Y, name, Z
+  EOR Y, X
+  IFNZ Y, @no
+  ADI Z, 1
+  IFNZ X, @name
+  LDI Z, 0
+@folder: ; It ends with an empty name
+  GET X, place_state, Z
+  GET Y, desktop_state, Z
+  EOR X, Y
+  IFNZ X, @no
+  ADI Z, 1
+  IFNZ Y, @folder
+  GET X, place_state, Z
+  GET Y, desktop_state, Z
+  EOR X, Y
+  IFNZ X, @no
+  IFNZ Y, @folder
+  LDI X, 1
+  RTS
+@no:
+  LDI X, 0
+  RTS
+
+;------------------------------------ Reading ----------------------------------
+
+; Opens the list X, its first sector is read. X = FILE_...
+places_open:
+  STORE list_kind, X
+places_first:
+  CALL studio_folder
+  IFNZ X, @end
+  CALL places_name
+  INT FILE_OPEN
+  IFNZ X, @end
+  LOAD Y, FILE_SIZE + 1 ; (size - 512) / RESULT_BYTES
+  SUI Y, 2
+  SHL Y
+  LOAD X, FILE_SIZE + 2
+  IFLT X, RESULT_BYTES, @count
+  ADI Y, 1
+@count:
+  STORE places_count, Y
+  CALL places_sector
+  IFNZ X, @end
+  PUT places_now, $FF
+  LDI Z, 0
+@folder:
+  GET X, place_sector + RESULTS_FOLDER, Z
+  SET places_state, Z, X
+  ADI Z, 1
+  IFLT Z, DESKTOP_STATE_BYTES, @folder
+  COPY list_kind, place_sector ; Errors have the same file as what was found
+  LDI X, 0
+@end:
+  RTS
+
+places_name: ; Y:Z = the name of the file
+  LOAD X, list_kind
+  TEXT name_found
+  IFLT X, LIST_FILES, @end
+  TEXT name_places
+@end:
+  RTS
+
+places_sector: ; X = FILE_...
+  PUT IO_ADDR_H, place_sector >> 8
+  PUT IO_ADDR_L, 0
+  LDI X, 1
+  INT FILE_READ
+  RTS
+
+; place_data = place X
+places_read:
+  STORE places_wanted, X
+  SHR X
+  SHR X
+@again:
+  LOAD Y, places_now ; $FF: the first sector
+  IFSAME X, Y, @there
+  ADI Y, 1
+  IFLESS X, Y, @back
+  STORE places_now, Y
+  PSH X
+  CALL places_sector
+  POP X
+  GOTO @again
+@back: ; From the start of the file
+  PSH X
+  CALL places_first
+  POP X
+  GOTO @again
+@there:
+  LOAD X, places_wanted
+  LDI Y, place_sector >> 8
+  LDI Z, 2
+  AND Z, X
+  IFEQ Z, 0, @page
+  ADI Y, 1
+@page:
+  STORE @from + 1, Y
+  LDI Y, 1
+  AND X, Y
+  LDI Z, 0
+  IFEQ X, 0, @half
+  LDI Z, RESULT_BYTES
+@half:
+  LDI Y, 0
+@from:
+  LDI M, 0 ; Patched
+  LDR N, Z
+  LDM X
+  SET place_data, Y, X
+  ADI Y, 1
+  ADI Z, 1
+  IFLT Y, RESULT_BYTES, @from
+  RTS
+
+; For the list: Y:Z = text of place X
+place_item:
+  CALL places_read
+  PUT text_at, 0
+  LOAD X, list_kind
+  IFEQ X, LIST_ROUTINES, @text
+  LDI Z, 0
+@path:
+  GET X, place_data + RESULT_PATH, Z
+  IFEQ X, 0, @path_end
+  CALL @put
+  ADI Z, 1
+  GOTO @path
+@path_end:
+  LOAD X, list_kind
+  IFEQ X, LIST_FILES, @end
+  LDI X, ' '
+  CALL @put
+  CALL @number
+  LDI X, ':'
+  CALL @put
+  LDI X, ' '
+  CALL @put
+@text:
+  LDI Z, 0
+@letter:
+  GET X, place_data + RESULT_TEXT, Z
+  IFEQ X, 0, @end
+  CALL @put
+  ADI Z, 1
+  GOTO @letter
+@end:
+  LDI X, 0
+  CALL @put
+  TEXT place_text
+  LDI X, 0
+  RTS
+@put: ; X, Z does not change
+  LOAD Y, text_at
+  SET place_text, Y, X
+  IFEQ Y, PLACE_LETTERS, @full
+  ADI Y, 1
+  STORE text_at, Y
+@full:
+  RTS
+@number: ; Of the line
+  LOAD2 place_data + RESULT_LINE
+  STOREW place
+  LDI X, 0
+  STORE digits, X
+@digit: ; X = its place in the powers
+  STORE digit_at, X
+  LDR Z, X
+  GET X, @powers, Z
+  STORE count, X
+  ADI Z, 1
+  GET X, @powers, Z
+  STORE count + 1, X
+  PUT digit_now, 0
+@subtract:
+  LOADW place
+  IFLESS2 count, @digit_ready
+  LOAD X, count + 1
+  CALL sub2
+  LOAD X, count
+  SUB Y, X
+  STOREW place
+  INC digit_now
+  GOTO @subtract
+@digit_ready:
+  LOAD X, digit_now
+  LOAD Y, digits
+  IOR Y, X
+  STORE digits, Y
+  IFNZ Y, @digit_put
+  LOAD Y, digit_at
+  IFLT Y, 8, @next_digit
+@digit_put:
+  ADI X, '0'
+  CALL @put
+@next_digit:
+  LOAD X, digit_at
+  ADI X, 2
+  IFLT X, 10, @digit
+  RTS
+@powers:
+  .DEF 10000 >> 8, 10000 & $FF, 1000 >> 8, 1000 & $FF, 0, 100, 0, 10, 0, 1
+
+;------------------------------------ Texts -----------------------------------
+
+places_window:
+  WINDOW 0, 101, 40, 99, FLAG_CLOSE + FLAG_MODAL, title_errors, 0, places_controls
+places_controls:
+  CONTROL CONTROL_LIST, 1, 1, 37, places_list
+  CONTROL CONTROL_BUTTON, 9, 74, 9, text_go
+  CONTROL CONTROL_BUTTON, 21, 74, 9, text_close
+  .DEF CONTROL_END
+places_list: LIST_DATA PLACE_ROWS, 0, place_item
+places_titles: ; For each LIST_...
+  WORD title_errors
+  WORD title_found
+  WORD title_warnings
+  WORD title_files
+  WORD title_routines
+
+title_errors:   .DEF "Errors", 0
+title_found:    .DEF "Found", 0
+title_warnings: .DEF "Checker", 0
+title_files:    .DEF "Files of the project", 0
+title_routines: .DEF "Routines and data", 0
+text_go:        .DEF "Go to", 0
+text_close:     .DEF "Close", 0
+text_no_places: .DEF "The list is empty.", 0
+name_found:     .DEF "Results.W08", 0
+name_places:    .DEF "List.W08", 0
+library_path:   .DEF "Desk08", 0, "Studio", 0, "Library", 0, 0
+library_path_end:
+
+places_count:  .RES 1
+places_now:    .RES 1 ; Number of the sector that is there
+places_wanted: .RES 1
+path_at:       .RES 1
+text_at:       .RES 1
+digits:        .RES 1
+digit_at:      .RES 1
+digit_now:     .RES 1
+place_text:    .RES PLACE_LETTERS + 1
+place_state:   .RES DESKTOP_STATE_BYTES
+places_state:  .RES DESKTOP_STATE_BYTES ; The folder of the project in the list
+place_data:    .RES RESULT_BYTES
+
+part_4_end:
+  .RES PART_AREA + PART_SIZE - part_4_end ; An error here means that it is too long

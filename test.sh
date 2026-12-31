@@ -59,8 +59,6 @@ polyasm=build/Release/Tools/polyasm
 $polyasm Software/Library/tests/test_file.A08 -o build/Tests/File.E08 > /dev/null
 $polyasm Software/DOS08/tests/big.A08 -o build/Tests/Big.E08 > /dev/null
 $polyasm Software/DOS08/tests/run.A08 -o build/Tests/Run.E08 > /dev/null
-$polyasm Software/Desk08/Apps/Desktop/desktop.A08 -p -o build/Tests/Desktop.G08 > /dev/null
-$polyasm Software/Desk08/Apps/settings.A08 -p -o build/Tests/Settings.G08 > /dev/null
 
 # Disks that start Desk08 from DOS, one with the desktop, the others with Files or
 # Demo instead of it. Desk08 is in the main folder here, test_system has the
@@ -97,7 +95,7 @@ for model in 1 2; do
   for part in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22; do
     run test_office_${model}_$part "Software/Office08/tests/test_office.c $DISK $MACHINE" "build $model $part"
   done
-  for part in 1 2 3 4 5 6 7; do
+  for part in 19 18 17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1; do
     run test_studio_${model}_$part "Software/Studio08/tests/test_studio.c $DISK $MACHINE" "build $model $part"
   done
   for part in 1 2 3; do

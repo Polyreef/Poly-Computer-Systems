@@ -1,0 +1,294 @@
+; Checker - Finds typical mistakes in a project, a part of Studio08
+;
+; Builder finds what cannot be a program. This one looks for what is probably not what
+; the user wanted: a macro or a service that changes a register that is still needed, O that
+; is not 0, a program that runs into its data, a text without its end. Studio starts
+; it, and shows what it has found.
+;
+; It goes over the files of the project two times: the first time for the macros. What
+; the other macros, the instructions and the services do is in Codes.X08, names.sh makes
+; that and describes it too.
+
+.INC "../Shared/studio08.A08"
+
+results_sector = $9500 ; 512 bytes
+line           = $9700 ; The line without its comment, then 0
+codes_head     = $9800 ; 128 addresses: the lists of the names, see table.A08
+file_state     = $9900
+last_name      = $99B0
+
+  APP KIND_TOOL, APP_NO_FILES
+  .DEF %00000000, %00000000, %00000000
+  .DEF %00111111, %11111111, %00000000
+  .DEF %00100000, %00000001, %00000000
+  .DEF %00101111, %11000001, %00000000
+  .DEF %00100000, %00000001, %00000000
+  .DEF %00101111, %11110001, %00000110
+  .DEF %00100000, %00000001, %00001110
+  .DEF %00101111, %10000001, %00011100
+  .DEF %00100000, %00000001, %00111000
+  .DEF %00101111, %11100001, %01110000
+  .DEF %00100000, %00000000, %11100000
+  .DEF %00101111, %00110001, %11000000
+  .DEF %00100000, %00111011, %10000000
+  .DEF %00101111, %00011111, %00000000
+  .DEF %00100000, %00001110, %00000000
+  .DEF %00100000, %00000100, %00000000
+  .DEF %00100000, %00000001, %00000000
+  .DEF %00100000, %00000001, %00000000
+  .DEF %00111111, %11111111, %00000000
+  .DEF %00000000, %00000000, %00000000
+  APP_BEGIN
+
+  LDI X, FONT_NARROW
+  INT SET_FONT
+  PUT one_result + RESULT_PATH, 0
+  TEXT window
+  INT WINDOW_OPEN
+  CALL read_codes
+  IFNZ X, @no_codes
+  CALL make_files
+  COPY scan_files, results_count
+  PUT step, 1
+  CALL every_file ; The macros
+  IFNZ X, @stopped
+  CALL find_project
+  LDI X, LIST_WARNINGS
+  TEXT name_results
+  CALL results_start
+  PUT step, 2
+  CALL every_file
+  PSH X
+  CALL results_end
+  CALL file_folder
+  POP X
+  IFNZ X, @stopped
+  LOAD X, results_count
+  IFEQ X, 0, @nothing
+  PUT studio_job, JOB_ERROR ; Studio shows the list
+@stopped:
+  PUT document, 0
+  RTS
+@nothing:
+  TEXT text_nothing
+  GOTO @ask
+@no_codes:
+  TEXT text_no_codes
+@ask:
+  LDI X, 0
+  INT ASK
+  GOTO @stopped
+
+; Goes over the lines of every file. X is not 0 if the user has stopped it.
+every_file:
+  LDI X, 0
+@file:
+  STORE scan_number, X
+  CALL listed_file
+  IFNZ X, @end
+  CALL show_file
+  INT POLL_EVENT
+  IFEQ X, EVENT_CLOSE, @stop
+  IFEQ X, EVENT_KEY, @key
+@open:
+  CALL find_project
+  CALL open_result
+  IFNZ X, @next
+  CALL start_reading
+  CALL start_file
+@line:
+  CALL read_line
+  IFNZ X, @last
+  CALL use_line
+  LOAD X, results_count
+  IFEQ X, 255, @end
+  GOTO @line
+@last:
+  CALL end_text
+@next:
+  CALL file_folder
+  LOAD X, scan_number
+  ADI X, 1
+  GOTO @file
+@key:
+  IFEQ Y, KEY_ESCAPE, @stop
+  GOTO @open
+@stop:
+  LDI X, 1
+  RTS
+@end:
+  LDI X, 0
+  RTS
+
+; line = the next one, X is not 0 if there are no more
+read_line:
+  INC2 line_number
+  LOAD X, file_ended
+  IFNZ X, @end
+  LDI Y, 0 ; Place in line
+  LOAD Z, read_low
+@next:
+  LOAD X, read_left ; Bytes until the end of this page, 0: 256
+  IFEQ X, 0, @new_page
+@letter:
+  SUI X, 1
+  STORE read_left, X
+@page:
+  LDI M, 0 ; Patched
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFEQ X, '\n', @line_end
+  LDI M, line >> 8
+  LDR N, Y
+  STM X
+  IFEQ Y, $FF, @next
+  ADI Y, 1
+  GOTO @next
+@new_page: ; Y = place in line
+  LOAD X, page_full
+  IFNZ X, @full
+  PSH Y
+  CALL next_page
+  POP Y
+  LDI Z, 0
+  IFNZ X, @file_end
+  GOTO @next
+@full:
+  PUT page_full, 0
+  LDI X, 0
+  GOTO @letter
+@file_end:
+  PUT file_ended, 1
+@line_end:
+  STORE read_low, Z
+  LDI X, 0
+  SET line, Y, X
+@end:
+  RTS
+
+; The next page of the file, X is not 0 if there are no more
+next_page:
+  LOAD2 file_left
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @none
+  LOAD X, page_now
+  IFEQ X, line_bits >> 8, @second
+  PUT IO_ADDR_H, line_bits >> 8
+  PUT IO_ADDR_L, 0
+  LDI X, 1
+  INT FILE_READ
+  IFNZ X, @none
+  LDI X, line_bits >> 8
+  GOTO @page
+@second:
+  LDI X, (line_bits >> 8) + 1
+@page:
+  STORE page_now, X
+  STORE read_line@page + 1, X
+  LOAD X, file_left
+  IFEQ X, 0, @last
+  SUI X, 1
+  STORE file_left, X
+  PUT page_full, 1
+  LDI X, 0
+  RTS
+@last:
+  COPY read_left, file_left + 1
+  LDI X, 0
+  STORE file_left + 1, X
+  RTS
+@none:
+  LDI X, 1
+  RTS
+
+; The open file will be read from its start
+start_reading:
+  LOAD2 FILE_SIZE + 1
+  STORE2 file_left
+  LOAD X, FILE_SIZE
+  IFEQ X, 0, @start
+  PUT2 file_left, $FFFF ; Too long for every app
+@start:
+  LDI X, 0
+  STORE read_left, X
+  STORE page_full, X
+  STORE file_ended, X
+  STORE page_now, X
+  RTS
+
+start_file:
+  LDI X, 0
+  STORE line_number, X
+  STORE line_number + 1, X
+  STORE in_macro, X
+  STORE flows, X
+  STORE text_line, X
+  STORE text_line + 1, X
+  GOTO forget_all
+
+use_line:
+  LOAD X, step
+  IFEQ X, 1, @macros
+  CALL cut_comment
+  GOTO check_line
+@macros: ; The other lines are not useful there
+  LOAD X, in_macro
+  IFNZ X, @useful
+  LDI Z, 0
+  CALL skip_spaces
+  IFEQ X, '.', @useful
+  RTS
+@useful:
+  CALL cut_comment
+  GOTO find_macro
+
+;----------------------------------- Window -----------------------------------
+
+show_file:
+  TEXT window
+  INT WINDOW_REDRAW
+  RTS
+
+draw:
+  WRITE 2, 20, text_checking
+  WRITE 2, 36, one_result + RESULT_PATH
+  WRITE 2, 60, text_stop
+  RTS
+
+window: WINDOW 5, 50, 30, 90, FLAG_CLOSE, title, draw, 0
+
+title:         .DEF "Checker", 0
+text_checking: .DEF "Looking for mistakes in", 0
+text_stop:     .DEF "Esc stops it.", 0
+text_nothing:  .DEF "No typical mistakes\nwere found.", 0
+text_no_codes: .DEF "The library of Studio08\nis not complete.", 0
+name_library:  .DEF "Library", 0
+name_codes:    .DEF "Codes.X08", 0
+name_list:     .DEF "List.W08", 0
+
+.INC "parsing.A08"
+.INC "table.A08"
+.INC "macros.A08"
+.INC "rules.A08"
+
+.INC "../Shared/letters.A08"
+.INC "../Shared/number.A08"
+.INC "../Shared/folders.A08"
+.INC "../Shared/project_files.A08"
+.INC "../Shared/listed.A08"
+.INC "../Shared/results.A08"
+.INC "../../Library/Desk08/document.A08"
+.INC "../../Library/General/words.A08"
+
+file_left:   .RES 2 ; Bytes after this page
+page_now:    .RES 1
+page_full:   .RES 1 ; 1: 256 more bytes than read_left
+read_left:   .RES 1
+read_low:    .RES 1 ; Place in the page
+step:        .RES 1 ; 1: finding the macros, 2: checking
+line_number: .RES 2
+file_ended:  .RES 1
+
+codes: ; The names and their codes, until results_sector

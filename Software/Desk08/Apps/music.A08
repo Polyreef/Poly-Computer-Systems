@@ -12,20 +12,13 @@
 
 .INC "../../Library/Desk08/macros08.A08"
 
-VOICES     = 3
-STEP_PAGES = 8    ; For each voice, 256 steps in a page
 steps      = $7000
+STEP_PAGES = 8 ; See tune.A08
 pick_memory = $9000
 line_text  = $9D00
-LINE_BYTES = 160
-TITLE_BYTES = 40
 
 DOCUMENT_TYPE   = TYPE_TUNE
 DOCUMENT_TYPE_2 = TYPE_TUNE
-
-; Steps, the others are notes: octave * 12 + place in the octave
-HOLD = 0
-REST = 1
 
 TITLE_ROW = 7
 BAR_COL   = 3
@@ -76,7 +69,7 @@ CONTROL_REPEAT = 4
   LDI X, 0
   STORE playing, X
   STORE repeating, X
-  STORE result, X
+  STORE tune_result, X
   STORE tune_name, X
   STORE length, X
   STORE length + 1, X
@@ -87,7 +80,7 @@ CONTROL_REPEAT = 4
   IFEQ X, 0, @open
   TEXT document
   CALL load
-  LOAD X, result
+  LOAD X, tune_result
   IFNZ X, @open
   PUT playing, 1
 @open:
@@ -95,6 +88,7 @@ CONTROL_REPEAT = 4
   INT SET_MENUS
   TEXT window
   INT WINDOW_OPEN
+  COPY last_step, ticks
   CALL show_problem
 
 loop:
@@ -212,12 +206,13 @@ open:
   IFEQ X, 0, loop
   TEXT input_text
   CALL load
-  LOAD X, result
+  LOAD X, tune_result
   IFNZ X, @show
   PUT playing, 1
 @show:
   TEXT window
   INT WINDOW_REDRAW
+  COPY last_step, ticks ; Drawing was longer than a step
   CALL show_problem
   GOTO loop
 
@@ -447,111 +442,6 @@ next_mark:
 @end:
   RTS
 
-next_place: ; Y:Z += 1
-  LDI X, 1
-  GOTO add2
-
-; X = what voice does at place
-code_here:
-  LOAD2 place
-code_at: ; At Y:Z
-  LOAD X, voice
-  SHL X
-  SHL X
-  SHL X
-  ADD X, Y
-  ADI X, steps >> 8
-  LDR M, X
-  LDR N, Z
-  LDM X
-  RTS
-
-; Starts note X on voice, its length is until something else comes
-play_note:
-  LOAD Z, voice
-  CALL set_note
-  LOAD X, speed
-  STORE frames, X
-  LOAD2 place
-@next:
-  CALL next_place
-  LOAD X, length
-  IFSAME X, Y, @maybe_end
-@hold:
-  CALL code_at
-  IFNZ X, @ready
-  LOAD X, frames
-  IFLT X, 120, @longer
-  GOTO @ready
-@longer:
-  PSH Y
-  LOAD Y, speed
-  ADD X, Y
-  POP Y
-  STORE frames, X
-  GOTO @next
-@maybe_end:
-  LOAD X, length + 1
-  IFSAME X, Z, @ready
-  GOTO @hold
-@ready: ; Frames to units of 10 ms: * 5 / 3
-  LDI X, 0
-  LOAD Y, frames
-@convert:
-  IFLT Y, 3, @converted
-  SUI Y, 3
-  ADI X, 5
-  GOTO @convert
-@converted:
-  ADD X, Y
-  STORE note_length, X
-  LOAD X, voice
-  TEXT note_sound
-  INT PLAY_SOUND
-  RTS
-
-; note_sound = note X with the sound of voice Z
-set_note:
-  STORE note, X
-  GET X, waves, Z
-  STORE note_wave, X
-  GET X, volumes, Z
-  STORE note_volume, X
-  GET X, fades, Z
-  STORE note_fade, X
-  LOAD X, note
-  LDI Z, 8 ; Octaves until the one in the table
-@octave:
-  IFLT X, 12, @found
-  SUI X, 12
-  SUI Z, 1
-  GOTO @octave
-@found:
-  STORE count_2, Z
-  SHL X
-  POINT pitches
-  LDR O, X
-  LDM Y
-  ADI O, 1
-  LDM Z
-  LDI O, 0
-@half:
-  LOAD X, count_2
-  IFEQ X, 0, @ready
-  SUI X, 1
-  STORE count_2, X
-  LDI X, 1
-  AND X, Y
-  SHR Y
-  SHR Z
-  IFEQ X, 0, @half
-  LDI X, $80
-  IOR Z, X
-  GOTO @half
-@ready:
-  STORE2 note_sound
-  RTS
-
 ;----------------------------------- Drawing ----------------------------------
 
 draw:
@@ -689,7 +579,7 @@ draw_key:
 
 ;----------------------------------- Loading ----------------------------------
 
-; Loads the tune with the name at Y:Z. result is not 0 if there is a problem.
+; Loads the tune with the name at Y:Z. tune_result is not 0 if there is a problem.
 load:
   STORE2 load_from
   LDI Z, 0
@@ -704,329 +594,43 @@ load:
   ADI Z, 1
   IFLT Z, NAME_BYTES, @name
   CALL document_folder
-  STORE result, X
+  STORE tune_result, X
   IFNZ X, @end
   TEXT tune_name
   INT FILE_OPEN
-  STORE result, X
+  STORE tune_result, X
   IFNZ X, @end
-  LDI Z, 0
-@default:
-  GET X, default_sounds, Z
-  SET waves, Z, X
-  ADI Z, 1
-  IFLT Z, VOICES * 3, @default
-  PUT speed, 8
-  LDI X, 0
-  LDI Z, 0
-@count:
-  SET counts, Z, X
-  ADI Z, 1
-  IFLT Z, VOICES * 2, @count
-  STORE length, X
-  STORE length + 1, X
-  STORE title, X
-  STORE line_number, X
-  STORE line_number + 1, X
-  LDI Y, steps >> 8 ; A voice that has less steps is silent
-  LDI Z, 0
-  LDI X, REST
-@clear:
-  LDR M, Y
-  LDR N, Z
-  STM X
-  ADI Z, 1
-  IFNZ Z, @clear
-  ADI Y, 1
-  IFLT Y, (steps >> 8) + VOICES * STEP_PAGES, @clear
+  CALL tune_load
   CALL to_start
-  CALL read_start
-@line:
-  CALL read_line
-  LOAD X, line_ends
-  IFEQ X, 1, @file_end
-  CALL use_line
-  LOAD X, result
-  IFNZ X, @wrong
-  GOTO @line
-@file_end:
-  LOAD X, file_error
-  STORE result, X
-  IFNZ X, @wrong
-  LOAD2 length
-  IOR Y, Z
-  IFNZ Y, @end
-  PUT result, WRONG_LINE
-@wrong:
-  LDI X, 0
-  STORE length, X
-  STORE length + 1, X
 @end:
   RTS
 
-; line_text = the next line with a 0 at its end, line_ends is 1 if there is not any more
-read_line:
-  LDI X, 0
-  STORE line_ends, X
-  STORE line_length, X
-  INC2 line_number
-@next:
-  CALL read_byte
-  IFNZ Y, @file_end
-  IFEQ X, 10, @end
-  LOAD Z, line_length
-  IFLT Z, LINE_BYTES - 1, @add
-  GOTO @next
-@add:
-  SET line_text, Z, X
-  ADI Z, 1
-  STORE line_length, Z
-  GOTO @next
-@file_end:
-  LOAD X, line_length
-  IFNZ X, @end
-  PUT line_ends, 1
-@end:
-  LOAD Z, line_length
-  LDI X, 0
-  SET line_text, Z, X
-  STORE line_place, X
+tune_comment: ; Only editors need them
   RTS
-
-use_line:
-  LOAD X, line_number + 1
-  IFEQ X, 1, @maybe_title
-@line:
-  CALL next_word
-  IFEQ X, 0, @end
-  IFEQ X, ';', @end
-  IFEQ X, 'S', @speed
-  IFEQ X, 'V', @voice
-  IFLT X, '1', @wrong
-  IFLT X, '1' + VOICES, @notes
-@wrong:
-  PUT result, WRONG_LINE
-@end:
-  RTS
-@maybe_title:
-  LOAD X, line_number
-  IFNZ X, @line
-  LDI Z, 0
-@title:
-  GET X, line_text, Z
-  SET title, Z, X
-  ADI Z, 1
-  IFLT Z, TITLE_BYTES - 1, @title
-  LDI X, 0
-  SET title, Z, X
-  RTS
-
-@speed:
-  CALL next_number
-  IFEQ X, 0, @wrong
-  STORE speed, X
-  RTS
-
-@voice:
-  CALL next_number
-  IFEQ X, 0, @wrong
-  IFLT X, VOICES + 1, @voice_ok
-  GOTO @wrong
-@voice_ok:
-  SUI X, 1
-  STORE voice, X
-  CALL next_number
-  IFLT X, 6, @wave_ok
-  GOTO @wrong
-@wave_ok:
-  LOAD Z, voice
-  SET waves, Z, X
-  CALL next_number
-  IFLT X, 16, @volume_ok
-  GOTO @wrong
-@volume_ok:
-  LOAD Z, voice
-  SET volumes, Z, X
-  CALL next_number
-  LOAD Z, voice
-  SET fades, Z, X
-  RTS
-
-@notes:
-  SUI X, '1'
-  STORE voice, X
-@note:
-  CALL next_word
-  IFEQ X, 0, @end
-  IFEQ X, '|', @note
-  LDI Y, HOLD
-  IFEQ X, '-', @add
-  LDI Y, REST
-  IFEQ X, '.', @add
-  IFLT X, 'A', @wrong
-  IFLT X, 'G' + 1, @letter
-  GOTO @wrong
-@letter:
-  SUI X, 'A'
-  GET Y, letter_places, X
-  STORE note, Y
-  CALL next_letter
-  IFEQ X, '#', @sharp
-  IFEQ X, 'b', @flat
-@octave:
-  IFLT X, '1', @wrong
-  IFLT X, '9', @octave_ok
-  GOTO @wrong
-@sharp:
-  INC note
-  GOTO @after
-@flat:
-  DEC note
-@after:
-  CALL next_letter
-  GOTO @octave
-@octave_ok:
-  SUI X, '0'
-  LOAD Y, note
-@multiply:
-  ADI Y, 12
-  SUI X, 1
-  IFNZ X, @multiply
-@add: ; Y = the step
-  CALL add_step
-  LOAD X, result
-  IFEQ X, 0, @note
-  RTS
-
-; Adds the step Y to voice
-add_step:
-  STORE note, Y
-  LOAD X, voice
-  SHL X
-  STORE index, X
-  POINT counts
-  LDR O, X
-  LDM Y
-  ADI O, 1
-  LDM Z
-  LDI O, 0
-  IFLT Y, STEP_PAGES, @free
-  PUT result, WRONG_LINE
-  RTS
-@free:
-  PSH Y
-  CALL code_at ; For the address
-  LOAD X, voice
-  SHL X
-  SHL X
-  SHL X
-  ADD X, Y
-  ADI X, steps >> 8
-  LOAD Y, note
-  LDR M, X
-  LDR N, Z
-  STM Y
-  POP Y
-  CALL next_place
-  LOAD X, index
-  POINT counts
-  LDR O, X
-  STM Y
-  ADI O, 1
-  STM Z
-  LDI O, 0
-  ; The longest voice is the length of the tune
-  STORE2 frames_2
-  LOAD X, length
-  IFLESS X, Y, @longest
-  IFSAME X, Y, @same
-  RTS
-@same:
-  LOAD X, length + 1
-  IFLESS X, Z, @longest
-  RTS
-@longest:
-  LOAD2 frames_2
-  STORE2 length
-  RTS
-
-; X = the first letter of the next word, 0 at the end of the line
-next_word:
-  CALL next_letter
-  IFEQ X, ' ', next_word
-  RTS
-
-next_letter:
-  LOAD Z, line_place
-  GET X, line_text, Z
-  IFEQ X, 0, @end
-  ADI Z, 1
-  STORE line_place, Z
-@end:
-  RTS
-
-; X = the next number, 0 if there is not any
-next_number:
-  PUT number, 0
-@skip:
-  CALL next_letter
-  IFEQ X, 0, @end
-  IFLT X, '0', @skip
-  IFLT X, '9' + 1, @digit
-  GOTO @skip
-@digit:
-  SUI X, '0'
-  LOAD Y, number ; * 10
-  LDR Z, Y
-  SHL Y
-  SHL Y
-  ADD Y, Z
-  SHL Y
-  ADD Y, X
-  STORE number, Y
-  CALL next_letter
-  IFLT X, '0', @end
-  IFLT X, '9' + 1, @digit
-@end:
-  LOAD X, number
-  RTS
-
-WRONG_LINE = $FF
 
 show_problem:
-  LOAD X, result
+  LOAD X, tune_result
   IFEQ X, 0, @end
   TEXT text_disk_error
   IFEQ X, WRONG_LINE, @line
+  IFEQ X, TOO_LONG, @long
   GOTO @show
-@line: ; The number is written into the text
-  LOAD Z, line_number + 1
-  LDI X, 0
-@digit:
-  PSH X
-  GET Y, hundreds, X
-  LDI X, '0'
-@divide:
-  IFLESS Z, Y, @digit_ready
-  SUB Z, Y
-  ADI X, 1
-  GOTO @divide
-@digit_ready:
-  LDR Y, X
-  POP X
-  SET text_line_number, X, Y
-  ADI X, 1
-  IFLT X, 3, @digit
+@long:
+  TEXT text_long
+  GOTO @show
+@line:
+  CALL tune_problem
   TEXT text_wrong_line
 @show:
   LDI X, 0
-  STORE result, X
+  STORE tune_result, X
   INT ASK
 @end:
   RTS
 
 .INC "../../Library/General/words.A08"
 .INC "../../Library/Files/stream.A08"
+.INC "../../Library/Desk08/tune.A08"
 .INC "../../Library/Desk08/pick.A08"
 .INC "../../Library/Desk08/document.A08"
 
@@ -1058,30 +662,10 @@ text_stop:       .DEF "Stop", 0
 text_open:       .DEF "Open...", 0
 text_repeat:     .DEF "Repeat it", 0
 text_nothing:    .DEF "Open a tune, or play on the keyboard", 0
+text_long:       .DEF "This tune is too long.", 0
 text_disk_error: .DEF "The file cannot be read.", 0
-text_wrong_line: .DEF "This is not a tune: line "
-text_line_number: .DEF "000\ncannot be understood.", 0
-
-hundreds: .DEF 100, 10, 1
-
 ;------------------------------------ Tables ----------------------------------
 
-; Octave 8, Hz * 8
-pitches:
-  WORD 33488
-  WORD 35479
-  WORD 37589
-  WORD 39824
-  WORD 42192
-  WORD 44701
-  WORD 47359
-  WORD 50175
-  WORD 53159
-  WORD 56320
-  WORD 59669
-  WORD 63217
-
-letter_places: .DEF 9, 11, 0, 2, 4, 5, 7 ; A - G
 white_places:  .DEF 0, 2, 4, 5, 7, 9, 11
 white_before:  .DEF 0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6 ; White keys before each one
 black_after:   .DEF 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0
@@ -1090,12 +674,6 @@ black_after:   .DEF 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0
 black_bytes:
   .DEF 0, 0, $0F, $EF, 0, 0, $EF, $E1, 0, 0, 0, 0
   .DEF $0F, $EF, 0, 0, $EF, $EF, 0, 0, $EF, $E1, 0, 0
-
-; Waves, volumes, fades
-default_sounds:
-  .DEF WAVE_PULSE_4, WAVE_TRIANGLE, WAVE_SQUARE
-  .DEF 10, 12, 7
-  .DEF 8, 10, 8
 
 picture_side: ; Only lines on the right
 picture_white:
@@ -1151,42 +729,15 @@ picture_octave:
 
 playing:     .RES 1
 repeating:   .RES 1
-place:       .RES 2 ; The next step
-length:      .RES 2 ; Of the tune in steps
 last_step:   .RES 1
-speed:       .RES 1
 columns:     .RES 1 ; Of the bar
 column_steps: .RES 1
-voice:       .RES 1
-note:        .RES 1
-index:       .RES 1
 count:       .RES 1
-count_2:     .RES 1
-frames:      .RES 1
-frames_2:    .RES 2
 key_down:    .RES 1
-result:      .RES 1
-number:      .RES 1
-line_number: .RES 2
-line_length: .RES 1
-line_place:  .RES 1
-line_ends:   .RES 1
-counts:      .RES VOICES * 2
 pressed:     .RES VOICES ; The notes on the keyboard, or 0
-waves:       .RES VOICES
-volumes:     .RES VOICES
-fades:       .RES VOICES
-title:       .RES TITLE_BYTES
 tune_name:   .RES NAME_BYTES ; Of the file
 load_from:   .RES 2
 black_picture: .RES BLACK_ROWS * 2
-
-note_sound:  .RES 2 ; See SOUND
-note_wave:   .RES 1
-note_volume: .RES 1
-note_fade:   .RES 1
-note_length: .RES 1
-  .DEF 0, 1
 
 program_end:
   .RES steps - program_end ; An error here means that the program is too long

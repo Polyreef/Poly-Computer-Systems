@@ -1,0 +1,62 @@
+; Part 2 of Studio: the menu Search and the buttons
+
+.INC "../../Library/Desk08/toolbar.A08"
+
+; These have to be in one page
+toolbar:
+  TOOL_BUTTON 1, 4, 0, 1, tool_open
+  TOOL_BUTTON 5, 4, 0, 1, tool_save
+  TOOL_BUTTON 10, 4, 0, 1, tool_undo
+  TOOL_BUTTON 14, 4, 0, 1, tool_redo
+  TOOL_BUTTON 19, 4, 0, 1, tool_find
+  TOOL_BUTTON 24, 5, 0, 1, tool_build
+  TOOL_BUTTON 29, 4, 0, 1, tool_run
+  TOOL_BUTTON 33, 5, 0, 1, tool_debug
+  .DEF TOOL_END
+TOOLS = 8
+tool_menus: ; They are not in the menus as ticks
+  WORD tool_item
+  WORD tool_item
+  WORD tool_item
+  WORD tool_item
+  WORD tool_item
+  WORD tool_item
+  WORD tool_item
+  WORD tool_item
+tool_codes: ; Menu, item
+  .DEF 0, 1, 0, 3, 1, 0, 1, 1, 2, 0, 3, 0, 3, 1, 3, 2
+
+tool_open:  .DEF "Open", 0
+tool_save:  .DEF "Save", 0
+tool_undo:  .DEF "Undo", 0
+tool_redo:  .DEF "Redo", 0
+tool_find:  .DEF "Find", 0
+tool_build: .DEF "Build", 0
+tool_run:   .DEF "Run", 0
+tool_debug: .DEF "Debug", 0
+tool_item:  .RES 1
+
+tool_click: ; In column Y
+  CALL tools_click
+  IFEQ X, TOOL_END, loop
+  LDR Z, X
+  SHL Z
+  GET Y, tool_codes, Z
+  ADI Z, 1
+  GET Z, tool_codes, Z
+  GOTO menu
+
+search_menu: ; Z = item
+  IFEQ Z, 0, find
+  IFEQ Z, 1, find_next
+  IFEQ Z, 2, replace
+  IFEQ Z, 3, find_in_files
+  IFEQ Z, 5, ask_line
+  GOTO ask_name
+
+.INC "find.A08"
+.INC "replace.A08"
+.INC "../../Library/Desk08/dialog.A08"
+
+part_2_end:
+  .RES PART_AREA + PART_SIZE - part_2_end ; An error here means that it is too long

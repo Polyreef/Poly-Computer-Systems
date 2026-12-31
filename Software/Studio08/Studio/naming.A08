@@ -1,0 +1,882 @@
+; Part 6 of Studio: completing and explaining the name at the cursor
+;
+; The names come from three places: the open file, Names.X08 with everything that a
+; program can use (see Checker/names.sh), and Debug.N08 with the names of the
+; project from the last time when it was built.
+
+ITEMS      = 33 ; The user has to write more letters if there are more
+ITEM_BYTES = 48
+FIRST_ITEMS = 9 ; These are where the old line was, there is no place for them here
+first_items = old_state
+explained   = old_state
+ITEM_ROWS  = 7
+EXPLAINED  = 196
+WRAP       = 48 ; Letters in a line
+
+complete_name:
+  LDI X, 0
+  GOTO name_command
+explain_name:
+  LDI X, 1
+name_command:
+  STORE exact, X
+  CALL undo_flush
+  CALL take_word
+  LDI X, 0
+  STORE items_count, X
+  STORE explained, X
+  STORE scope_end, X
+  LOAD X, wanted_name
+  IFEQ X, 0, @none
+  CALL file_names
+  LOAD X, wanted_name
+  IFEQ X, '@', @collected
+  CALL enough_names
+  IFNZ X, @collected
+  CALL system_names
+  CALL enough_names
+  IFNZ X, @collected
+  CALL built_names
+@collected:
+  LOAD X, items_count
+  IFEQ X, 0, @none
+  LOAD Y, exact
+  IFNZ Y, show_explained
+  IFEQ X, 1, @only
+  CALL choose_name
+  IFEQ X, 0, loop
+  LOAD X, names_list + LISTBOX_SELECTED
+  GOTO @item
+@only:
+  LDI X, 0
+@item: ; The name of item X, and the rest of it is shown under the text
+  CALL item_place
+  STORE @letter + 1, Y
+  LDI Y, 0
+@letter:
+  LDI M, 0 ; Patched
+  LDR N, Z
+  LDM X
+  SET note, Y, X
+  IFEQ X, ' ', @name_end
+  IFLT Y, NAME_BYTES, @name
+  GOTO @more
+@name_end:
+  LDI X, 0
+@name:
+  IFLT Y, NAME_BYTES, @put
+  GOTO @more
+@put:
+  SET found_word, Y, X
+@more:
+  ADI Z, 1
+  IFNZ Z, @same_page
+  INC @letter + 1
+@same_page:
+  ADI Y, 1
+  IFLT Y, ITEM_BYTES, @letter
+  PUT note_on, NOTE_NEW
+  GOTO insert_found
+
+@none:
+  TEXT text_no_name
+  LDI X, 0
+  INT ASK
+  GOTO loop
+
+enough_names: ; X is not 0 if there is no need to look for more
+  LOAD X, exact
+  IFEQ X, 0, @many
+  LOAD X, items_count
+  RTS
+@many:
+  LOAD X, items_count
+  IFLT X, ITEMS, @no
+  LDI X, 1
+  RTS
+@no:
+  LDI X, 0
+  RTS
+
+; wanted_name = the name before the cursor, or all of it, with small letters. It starts at
+; mark_column.
+take_word:
+  LOAD Z, column
+@back:
+  IFEQ Z, 0, @start
+  SUI Z, 1
+  GET X, current, Z
+  CALL is_name
+  IFNZ X, @back
+  ADI Z, 1
+@start:
+  STORE mark_column, Z
+  LDI Y, 0
+@next:
+  LOAD X, current_length
+  IFSAME X, Z, @end
+  LOAD X, exact
+  IFNZ X, @take
+  LOAD X, column
+  IFSAME X, Z, @end
+@take:
+  GET X, current, Z
+  CALL is_name
+  IFEQ X, 0, @end
+  IFEQ Y, NAME_BYTES - 1, @end
+  GET X, current, Z
+  CALL small
+  SET wanted_name, Y, X
+  ADI Z, 1
+  ADI Y, 1
+  GOTO @next
+@end:
+  LDI X, 0
+  SET wanted_name, Y, X
+  RTS
+
+;----------------------------------- The file ---------------------------------
+
+file_names:
+  WALK_LINES check_name
+  RTS
+
+; Does this line define a name? A name with @ belongs to the last one without it.
+check_name:
+  LOAD Y, shown_length
+  LDI X, 0
+  SET fetched, Y, X
+  LDI Z, 0
+  LOAD X, fetched
+  IFEQ X, '.', @macro
+@name: ; From letter Z
+  STORE name_start, Z
+@letter:
+  GET X, fetched, Z
+  CALL is_name
+  IFEQ X, 0, @name_end
+  ADI Z, 1
+  GOTO @letter
+@name_end:
+  LOAD X, name_start
+  IFSAME X, Z, @no
+  IFNZ X, @defined
+@space:
+  GET X, fetched, Z
+  ADI Z, 1
+  IFEQ X, ' ', @space
+  IFEQ X, ':', @label
+  IFEQ X, '=', @constant
+@no:
+  RTS
+@macro: ; .MAC NAME
+  LOAD X, fetched + 4
+  IFEQ X, ' ', @maybe
+  RTS
+@maybe:
+  LOAD X, fetched + 1
+  CALL small
+  LDI Z, 5
+  IFEQ X, 'm', @name
+  RTS
+@constant: ; The = is needed too
+  SUI Z, 1
+@defined:
+  LOAD X, wanted_name
+  IFEQ X, '@', @no
+  GOTO @compare
+@label:
+  LOAD X, wanted_name
+  IFEQ X, '@', @scope
+@compare:
+  LDI Y, fetched >> 8
+  STORE2 hint_at
+  LOAD Z, name_start
+  CALL matches
+  IFNZ X, add_name_item
+  RTS
+@scope:
+  LOAD X, fetched
+  IFEQ X, '@', @local
+  LOADW line_number ; Is this one after the cursor?
+  LDI X, 1
+  CALL add2
+  IFLESS2 first, @after
+  LDI X, 0
+  STORE items_count, X
+  STORE explained, X
+  RTS
+@after:
+  PUT scope_end, 1
+  RTS
+@local:
+  LOAD X, scope_end
+  IFEQ X, 0, @compare
+  RTS
+
+; X is not 0 if the text at Y:Z starts with wanted_name, or it is the same name if exact is 1.
+; Y:Z does not change.
+matches:
+  LDI X, 0
+@next:
+  STORE match_at, X
+  LDR M, Y
+  LDR N, Z
+  LDR O, X
+  LDM X
+  LDI O, 0
+  CALL small
+  STORE match_small, X
+  LOAD X, match_at
+  GET X, wanted_name, X
+  IFEQ X, 0, @start
+  PSH Y
+  LOAD Y, match_small
+  EOR X, Y
+  POP Y
+  IFNZ X, @no
+  LOAD X, match_at
+  ADI X, 1
+  GOTO @next
+@start:
+  LOAD X, exact
+  IFEQ X, 0, @yes
+  LOAD X, match_small
+  CALL is_name
+  IFEQ X, 0, @yes
+@no:
+  LDI X, 0
+  RTS
+@yes:
+  LDI X, 1
+  RTS
+
+;------------------------------------ Items -----------------------------------
+
+item_place: ; Y:Z = item X
+  LDI Y, first_items >> 8
+  LDI Z, first_items & $FF
+  IFLT X, FIRST_ITEMS, @next
+  SUI X, FIRST_ITEMS
+  LDI Y, items >> 8
+  LDI Z, items & $FF
+@next:
+  IFEQ X, 0, @end
+  SUI X, 1
+  PSH X
+  LDI X, ITEM_BYTES
+  CALL add2
+  POP X
+  GOTO @next
+@end:
+  RTS
+
+; Adds the name at Y:Z, with what is at hint_at until 0 or the end of the line. If
+; exact is 1 that goes to explained.
+add_name_item:
+  LDI X, 0
+@name: ; item_name = it
+  STORE match_at, X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE match_small, X
+  CALL is_name
+  IFEQ X, 0, @name_end
+  LDI X, 1
+  CALL add2
+  PSH Y
+  LOAD Y, match_small
+  LOAD X, match_at
+  SET item_name, X, Y
+  POP Y
+  ADI X, 1
+  IFLT X, NAME_BYTES - 1, @name
+  STORE match_at, X
+@name_end:
+  LOAD X, match_at
+  LDI Y, 0
+  SET item_name, X, Y
+
+  LOAD X, items_count
+  LOAD Y, exact
+  IFEQ Y, 0, @list
+  IFNZ X, @end ; The first one is the best
+  LDI Y, explained >> 8
+  LDI Z, explained & $FF
+  LDI X, EXPLAINED - 1
+  GOTO @copy
+@list:
+  IFLT X, ITEMS, @place
+@end:
+  RTS
+@place:
+  CALL is_listed ; The same name can be in another place too
+  IFNZ X, @end
+  LOAD X, items_count
+  CALL item_place
+  LDI X, ITEM_BYTES - 3 ; What fits in the list
+@copy:
+  STORE item_left, X
+  STORE2 item_at
+  INC items_count
+  LDI Z, 0
+@letter:
+  GET X, item_name, Z
+  IFEQ X, 0, @letters_end
+  CALL put_item
+  ADI Z, 1
+  GOTO @letter
+@letters_end:
+  LDI X, ' '
+  CALL put_item
+  LOAD2 hint_at
+@space:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, ' ', @skip
+@hint:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFLT X, ' ', @hint_end
+  CALL put_item
+  LDI X, 1
+  CALL add2
+  GOTO @hint
+@skip:
+  LDI X, 1
+  CALL add2
+  GOTO @space
+@hint_end:
+  LOAD2 item_at
+  LDR M, Y
+  LDR N, Z
+  LDI X, 0
+  STM X
+  RTS
+
+put_item: ; X, if there is still place. Y and Z do not change.
+  PSH Y
+  PSH Z
+  PSH X
+  LOAD X, item_left
+  IFEQ X, 0, @full
+  SUI X, 1
+  STORE item_left, X
+  LOAD2 item_at
+  POP X
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LDI X, 1
+  CALL add2
+  STORE2 item_at
+  GOTO @end
+@full:
+  POP X
+@end:
+  POP Z
+  POP Y
+  RTS
+
+is_listed: ; X is not 0 if item_name is in the list
+  LDI Y, first_items >> 8
+  LDI Z, first_items & $FF
+  LDI X, 0
+@item:
+  STORE match_at, X
+  PSH Y
+  LOAD Y, items_count
+  IFSAME X, Y, @no
+  POP Y
+  PSH Y
+  PSH Z
+  PUT listed_at, 0
+@letter:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE match_small, X
+  LDI X, 1
+  CALL add2
+  LOAD X, listed_at
+  GET X, item_name, X
+  IFEQ X, 0, @name_end
+  PSH Y
+  LOAD Y, match_small
+  EOR X, Y
+  POP Y
+  IFNZ X, @different
+  INC listed_at
+  GOTO @letter
+@name_end:
+  LOAD X, match_small
+  IFEQ X, ' ', @yes
+@different:
+  POP Z
+  POP Y
+  LDI X, ITEM_BYTES
+  CALL add2
+  LOAD X, match_at
+  ADI X, 1
+  IFEQ X, FIRST_ITEMS, @others
+  GOTO @item
+@others:
+  LDI Y, items >> 8
+  LDI Z, items & $FF
+  GOTO @item
+@yes:
+  POP Z
+  POP Y
+  LDI X, 1
+  RTS
+@no:
+  POP Y
+  LDI X, 0
+  RTS
+
+;-------------------------------- The system names ----------------------------
+
+; From the file Names.X08, see Checker/names.sh
+system_names:
+  LDI Z, 26
+  LOAD X, wanted_name
+  IFEQ X, '.', @known
+  SUI X, 'a'
+  LDR Z, X
+  IFLT X, 26, @known
+  RTS
+@known:
+  STORE sector_from, Z
+  CALL studio_folder
+  IFNZ X, @end
+  TEXT name_library
+  INT FOLDER_OPEN
+  IFNZ X, @end
+  TEXT name_names
+  INT FILE_OPEN
+  IFNZ X, @end
+  CALL read_bits
+  IFNZ X, @end
+  LOAD Z, sector_from
+  GET X, line_bits, Z
+  SUI X, ' '
+  STORE sector_from, X
+  ADI Z, 1
+  GET X, line_bits, Z
+  SUI X, ' '
+  STORE sector_to, X
+  LDI X, 1
+@sector:
+  STORE sector_now, X
+  LOAD Y, sector_to
+  IFLESS X, Y, @read
+@end:
+  RTS
+@read:
+  CALL read_bits
+  IFNZ X, @end
+  LOAD X, sector_now
+  LOAD Y, sector_from
+  IFLESS X, Y, @next
+  CALL @lines
+@next:
+  LOAD X, sector_now
+  ADI X, 1
+  GOTO @sector
+
+@lines: ; No line goes on in the next sector, there can be empty ones at the end
+  LDI Y, line_bits >> 8
+  LDI Z, 0
+@line:
+  CALL matches
+  IFEQ X, 0, @skip
+  PSH Y
+  PSH Z
+@tab: ; What it is comes after a tab
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE match_small, X
+  LDI X, 1
+  CALL add2
+  LOAD X, match_small
+  IFEQ X, KEY_TAB, @tab_found
+  GOTO @tab
+@tab_found:
+  STORE2 hint_at
+  POP Z
+  POP Y
+  PSH Y
+  PSH Z
+  CALL add_name_item
+  POP Z
+  POP Y
+@skip:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFNZ Z, @same_page
+  ADI Y, 1
+@same_page:
+  IFEQ X, '\n', @line_end
+  GOTO @skip
+@line_end:
+  IFLT Y, (line_bits >> 8) + 2, @line
+  RTS
+
+read_bits: ; X = FILE_...
+  PUT IO_ADDR_H, line_bits >> 8
+  PUT IO_ADDR_L, 0
+  LDI X, 1
+  INT FILE_READ
+  RTS
+
+;-------------------------------- The built names -----------------------------
+
+; From the file Debug.N08, see Studio08.txt
+built_names:
+  CALL studio_folder
+  IFNZ X, @end
+  TEXT name_debug
+  INT FILE_OPEN
+  IFNZ X, @end
+  CALL read_bits
+  IFNZ X, @end
+  COPY built_pages, line_bits + 34
+  COPY built_files, line_bits + 35
+  PUT built_here, 0
+@files:
+  CALL read_bits
+  IFNZ X, @end
+  LDI X, 0
+@file:
+  STORE match_at, X
+  LOAD Y, built_files
+  IFEQ Y, 0, @files_end
+  SUI Y, 1
+  STORE built_files, Y
+  CALL is_this_file
+  LOAD X, match_at
+  ADI X, 1
+  IFLT X, 8, @file
+  LOAD X, built_files
+  IFNZ X, @files
+@files_end:
+  LOAD X, built_here ; Is this file in that program?
+  IFNZ X, @lines
+@end:
+  RTS
+
+@lines: ; They are not needed
+  CALL read_bits
+  IFNZ X, @end
+  LOAD X, built_pages
+  IFLT X, 2, @names
+  SUI X, 2
+  STORE built_pages, X
+  GOTO @lines
+@names:
+  ADI X, line_bits >> 8
+  STORE next_bit_page, X
+  PUT next_bit_low, 0
+@name:
+  CALL next_bit
+  STORE built_value, X
+  CALL next_bit
+  STORE built_value + 1, X
+  CALL next_bit ; What kind it is
+  CALL next_bit
+  IFEQ X, 0, @end
+  LDR Z, X
+  LDI Y, 0
+@letter:
+  CALL next_bit
+  SET fetched, Y, X
+  ADI Y, 1
+  SUI Z, 1
+  IFNZ Z, @letter
+  SET fetched, Y, Z
+  LDI Y, fetched >> 8
+  CALL matches
+  IFEQ X, 0, @name
+  CALL built_hint
+  LDI Y, fetched >> 8
+  LDI Z, 0
+  CALL add_name_item
+  GOTO @name
+
+; text_built = the value of the name
+built_hint:
+  LDI Z, 3
+  LOAD X, built_value
+  CALL @byte
+  LOAD X, built_value + 1
+  CALL @byte
+  LDI X, text_built >> 8
+  STORE hint_at, X
+  LDI X, text_built & $FF
+  STORE hint_at + 1, X
+  RTS
+@byte: ; Its digits at Z
+  PSH X
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  CALL @digit
+  POP X
+  LDI Y, $0F
+  AND X, Y
+@digit:
+  IFLT X, 10, @number
+  ADI X, 7
+@number:
+  ADI X, '0'
+  SET text_built, Z, X
+  ADI Z, 1
+  RTS
+
+; Is path X of the sector the open file? They have 64 bytes each, the last one is 1 for
+; the library. built_here is 1 then.
+is_this_file:
+  LDI Y, line_bits >> 8
+  IFLT X, 4, @first
+  ADI Y, 1
+@first:
+  STORE @library + 1, Y
+  STORE @letter + 1, Y
+  STORE @skip + 1, Y
+  LDR Z, X
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  LDR Y, Z
+  ADI Y, 63
+@library:
+  LDI M, 0 ; Patched
+  LDR N, Y
+  LDM X
+  IFNZ X, @end
+@name: ; From the start, or after a /
+  LDI Y, 0
+@letter:
+  LDI M, 0 ; Patched
+  LDR N, Z
+  LDM X
+  PSH Y
+  GET Y, name, Y
+  EOR Y, X
+  STORE match_small, Y
+  POP Y
+  PSH X
+  LOAD X, match_small
+  IFNZ X, @different
+  POP X
+  ADI Z, 1
+  ADI Y, 1
+  IFNZ X, @letter
+  PUT built_here, 1
+@end:
+  RTS
+@different:
+  POP X
+@skip:
+  LDI M, 0 ; Patched
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @end
+  ADI Z, 1
+  IFEQ X, '/', @name
+  GOTO @skip
+
+next_bit: ; X = the next byte of the file, Y and Z do not change
+  LOAD X, next_bit_page
+  STORE @byte + 1, X
+  LOAD X, next_bit_low
+@byte:
+  LDI M, 0 ; Patched
+  LDR N, X
+  LDM X
+  STORE match_small, X
+  INC next_bit_low
+  IFNZ X, @end
+  INC next_bit_page
+  IFLT X, (line_bits >> 8) + 2, @end
+  PUT next_bit_page, line_bits >> 8
+  PSH Y
+  PSH Z
+  CALL read_bits
+  POP Z
+  POP Y
+  IFEQ X, 0, @end
+  LDI X, 0 ; The file is not complete: this looks like its end
+  PSH Z
+  LDI Z, 0
+@clear:
+  SET line_bits, Z, X
+  ADI Z, 1
+  IFLT Z, 64, @clear
+  POP Z
+@end:
+  LOAD X, match_small
+  RTS
+
+;----------------------------------- Windows ----------------------------------
+
+choose_name: ; X is not 0 if the user has chosen one
+  LOAD X, items_count
+  STORE names_list + LISTBOX_COUNT, X
+  LDI X, 0
+  STORE names_list + LISTBOX_TOP, X
+  STORE names_list + LISTBOX_SELECTED, X
+  TEXT names_window
+  INT WINDOW_OPEN
+@wait:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_CLOSE, @cancel
+  IFEQ X, EVENT_KEY, @key
+  IFEQ X, EVENT_CONTROL, @control
+  GOTO @wait
+@key:
+  IFEQ Y, KEY_ESCAPE, @cancel
+  GOTO @wait
+@control:
+  IFEQ Y, 1, @chosen
+  IFEQ Y, 2, @cancel
+  IFEQ Z, 0, @wait
+@chosen:
+  LDI X, 1
+  GOTO @close
+@cancel:
+  LDI X, 0
+@close:
+  PSH X
+  TEXT names_window
+  INT WINDOW_CLOSE
+  POP X
+  RTS
+
+name_item: ; For the list
+  CALL item_place
+  LDI X, 0
+  RTS
+
+show_explained:
+  TEXT explain_window
+  INT WINDOW_OPEN
+@wait:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_CONTROL, @close
+  IFEQ X, EVENT_KEY, @close
+  IFEQ X, EVENT_CLICK, @close
+  IFEQ X, EVENT_CLOSE, @close
+  GOTO @wait
+@close:
+  TEXT explain_window
+  INT WINDOW_CLOSE
+  GOTO loop
+
+draw_explained: ; Lines end after a word
+  LDI X, 0
+  STORE wrap_from, X
+  LDI Y, 18
+@line:
+  STORE wrap_row, Y
+  LOAD Z, wrap_from
+  LDI Y, 0
+@copy:
+  GET X, explained, Z
+  SET wrap_line, Y, X
+  IFEQ X, 0, @last
+  ADI Z, 1
+  ADI Y, 1
+  IFLT Y, WRAP + 1, @copy
+@back: ; To the last space
+  SUI Z, 1
+  SUI Y, 1
+  IFEQ Y, 0, @long_word
+  GET X, wrap_line, Y
+  IFEQ X, ' ', @cut
+  GOTO @back
+@long_word:
+  LDI Y, WRAP
+  ADI Z, WRAP - 1
+@cut:
+  ADI Z, 1
+  STORE wrap_from, Z
+  LDI X, 0
+  SET wrap_line, Y, X
+  CALL @draw
+  LOAD Y, wrap_row
+  ADI Y, 10
+  GOTO @line
+@last:
+@draw:
+  LDI X, 1
+  LOAD Y, wrap_row
+  INT SET_CURSOR
+  TEXT wrap_line
+  INT DRAW_TEXT
+  RTS
+
+names_window:
+  WINDOW 0, 101, 40, 99, FLAG_CLOSE + FLAG_MODAL, title_names, 0, names_controls
+names_controls:
+  CONTROL CONTROL_LIST, 1, 1, 37, names_list
+  CONTROL CONTROL_BUTTON, 9, 74, 9, text_insert
+  CONTROL CONTROL_BUTTON, 21, 74, 9, text_leave
+  .DEF CONTROL_END
+names_list: LIST_DATA ITEM_ROWS, 0, name_item
+
+explain_window:
+  WINDOW 0, 60, 40, 86, FLAG_CLOSE + FLAG_MODAL, title_explain, draw_explained, explain_controls
+explain_controls:
+  CONTROL CONTROL_BUTTON, 15, 57, 9, text_leave
+  .DEF CONTROL_END
+
+title_names:   .DEF "Names", 0
+title_explain: .DEF "About this name", 0
+text_insert:   .DEF "Insert", 0
+text_leave:    .DEF "Close", 0
+text_no_name:  .DEF "No name like this is known.", 0
+text_built:    .DEF "= $0000", 0
+name_library:  .DEF "Library", 0
+name_names:    .DEF "Names.X08", 0
+name_debug:    .DEF "Debug.N08", 0
+
+exact:        .RES 1 ; 1: explaining
+wanted_name:       .RES NAME_BYTES
+item_name:     .RES NAME_BYTES
+name_start:   .RES 1
+hint_at:      .RES 2
+scope_end:    .RES 1 ; 1: after the names with @ that can be used here
+items_count:  .RES 1
+item_at:      .RES 2
+item_left:    .RES 1
+match_at:     .RES 1
+match_small:  .RES 1
+listed_at:    .RES 1
+sector_from:  .RES 1
+sector_to:    .RES 1
+sector_now:   .RES 1
+built_pages:  .RES 1
+built_files:  .RES 1
+built_here:   .RES 1
+built_value:  .RES 2
+next_bit_page: .RES 1
+next_bit_low: .RES 1
+wrap_from:    .RES 1
+wrap_row:     .RES 1
+wrap_line:    .RES WRAP + 2
+; An error in these lines: see old_line
+  .RES (swap_sectors - old_line - LINE_MAX) & $8000
+  .RES (old_line - file_state - DESKTOP_STATE_BYTES) & $8000
+  .RES (swap_sectors - first_items - FIRST_ITEMS * ITEM_BYTES) & $8000
+items:        .RES (ITEMS - FIRST_ITEMS) * ITEM_BYTES

@@ -1,0 +1,198 @@
+; Tasks - Part 0: adding and changing tasks
+
+task_menu: ; Item Z, the lines count too
+  IFEQ Z, 0, add
+  LOAD X, count
+  IFEQ X, 0, loop ; The others need a task
+  IFEQ Z, 1, change
+  IFEQ Z, 2, done
+  IFEQ Z, 4, move_up
+  IFEQ Z, 5, move_down
+  IFEQ Z, 7, delete
+  GOTO delete_done
+
+task_key: ; Y = key
+  LOAD X, count
+  IFEQ X, 0, loop
+  IFEQ Y, KEY_ENTER, change
+  IFEQ Y, ' ', done
+  IFEQ Y, KEY_DELETE, delete
+  GOTO loop
+
+add:
+  LOAD X, count
+  IFEQ X, MAX_TASKS, @full
+  PUT input_text, 0
+  TEXT text_task
+  INT INPUT
+  IFEQ X, 0, loop
+  LOAD X, input_text
+  IFEQ X, 0, loop
+  LOAD X, count
+  STORE cursor, X
+  CALL task_place
+  LDR M, Y
+  LDR N, Z
+  LDI X, 0
+  STM X ; It is not done
+  INC count
+  CALL take_text
+  GOTO changed
+@full:
+  TEXT text_full
+  LDI X, 0
+  INT ASK
+  GOTO loop
+
+change:
+  CALL cursor_text
+  STOREW from
+  LDI Z, 0
+@letter: ; The question starts with the old text
+  PSH Z
+  LOADW from
+  LDR M, Y
+  LDR N, Z
+  POP Z
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  SET input_text, Z, X
+  ADI Z, 1
+  IFNZ X, @letter
+  TEXT text_task
+  INT INPUT
+  IFEQ X, 0, loop
+  LOAD X, input_text
+  IFEQ X, 0, loop
+  CALL take_text
+  GOTO changed
+
+done:
+  LOAD X, cursor
+  CALL task_place
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LDI Y, 1
+  EOR X, Y
+  STM X
+  GOTO changed
+
+move_up:
+  LOAD X, cursor
+  IFEQ X, 0, loop
+  SUI X, 1
+  CALL swap
+  DEC cursor
+  GOTO changed
+
+move_down:
+  LOAD X, cursor
+  ADI X, 1
+  LOAD Y, count
+  IFSAME X, Y, loop
+  SUI X, 1
+  CALL swap
+  INC cursor
+  GOTO changed
+
+delete:
+  LOAD X, cursor
+  CALL remove
+  GOTO changed
+
+delete_done: ; From the last one, so the numbers of the others stay the same
+  LOAD X, count
+@next:
+  IFEQ X, 0, changed
+  SUI X, 1
+  STORE task, X
+  CALL task_place
+  LDR M, Y
+  LDR N, Z
+  LDM Y
+  LOAD X, task
+  IFEQ Y, 0, @next
+  CALL remove
+  LOAD X, task
+  GOTO @next
+
+cursor_text: ; Y:Z = the text of the selected task
+  LOAD X, cursor
+  CALL task_place
+  LDI X, 1
+  GOTO add2
+
+take_text: ; The selected task gets input_text
+  CALL cursor_text
+  LDI X, 0
+@letter:
+  STORE letter, X
+  GET X, input_text, X
+  LDR M, Y
+  LDR N, Z
+  STM X
+  IFEQ X, 0, @end
+  LDI X, 1
+  CALL add2
+  LOAD X, letter
+  ADI X, 1
+  GOTO @letter
+@end:
+  RTS
+
+swap: ; Task X and the next one
+  CALL task_place
+  STOREW from
+  LDI X, TASK_BYTES
+  CALL add2
+  STOREW to
+  LDI X, TASK_BYTES
+@byte:
+  PSH X
+  LOADW to
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  PSH X
+  LOADW from
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LDR Y, X
+  POP X
+  STM X
+  PSH Y
+  LOADW to
+  POP X
+  LDR M, Y
+  LDR N, Z
+  STM X
+  INC2 from
+  INC2 to
+  POP X
+  SUI X, 1
+  IFNZ X, @byte
+  RTS
+
+remove: ; Task X: it goes to the end, step by step, and it is not counted there
+  STORE row, X
+@next:
+  LOAD X, row
+  ADI X, 1
+  LOAD Y, count
+  IFSAME X, Y, @last
+  SUI X, 1
+  CALL swap
+  INC row
+  GOTO @next
+@last:
+  DEC count
+  LOAD Y, cursor ; There must be a task at the cursor
+  IFLESS Y, X, @end
+  IFEQ X, 0, @end
+  SUI X, 1
+  STORE cursor, X
+@end:
+  RTS

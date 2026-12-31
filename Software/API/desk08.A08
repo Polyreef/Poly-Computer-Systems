@@ -192,6 +192,7 @@ BUTTON_HEIGHT = 13
   .DEF TYPE_APP, VERSION_DESK08, banks, type
 .CAM
 
+; The end of the header, the first instruction comes after it
 .MAC APP_BEGIN
   .ORG APP_CODE ; An error here means that the icon is too big
 .CAM
@@ -208,11 +209,13 @@ BUTTON_HEIGHT = 13
   WORD text
 .CAM
 
+; The data of a list, see LISTBOX_ROUTINE
 .MAC LIST_DATA rows, count, routine
   .DEF rows, count, 0, 0
   WORD routine
 .CAM
 
+; The data of a scroll bar
 .MAC SCROLL_DATA height, value, max
   .DEF height, value, max
 .CAM

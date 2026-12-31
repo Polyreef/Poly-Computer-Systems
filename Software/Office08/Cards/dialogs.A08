@@ -426,7 +426,7 @@ test_names:
   .DEF "is more than", 0, "is empty", 0, "is not empty", 0
 
 .INC "keeping.A08"
-.INC "../Shared/dialog.A08"
+.INC "../../Library/Desk08/dialog.A08"
 
 dialogs_end:
   .RES PART_AREA + PART_SIZE - dialogs_end ; An error here means that it is too long

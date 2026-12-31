@@ -1,0 +1,456 @@
+; Builder, assembler - Names and symbols
+
+; Looks for the word in name_text. X is 1 if it is there, then entry is its place
+; kind is WORD_... and value its 3 bytes. Z does not change.
+find_name:
+  PSH Z
+  LOAD X, name_text ; A few instructions and macros are in most of the lines
+  IFEQ X, '!', @quick
+@look:
+  LOAD X, name_hash
+  LDI M, heads >> 8
+  LDR N, X
+  LDM Y
+  ADI M, 1
+  LDM Z
+@entry:
+  IFEQ Y, 0, @none
+  STORE2 entry
+  CALL store_at
+  LDR X, M
+  LDR Y, N
+  LDI O, ENTRY_LENGTH
+  LDM Z
+  LDI O, 0
+  STORE @at + 1, X
+  STORE @at + 3, Y
+  LOAD X, name_length
+  EOR X, Z
+  IFNZ X, @different
+  LDR X, Z
+@compare: ; From the last letter: many names have the same start
+  SUI X, 1
+  POINT name_text
+  LDR O, X
+  LDM Y
+@at:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  ADI O, ENTRY_TEXT
+  LDM Z
+  LDI O, 0
+  EOR Z, Y
+  IFNZ Z, @different
+  IFNZ X, @compare
+  CALL @address
+  LDI O, ENTRY_KIND
+  LDM X
+  ADI O, 1
+  LDM Y
+  ADI O, 1
+  LDM Z
+  ADI O, 1
+  LDM O
+  LDR M, O ; The next ones need O to be 0
+  LDI O, 0
+  PSH M
+  STORE kind, X
+  STORE value, Y
+  STORE value + 1, Z
+  POP X
+  STORE value + 2, X
+  LOAD X, name_text
+  IFEQ X, '!', @remember
+@found:
+  POP Z
+  LDI X, 1
+  RTS
+@different:
+  CALL @address
+  LDM Y
+  LDI O, 1
+  LDM Z
+  LDI O, 0
+  GOTO @entry
+@address:
+  LOAD X, @at + 1
+  LOAD N, @at + 3
+  LDR M, X
+  RTS
+@none:
+  LDI X, 0
+  POP Z
+  RTS
+
+@quick:
+  CALL word_place
+  LDM Y
+  LOAD X, name_length
+  EOR X, Y
+  IFNZ X, @look
+  LDR X, Y
+@quick_next:
+  POINT name_text - 1
+  LDR O, X
+  LDM Y
+  LDI O, 0
+  LOAD M, word_page
+  LDR N, Z
+  LDR O, X
+  LDM Z
+  LDI O, 0
+  EOR Y, Z
+  LOAD Z, word_low
+  IFNZ Y, @look
+  SUI X, 1
+  IFNZ X, @quick_next
+  LOAD M, word_page
+  LDR N, Z
+  ADI N, WORD_VALUE
+  LDM X
+  ADI N, 1
+  LDM Y
+  ADI N, 1
+  LDM Z
+  STORE kind, X
+  STORE value, Y
+  STORE value + 1, Z
+  GOTO @found
+
+@remember: ; If it is not too long
+  LOAD X, name_length
+  IFLT X, WORD_VALUE, @fits
+  GOTO @found
+@fits:
+  CALL word_place
+  LOAD Y, name_length
+  LOAD M, word_page
+  LDR N, Z
+  STM Y
+@remember_next:
+  POINT name_text - 1
+  LDR O, Y
+  LDM X
+  LDI O, 0
+  LOAD M, word_page
+  LDR N, Z
+  LDR O, Y
+  STM X
+  LDI O, 0
+  SUI Y, 1
+  IFNZ Y, @remember_next
+  ADI Z, WORD_VALUE
+  LOAD X, kind
+  LOAD M, word_page
+  LDR N, Z
+  STM X
+  LOAD X, value
+  LOAD Y, value + 1
+  LOAD M, word_page
+  LDR N, Z
+  ADI N, 1
+  STM X
+  ADI N, 1
+  STM Y
+  GOTO @found
+
+; M:N, word_page and Z = where the word in name_text is in words_used, 16 bytes: its
+; length, its letters, its value at WORD_VALUE. Only one word can be there.
+word_place:
+  LOAD Z, name_hash
+  LDI X, words_used >> 8
+  IFLT Z, $80, @page
+  ADI X, 1
+@page:
+  STORE word_page, X
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  STORE word_low, Z
+  LDR M, X
+  LDR N, Z
+  RTS
+
+; Looks for the name in name_text, or makes a new one: slot = its symbol, kind = what
+; it is. If it has its final value, that is in value, and slot is nothing. Z does not
+; change.
+find_symbol:
+  LOAD X, name_text
+  IFEQ X, '@', find_local
+  CALL find_name
+  IFEQ X, 0, @new
+  COPY slot, value
+  COPY slot + 1, value + 1
+  RTS
+@new:
+  PSH Z
+  CALL new_symbol
+  LDI X, WORD_NAME
+  STORE kind, X
+  STORE new_kind, X
+  COPY new_value, slot
+  COPY new_value + 1, slot + 1
+  CALL new_entry
+  POP Z
+  RTS
+
+; The same for a name with @
+find_local:
+  PSH Z
+  LOAD2 locals_start
+@entry:
+  LOAD X, locals_end + 1
+  EOR X, Z
+  IFNZ X, @check
+  LOAD X, locals_end
+  EOR X, Y
+  IFEQ X, 0, @new
+@check:
+  LDR M, Y
+  LDR N, Z
+  LDI O, 1
+  LDM X
+  LDI O, 0
+  LOAD M, name_hash
+  EOR X, M
+  IFNZ X, @next
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LOAD M, name_length
+  EOR X, M
+  IFEQ X, 0, @compare
+  IFEQ X, LOCAL_DEFINED, @compare
+@next:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LDI M, $7F
+  AND X, M
+  ADI X, 4
+  CALL add2
+  GOTO @entry
+@compare:
+  STORE @at + 1, Y
+  STORE @at + 3, Z
+  LOAD X, name_length
+@letter:
+  SUI X, 1
+  POINT name_text
+  LDR O, X
+  LDM Y
+@at:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  ADI O, 4
+  LDM Z
+  LDI O, 0
+  EOR Z, Y
+  IFNZ Z, @different
+  IFNZ X, @letter
+  LOAD Y, @at + 1
+  LOAD Z, @at + 3
+  LDR M, Y
+  LDR N, Z
+  LDI O, 2
+  LDM X
+  LDI O, 3
+  LDM Y
+  LDI O, 0
+  STORE slot, X
+  STORE slot + 1, Y
+  LOAD Y, @at + 1
+  LOAD Z, @at + 3
+  STORE2 entry
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LDI Y, WORD_NAME
+  IFLT X, LOCAL_DEFINED, @kind
+  LDI Y, WORD_DEFINED
+@kind:
+  STORE kind, Y
+  POP Z
+  RTS
+@different:
+  LOAD Y, @at + 1
+  LOAD Z, @at + 3
+  GOTO @next
+
+@new:
+  LOAD X, name_length
+  ADI X, 4
+  CALL add2
+  IFLT Y, (locals + LOCALS_BYTES) >> 8, @fits
+  IFLT Z, (locals + LOCALS_BYTES) & $FF, @fits
+  PUT fatal, 1
+  FAIL ERROR_MEMORY
+@fits:
+  CALL new_symbol
+  PUT kind, WORD_NAME
+  LOAD2 locals_end
+  STORE2 entry
+  LOAD X, name_length
+  CALL @put
+  LOAD X, name_hash
+  CALL @put
+  LOAD X, slot
+  CALL @put
+  LOAD X, slot + 1
+  CALL @put
+  LDI X, 0
+@copy:
+  STORE name_place, X
+  GET X, name_text, X
+  CALL @put
+  INC name_place
+  LOAD M, name_length
+  EOR X, M
+  IFEQ X, 0, @copied
+  LOAD X, name_place
+  GOTO @copy
+@copied:
+  STORE2 locals_end
+  POP Z
+  RTS
+@put:
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LDI X, 1
+  GOTO add2
+
+; slot = a new symbol without a value
+new_symbol:
+  LOAD2 symbols_low
+  LDI X, SYMBOL_BYTES
+  CALL sub2
+  LOAD X, heap
+  IFLESS X, Y, @fits
+  PUT fatal, 1
+  FAIL ERROR_MEMORY
+@fits:
+  STORE2 symbols_low
+  STORE2 slot
+  LDI X, 0
+  CALL store_put
+  CALL store_put
+  CALL store_put
+  GOTO store_write
+
+; value, base = what find_symbol has found
+use_symbol:
+  LDI X, 0
+  STORE base, X
+  STORE base + 1, X
+  STORE form, X
+  LOAD X, kind
+  IFEQ X, WORD_FINAL, @end
+  IFNZ X, @symbol
+  PUT unknown, 1 ; WORD_NAME
+@symbol:
+  LDI X, 0
+  STORE value, X
+  STORE value + 1, X
+  STORE value + 2, X
+  COPY2 base, slot
+@end:
+  RTS
+
+; What find_symbol has found gets its value here, it must not have one yet. Z does not
+; change.
+set_defined:
+  LOAD X, kind
+  IFEQ X, WORD_NAME, @first
+  FAIL ERROR_USED_NAME
+@first:
+  PUT kind, WORD_DEFINED
+  PSH Z
+  LOAD X, name_text
+  IFEQ X, '@', @local
+  LOAD X, name_length
+  IFEQ X, 0, @end ; The code of a symbol
+  LOAD2 entry
+  ADI Z, ENTRY_KIND
+  LDI X, WORD_DEFINED
+  CALL store_write
+@end:
+  POP Z
+  RTS
+@local:
+  LOAD2 entry
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LDI Y, LOCAL_DEFINED
+  IOR X, Y
+  STM X
+  GOTO @end
+
+; Makes an entry for the name with new_value
+new_entry:
+  LOAD X, name_length
+  ADI X, ENTRY_TEXT
+  CALL allocate
+  STORE2 entry
+  LOAD X, name_hash
+  LDI M, heads >> 8
+  LDR N, X
+  LDM X
+  STM Y
+  PSH X
+  ADI M, 1
+  LDM X
+  STM Z
+  POP M ; The one that was the first
+  PSH X
+  LDR X, M
+  CALL store_put
+  POP X
+  CALL store_put
+  LOAD X, new_kind
+  CALL store_put
+  LOAD X, new_value
+  CALL store_put
+  LOAD X, new_value + 1
+  CALL store_put
+  LOAD X, new_value + 2
+  CALL store_put
+  LOAD X, name_length
+  CALL store_put
+  LDI X, 0
+@letter:
+  STORE name_place, X
+  GET X, name_text, X
+  CALL store_put
+  INC name_place
+  LOAD M, name_length
+  EOR X, M
+  IFEQ X, 0, @end
+  LOAD X, name_place
+  GOTO @letter
+@end:
+  RTS
+
+; Y:Z = X free bytes in the document memory, they are in one page
+allocate:
+  LOAD2 heap
+  ADD X, Z
+  IFLESS X, Z, @page
+  STORE heap + 1, X
+  RTS
+@page: ; X bytes in the next one
+  SUB X, Z
+  LDI Z, 0
+  ADI Y, 1
+  PSH X
+  LOAD X, symbols_low
+  IFLESS Y, X, @fits
+  PUT fatal, 1
+  FAIL ERROR_MEMORY
+@fits:
+  POP X
+  STORE heap, Y
+  STORE heap + 1, X
+  RTS

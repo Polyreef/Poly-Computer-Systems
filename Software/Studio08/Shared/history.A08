@@ -1,0 +1,99 @@
+; For apps of Studio08 with a small document: Undo and Redo keep copies of it. The one
+; after the last copy is the first one again.
+;
+; The app contains these:
+;
+;   STATES       How many: 2, 4, 8, 16...
+;   STATE_PAGES  Pages of the document
+;   state_data   The document, at the start of a page
+;   history      STATES * STATE_PAGES pages
+;   refresh      Shows the document, then it goes to loop
+;
+; It calls forget_states after loading, and keep_state after each change.
+
+forget_states: ; The document is the first state
+  LDI X, 0
+  STORE state_first, X
+  STORE state_at, X
+  GOTO put_state
+
+keep_state: ; The ones that could be repeated are lost
+  PUT modified, 1
+  LOAD X, state_at
+  IFEQ X, STATES - 1, @full
+  INC state_at
+  GOTO put_state
+@full:
+  LOAD X, state_first
+  ADI X, 1
+  LDI Y, STATES - 1
+  AND X, Y
+  STORE state_first, X
+put_state:
+  LOAD X, state_at
+  ADI X, 1
+  STORE states, X
+  CALL state_page
+  LDI X, state_data >> 8
+  GOTO copy_state
+
+undo:
+  LOAD X, state_at
+  IFEQ X, 0, loop
+  SUI X, 1
+  GOTO get_state
+redo:
+  LOAD X, state_at
+  ADI X, 1
+  LOAD Y, states
+  IFLESS X, Y, get_state
+  GOTO loop
+get_state: ; State X
+  STORE state_at, X
+  CALL state_page
+  LDR X, Y
+  LDI Y, state_data >> 8
+  CALL copy_state
+  PUT modified, 1
+  GOTO refresh
+
+copy_state: ; STATE_PAGES pages from page X to page Y
+  STORE @from + 1, X
+  STORE @to + 1, Y
+  LDI Y, STATE_PAGES
+@page:
+  LDI Z, 0
+@byte:
+  LDR N, Z
+@from:
+  LDI M, 0 ; Patched
+  LDM X
+@to:
+  LDI M, 0
+  STM X
+  ADI Z, 1
+  IFNZ Z, @byte
+  INC @from + 1
+  INC @to + 1
+  SUI Y, 1
+  IFNZ Y, @page
+  RTS
+
+state_page: ; Y = the first page of state_at
+  LOAD X, state_at
+  LOAD Y, state_first
+  ADD X, Y
+  LDI Y, STATES - 1
+  AND X, Y
+  LDI Y, history >> 8
+@next:
+  IFEQ X, 0, @end
+  ADI Y, STATE_PAGES
+  SUI X, 1
+  GOTO @next
+@end:
+  RTS
+
+state_first: .RES 1 ; The oldest one
+state_at:    .RES 1
+states:      .RES 1

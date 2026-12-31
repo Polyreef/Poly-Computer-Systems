@@ -5,43 +5,69 @@ is started.
 = Projects
 File / New project makes a folder in
 Desk08\Projects with a source file. There are
-five templates: a window, files, a game, a DOS
-program, and an empty app.
+seven templates: a window, files, documents,
+parts, a game, a DOS program, and an empty app.
 
 A project can have more source files, use .INC
-in the main one. If another file has to be the
-main one: Project / This is the main file.
+in the main one. Project / New file makes one,
+and Project / Files shows all of them. If
+another file has to be the main one: Project /
+Main file.
 
 = Keys
 Arrows, Home, End, Page up, Page down
           Move the cursor
 Shift + arrows
-          Select lines
+          Select
 Ctrl + X, C, V
-          Cut, copy, paste lines
-Ctrl + Z  The line as it was
+          Cut, copy, paste
+Ctrl + Z, Y
+          Undo, redo
 Ctrl + A  Select everything
-Ctrl + F  Find
-F3        Find next
-Ctrl + G  Go to a line
-Ctrl + T  Go to the name at the cursor
+Ctrl + K  Make the lines comments, or not
 Ctrl + N, O, S
           New, open, save
 F1        Help for the word at the cursor
+F2        Complete the word
+F7        Explain it
 F5        Build and debug
 F8        Build
 F9        Build and run
 F10       The menus
 
-Go to name finds the line that defines the name.
+The clipboard is the one of the system: other
+apps can paste the text, EDIT too.
 
-The lines are copied to the clipboard of the
-system: other apps can paste them, EDIT too.
+= Writing
+F2 completes the word at the cursor, or shows
+what it can be: instructions, macros, services,
+and the names of the project. F7 shows what a
+name is in the last row: what a macro needs, or
+the value of a label.
+
+The names of other files are there after the
+project was built.
+
+= Finding
+Ctrl + F  Find, F3 is the next one
+Ctrl + R  Replace
+Ctrl + D  Find in all files of the project
+Ctrl + G  Go to a line
+Ctrl + T  Go to the line that defines the name
+Ctrl + L  The routines of this file
+Ctrl + P  The files of the project
+
+Find in files and Build make a list of results.
+F4 goes to the next one, Ctrl + E shows the list
+again.
 
 = Limits
-A line can be 240 characters long. If a file is
-too big for the memory, divide it into more
-files.
+A line can be 240 characters long, a file 55K. A
+list has 255 results at most. With a very big
+file Undo remembers less, or nothing. Divide a
+big file into more files: it is faster too.
 
 > Builder
 > Debugging
+> Checker
+> Measuring

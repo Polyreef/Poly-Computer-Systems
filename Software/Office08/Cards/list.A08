@@ -369,7 +369,7 @@ scroll_to: ; X = 0 - SCROLL_LIMIT
   CALL last_row
   GOTO scroll_row
 
-.INC "../Shared/scroll_use.A08"
+.INC "../../Library/Desk08/scroll_use.A08"
 .INC "../Shared/type_invert.A08"
 
 list_end:

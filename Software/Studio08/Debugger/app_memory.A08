@@ -1,0 +1,312 @@
+; Debugger - Memory of the program
+
+; Most of its memory is in the file, see RANGES. The rest is the real one.
+; X = byte at Y:Z, which does not change.
+app_read:
+  CALL app_place
+  LDM X
+  RTS
+
+app_write: ; X at Y:Z
+  CALL app_place
+  STM X
+  PSH X
+  LOAD X, in_file
+  IFEQ X, 0, @end
+  LOAD X, frame
+  PSH Y
+  LDI Y, 1
+  SET frame_dirty, X, Y
+  POP Y
+@end:
+  POP X
+  RTS
+
+app_place: ; -> M:N
+  PSH X
+  LOAD X, place_page ; Usually the same as the last time
+  IFSAME X, Y, @again
+  PSH Y
+  PSH Z
+  STORE place_page, Y
+  PUT in_file, 1
+  LDI Z, 0 ; Which part of RANGES?
+  LDI X, BLOCK_APP * 4
+@range: ; X = the sector where it starts
+  STORE sector, X
+  GET X, stub_ranges, Z
+  IFEQ X, 0, @not_there
+  IFLESS Y, X, @next
+  PSH Y
+  SUB Y, X
+  SHR Y
+  GET X, stub_ranges + 1, Z
+  IFLESS Y, X, @found
+  POP Y
+@next:
+  GET X, stub_ranges + 1, Z ; It has complete blocks
+  ADI X, 3
+  PSH Y
+  LDI Y, $FC
+  AND X, Y
+  LOAD Y, sector
+  ADD X, Y
+  POP Y
+  ADI Z, 2
+  GOTO @range
+@found:
+  LOAD X, sector
+  ADD X, Y
+  POP Y
+  GOTO @sector
+@not_there:
+  IFLT Y, VIDEO >> 8, @real
+  IFLT Y, (VIDEO >> 8) + 16, @screen
+@real:
+  PUT in_file, 0
+  STORE place_page, X
+  STORE frame_page, X ; So page 0 is right too
+  POP Z
+  POP Y
+  POP X
+  IFLT Y, SYS_BANK >> 8, @there
+  IFLT Y, VIDEO >> 8, @device
+  IFEQ Y, IO_DRIVE >> 8, @device
+@there:
+  PSH X
+  COPY SYS_BANK, app_devices + DEVICE_BANK
+  POP X
+  LDR M, Y
+  LDR N, Z
+  RTS
+@screen: ; The bank is $1000 bytes
+  LDR X, Y
+  SUI X, VIDEO >> 8
+  LOAD Z, app_devices + DEVICE_SCREEN
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  ADD X, Z
+  SHR X
+@sector:
+  PSH Y
+  CALL find_frame
+  POP Y
+  LDI X, 1
+  AND X, Y
+  LOAD Y, frame
+  SHL Y
+  ADD X, Y
+  ADI X, frames >> 8
+  STORE frame_page, X
+  POP Z
+  POP Y
+@again:
+  LOAD X, frame_page
+  LDR M, X
+  LDR N, Z
+  POP X
+  RTS
+@device: ; Some of these are different for the debugger
+  PSH X
+  PSH Y
+  STORE device_page, Y
+  LDI X, 0
+@device_next:
+  GET Y, stub_devices + 1, X
+  IFSAME Y, Z, @maybe
+@other:
+  ADI X, 2
+  IFLT X, DEVICES * 2, @device_next
+  POP Y
+  POP X
+  GOTO @there
+@maybe:
+  GET Y, stub_devices, X
+  PSH X
+  LOAD X, device_page
+  EOR Y, X
+  POP X
+  IFNZ Y, @other
+  SHR X
+  ADI X, app_devices & $FF
+  LDI M, app_devices >> 8
+  LDR N, X
+  POP Y
+  POP X
+  RTS
+
+; frame = the place of sector X of the program
+find_frame:
+  PSH Y
+  STORE sector, X
+  LDI Z, 0
+@search:
+  GET Y, frame_tags, Z
+  IFSAME X, Y, @found
+  ADI Z, 1
+  IFLT Z, FRAMES, @search
+  LDI Z, 0 ; The oldest one is replaced
+  LDI X, 255
+  STORE oldest, X
+@age:
+  GET X, frame_ages, Z
+  LOAD Y, oldest
+  IFLESS X, Y, @older
+  GOTO @next
+@older:
+  STORE oldest, X
+  STORE frame, Z
+@next:
+  ADI Z, 1
+  IFLT Z, FRAMES, @age
+  LOAD Z, frame
+  CALL write_frame
+  LOAD Z, frame
+  LOAD X, sector
+  SET frame_tags, Z, X
+  CALL frame_io
+  INT READ_SECTOR
+  LOAD Z, frame
+@found:
+  STORE frame, Z
+  INC clock
+  IFNZ X, @age_ready
+  LDR Y, X
+@forget:
+  SET frame_ages, Y, X
+  ADI Y, 1
+  IFLT Y, FRAMES, @forget
+  LDI X, 1
+  STORE clock, X
+@age_ready:
+  SET frame_ages, Z, X
+  POP Y
+  RTS
+
+write_frame: ; Frame Z, if it has changed
+  GET X, frame_dirty, Z
+  IFEQ X, 0, @end
+  LDI X, 0
+  SET frame_dirty, Z, X
+  CALL frame_io
+  INT WRITE_SECTOR
+@end:
+  RTS
+
+frame_io: ; Prepares the transfer of frame Z
+  LDR X, Z
+  SHL X
+  ADI X, frames >> 8
+  STORE IO_ADDR_H, X
+  PUT IO_ADDR_L, 0
+  COPY IO_DRIVE, stub_drive
+  GET X, frame_tags, Z
+  LDR Y, X
+  SHR X
+  SHR X
+  SHL X
+  LDI Z, 3
+  AND Y, Z
+  GET Z, stub_sectors, X
+  STORE IO_SECTOR_H, Z
+  ADI X, 1
+  GET Z, stub_sectors, X
+  ADD Z, Y
+  STORE IO_SECTOR_L, Z
+  RTS
+
+write_frames:
+  LDI Z, 0
+@next:
+  STORE frame, Z
+  CALL write_frame
+  LOAD Z, frame
+  ADI Z, 1
+  IFLT Z, FRAMES, @next
+  LDI X, 0
+  STORE frame, X
+  STORE place_page, X
+  STORE frame_page, X ; So page 0 is right too
+  RTS
+
+forget_frames:
+  LDI Z, 0
+@next:
+  LDI X, $FF
+  SET frame_tags, Z, X
+  LDI X, 0
+  SET frame_dirty, Z, X
+  SET frame_ages, Z, X
+  ADI Z, 1
+  IFLT Z, FRAMES, @next
+  STORE frame, X
+  STORE clock, X
+  STORE place_page, X
+  STORE frame_page, X ; So page 0 is right too
+  RTS
+
+;----------------------------------- State ------------------------------------
+
+; The registers are on the stack of the program after it stops, see stub_trap
+take_state:
+  LOAD X, app_s
+  STORE REG_S, X
+  LOAD X, app_s + 1
+  STORE REG_T, X
+  CALL app_pop
+  STORE REG_Z, X
+  CALL app_pop
+  STORE REG_Y, X
+  CALL app_pop
+  STORE REG_X, X
+  CALL app_pop
+  STORE REG_O, X
+  CALL app_pop
+  STORE REG_N, X
+  CALL app_pop
+  STORE REG_M, X
+  CALL @address
+  IFEQ Y, IVT >> 8, @fast
+  PUT state, STOPPED
+  PUT returned, 0
+  IFEQ Y, stub_back >> 8, @stub
+  LOAD X, stub_reason
+  IFEQ X, REASON_KEYS, @exact
+@breakpoint: ; Back to the INT that has stopped it
+  LDI X, 2
+  CALL sub2
+@exact:
+  STOREW app_pc
+  RTS
+@fast: ; The breakpoint is under it, see fast.A08
+  CALL @address
+  GOTO @breakpoint
+@address:
+  CALL app_pop
+  PSH X
+  CALL app_pop
+  LDR Y, X
+  POP Z
+  RTS
+@stub:
+  IFEQ Z, (stub_ended & $FF) + 2, @ended
+  IFEQ Z, (stub_back & $FF) + 2, @back
+  LOADW back_at ; The keys, while the debugger waited for the service
+  GOTO @breakpoint
+@back:
+  COPY2 app_pc, back_at
+  PUT returned, 1
+  RTS
+@ended:
+  PUT state, ENDED
+  RTS
+
+app_pop: ; -> X
+  LOAD Y, REG_S
+  LOAD Z, REG_T
+  CALL app_read
+  ADI Z, 1
+  STORE REG_T, Z
+  RTS

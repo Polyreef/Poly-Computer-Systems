@@ -1,49 +1,29 @@
-# The disk of Studio08
+# The first disk of Studio08: its setup, the apps and the examples
 label	Studio08
 file	@Studio08/Setup.E08	Install.E08
 file	Read me.T08	Read me.T08
 folder	Desk08
 folder	Desk08/Apps
 folder	Desk08/Studio
-folder	Desk08/Studio/Library
-folder	Desk08/Studio/Templates
-folder	Desk08/Studio/Topics
-folder	Desk08/Projects
 folder	Desk08/Help
 files	Help/Tools	Desk08/Help
 file	@Studio08/Studio.G08	Desk08/Apps/Studio.G08
 file	@Studio08/Builder.G08	Desk08/Studio/Builder.G08
+file	@Studio08/Checker.G08	Desk08/Studio/Checker.G08
 file	@Studio08/Debugger.G08	Desk08/Studio/Debugger.G08
+file	@Studio08/DOS debugger.G08	Desk08/Studio/DOS debugger.G08
 file	@Studio08/Designer.G08	Desk08/Studio/Designer.G08
 file	@Studio08/Icon editor.G08	Desk08/Studio/Icon editor.G08
 file	@Studio08/Sound editor.G08	Desk08/Studio/Sound editor.G08
+file	@Studio08/Tune editor.G08	Desk08/Studio/Tune editor.G08
 file	@Studio08/Disk maker.G08	Desk08/Studio/Disk maker.G08
+file	@Studio08/Viewer.G08	Desk08/Studio/Viewer.G08
+file	@Studio08/Profiler.G08	Desk08/Studio/Profiler.G08
 file	@Studio08/App setup.E08	Desk08/Studio/App setup.E08
 file	@Studio08/Help.G08	Desk08/Studio/Help.G08
+folder	Desk08/Projects
 
-# What projects can include
-file	../API/versions.A08	Desk08/Studio/Library/versions.A08
-file	../API/common08.A08	Desk08/Studio/Library/common08.A08
-file	../API/system08.A08	Desk08/Studio/Library/system08.A08
-file	../API/dos08.A08	Desk08/Studio/Library/dos08.A08
-file	../API/desk08.A08	Desk08/Studio/Library/desk08.A08
-file	../Library/Desk08/document.A08	Desk08/Studio/Library/document.A08
-file	../Library/Desk08/filemenu.A08	Desk08/Studio/Library/filemenu.A08
-file	../Library/Desk08/filedata.A08	Desk08/Studio/Library/filedata.A08
-file	../Library/Desk08/pick.A08	Desk08/Studio/Library/pick.A08
-file	../Library/Desk08/icons.A08	Desk08/Studio/Library/icons.A08
-file	../Library/Desk08/macros08.A08	Desk08/Studio/Library/macros08.A08
-file	../Library/Desk08/printing.A08	Desk08/Studio/Library/printing.A08
-file	../Library/General/clipboard.A08	Desk08/Studio/Library/clipboard.A08
-file	../Library/General/decimal_names.A08	Desk08/Studio/Library/decimal_names.A08
-file	../Library/General/edit08.A08	Desk08/Studio/Library/edit08.A08
-file	../Library/General/edit08_blocks.A08	Desk08/Studio/Library/edit08_blocks.A08
-file	../Library/General/types.A08	Desk08/Studio/Library/types.A08
-
-files	Templates	Desk08/Studio/Templates
-files	@Studio08/Help	Desk08/Studio/Topics
-
-# Examples: two apps of Desk08 and two tutorials
+# Examples: two apps of Desk08, two tutorials, and an app with parts
 folder	Desk08/Projects/Snake
 file	../Desk08/Apps/snake.A08	Desk08/Projects/Snake/Snake.A08
 file	Examples/Snake.J08	Desk08/Projects/Snake/Project.J08
@@ -59,3 +39,9 @@ file	Examples/Ball.J08	Desk08/Projects/Ball/Project.J08
 folder	Desk08/Projects/Guess
 file	@Studio08/Guess.A08	Desk08/Projects/Guess/Guess.A08
 file	Examples/Guess.J08	Desk08/Projects/Guess/Project.J08
+folder	Desk08/Projects/Tasks
+file	Examples/Tasks/Tasks.A08	Desk08/Projects/Tasks/Tasks.A08
+file	Examples/Tasks/Changing.A08	Desk08/Projects/Tasks/Changing.A08
+file	Examples/Tasks/Files.A08	Desk08/Projects/Tasks/Files.A08
+file	Examples/Tasks/Printer.A08	Desk08/Projects/Tasks/Printer.A08
+file	Examples/Tasks.J08	Desk08/Projects/Tasks/Project.J08

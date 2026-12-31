@@ -1,0 +1,76 @@
+; Studio - Selection
+;
+; It is between marked, mark_column and the cursor if selecting is not 0.
+
+; from_line, from_column, to_line, to_column = the selection in order
+order_marks:
+  LOADW marked
+  IFLESS2 line_number, @marked_first
+  LOADW line_number
+  IFLESS2 marked, @cursor_first
+  LOAD X, mark_column
+  LOAD Y, column
+  IFLESS X, Y, @marked_first
+@cursor_first:
+  COPY2 from_line, line_number
+  COPY from_column, column
+  COPY2 to_line, marked
+  COPY to_column, mark_column
+  RTS
+@marked_first:
+  COPY2 from_line, marked
+  COPY from_column, mark_column
+  COPY2 to_line, line_number
+  COPY to_column, column
+  RTS
+
+; Before the cursor moves: Shift selects until its new place
+keep_mark:
+  LOAD X, mods
+  LDI Y, MOD_SHIFT
+  AND X, Y
+  IFEQ X, 0, stop_marking
+  LOAD X, selecting
+  IFNZ X, @end
+  CALL mark_here
+  PUT selecting, 1
+@end:
+  RTS
+
+mark_here:
+  COPY2 marked, line_number
+  COPY mark_column, column
+  RTS
+
+stop_marking:
+  LOAD X, selecting
+  IFEQ X, 0, @end
+  CALL selection_dirty
+  PUT selecting, 0
+@end:
+  RTS
+
+; The rows with the selection have to be drawn
+selection_dirty:
+  LOAD X, selecting
+  IFEQ X, 0, @end
+  LOADW marked
+  LOAD X, line_number
+  EOR Y, X
+  LOAD X, line_number + 1
+  EOR Z, X
+  IOR Y, Z
+  IFEQ Y, 0, cursor_dirty
+  GOTO all_dirty
+@end:
+  RTS
+
+; Deletes the selected text, X is 0 if that is not possible
+replace_selection:
+  LOAD X, selecting
+  IFEQ X, 0, @end
+  NEED 1
+  GOTO delete_selection
+@end:
+  LDI X, 1
+  RTS

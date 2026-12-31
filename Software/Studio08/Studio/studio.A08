@@ -9,15 +9,28 @@
 
 .INC "../Shared/studio08.A08"
 
-PARTS = 2 ; 0: files, 1: projects and commands
+; 0: files, 1: editing, 2: finding, 3: projects and tools, 4: showing the lists of
+; places, 5: making them, 6: completing and explaining names
+PARTS = 7
 
 DOCUMENT_TYPE   = TYPE_SOURCE
 DOCUMENT_TYPE_2 = TYPE_PROJECT
 DOCUMENT_SAVE   = TYPE_PROJECT
 
-ROWS       = 18
+FIRST_ROW  = 14
+ROWS       = 17
 STATUS_ROW = 167
 LINE_MAX   = 240
+
+SCROLL_ROW   = FIRST_ROW
+SCROLL_ROWS  = ROWS * 9
+SCROLL_LIMIT = 128
+
+; The logs of Undo and Redo are after the lines. They are smaller if the file is big.
+STORE_PAGES = STORE_SIZE >> 8
+UNDO_MANY   = 48 ; Pages for each
+UNDO_SOME   = 20
+UNDO_FEW    = 4
 
 before_end  = words
 after_start = words + 2
@@ -25,7 +38,7 @@ after_end   = words + 4
 line_number = words + 6
 line_count  = words + 8
 top         = words + 10 ; First line in the window
-marked      = words + 12 ; The other end of the selected lines
+marked      = words + 12 ; Line of the other end of the selection
 target      = words + 14
 place       = words + 16
 move_from   = words + 18
@@ -36,13 +49,34 @@ first       = words + 26
 shown_line  = words + 28 ; What the status shows
 shown_count = words + 30
 draw_from   = words + 32
-block       = words + 34 ; How many lines are selected
-returned    = words + 36
+returned    = words + 34
+from_line   = words + 36 ; The selection in order
+to_line     = words + 38
+insert_line = words + 40
+rest        = words + 42 ; The lines after the deleted ones
+changes     = words + 44
 
-old_state   = $9D00 ; For find_session
+old_state   = $9D00 ; For find_session. Opening and saving files needs these too.
+file_state  = $9D00 ; For find_project
+old_line    = $9DD0 ; The line before it was changed, LINE_MAX bytes
+; These three have to end before swap_sectors ($9EC8): store.A08 would read and write other
+; sectors of the disk if they changed it
+
+NOTE_BYTES = 60
+NOTE_NEW   = 1
+NOTE_DRAWN = 2
 
 row_widths = bytes ; Bytes that are not empty
 row_dirty  = bytes + ROWS
+note         = row_dirty + ROWS ; Shown under the text, NOTE_BYTES
+searched     = note + NOTE_BYTES
+replace_text = searched + NAME_BYTES
+found_word   = replace_text + NAME_BYTES
+place_index  = found_word + NAME_BYTES ; The last one of the errors or what was found
+list_kind    = place_index + 1 ; The list that is shown: LIST_...
+chosen_place = place_index + 2
+routine_here = place_index + 3
+last_name    = place_index + 4 ; NAME_BYTES, for project_files.A08
 
   APP KIND_TOOL, APP_NO_FILES
   .DEF $00, $00, $00
@@ -83,13 +117,23 @@ row_dirty  = bytes + ROWS
   STORE next_event, X
   STORE selecting, X
   STORE searched, X
+  STORE replace_text, X
+  STORE same_group, X
+  STORE waiting, X
+  STORE note_on, X
+  STORE place_index, X
+  STORE line_open, X
+  STORE click_line, X
   GOTO start
+
+.INC "../Shared/letters.A08"
+.INC "matching.A08"
 early_end:
   .RES PART_AREA - early_end ; An error here means that it is too long
   .ORG PART_AREA + PART_SIZE
 
 start:
-  NEED 1
+  NEED 3
   CALL find_session
   NEED 0
   CALL start_files
@@ -97,15 +141,48 @@ start:
   CALL go_to_line
   LOAD X, session_column
   LOAD Y, current_length
-  IFLESS Y, X, loop
+  IFLESS Y, X, @ready
+  STORE column, X
+  STORE wanted, X
+@ready:
+  LOAD X, studio_job
+  PSH X
+  PUT studio_job, JOB_NONE
+  POP X
+  IFEQ X, JOB_ERROR, @errors
+  LOAD X, column
   GOTO set_column
+@errors: ; Builder has found them
+  PUT place_index, 0
+  LDI X, LIST_ERRORS
+  GOTO show_list
 
 loop:
   CALL draw_dirty
+drawn:
   LOAD X, next_event
   IFNZ X, @kept
-  CALL draw_status
+  CALL draw_bars
+  PUT waiting, 1
   INT WAIT_EVENT
+  PSH X
+  PUT waiting, 0
+  LOAD X, note_on ; Until something is done
+  IFEQ X, 0, @no_note
+  LDI X, 0
+  STORE note_on, X
+  LDI X, $FF
+  STORE shown_line, X
+  STORE shown_column, X
+  PSH Y
+  PSH Z
+  BOX FIRST_COL, STATUS_ROW, 37, 8
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+  POP Z
+  POP Y
+@no_note:
+  POP X
   GOTO @event
 @kept:
   LOAD2 next_event + 1
@@ -115,45 +192,99 @@ loop:
 @event:
   IFEQ X, EVENT_KEY, key
   IFEQ X, EVENT_MENU, menu
-  IFEQ X, EVENT_CLICK, click
+  IFEQ X, EVENT_CLICK, @click
   IFEQ X, EVENT_CLOSE, quit_studio
   GOTO loop
+@click:
+  IFLT Z, FIRST_ROW - 1, @tool
+  NEED 1
+  GOTO click
+@tool:
+  NEED 2
+  GOTO tool_click
 quit_studio:
   NEED 0
   CALL can_discard
   IFEQ X, 0, loop
-  NEED 1
+  NEED 3
   GOTO leave
+
+show_list: ; X = LIST_...
+  PSH X
+  CALL draw_again
+  POP X
+  NEED 4
+  GOTO show_places
 
 menu: ; Menu Y, item Z
   IFEQ Y, 0, @file
-  NEED 1
-  IFEQ Y, 1, edit_menu
-  IFEQ Y, 2, search_menu
-  IFEQ Y, 3, project_menu
+  IFEQ Y, 3, @project
+  IFEQ Y, 2, @search
+  IFEQ Y, 1, @edit
+  NEED 2
+  PSH Z
+  CALL word_here ; For Help
+  POP Z
+  NEED 3
   GOTO tools_menu
-@file:
-  IFEQ Z, 4, @project
-  IFEQ Z, 5, quit_studio
-  GOTO file_command
+@edit:
+  IFLT Z, 12, @editing
+  NEED 6
+  IFEQ Z, 12, complete_name
+  GOTO explain_name
+@editing:
+  NEED 1
+  GOTO edit_menu
+@search:
+  IFEQ Z, 7, @routines
+  IFLT Z, 7, @searching
+  NEED 4
+  IFEQ Z, 9, list_results
+  GOTO next_result
+@routines:
+  NEED 5
+  CALL make_routines
+  LDI X, LIST_ROUTINES
+  GOTO show_list
+@searching:
+  NEED 2
+  GOTO search_menu
 @project:
+  IFEQ Z, 5, @files
+  NEED 3
+  GOTO project_menu
+@files:
+  NEED 5
+  CALL make_files
+  LDI X, LIST_FILES
+  GOTO show_list
+@file:
+  PSH Z
+  CALL undo_flush
+  POP Z
   NEED 0
+  IFEQ Z, 5, @new_project
+  IFEQ Z, 6, quit_studio
+  GOTO file_items
+@new_project:
   CALL can_discard
   IFEQ X, 0, loop
-  NEED 1
+  NEED 3
   GOTO new_project
 
-file_command:
-  NEED 0
-  GOTO file_menu
+.INC "walk.A08"
+.INC "saving.A08"
+.INC "../Shared/folders.A08"
+.INC "keys.A08"
+.INC "change.A08"
+.INC "selection.A08"
+.INC "lines.A08"
+.INC "view.A08"
+.INC "drawing.A08"
 
-.INC "studio_projects.A08"
-.INC "studio_keys.A08"
-.INC "studio_lines.A08"
-.INC "studio_view.A08"
-.INC "studio_drawing.A08"
-.INC "studio_files.A08"
-
+.INC "../../Library/Desk08/undo.A08"
+.INC "../../Library/Desk08/scroll.A08"
+.INC "../../Library/Desk08/bars.A08"
 .INC "../../Library/Desk08/store.A08"
 .INC "../../Library/Files/stream.A08"
 .INC "../../Library/Desk08/parts.A08"
@@ -166,65 +297,80 @@ window: WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_new, draw, 0
 
 menus:
   .DEF "File", 0, "New", MENU_KEY, 'N', 0, "Open...", MENU_KEY, 'O', 0
-  .DEF "Save", MENU_KEY, 'S', 0, "Save as...", 0, "New project...", 0
-  .DEF "Quit", MENU_KEY, 'Q', 0, 0
-  .DEF "Edit", 0, "Cut lines", MENU_KEY, 'X', 0
-  .DEF "Copy lines", MENU_KEY, 'C', 0, "Paste lines", MENU_KEY, 'V', 0, "-", 0
-  .DEF "Undo line", MENU_KEY, 'Z', 0, "Select all", MENU_KEY, 'A', 0, 0
+  .DEF "Recent...", 0, "Save", MENU_KEY, 'S', 0, "Save as...", 0
+  .DEF "New project...", 0, "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF "Edit", 0
+menu_undo: .DEF MENU_GREY, "Undo", MENU_KEY, 'Z', 0
+menu_redo: .DEF MENU_GREY, "Redo", MENU_KEY, 'Y', 0
+  .DEF "-", 0, "Cut", MENU_KEY, 'X', 0, "Copy", MENU_KEY, 'C', 0
+  .DEF "Paste", MENU_KEY, 'V', 0, "Select all", MENU_KEY, 'A', 0, "-", 0
+  .DEF "Indent", 0, "Unindent", 0, "Comment", MENU_KEY, 'K', 0
+  .DEF "-", 0, "Complete", MENU_KEY, KEY_F1 + 1, 0
+  .DEF "Explain", MENU_KEY, KEY_F1 + 6, 0, 0
   .DEF "Search", 0, "Find...", MENU_KEY, 'F', 0
-  .DEF "Find next", MENU_KEY, KEY_F1 + 2, 0, "-", 0
-  .DEF "Go to line...", MENU_KEY, 'G', 0, "Go to name...", MENU_KEY, 'T', 0, 0
+  .DEF "Find next", MENU_KEY, KEY_F1 + 2, 0, "Replace...", MENU_KEY, 'R', 0
+  .DEF "Find in files...", MENU_KEY, 'D', 0, "-", 0
+  .DEF "Go to line...", MENU_KEY, 'G', 0, "Go to name...", MENU_KEY, 'T', 0
+  .DEF "Routines...", MENU_KEY, 'L', 0, "-", 0, "Results...", MENU_KEY, 'E', 0
+  .DEF "Next result", MENU_KEY, KEY_F1 + 3, 0, 0
   .DEF "Project", 0, "Build", MENU_KEY, KEY_F1 + 7, 0
   .DEF "Run", MENU_KEY, KEY_F1 + 8, 0, "Debug", MENU_KEY, KEY_F1 + 4, 0
-  .DEF "-", 0, "This is the main file", 0, 0
-  .DEF "Tools", 0, "Windows", 0, "Icons", 0, "Sounds", 0, "Disk maker", 0
+  .DEF "Check", MENU_KEY, 'U', 0
+  .DEF "-", 0, "Files...", MENU_KEY, 'P', 0, "New file...", 0
+  .DEF "Main file", 0, 0
+  .DEF "Tools", 0, "Windows", 0, "Icons", 0, "Sounds", 0, "Tunes", 0
+  .DEF "Disk maker", 0, "Program", 0, "Profile", 0
   .DEF "-", 0, "Help", MENU_KEY, KEY_F1, 0, 0
   .DEF 0
 
 text_new:     .DEF "Studio", 0
 text_line:    .DEF "Line ", 0
 text_of:      .DEF " of ", 0
+text_column:  .DEF "Column ", 0
 text_spaces:  .DEF "      ", 0
 text_save_first: .DEF "Save this file first.", 0
-text_no_space: .DEF "Studio needs more space\non drive C.", 0
+text_no_space: .DEF "Drive C is full.", 0
 text_full:     .DEF "The memory is full.", 0
-text_wrong:    .DEF "This is not a text.", 0
-text_too_long: .DEF "The file is too long.", 0
-text_long_line: .DEF "A line of the file is too\nlong for Studio.", 0
 
-; For studio_tools.A08
-text_find:         .DEF "Find:", 0
-text_go_line:      .DEF "Go to line:", 0
-text_go_name:      .DEF "Go to the name:", 0
-text_not_found:    .DEF "It was not found.", 0
-text_no_clipboard: .DEF "The lines cannot be copied,\nthe disk may be full.", 0
-text_project_name: .DEF "Name of the project:", 0
-text_no_project:   .DEF "The project cannot be made.\nIs its name already used?", 0
-text_no_file:      .DEF "The disk may be full.", 0
-text_main_ready:   .DEF "Build and Run will use\nthis file from now on.", 0
-text_no_tool:      .DEF "This tool is not installed.", 0
+text_not_found: .DEF "It was not found.", 0
 
 ;------------------------------------ Data ------------------------------------
 
 next_event: .RES 3 ; It came while the lines were drawn
+note_on:    .RES 1
+waiting:    .RES 1 ; 1 while the system waits for an event
 
-pressed:   .RES 1
-shift:     .RES 1
-selecting: .RES 1
+pressed:     .RES 1
+mods:        .RES 1
+selecting:   .RES 1 ; 1: from marked, mark_column until the cursor
+mark_column: .RES 1
+from_column: .RES 1 ; See from_line
+to_column:   .RES 1
 
 wanted:         .RES 1 ; Where it would be if the lines were long enough
 current_length: .RES 1
-undo_length:    .RES 1
-line_changed:   .RES 1
 cursor_row:     .RES 1
 index:          .RES 1
 spaces:         .RES 1
-old_length:     .RES 1
+wanted_row:     .RES 1
+shown_column:   .RES 1
+shown_top:      .RES 2
 
-wanted_row:   .RES 1
+line_open:     .RES 1 ; What happens to the current line: CHANGE_..., see change.A08
+change_kind:   .RES 1
+same_group:    .RES 1
+keep_from:     .RES 1
+old_length:    .RES 1
+old_column:    .RES 1
+insert_column: .RES 1
+insert_lost:   .RES 1
+tail_length:   .RES 1
 
-searched:     .RES NAME_BYTES
-found_word:   .RES NAME_BYTES
+click_line:   .RES 2 ; The last click, for two at the same place
+click_column: .RES 1
+click_time:   .RES 2
+
+searched_length: .RES 1
 session_line: .RES 2
 session_column: .RES 1
 job:          .RES 1
@@ -232,9 +378,8 @@ template:     .RES 1
 
 pages:
   .ORG ((pages + $FF) >> 8) * $100
-current: .RES 256
-undo:    .RES 256
-fetched: .RES 256
+current:  .RES 256
+fetched:  .RES 256
 
 program_end:
   .RES STORE_LIMIT - program_end ; An error here means that it is too long
@@ -248,15 +393,51 @@ program_end:
 
   .ORG PART_AREA
 
-file_used: ; For filemenu.A08
-  RTS
-
+.INC "files.A08"
 .INC "../../Library/Desk08/filemenu.A08"
+.INC "../../Library/Desk08/recent.A08"
 
+recent_file:    .DEF "Studio recent.Z08", 0
+text_wrong:     .DEF "This is not a text.", 0
+text_too_long:  .DEF "The file is too long.", 0
+text_long_line: .DEF "A line of the file is too\nlong for Studio.", 0
 text_discard:   .DEF "The changes are not saved.\nContinue without them?", 0
 name_temporary: .DEF "Studio new.W08", 0
 
+part_0_end:
+  .RES PART_AREA + PART_SIZE - part_0_end ; An error here means that it is too long
+
   PART 1
-.INC "studio_tools.A08"
-  .ORG APP_END + PART_SIZE - 1
-  .DEF 0 ; The last part is complete in the file too
+.INC "commands.A08"
+
+  PART 2
+.INC "searching.A08"
+
+  PART 3
+.INC "session.A08"
+.INC "projects.A08"
+.INC "tools.A08"
+.INC "project_texts.A08"
+part_3_end:
+  .RES PART_AREA + PART_SIZE - part_3_end ; An error here means that it is too long
+
+  PART 4
+.INC "places.A08"
+
+  PART 5
+results_sector: .RES 512 ; This is at the start of a page
+.INC "../Shared/project_files.A08"
+.INC "../Shared/listed.A08"
+.INC "find_files.A08"
+.INC "routines.A08"
+.INC "../Shared/results.A08"
+name_list: .DEF "List.W08", 0
+
+part_5_end:
+  .RES PART_AREA + PART_SIZE - part_5_end ; An error here means that it is too long
+
+  PART 6
+.INC "naming.A08"
+
+part_6_end:
+  .RES PART_AREA + PART_SIZE - part_6_end ; An error here means that it is too long

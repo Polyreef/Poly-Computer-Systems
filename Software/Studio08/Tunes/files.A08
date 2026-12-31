@@ -1,0 +1,343 @@
+; Tunes - Reading and writing files
+
+new_file:
+  LDI X, REST
+  LDI Y, steps >> 8
+  LDI Z, 0
+@clear:
+  LDR M, Y
+  LDR N, Z
+  STM X
+  ADI Z, 1
+  IFNZ Z, @clear
+  ADI Y, 1
+  IFLT Y, (steps >> 8) + VOICES * STEP_PAGES, @clear
+  LDI Z, 0
+@default:
+  GET X, default_sounds, Z
+  SET waves, Z, X
+  ADI Z, 1
+  IFLT Z, VOICES * 3, @default
+  LDI Z, 0
+@title:
+  GET X, text_title, Z
+  SET title, Z, X
+  ADI Z, 1
+  IFNZ X, @title
+  STORE comments, X
+  STORE length, X
+  STORE length + 1, X
+  STORE bar_first, X
+  PUT bar_steps, 16
+  PUT speed, 8
+start_state: ; The first view of a tune
+  LDI X, 0
+  STORE chosen, X
+  STORE cursor, X
+  STORE cursor + 1, X
+  STORE view, X
+  STORE view + 1, X
+  PUT marker, COLUMNS
+  PUT next_row, ROWS
+  PUT cursor_note, 5 * 12
+  LDI X, 0
+  STORE voice, X
+  LDI Y, 0 ; The first note in the first page
+  LDI Z, 0
+@note:
+  CALL code_at
+  IFLT X, REST + 1, @no_note
+  STORE cursor_note, X
+  GOTO @found
+@no_note:
+  ADI Z, 1
+  IFNZ Z, @note
+@found:
+  LOAD X, cursor_note
+  ADI X, 12
+  IFLT X, LOWEST + ROWS - 1, @lowest
+  IFLT X, HIGHEST + 1, @top
+  LDI X, HIGHEST
+  GOTO @top
+@lowest:
+  LDI X, LOWEST + ROWS - 1
+@top:
+  STORE top_note, X
+  LDI X, UNDO_PAGES
+  LDI Y, undo_logs >> 8
+  CALL undo_start
+  GOTO show_marks
+
+load_data:
+  PUT comments, 0
+  STORE comments_end, X
+  CALL tune_load
+  INT FILE_CLOSE
+  LOAD X, tune_result
+  IFEQ X, 0, @ready
+  IFEQ X, WRONG_LINE, @wrong
+  IFEQ X, TOO_LONG, @long
+  GOTO set_message
+@wrong:
+  CALL tune_problem
+  TEXT text_wrong_line
+  STORE2 message
+  RTS
+@long:
+  TEXT text_long
+  STORE2 message
+  RTS
+@ready: ; Bars that are not usual
+  LOAD X, bar_steps
+  LOAD Y, bar_first
+  IFSAME X, Y, @no_first
+  IFEQ X, 0, @no_bars
+  IFLT X, MAX_BAR + 1, @steps_ok
+@no_bars:
+  PUT bar_steps, 16
+@no_first:
+  PUT bar_first, 0
+@steps_ok:
+  LOAD X, bar_first
+  IFLT X, MAX_BAR + 1, @first_ok
+  PUT bar_first, 0
+@first_ok:
+  LOAD X, bar_steps
+  IFLT X, MAX_BAR + 1, start_state
+  PUT bar_steps, 16
+  GOTO start_state
+
+; The comments of a tune are written again before its notes
+tune_comment:
+  LOAD Z, comments_end
+  LDI Y, 0
+@next:
+  IFEQ Z, COMMENTS - 1, @full
+  GET X, line_text, Y
+  IFEQ X, 0, @end
+  SET comments, Z, X
+  ADI Z, 1
+  ADI Y, 1
+  GOTO @next
+@full: ; Not half of a line
+  LOAD Z, comments_end
+  GOTO @last
+@end:
+  LDI X, '\n'
+  SET comments, Z, X
+  ADI Z, 1
+@last:
+  LDI X, 0
+  SET comments, Z, X
+  STORE comments_end, Z
+  RTS
+
+write_data:
+  CALL write_start
+  TEXT title
+  CALL write_text
+  CALL write_line_end
+  TEXT comments
+  CALL write_text
+  TEXT text_speed
+  CALL write_text
+  LOAD X, speed
+  CALL write_small
+  CALL write_line_end
+  LDI X, 0
+@voice:
+  STORE voice, X
+  CALL voice_used
+  IFEQ X, 0, @next
+  TEXT text_voice
+  CALL write_text
+  LOAD X, voice
+  ADI X, 1
+  CALL write_small
+  LOAD Z, voice
+  GET X, waves, Z
+  CALL @setting
+  LOAD Z, voice
+  GET X, volumes, Z
+  CALL @setting
+  LOAD Z, voice
+  GET X, fades, Z
+  CALL @setting
+  CALL write_line_end
+@next:
+  LOAD X, voice
+  ADI X, 1
+  IFLT X, VOICES, @voice
+
+  LDI Y, 0
+  LDI Z, 0
+@block: ; The bars that fit in a line, for each voice
+  STOREW range_place
+  LOAD2 length
+  STOREW limit
+  LOADW range_place
+  IFLESS2 limit, @more
+  GOTO write_end
+@more:
+  CALL write_line_end
+  LDI X, 0
+@line:
+  STORE voice, X
+  CALL voice_used
+  IFEQ X, 0, @no_line
+  CALL write_steps
+@no_line:
+  LOAD X, voice
+  ADI X, 1
+  IFLT X, VOICES, @line
+  LOADW range_place
+  LOAD X, line_steps
+  CALL add2
+  GOTO @block
+@setting:
+  PSH X
+  LDI X, ' '
+  CALL write_byte
+  POP X
+  GOTO write_small
+
+; A line of voice from range_place, line_steps = how many steps are in it
+write_steps:
+  LOAD X, voice
+  ADI X, '1'
+  CALL write_byte
+  LDI X, 0
+  STORE line_steps, X
+  STORE line_bars, X
+@bar:
+  CALL @inside_tune
+  IFEQ X, 0, write_line_end
+  LOADW to_place
+  CALL find_bar
+  LOAD X, line_steps
+  LOAD Y, bar_size
+  ADD X, Y
+  IFLT X, MAX_BAR + 1, @fits
+  GOTO write_line_end
+@fits:
+  LOAD X, line_bars
+  IFEQ X, 4, write_line_end
+  IFEQ X, 0, @first
+  LDI X, ' '
+  CALL write_byte
+  LDI X, '|'
+  CALL write_byte
+@first:
+  INC line_bars
+  COPY counted, bar_size
+@step:
+  CALL @inside_tune
+  IFEQ X, 0, write_line_end
+  LOADW to_place
+  CALL write_step
+  INC line_steps
+  DEC counted
+  IFNZ X, @step
+  GOTO @bar
+@inside_tune: ; to_place = the next step, X is 0 if it is not in the tune
+  LOAD2 length
+  STOREW limit
+  LOADW range_place
+  LOAD X, line_steps
+  CALL add2
+  STOREW to_place
+  LDI X, limit & $FF
+  GOTO less2
+
+write_step: ; Of voice at Y:Z. The steps have the same width, so the voices are aligned.
+  CALL code_at
+  PSH X
+  LDI X, ' '
+  CALL write_byte
+  POP X
+  IFEQ X, HOLD, @hold
+  IFEQ X, REST, @rest
+  CALL note_name ; X = letter, Y = '#' or ' ', Z = octave
+  CALL write_byte
+  IFEQ Y, ' ', @no_sharp
+  LDR X, Y
+  CALL write_byte
+@no_sharp:
+  LDR X, Z
+  CALL write_byte
+  IFEQ Y, ' ', @one
+  RTS
+@hold:
+  LDI X, '-'
+  GOTO @sign
+@rest:
+  LDI X, '.'
+@sign:
+  CALL write_byte
+  LDI X, ' '
+  CALL write_byte
+@one:
+  LDI X, ' '
+  GOTO write_byte
+
+; Note X -> X = its letter, Y = '#' or ' ', Z = the digit of its octave
+note_name:
+  LDI Z, '0'
+@octave:
+  IFLT X, 12, @found
+  SUI X, 12
+  ADI Z, 1
+  GOTO @octave
+@found:
+  GET Y, note_sharps, X
+  GET X, note_letters, X
+  IFEQ Y, 0, @no_sharp
+  LDI Y, '#'
+  RTS
+@no_sharp:
+  LDI Y, ' '
+  RTS
+
+; X is not 0 if voice has a note. The first voice is always written.
+voice_used:
+  LOAD X, voice
+  IFEQ X, 0, @yes
+  LOAD2 length
+@next:
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @end
+  LDI X, 1
+  CALL sub2
+  CALL code_at
+  IFLT X, REST + 1, @next
+@yes:
+  LDI X, 1
+@end:
+  RTS
+
+write_small: ; X as a number
+  CALL number_digits
+  TEXT digits
+write_text: ; Y:Z
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @end
+  CALL write_byte
+  LDI X, 1
+  CALL add2
+  GOTO write_text
+@end:
+  RTS
+
+write_line_end:
+  LDI X, '\n'
+  GOTO write_byte
+
+file_used: ; For filemenu.A08
+  RTS
+
+comments_end: .RES 1
+line_steps:   .RES 1
+line_bars:    .RES 1

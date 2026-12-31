@@ -1,0 +1,644 @@
+; Profiler - Measures where a program spends its time, a part of Studio08
+;
+;   profiler.A08  The start, the window
+;   stub.A08      What stays in the memory while the program is running, and
+;   stub_code.A08 its code
+;   samples.A08   Counting the samples
+;   services.A08  The names of the services
+;
+; It starts the last program that was built. When that ends, this one comes back, and
+; finds out which routine each sample belongs to.
+
+.INC "../Shared/studio08.A08"
+.INC "stub.A08"
+
+VIEW_ALL      = 0 ; Each routine with the services that it uses
+VIEW_OWN      = 1 ; Without them
+VIEW_SERVICES = 2
+
+FIRST_ROW  = 34
+ROWS       = 15
+ROW_STEP   = 9
+SCROLL_ROW   = FIRST_ROW
+SCROLL_ROWS  = ROWS * ROW_STEP
+SCROLL_LIMIT = 128
+MAX_LABELS = 1200
+BIGGEST    = 200
+
+top    = words + 2
+place  = words + 4
+limit  = words + 6
+from   = words + 8
+to     = words + 10
+gap    = words + 14
+end_at = words + 16
+
+; The program uses new instead of the service, and that goes on at the address in old
+.MAC HOOK service, new, old
+  COPY old + 1, IVT + service * 2
+  COPY old + 3, IVT + service * 2 + 1
+  HANDLER service, new
+.CAM
+
+  APP KIND_TOOL, APP_NO_FILES
+  .DEF %00000000, %00000000, %00000000
+  .DEF %00000000, %11111100, %00000000
+  .DEF %00000000, %00110000, %00000000
+  .DEF %00000000, %11111100, %11000000
+  .DEF %00000011, %00000011, %11000000
+  .DEF %00001100, %00110000, %11000000
+  .DEF %00010000, %00110000, %00100000
+  .DEF %00010000, %00110000, %00100000
+  .DEF %00100000, %00110000, %00010000
+  .DEF %00100000, %00110000, %00010000
+  .DEF %00101100, %00110000, %11010000
+  .DEF %00100000, %00011000, %00010000
+  .DEF %00100000, %00001100, %00010000
+  .DEF %00100000, %00000110, %00010000
+  .DEF %00010000, %00000000, %00100000
+  .DEF %00010000, %00000000, %00100000
+  .DEF %00001100, %00110000, %11000000
+  .DEF %00000011, %00000011, %00000000
+  .DEF %00000000, %11111100, %00000000
+  .DEF %00000000, %00000000, %00000000
+  APP_BEGIN
+
+  LDI X, FONT_NARROW
+  INT SET_FONT
+  LDI X, 0
+  STORE view, X
+  STORE document, X
+  STORE measured, X
+  STORE biggest_count, X
+  STORE top, X
+  LOAD X, IVT + IRQ_TIMER * 2
+  LDI Y, stub_timer >> 8
+  EOR X, Y
+  IFNZ X, @start
+  LOAD X, IVT + IRQ_TIMER * 2 + 1
+  LDI Y, stub_timer & $FF
+  EOR X, Y
+  IFNZ X, @start
+  PUT measured, 1
+  CALL release
+  CALL take_samples
+@start:
+  CALL find_project
+  CALL open_debug
+  STORE problem, X
+  IFNZ X, @open
+  LOAD X, first_address
+  IFEQ X, APP_START >> 8, @open
+  PUT problem, 2
+@open:
+  TEXT menus
+  INT SET_MENUS
+  CALL show_ticks
+  TEXT window
+  INT WINDOW_OPEN
+  LOAD X, problem
+  IFEQ X, 0, @possible
+  TEXT text_only_apps
+  IFEQ X, 2, @ask
+  TEXT text_no_program
+@ask:
+  LDI X, 0
+  INT ASK
+  GOTO quit
+@possible:
+  LOAD X, measured
+  IFEQ X, 0, loop
+  CALL find_labels
+  CALL count_view
+
+loop:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_KEY, key
+  IFEQ X, EVENT_MENU, menu
+  IFEQ X, EVENT_CLICK, click
+  IFEQ X, EVENT_CLOSE, quit
+  GOTO loop
+
+quit:
+  PUT document, 0
+  RTS
+
+menu: ; Menu Y, item Z
+  IFEQ Y, 1, @view
+  IFEQ Z, 0, measure
+  GOTO quit
+@view:
+  STORE view, Z
+  CALL show_ticks
+  LOAD X, measured
+  IFEQ X, 0, loop
+  CALL count_view
+  GOTO loop
+
+show_ticks:
+  LDI X, 0
+@next:
+  STORE index, X
+  LOAD Y, view
+  LDI Z, MENU_NORMAL
+  IFSAME X, Y, @tick
+  GOTO @set
+@tick:
+  LDI Z, MENU_CHECKED
+@set:
+  PSH Z
+  SHL X
+  GET Y, view_items, X
+  ADI X, 1
+  GET Z, view_items, X
+  POP X
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LOAD X, index
+  ADI X, 1
+  IFLT X, 3, @next
+  RTS
+
+;--------------------------------- Measuring ----------------------------------
+
+measure:
+  CALL document_folder
+  IFNZ X, @not_there
+  TEXT program_name
+  INT FILE_OPEN
+  IFNZ X, @not_there
+  INT FILE_CLOSE
+  CALL prepare_file
+  IFNZ X, @no_space
+  CALL copy_stub
+  CALL document_folder
+  CALL return_to_studio ; If the program starts another one
+  LOAD X, SYS_BANKS ; Menus and the stub use the same memory without them
+  IFNZ X, @banks
+  LDI X, (STUB >> 8) - 1
+  CALL keep_below
+@banks:
+  PUT APP_START, 0 ; See stub_timer
+  CALL STUB
+  PUT APP_START, TYPE_APP
+  CALL release ; It did not start
+  TEXT text_no_start
+  GOTO @ask
+@not_there:
+  TEXT text_no_program
+  GOTO @ask
+@no_space:
+  TEXT text_no_space
+@ask:
+  LDI X, 0
+  INT ASK
+  GOTO loop
+
+keep_below: ; Desk08 keeps what is under a menu until the end of page X
+  PSH X
+  LOAD2 IVT + KEEP_VECTOR * 2
+  LDR M, Y
+  LDR N, Z
+  ADI N, 1
+  POP X
+  STM X
+  RTS
+
+; The stub, its data and the hooks
+copy_stub:
+  LDI Z, 0
+@code:
+  GET X, stub_image, Z
+  SET STUB, Z, X
+  GET X, stub_image + 256, Z
+  SET STUB + 256, Z, X
+  GET X, stub_image + 512, Z
+  SET STUB + 512, Z, X
+  ADI Z, 1
+  IFNZ Z, @code
+  LDI Z, stub_fill - stub_data
+@clear:
+  LDI X, 0
+  SET stub_data, Z, X
+  ADI Z, 1
+  IFLT Z, stub_data_end - stub_data, @clear
+  LDI Z, 0
+@blocks:
+  GET X, program_sectors, Z
+  SET stub_blocks, Z, X
+  ADI Z, 1
+  IFLT Z, STUB_BLOCKS * 2, @blocks
+  LDI Z, 0
+@name:
+  GET X, program_name, Z
+  SET stub_name, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @name
+  COPY stub_drive, chain_drive
+  LOAD2 part_place
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @hooks ; There are no parts
+  STORE stub_part + 1, Y
+  STORE stub_part + 3, Z
+@hooks:
+  HOOK WAIT_EVENT, stub_wait, stub_old_wait
+  HOOK POLL_EVENT, stub_poll, stub_old_poll
+  HOOK RUN, stub_run, stub_old_run
+  COPY2 stub_old_timer, IVT + IRQ_TIMER * 2
+  HANDLER IRQ_TIMER, stub_timer
+  RTS
+
+; Desk08 as it was
+release:
+  COPY2 IVT + IRQ_TIMER * 2, stub_old_timer
+  LOAD X, SYS_BANKS
+  IFNZ X, @end
+  LDI X, (APP_START >> 8) - 1
+  GOTO keep_below
+@end:
+  RTS
+
+.INC "../Shared/return.A08"
+
+stub_image:
+.INC "stub_code.A08"
+  .ORG stub_image + SAMPLES - STUB
+
+;----------------------------------- Window -----------------------------------
+
+key: ; Y = key
+  IFEQ Y, KEY_ESCAPE, quit
+  LDI X, SCROLL_UP
+  IFEQ Y, KEY_UP, @step
+  LDI X, SCROLL_DOWN
+  IFEQ Y, KEY_DOWN, @step
+  LDI X, SCROLL_PAGE_UP
+  IFEQ Y, KEY_PAGE_UP, @step
+  LDI X, SCROLL_PAGE_DOWN
+  IFEQ Y, KEY_PAGE_DOWN, @step
+  GOTO loop
+@step:
+  CALL scroll_step
+  GOTO loop
+
+click: ; Column Y, row Z
+  LOAD X, measured
+  IFEQ X, 0, loop
+  IFEQ Y, SCROLL_COL, @bar
+  GOTO loop
+@bar:
+  IFLT Z, SCROLL_ROW, loop
+  IFLT Z, SCROLL_ROW + SCROLL_ROWS, @scroll
+  GOTO loop
+@scroll:
+  CALL scroll_click
+  GOTO loop
+
+; X = the last place that top can have
+last_top:
+  LOAD X, biggest_count
+  IFLT X, ROWS + 1, @all
+  SUI X, ROWS
+  RTS
+@all:
+  LDI X, 0
+  RTS
+
+scroll_step: ; X = SCROLL_..., for scroll_use.A08
+  LOAD Y, top
+  IFEQ X, SCROLL_UP, @up
+  IFEQ X, SCROLL_DOWN, @down
+  IFEQ X, SCROLL_PAGE_UP, @page_up
+  ADI Y, ROWS - 1
+  GOTO @limit
+@down:
+  ADI Y, 1
+@limit:
+  PSH Y
+  CALL last_top
+  POP Y
+  IFLESS Y, X, scroll_top
+  LDR Y, X
+  GOTO scroll_top
+@up:
+  IFEQ Y, 0, @end
+  SUI Y, 1
+  GOTO scroll_top
+@page_up:
+  SUI Y, ROWS - 1
+  IFLT Y, BIGGEST, scroll_top
+  LDI Y, 0
+  GOTO scroll_top
+@end:
+  RTS
+
+scroll_to: ; The place X / SCROLL_LIMIT of the list
+  PSH X
+  CALL last_top
+  LDR Y, X
+  POP X
+  LDI Z, SCROLL_LIMIT
+  CALL scale
+  LDR Y, X
+scroll_top: ; Y
+  LOAD X, measured
+  IFEQ X, 0, @end
+  LOAD X, top
+  IFSAME X, Y, @end
+  STORE top, Y
+  INT DRAW_BEGIN
+  CALL draw_rows
+  INT DRAW_END
+@end:
+  RTS
+
+draw:
+  LOAD X, measured
+  IFNZ X, @results
+  LOAD X, problem
+  IFNZ X, @end
+  WRITE 2, 20, program_name
+  WRITE 2, 40, text_start_1
+  WRITE 2, 50, text_start_2
+  WRITE 2, 60, text_start_3
+  WRITE 2, 80, text_start_4
+@end:
+  RTS
+@results:
+  CALL draw_head
+  CALL scroll_draw
+draw_rows:
+  BOX 0, FIRST_ROW - 1, 39, ROWS * ROW_STEP + 1
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+  LDI X, 0
+@row:
+  STORE row, X
+  LOAD Y, top
+  ADD X, Y
+  LOAD Y, biggest_count
+  IFLESS X, Y, @draw
+  GOTO @rows_ready
+@draw:
+  CALL draw_row
+  LOAD X, row
+  ADI X, 1
+  IFLT X, ROWS, @row
+@rows_ready:
+  CALL last_top
+  LDI Y, 0
+  IFEQ X, 0, @value
+  LDR Z, X
+  LOAD X, top
+  LDI Y, SCROLL_LIMIT
+  CALL scale
+  LDR Y, X
+@value:
+  LDR X, Y
+  GOTO scroll_show
+
+; Three lines: the program, the times, the columns
+draw_head:
+  WRITE 1, 3, program_name
+  TEXT text_waited
+  INT DRAW_TEXT
+  CALL waiting_seconds
+  INT DRAW_NUMBER
+  TEXT text_worked
+  INT DRAW_TEXT
+  LOAD2 sample_count
+  CALL draw_time
+  LOAD2 sample_count
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @nothing
+  LDI X, 1
+  LDI Y, 13
+  INT SET_CURSOR
+  LOAD2 own_count
+  CALL percent
+  CALL draw_percent
+  TEXT text_own
+  INT DRAW_TEXT
+  LOAD2 service_count
+  CALL percent
+  CALL draw_percent
+  TEXT text_services
+  INT DRAW_TEXT
+  LOAD2 stub_lost
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @columns
+  TEXT text_lost
+  INT DRAW_TEXT
+  LOAD2 stub_lost
+  CALL draw_time
+@columns:
+  WRITE 1, 23, text_columns
+  RTS
+@nothing:
+  WRITE 1, 13, text_nothing
+  RTS
+
+draw_time: ; Y:Z samples in milliseconds
+  LDR X, Y
+  IOR X, Z
+  PSH X
+  INT DRAW_NUMBER
+  POP X
+  IFEQ X, 0, @end
+  LDI X, '0' ; A sample is 10 of them
+  INT DRAW_CHAR
+@end:
+  RTS
+
+draw_percent: ; X
+  LDI Y, 0
+  LDR Z, X
+  INT DRAW_NUMBER
+  LDI X, '%'
+  INT DRAW_CHAR
+  RTS
+
+row_start: ; The cursor is in column X of the row
+  PSH X
+  CALL row_pixel
+  LDR Y, X
+  POP X
+  INT SET_CURSOR
+  RTS
+
+row_pixel: ; X
+  LOAD X, row
+  LDR Y, X
+  SHL X
+  SHL X
+  SHL X
+  ADD X, Y
+  ADI X, FIRST_ROW
+  RTS
+
+; Percent, time, name, and how much it is
+draw_row:
+  LDI X, 1
+  CALL row_start
+  LOAD X, row
+  LOAD Y, top
+  ADD X, Y
+  SHL X
+  GET Y, biggest, X
+  GET Z, biggest + 1, X
+  STORE2 number
+  CALL label_weight
+  STOREW gap
+  CALL percent
+  STORE shown_percent, X
+  CALL draw_percent
+  LDI X, 5
+  CALL row_start
+  LOADW gap
+  CALL draw_time
+  LDI X, 10
+  CALL row_start
+  LOAD X, view
+  IFEQ X, VIEW_SERVICES, @service
+  LOAD2 number
+  CALL label_place
+  LDI X, 2
+  CALL add2
+  CALL load_address
+  LDI X, 22
+  CALL draw_name
+  GOTO @bar
+@service:
+  LOAD X, number + 1
+  CALL draw_service
+@bar: ; A column is 10 %
+  LDI X, 0
+  LOAD Y, shown_percent
+@ten:
+  IFLT Y, 10, @last
+  SUI Y, 10
+  ADI X, 1
+  GOTO @ten
+@last:
+  IFLT Y, 5, @known
+  ADI X, 1
+@known:
+  IFEQ X, 0, @end
+  STORE box_w, X
+  CALL row_pixel
+  ADI X, 1
+  STORE box_row, X
+  PUT box_col, 28
+  PUT box_h, 5
+  LDI X, FILL_BLUE
+  INT DRAW_FILL
+@end:
+  RTS
+
+draw_service: ; X = its number
+  IFLT X, FIRST_SERVICE, @number
+  IFLT X, LAST_SERVICE + 1, @name
+@number:
+  LDI Y, 0
+  LDR Z, X
+  INT DRAW_NUMBER
+  RTS
+@name:
+  SUI X, FIRST_SERVICE
+  STORE index, X
+  TEXT service_names
+@next:
+  LOAD X, index
+  IFEQ X, 0, @found
+  SUI X, 1
+  STORE index, X
+@letter:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFNZ Z, @same_page
+  ADI Y, 1
+@same_page:
+  IFNZ X, @letter
+  GOTO @next
+@found:
+  INT DRAW_TEXT
+  RTS
+
+.INC "samples.A08"
+.INC "services.A08"
+
+.INC "../Shared/debug_info.A08"
+.INC "../Shared/labels.A08"
+.INC "../Shared/folders.A08"
+.INC "../../Library/Files/chain.A08"
+.INC "../../Library/Desk08/document.A08"
+.INC "../../Library/Desk08/scroll.A08"
+.INC "../../Library/Desk08/scroll_use.A08"
+.INC "../../Library/General/words.A08"
+
+;------------------------------------ Texts -----------------------------------
+
+window: WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_title, draw, 0
+
+menus:
+  .DEF "File", 0, "Measure", MENU_KEY, KEY_F1 + 8, 0, "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF "View", 0
+item_all:      .DEF MENU_NORMAL, "Routines and their services", 0
+item_own:      .DEF MENU_NORMAL, "Routines alone", 0
+item_services: .DEF MENU_NORMAL, "Services", 0
+  .DEF 0, 0
+
+view_items:
+  WORD item_all
+  WORD item_own
+  WORD item_services
+
+text_title:      .DEF "Profile", 0
+text_start_1:    .DEF "F9 starts this program, and measures", 0
+text_start_2:    .DEF "where it spends its time.", 0
+text_start_3:    .DEF "Use it, then quit it.", 0
+text_start_4:    .DEF "The times will be here after that.", 0
+text_waited:     .DEF ": waited ", 0
+text_worked:     .DEF " s, worked ms: ", 0
+text_own:        .DEF " in the program, ", 0
+text_services:   .DEF " in services", 0
+text_lost:       .DEF ", missed ", 0
+text_columns:    .DEF "      ms   Name", 0
+text_nothing:    .DEF "It was too fast, there is nothing to see.", 0
+text_no_program: .DEF "Build the project first.", 0
+text_only_apps:  .DEF "Only apps of Desk08\ncan be measured.", 0
+text_no_start:   .DEF "The program cannot start.", 0
+text_no_space:   .DEF "There is not enough space\non drive C.", 0
+name_profile:    .DEF "Profile.W08", 0
+
+;------------------------------------ Data ------------------------------------
+
+view:          .RES 1
+measured:      .RES 1 ; 1 if there are samples
+problem:       .RES 1
+index:         .RES 1
+row:           .RES 1
+shown_percent: .RES 1
+biggest_count: .RES 1
+sample_count:  .RES 2
+own_count:     .RES 2
+service_count: .RES 2
+file_state:    .RES DESKTOP_STATE_BYTES
+scroll_shown:  .RES 1
+
+pages:
+  .ORG ((pages + $FF) >> 8) * $100
+debug_sectors:   .RES 128
+program_sectors: .RES 128
+debug_buffer:    .RES 512
+program_buffer:  .RES 512
+biggest:         .RES 512 ; 2 bytes for each: number of the name
+counts:          .RES MAX_LABELS * 2
+labels: ; 4 bytes for each: address, place of its name
+  .RES line_bits - labels - MAX_LABELS * 4 ; An error here means that it is too long

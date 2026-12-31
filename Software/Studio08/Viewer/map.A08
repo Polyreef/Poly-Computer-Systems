@@ -1,0 +1,159 @@
+; Viewer - The names with their addresses and sizes
+
+; Two lines: the program, and how much memory is free
+draw_head:
+  WRITE 1, 3, open_name
+  LDI X, ' '
+  INT DRAW_CHAR
+  LOAD Y, base
+  LDI Z, 0
+  CALL draw_hex2
+  TEXT text_until
+  INT DRAW_TEXT
+  LOAD2 last_used
+  CALL draw_hex2
+  LOAD X, label_count
+  LOAD Y, label_count + 1
+  IOR X, Y
+  IFEQ X, 0, @no_names
+  TEXT text_comma
+  INT DRAW_TEXT
+  LOAD2 label_count
+  INT DRAW_NUMBER
+  TEXT text_names
+  INT DRAW_TEXT
+@no_names:
+  LDI X, 1
+  LDI Y, 13
+  INT SET_CURSOR
+  LDI Y, APP_END >> 8 ; From the last name until the end
+  LDI Z, 0
+  LOAD X, last_used + 1
+  CALL sub2
+  LOAD X, last_used
+  SUB Y, X
+  INT DRAW_NUMBER
+  TEXT text_free
+  INT DRAW_TEXT
+  LOAD X, part_count
+  IFLT X, 2, @end
+  TEXT text_part
+  INT DRAW_TEXT
+  LDI Y, 0
+  LOAD Z, part
+  INT DRAW_NUMBER
+  TEXT text_of
+  INT DRAW_TEXT
+  LDI Y, 0
+  LOAD Z, part_count
+  SUI Z, 1
+  INT DRAW_NUMBER
+  TEXT text_colon
+  INT DRAW_TEXT
+  LDI Y, (PART_AREA >> 8) + 16
+  LDI Z, 0
+  LOAD X, part_used + 1
+  CALL sub2
+  LOAD X, part_used
+  SUB Y, X
+  INT DRAW_NUMBER
+  TEXT text_free_short
+  INT DRAW_TEXT
+@end:
+  RTS
+
+; part_used = the first address after the last byte of the part that is not 0
+part_end:
+  LDI Y, PART_AREA >> 8
+  ADI Y, 16
+  LDI Z, 0
+@next:
+  LDI X, 1
+  CALL sub2
+  STORE2 part_used
+  IFLT Y, PART_AREA >> 8, @found
+  CALL program_byte
+  LOAD2 part_used
+  IFEQ X, 0, @next
+@found:
+  LDI X, 1
+  CALL add2
+  STORE2 part_used
+  RTS
+
+part_used: .RES 2
+
+text_until: .DEF " - ", 0
+text_comma: .DEF ", ", 0
+text_names: .DEF " names", 0
+text_free:  .DEF " bytes free", 0
+text_part:  .DEF ". Part ", 0
+text_of:    .DEF " of ", 0
+text_colon: .DEF ": ", 0
+text_free_short: .DEF " free", 0
+
+list_label: ; Y:Z = number of the label at place Y:Z of the list
+  LOAD X, view
+  IFEQ X, VIEW_MAP, @end
+  SHL Z
+  GET Y, biggest, Z
+  GET Z, biggest + 1, Z
+@end:
+  RTS
+
+; A row: address, size, name and how big it is. X is not 0 if there are no more.
+draw_label:
+  CALL list_length
+  STOREW limit
+  LOADW row_at
+  IFLESS2 limit, @there
+  LDI X, 1
+  RTS
+@there:
+  CALL list_label
+  STORE2 number
+  LDI X, 1
+  CALL row_start
+  LOAD2 number
+  CALL label_address
+  CALL draw_hex2
+  LDI X, 5
+  CALL row_start
+  LOAD2 number
+  CALL label_size
+  STOREW gap
+  INT DRAW_NUMBER
+  LDI X, 9
+  CALL row_start
+  LOAD2 number
+  CALL label_name
+  LDI X, 26
+  CALL draw_name
+  ; A column of the bar is 256 bytes, at most 9 of them
+  LOAD X, gap
+  IFEQ X, 0, @next
+  IFLT X, 10, @bar
+  LDI X, 9
+@bar:
+  STORE box_w, X
+  LOAD X, shown_rows
+  CALL row_pixel
+  ADI X, 1
+  STORE box_row, X
+  PUT box_col, 30
+  PUT box_h, 5
+  LDI X, FILL_BLUE
+  INT DRAW_FILL
+@next:
+  LOADW row_at
+  LDI X, 1
+  CALL add2
+  STOREW row_at
+  LDI X, 0
+  RTS
+
+label_name: ; Y:Z = the place of the name of label Y:Z
+  CALL label_place
+  LDI X, 2
+  CALL add2
+  GOTO load_address

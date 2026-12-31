@@ -1,0 +1,174 @@
+; Studio - Replace
+
+REPLACE_THIS = 0 ; The buttons of the question
+REPLACE_SKIP = 1
+REPLACE_ALL  = 2
+QUESTION_ROW = 11 ; The window is not above the rows before it
+
+replace:
+  CALL undo_flush
+  LDI X, 4
+  TEXT replace_window
+  CALL dialog_ok
+  IFEQ X, 0, loop
+  CALL dialog_close
+  LOAD X, searched
+  IFEQ X, 0, loop
+  CALL search_ready
+  LDI X, 0
+  STORE search_names, X
+  STORE replace_all, X
+  STORE changes, X
+  STORE changes + 1, X
+  CALL stop_marking
+  CALL new_command
+  LDI Y, 0
+  LDI Z, 0
+  CALL go_to_line
+  PUT column, 0
+@next:
+  LOAD Z, column
+  CALL search_below
+  IFEQ X, 0, @end
+  CALL select_found
+  STORE column, X
+  LOAD X, replace_all
+  IFNZ X, @change
+  CALL @show
+  LDI X, 0
+  TEXT question_window
+  CALL dialog
+  PSH X
+  CALL dialog_close
+  POP X
+  IFEQ X, REPLACE_THIS, @change
+  IFEQ X, REPLACE_SKIP, @next
+  IFEQ X, REPLACE_ALL, @all
+  GOTO @end
+@all:
+  PUT replace_all, 1
+@change:
+  LOAD X, current_length
+  LOAD Y, searched_length
+  SUB X, Y
+  LDI Z, 0
+@length:
+  GET Y, replace_text, Z
+  IFEQ Y, 0, @measured
+  ADI Z, 1
+  GOTO @length
+@measured:
+  ADD X, Z
+  IFLESS X, Z, @next ; The line would be too long
+  IFLT X, LINE_MAX + 1, @fits
+  GOTO @next
+@fits:
+  PUT same_group, 1
+  LDI X, CHANGE_OTHER
+  CALL changing
+  LOAD Z, column
+  LOAD Y, mark_column
+  STORE column, Y
+  CALL remove_letters
+  LDI Z, 0
+@letter:
+  GET X, replace_text, Z
+  IFEQ X, 0, @changed
+  PSH Z
+  CALL insert
+  POP Z
+  ADI Z, 1
+  GOTO @letter
+@changed:
+  INC2 changes
+  GOTO @next
+
+@end:
+  PUT same_group, 0
+  PUT selecting, 0
+  CALL all_dirty
+  LDI X, 100
+  LDI Z, 0
+@digit: ; Of the number, Z = its place
+  STORE digit_value, X
+  LDI X, '0'
+  SET replaced_number, Z, X
+  PSH Z
+@subtract:
+  LOADW changes
+  IFNZ Y, @more
+  LOAD X, digit_value
+  IFLESS Z, X, @digit_ready
+@more:
+  LOAD X, digit_value
+  CALL sub2
+  STOREW changes
+  POP Z
+  PSH Z
+  GET X, replaced_number, Z
+  IFEQ X, '9', @subtract ; There are more than 999
+  ADI X, 1
+  SET replaced_number, Z, X
+  GOTO @subtract
+@digit_ready:
+  POP Z
+  ADI Z, 1
+  LDI X, 10
+  IFEQ Z, 1, @digit
+  LDI X, 1
+  IFEQ Z, 2, @digit
+  TEXT text_replaced
+  LDI X, 0
+  INT ASK
+  GOTO typed
+
+@show: ; The question must not be above it
+  CALL show_column
+  LOAD X, cursor_row
+  IFLT X, QUESTION_ROW, @visible
+  LOADW line_number
+  LDI X, 5
+  STORE cursor_row, X
+  CALL sub2
+  STOREW top
+  CALL all_dirty
+@visible:
+  CALL cursor_dirty
+  CALL draw_all
+  GOTO draw_bars
+
+replace_window:
+  WINDOW 4, 60, 32, 86, FLAG_CLOSE + FLAG_MODAL, text_replace_title, 0, replace_controls
+replace_controls:
+  CONTROL CONTROL_FIELD, 1, 14, 30, replace_find_field
+  CONTROL CONTROL_FIELD, 1, 42, 30, replace_with_field
+  CONTROL CONTROL_LABEL, 1, 3, 0, text_find
+  CONTROL CONTROL_LABEL, 1, 31, 0, text_with
+  CONTROL CONTROL_BUTTON, 5, 58, 8, text_ok
+  CONTROL CONTROL_BUTTON, 18, 58, 8, text_cancel
+  .DEF CONTROL_END
+replace_find_field: FIELD_DATA NAME_BYTES - 1, searched
+replace_with_field: FIELD_DATA NAME_BYTES - 1, replace_text
+
+question_window:
+  WINDOW 3, 146, 34, 42, FLAG_CLOSE + FLAG_MODAL, text_replace_title, 0, question_controls
+question_controls:
+  CONTROL CONTROL_BUTTON, 1, 8, 9, text_this
+  CONTROL CONTROL_BUTTON, 11, 8, 6, text_skip
+  CONTROL CONTROL_BUTTON, 18, 8, 6, text_all
+  CONTROL CONTROL_BUTTON, 25, 8, 7, text_stop
+  .DEF CONTROL_END
+
+text_replace_title: .DEF "Replace", 0
+text_with:       .DEF "Replace it with:", 0
+text_ok:         .DEF "OK", 0
+text_cancel:     .DEF "Cancel", 0
+text_this:       .DEF "Replace", 0
+text_skip:       .DEF "Skip", 0
+text_all:        .DEF "All", 0
+text_stop:       .DEF "Stop", 0
+text_replaced:   .DEF "Changed: "
+replaced_number: .DEF "000", 0
+
+replace_all: .RES 1
+digit_value: .RES 1

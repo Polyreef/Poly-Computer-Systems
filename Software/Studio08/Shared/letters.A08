@@ -1,0 +1,28 @@
+; Letters of names
+
+small: ; X = small letter, Y and Z do not change
+  IFLT X, 'A', @end
+  IFLT X, 'Z' + 1, @change
+@end:
+  RTS
+@change:
+  ADI X, 32
+  RTS
+
+is_name: ; X is not 0 if it can be in a name
+  IFLT X, '0', @maybe_dot
+  IFLT X, '9' + 1, @yes
+  IFLT X, '@', @no
+  IFLT X, 'Z' + 1, @yes
+  IFEQ X, '_', @yes
+  IFLT X, 'a', @no
+  IFLT X, 'z' + 1, @yes
+@no:
+  LDI X, 0
+  RTS
+@maybe_dot:
+  IFEQ X, '.', @yes
+  GOTO @no
+@yes:
+  LDI X, 1
+  RTS

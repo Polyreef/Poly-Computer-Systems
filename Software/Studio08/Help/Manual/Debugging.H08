@@ -1,31 +1,70 @@
 = Debugger
-F5 in Studio builds the app and stops at its
+F5 in Studio builds the program and stops at its
 first instruction. The debugger shows the
-source, the registers and the memory. It is for
-apps of Desk08, not for DOS programs.
+source, the registers and the memory. It works
+with apps and with programs for DOS.
 
-= Keys
-F9   Go, until a breakpoint
-F7   Step: one instruction
-F8   Step over: a CALL or a macro is one step
-F4   Go until the line of the cursor
-F2   Breakpoint in this line, on or off
-F3   Screen of the app, any key comes back
-F5   Restart
-Esc  Back to Studio
+= Running
+F9        Go, until a breakpoint
+F7        Step: one instruction
+F8        Step over: a CALL or a macro is one
+          step
+Ctrl + O  Step out: until the end of the routine
+F4        Go until the line of the cursor
+Ctrl + N  Continue here: the next instruction is
+          in the line of the cursor, what is
+          between does not run
+F3        The screen of the program, any key
+          comes back
+F5        Restart
+Ctrl + Q  Back to Studio
 
 The arrows move the cursor in the source, they
-do not change what is next.
+do not change what is next. Ctrl + Alt stops a
+program that is running, for example in an
+endless loop.
 
-= Stopping
-Ctrl + Alt stops an app that is running, for
-example in an endless loop.
+= Breakpoints
+F2 puts one in this line, or takes it away.
+There can be 8. They are still there the next
+time.
 
-= Looking at values
-View / Name shows the bytes at a name from the
-source, for example count. View / Address needs
-a number such as F690. View / Current line goes
-back to the next instruction.
+Ctrl + B gives a condition, the program only
+stops if it is true:
+
+  score > 9
+  X = 0
+
+The first two like these need no time: a
+register or a byte, and a number. Others, and
+longer ones like score + 3 = 5, need 2 seconds
+each time when the program is there.
+
+= Watches
+Ctrl + W adds something that is always shown.
+There can be 8:
+
+score      The byte at the label
+score, 2   2 bytes
+title, T   A text
+$6400      The byte at this address
+(lives)    The byte at an address in a constant
+
+View / Memory / watches selects what is under
+the registers, Ctrl + G shows other memory.
+
+= Changing
+Ctrl + E changes the program while it stands:
+
+  X = 5
+  score = 10
+  title = "Hi"
+
+= Where am I?
+Ctrl + K shows the routines that were called to
+come here, Enter goes to one. Ctrl + T shows the
+source of a name. View / Current line goes back
+to the next instruction.
 
 = Good to know
 A breakpoint needs 2 bytes of the program, or 3
@@ -38,4 +77,10 @@ Services run at full speed, a step goes over
 them. Timing is different: the clock of a game
 goes on while you look at it.
 
+A program for DOS must be shorter than 29K for
+the debugger, and it must not use high memory or
+$9600 - $99FF: the debugger needs these.
+
+> Tutorial 6
 > Mistakes
+> Checker

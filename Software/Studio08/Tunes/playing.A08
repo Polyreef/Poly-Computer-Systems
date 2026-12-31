@@ -1,0 +1,103 @@
+; Tunes - Playing
+
+play_all:
+  LDI Y, 0
+  LDI Z, 0
+  GOTO play_from
+play_here:
+  LOAD2 cursor
+play_from: ; Step Y:Z
+  STORE2 place
+  LOAD2 length
+  STOREW limit
+  LOAD2 place
+  IFLESS2 limit, @start
+  GOTO loop
+@start:
+  LOAD X, ticks ; The first step is at once
+  LOAD Y, speed
+  SUB X, Y
+  STORE last_step, X
+  PUT playing, 1
+  LOAD2 place
+  CALL set_view
+  GOTO loop
+
+; One step, if it is time for it
+play_step:
+  LOAD X, ticks
+  LOAD Y, last_step
+  SUB X, Y
+  LOAD Y, speed
+  IFLESS X, Y, @end
+  SUB X, Y ; The rhythm stays exact, but it does not hurry after a long break
+  IFLESS X, Y, @on_time
+  LOAD X, ticks
+  GOTO @time
+@on_time:
+  LOAD X, last_step
+  ADD X, Y
+@time:
+  STORE last_step, X
+  LOAD2 length
+  STOREW limit
+  LOAD2 place
+  IFLESS2 limit, @more
+  GOTO stop
+@more:
+  LDI Z, 0
+@voice:
+  STORE voice, Z
+  CALL code_here
+  IFLT X, HOLD + 1, @next
+  IFLT X, REST + 1, @rest
+  CALL play_note
+  GOTO @next
+@rest:
+  CALL silence_voice
+@next:
+  LOAD Z, voice
+  ADI Z, 1
+  IFLT Z, VOICES, @voice
+  LOAD2 place
+  CALL set_view
+  CALL draw_marker
+  LOAD2 place
+  CALL next_place
+  STORE2 place
+@end:
+  RTS
+
+silence_voice:
+  LOAD X, voice
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  LDI Y, 0
+  SET SND_PLAY, X, Y
+  RTS
+
+stop:
+  PUT playing, 0
+  LDI Z, 0
+@voice:
+  STORE voice, Z
+  CALL silence_voice
+  LOAD Z, voice
+  ADI Z, 1
+  IFLT Z, VOICES, @voice
+  PUT marker, COLUMNS
+  CALL clear_marker
+  GOTO update
+
+; The note that was put with the chosen voice
+hear_note:
+  LOAD Z, chosen
+  LOAD X, cursor_note
+  CALL set_note
+  PUT note_length, 25
+  LOAD X, chosen
+  TEXT note_sound
+  INT PLAY_SOUND
+  RTS

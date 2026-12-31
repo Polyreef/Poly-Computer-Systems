@@ -1,0 +1,7 @@
+; DOS debugger - Runs a program of DOS step by step, a part of Studio08
+;
+; See debugger.A08, this is the same with another target.
+
+.INC "../Shared/studio08.A08"
+.INC "target_dos.A08"
+.INC "main.A08"

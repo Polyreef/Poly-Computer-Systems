@@ -1,0 +1,279 @@
+; Debugger - The panel under the registers: the memory from memory_at, or the watches
+
+draw_panel:
+  BOX 1, PANEL_ROW, 38, 37
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+  LOAD X, panel
+  IFNZ X, draw_watches
+
+; Its name, then 3 rows with 8 bytes
+  COPY2 place, memory_at
+  WRITE 2, PANEL_ROW, memory_name
+  LDI X, 1
+@row:
+  STORE index, X
+  LDR Y, X
+  SHL Y
+  SHL Y
+  ADD Y, X
+  SHL Y
+  ADI Y, PANEL_ROW - 1
+  LDI X, 2
+  INT SET_CURSOR
+  LOAD X, place
+  CALL draw_hex
+  LOAD X, place + 1
+  CALL draw_hex
+  LDI X, ':'
+  INT DRAW_CHAR
+  LDI X, 0
+@byte:
+  STORE column_index, X
+  LDI X, ' '
+  INT DRAW_CHAR
+  LOADW place
+  IFLT Y, SYS_BANK >> 8, @read
+  IFLT Y, VIDEO >> 8, @hidden ; Reading these can change something
+@read:
+  LOAD X, state
+  IFEQ X, NOT_STARTED, @hidden
+  CALL app_read
+  CALL draw_hex
+@byte_next:
+  INC2 place
+  LOAD X, column_index
+  ADI X, 1
+  IFLT X, 8, @byte
+  LOAD X, index
+  ADI X, 1
+  IFLT X, 4, @row
+  RTS
+@hidden:
+  TEXT text_hidden
+  INT DRAW_TEXT
+  GOTO @byte_next
+
+; 2 columns with 4 watches each. A value that has changed since the last stop is inverted.
+draw_watches:
+  LDI X, 0
+  STORE watch_changed, X ; 1 if there are any
+@next:
+  STORE watch_index, X
+  CALL watch_entry
+  GET Y, watch_data + WATCH_KIND, X
+  IFEQ Y, 0, @not_used
+  PUT watch_changed, 1
+  LDI X, 0
+  CALL @cursor
+  CALL watch_place
+  LDI X, WATCH_TEXT
+  CALL add2
+  INT DRAW_TEXT
+  LDI X, 10
+  CALL @cursor
+  CALL draw_watch
+@not_used:
+  LOAD X, watch_index
+  ADI X, 1
+  IFLT X, MAX_WATCHES, @next
+  LOAD X, watch_changed
+  IFNZ X, @end
+  WRITE 2, PANEL_ROW + 10, text_no_watches
+@end:
+  RTS
+@cursor: ; X columns after the start of the watch
+  LOAD Z, watch_index
+  LDI Y, PANEL_ROW
+  IFLT Z, 4, @row
+  ADI X, 19
+  SUI Z, 4
+@row:
+  IFEQ Z, 0, @set
+  ADI Y, 10
+  SUI Z, 1
+  GOTO @row
+@set:
+  ADI X, 2
+  INT SET_CURSOR
+  RTS
+
+draw_watch: ; Its value
+  LOAD X, state
+  IFEQ X, NOT_STARTED, @end
+  LOAD X, watch_index
+  CALL watch_entry
+  GET Y, watch_data + WATCH_AT, X
+  GET Z, watch_data + WATCH_AT + 1, X
+  GET X, watch_data + WATCH_KIND, X
+  IFEQ X, OPERAND_TEXT, @text
+  STORE length, X
+  CALL operand_value
+  STOREW wanted
+  LOAD X, watch_index
+  CALL watch_entry
+  LOADW wanted
+  GET X, watch_data + WATCH_OLD, X
+  EOR X, Y
+  PSH X
+  LOAD X, watch_index
+  CALL watch_entry
+  GET X, watch_data + WATCH_OLD + 1, X
+  EOR X, Z
+  POP Y
+  IOR X, Y
+  IFEQ X, 0, @same
+  LDI X, 1
+@same:
+  INT SET_INVERT
+  LOADW wanted
+  INT DRAW_NUMBER
+  LDI X, 0
+  INT SET_INVERT
+  LDI X, ' '
+  INT DRAW_CHAR
+  LDI X, '$'
+  INT DRAW_CHAR
+  LOAD X, length
+  IFEQ X, OPERAND_BYTE, @low
+  LOAD X, wanted
+  CALL draw_hex
+@low:
+  LOAD X, wanted + 1
+  GOTO draw_hex
+@text: ; Not more than 12 letters
+  LDI X, 12
+@letter:
+  STORE length, X
+  CALL app_read
+  IFEQ X, 0, @end
+  PSH Y
+  PSH Z
+  IFLT X, ' ', @dot
+  IFLT X, 127, @shown
+@dot:
+  LDI X, '.'
+@shown:
+  INT DRAW_CHAR
+  POP Z
+  POP Y
+  LDI X, 1
+  CALL add2
+  LOAD X, length
+  SUI X, 1
+  IFNZ X, @letter
+@end:
+  RTS
+
+; The values now are the old ones for the next stop
+keep_watches:
+  LDI X, 0
+@next:
+  STORE watch_index, X
+  CALL watch_entry
+  GET Y, watch_data + WATCH_AT, X
+  GET Z, watch_data + WATCH_AT + 1, X
+  GET X, watch_data + WATCH_KIND, X
+  IFEQ X, 0, @not_used
+  CALL operand_value
+  LOAD X, watch_index
+  CALL watch_entry
+  SET watch_data + WATCH_OLD, X, Y
+  SET watch_data + WATCH_OLD + 1, X, Z
+@not_used:
+  LOAD X, watch_index
+  ADI X, 1
+  IFLT X, MAX_WATCHES, @next
+  RTS
+
+watch_place: ; Y:Z = watch watch_index
+  LOAD X, watch_index
+  CALL watch_entry
+  LDI Y, watch_data >> 8
+  LDR Z, X
+  RTS
+
+watch_entry: ; X = its place in watch_data
+break_entry: ; And of a breakpoint in break_data, both have 32 bytes for each
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  RTS
+
+; Y:Z = value of the operand with kind X
+operand_value:
+  IFEQ X, OPERAND_VALUE, @end
+  IFEQ X, OPERAND_REGISTER, @register
+  IFEQ X, OPERAND_WORD, @word
+  CALL app_read
+  LDR Z, X
+  LDI Y, 0
+@end:
+  RTS
+@register:
+  GET Z, app_regs, Z
+  LDI Y, 0
+  RTS
+@word:
+  CALL app_read
+  PSH X
+  LDI X, 1
+  CALL add2
+  CALL app_read
+  LDR Z, X
+  POP Y
+  RTS
+
+; index = the breakpoint at the address found_at, X is 0 if there is none
+find_break:
+  LDI X, 0
+@next:
+  STORE index, X
+  GET Y, break_high, X
+  LOAD Z, found_at
+  EOR Y, Z
+  GET Z, break_low, X
+  LOAD X, found_at + 1
+  EOR Z, X
+  IOR Y, Z
+  IFEQ Y, 0, @found
+  LOAD X, index
+  ADI X, 1
+  IFLT X, MAX_BREAKS, @next
+  LDI X, 0
+  RTS
+@found:
+  LDI X, 1
+  RTS
+
+; X is not 0 if there is a return address at Y:Z in the stack of the program: there is a
+; JSR before it. Then it is Y:Z.
+return_address:
+  CALL app_read
+  PSH X
+  LDI X, 1
+  CALL add2
+  CALL app_read
+  LDR Y, X
+  POP Z
+  IFLT Y, MEMORY_START >> 8, @no
+  IFLT Y, MEMORY_END >> 8, @maybe
+@no:
+  LDI X, 0
+  RTS
+@maybe:
+  STOREW wanted
+  LDI X, 1
+  CALL sub2
+  CALL app_read
+  SHR X
+  SHR X
+  SHR X
+  IFEQ X, 2, @yes
+  GOTO @no
+@yes:
+  LOADW wanted
+  LDI X, 1
+  RTS

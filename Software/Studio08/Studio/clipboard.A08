@@ -1,0 +1,141 @@
+; Studio - Clipboard: a text file that all programs of the system can use
+
+; The selected text -> the clipboard, X is not 0 if there is a problem. If nothing is
+; selected, it is the whole line.
+keep_text:
+  CALL undo_flush
+  LOAD X, selecting
+  IFNZ X, @selected
+  LOADW line_number
+  LDI X, 1
+  CALL add2
+  STOREW marked
+  PUT mark_column, 0
+  CALL is_last
+  IFEQ X, 0, @line
+  COPY2 marked, line_number
+  COPY mark_column, current_length
+@line:
+  LDI X, 0
+  STORE column, X
+  LDI X, 1
+  STORE selecting, X
+@selected:
+  CALL order_marks
+  CALL open_clipboard
+  IFNZ X, @problem
+  TEXT name_clipboard
+  INT FILE_DELETE
+  TEXT name_clipboard
+  INT FILE_CREATE
+  IFNZ X, @problem
+  CALL write_start
+  COPY2 returned, line_number
+  COPY kept_column, column
+  LOADW from_line
+  CALL go_to_line
+  LOADW to_line
+  LOAD X, from_line
+  EOR Y, X
+  LOAD X, from_line + 1
+  EOR Z, X
+  IOR Y, Z
+  IFNZ Y, @lines
+  LOAD Z, from_column
+@letter:
+  LOAD X, to_column
+  IFSAME X, Z, @written
+  GET X, current, Z
+  CALL write_byte
+  ADI Z, 1
+  GOTO @letter
+@lines:
+  CALL last_line
+  LDI X, 0
+  CALL each_selected
+@written:
+  CALL write_end
+  PSH X
+  INT FILE_CLOSE
+  LOADW returned
+  CALL go_to_line
+  COPY column, kept_column
+  POP X
+  IFNZ X, @problem
+  RTS
+@problem:
+  TEXT text_no_clipboard
+  LDI X, 0
+  INT ASK
+  LDI X, 1
+  RTS
+
+copy:
+  LOAD X, selecting
+  STORE lines_selected, X
+  COPY lines_column, column
+  CALL keep_text
+  LOAD X, lines_selected
+  IFNZ X, @end
+  PUT selecting, 0
+  CALL cursor_dirty
+@end:
+  LOAD X, lines_column
+  GOTO set_column
+
+cut:
+  CALL keep_text
+  IFNZ X, loop
+  CALL delete_selection
+  GOTO typed
+
+paste:
+  CALL open_clipboard
+  IFNZ X, loop
+  TEXT name_clipboard
+  INT FILE_OPEN
+  IFNZ X, loop
+  LOAD X, FILE_SIZE
+  IFNZ X, @full
+  LOAD X, FILE_SIZE + 1
+  LOAD Y, before_end
+  ADD X, Y
+  IFLESS X, Y, @full
+  ADI X, 3
+  LOAD Y, after_start
+  IFLESS X, Y, @fits
+@full:
+  TEXT text_full
+  LDI X, 0
+  INT ASK
+  GOTO loop
+@fits:
+  LOAD X, selecting
+  IFEQ X, 0, @start
+  CALL delete_selection
+  IFEQ X, 0, loop
+@start:
+  CALL insert_start
+  CALL read_start
+@next:
+  CALL read_byte
+  IFNZ Y, @end
+  IFEQ X, '\n', @put
+  IFEQ X, KEY_TAB, @space
+  IFLT X, ' ', @next
+  IFLT X, $7F, @put
+  LDI X, '?'
+  GOTO @put
+@space:
+  LDI X, ' '
+@put:
+  CALL insert_byte
+  GOTO @next
+@end:
+  CALL insert_end
+  GOTO typed
+
+kept_column: .RES 1
+
+name_clipboard: .DEF "Clipboard.T08", 0
+text_no_clipboard: .DEF "The text cannot be copied,\nthe disk may be full.", 0

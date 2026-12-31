@@ -1,0 +1,370 @@
+; Builder, assembler - The end of step 3
+;
+; The program was written in pieces, in the order of the source. If there is more than
+; one, they are put into another file in the order of their addresses.
+
+join_program:
+  STORE run_t, T
+  LDI X, 0
+  STORE output_size, X
+  STORE output_size + 1, X
+  STORE output_size + 2, X
+  LOAD X, piece_count
+  IFEQ X, 0, name_output
+  CALL next_piece
+  COPY output_first, new_value
+  COPY output_first + 1, new_value + 1
+  COPY output_first + 2, new_value + 2
+  LOAD X, piece_count
+  IFEQ X, 1, @only_one
+  CALL project_again
+  TEXT output_joined
+  INT FILE_DELETE
+  TEXT output_joined
+  INT FILE_CREATE
+  IFNZ X, work_error
+  INT FILE_SWAP
+  CALL work_start
+  COPY output_at, output_first
+  COPY output_at + 1, output_first + 1
+  COPY output_at + 2, output_first + 2
+  LOAD X, piece_count
+@piece: ; X = how many are left, piece is the next one
+  PSH X
+  CALL join_piece
+  POP X
+  LOAD Y, error_count
+  IFNZ Y, @end
+  SUI X, 1
+  IFEQ X, 0, @joined
+  PSH X
+  CALL next_piece
+  POP X
+  GOTO @piece
+@joined:
+  CALL work_finish
+  IFNZ X, work_error
+  CALL project_again
+  TEXT output_temporary
+  INT FILE_DELETE
+  TEXT output_temporary
+  STORE2 FILE_NEW
+  TEXT output_joined
+  INT FILE_RENAME
+  IFNZ X, work_error
+  GOTO name_output
+@end:
+  RTS
+@only_one:
+  LDI Y, 0
+@size: ; end - start
+  GET X, new_value, Y
+  SET value, Y, X
+  LDR Z, Y
+  LDI M, pieces >> 8
+  LDR N, Z
+  ADI N, 3
+  LDM X
+  SET left, Y, X
+  ADI Y, 1
+  IFLT Y, 3, @size
+  CALL negate
+  CALL add_values
+  COPY output_size, value
+  COPY output_size + 1, value + 1
+  COPY output_size + 2, value + 2
+
+name_output:
+  CALL project_again
+  LOAD X, output_type ; The type is known now
+  IFEQ X, TYPE_APP, @typed
+  IFEQ X, TYPE_PROGRAM, @typed
+  LDI X, TYPE_MODULE ; It has no header
+@typed:
+  TEXT output_name
+  CALL set_type
+  TEXT output_name
+  INT FILE_DELETE
+  TEXT output_name
+  STORE2 FILE_NEW
+  TEXT output_temporary
+  INT FILE_RENAME
+  IFNZ X, work_error
+  RTS
+
+project_again:
+  PUT folder_now, 0
+  LDI X, 1
+  GOTO select_folder
+
+delete_output:
+  INT FILE_SWAP
+  INT FILE_CLOSE
+  CALL project_again
+  TEXT output_joined
+  INT FILE_DELETE
+  TEXT output_temporary
+  INT FILE_DELETE
+  RTS
+
+; piece = the one with the lowest address of those that are not used yet, new_value =
+; its address
+next_piece:
+  PUT piece, $FF
+  LDI X, 0
+@piece:
+  STORE piece_try, X
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  LDI M, pieces >> 8
+  LDR N, X
+  ADI N, PIECE_USED
+  LDM Y
+  IFEQ Y, PIECE_DONE, @next
+  LDR Z, X
+  LOAD X, piece
+  IFEQ X, $FF, @lower
+  LDI Y, 0
+@compare:
+  PSH Y
+  LDI M, pieces >> 8
+  LDR N, Z
+  ADD N, Y
+  LDM X
+  GET Y, new_value, Y
+  IFLESS X, Y, @lower_pop
+  IFLESS Y, X, @next_pop
+  POP Y
+  ADI Y, 1
+  IFLT Y, 3, @compare
+  GOTO @next ; They start at the same place, the other one will find that
+@lower_pop:
+  POP Y
+@lower:
+  LDI Y, 0
+@copy:
+  LDI M, pieces >> 8
+  LDR N, Z
+  ADD N, Y
+  LDM X
+  SET new_value, Y, X
+  ADI Y, 1
+  IFLT Y, 3, @copy
+  COPY piece, piece_try
+  GOTO @next
+@next_pop:
+  POP Y
+@next:
+  LOAD X, piece_try
+  ADI X, 1
+  LOAD Y, piece_count
+  IFLESS X, Y, @piece
+  RTS
+
+; Adds the next one to the new file
+join_piece:
+  LDI Y, 0 ; 0 until its start
+@space:
+  GET X, output_at, Y
+  SET value, Y, X
+  GET X, new_value, Y
+  SET left, Y, X
+  ADI Y, 1
+  IFLT Y, 3, @space
+  CALL negate
+  CALL add_values
+  LOAD X, value
+  IFLT X, $80, @fill
+  GOTO @used
+@fill:
+  LOAD X, value
+  LOAD Y, value + 1
+  LOAD Z, value + 2
+  IOR X, Y
+  IOR X, Z
+  IFEQ X, 0, @open
+  LDI X, 0
+  CALL work_put
+  CALL count_down
+  GOTO @fill
+
+@open: ; Its place in the file is the size of the pieces before it
+  LDI X, 0
+  STORE value, X
+  STORE value + 1, X
+  STORE value + 2, X
+@before:
+  LOAD Y, piece
+  IFSAME X, Y, @found
+  PSH X
+  CALL add_size
+  POP X
+  ADI X, 1
+  GOTO @before
+@found:
+  CALL project_again
+  TEXT output_temporary
+  INT FILE_OPEN
+  IFNZ X, work_error
+@sector: ; Goes to that place
+  CALL @read
+  LOAD X, value + 1
+  LOAD Y, value
+  IFNZ Y, @far
+  IFLT X, 2, @there
+@far:
+  LDR Z, X
+  SUI X, 2
+  STORE value + 1, X
+  IFLT Z, 2, @borrow
+  GOTO @sector
+@borrow:
+  LOAD X, value
+  SUI X, 1
+  STORE value, X
+  GOTO @sector
+@there:
+  ADI X, source >> 8
+  STORE join_page, X
+  LOAD Z, value + 2
+  PSH Z
+  LDI X, 0
+  STORE value, X
+  STORE value + 1, X
+  STORE value + 2, X
+  LOAD X, piece
+  CALL add_size
+  POP Z
+@byte:
+  LOAD X, value
+  LOAD Y, value + 1
+  IOR X, Y
+  LOAD Y, value + 2
+  IOR X, Y
+  IFEQ X, 0, @end
+  LOAD M, join_page
+  LDR N, Z
+  LDM X
+  CALL work_put
+  PSH Z
+  CALL count_down
+  POP Z
+  ADI Z, 1
+  IFNZ Z, @byte
+  INC join_page
+  IFLT X, (source >> 8) + 2, @byte
+  PUT join_page, source >> 8
+  CALL @read
+  LDI Z, 0
+  GOTO @byte
+@end:
+  LOAD X, piece ; output_at = its end
+  CALL piece_place
+  LDI Y, 0
+@at:
+  LDI M, pieces >> 8
+  LDR N, Z
+  ADI N, 3
+  LDM X
+  SET output_at, Y, X
+  ADI Z, 1
+  ADI Y, 1
+  IFLT Y, 3, @at
+  LDI X, PIECE_DONE
+  LDI M, pieces >> 8
+  LDR N, Z
+  ADI N, PIECE_USED - 3
+  STM X
+  LDI Y, 0 ; output_size = output_at - output_first
+@size:
+  GET X, output_first, Y
+  SET value, Y, X
+  GET X, output_at, Y
+  SET left, Y, X
+  ADI Y, 1
+  IFLT Y, 3, @size
+  CALL negate
+  CALL add_values
+  COPY output_size, value
+  COPY output_size + 1, value + 1
+  COPY output_size + 2, value + 2
+  RTS
+
+@used: ; It starts inside another one
+  LOAD X, piece
+  CALL piece_place
+  ADI Z, 6
+  LDI Y, 0
+@line:
+  LDI M, pieces >> 8
+  LDR N, Z
+  LDM X
+  SET new_value, Y, X
+  ADI Z, 1
+  ADI Y, 1
+  IFLT Y, 3, @line
+  LDI M, pieces >> 8
+  LDR N, Z
+  LDM X
+  ADI N, 1
+  LDM Y
+  STORE work_lines, X
+  STORE work_lines + 1, Y
+  COPY file_now, new_value
+  COPY2 line_number, new_value + 1
+  PUT name_length, 0
+  LDI X, ERROR_USED_ADDRESS
+  GOTO note_error
+
+@read:
+  PUT IO_ADDR_H, source >> 8
+  PUT IO_ADDR_L, 0
+  LDI X, 1
+  INT FILE_READ
+  IFEQ X, 0, @read_done
+  IFLT X, FILE_END, work_error
+@read_done:
+  RTS
+
+; value += the size of piece X
+add_size:
+  CALL piece_place
+  PSH Z
+  CALL negate
+  CALL @part ; Its start
+  CALL negate
+  POP Z
+  ADI Z, 3 ; Its end
+@part:
+  LDI Y, 0
+@byte:
+  LDI M, pieces >> 8
+  LDR N, Z
+  LDM X
+  SET left, Y, X
+  ADI Z, 1
+  ADI Y, 1
+  IFLT Y, 3, @byte
+  GOTO add_values
+
+; value -= 1
+count_down:
+  LOAD X, value + 2
+  IFNZ X, @low
+  LOAD X, value + 1
+  IFNZ X, @middle
+  DEC value
+@middle:
+  DEC value + 1
+@low:
+  DEC value + 2
+  RTS
+
+output_joined:    .DEF "Studio new 2.W08", 0
+
+piece:     .RES 1
+piece_try: .RES 1
+join_page: .RES 1
+output_at: .RES 3

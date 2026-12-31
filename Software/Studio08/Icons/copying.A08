@@ -1,0 +1,71 @@
+; Icons - The clipboard. A picture is a text there with the same lines as in a source,
+; so it can go to another file, or into Studio.
+
+copy_picture:
+  CALL open_clipboard
+  IFNZ X, @problem
+  TEXT name_clipboard
+  INT FILE_DELETE
+  TEXT name_clipboard
+  INT FILE_CREATE
+  IFNZ X, @problem
+  CALL write_start
+  LOAD2 new_lines
+  PSH Y
+  PSH Z
+  CALL write_rows
+  POP Z
+  POP Y
+  STORE2 new_lines
+  CALL write_end
+  PSH X
+  INT FILE_CLOSE
+  POP X
+  IFNZ X, @problem
+  GOTO loop
+@problem:
+  CALL set_message
+  CALL show_message
+  GOTO loop
+
+; The first picture in the text, it has its size too
+paste_picture:
+  CALL open_clipboard
+  IFNZ X, @none
+  TEXT name_clipboard
+  INT FILE_OPEN
+  IFNZ X, @none
+  CALL source_start
+@search:
+  CALL source_line
+  IFEQ X, 0, @end
+  CALL read_row
+  IFEQ X, 0, @search
+  STORE width, X
+  PUT height, 0
+@row:
+  CALL keep_row
+  IFEQ X, 0, @found
+  CALL source_line
+  IFEQ X, 0, @found
+  CALL read_row
+  LOAD Y, width
+  IFSAME X, Y, @row
+@found:
+  INT FILE_CLOSE
+  LOAD Z, height ; The rest is white
+  SHL Z
+  SHL Z
+  LDI X, 0
+@clear:
+  IFEQ Z, PICTURE, changed
+  SET picture, Z, X
+  ADI Z, 1
+  GOTO @clear
+@end:
+  INT FILE_CLOSE
+@none:
+  TEXT text_no_picture
+  LDI X, 0
+  INT ASK
+  GOTO loop

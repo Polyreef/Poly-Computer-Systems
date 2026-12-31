@@ -1,0 +1,21 @@
+= Tune editor
+Writes tunes for Music and for your programs. A
+column is a step, a row is a note, and there are
+three voices: the other two are grey.
+
+Click puts a note, dragging makes it longer, and
+a click on it takes it away. With the keyboard:
+
+Arrows     Move the cursor
+Enter      A note, or not
+A - G      That note, with Shift a sharp one
+-  .       Hold the last note, silence
+1 2 3      The voice
+Space      Play from here, or stop
+F9         Play all
+
+Copy bar and Paste bar in Edit repeat a part of
+the tune, with all of its voices.
+
+> Music
+> Studio

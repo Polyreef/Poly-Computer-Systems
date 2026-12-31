@@ -27,7 +27,7 @@ format_menu:
   .DEF FORMAT_SINGLE, FORMAT_SINGLE + 1, FORMAT_SINGLE + 2
 
 .INC "undo_commands.A08"
-.INC "../Shared/undo_run.A08"
+.INC "../../Library/Desk08/undo_run.A08"
 .INC "style.A08"
 .INC "table_rows.A08"
 .INC "clipboard.A08"

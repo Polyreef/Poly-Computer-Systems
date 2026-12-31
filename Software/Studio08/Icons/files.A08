@@ -1,0 +1,163 @@
+; Icons - The lines of the picture in a source file, see splice.A08
+
+clear_block:
+  LDI X, 0
+  LDI Z, 0
+@next:
+  SET picture, Z, X
+  SET old_picture, Z, X
+  ADI Z, 1
+  IFLT Z, PICTURE, @next
+  STORE pictures, X
+  STORE run_width, X
+  PUT width, 3
+  PUT height, ICON_HEIGHT
+  GOTO forget_states
+
+find_block:
+  CALL read_row
+  LOAD Y, run_width
+  STORE run_width, X
+  IFEQ X, 0, @no
+  IFNZ Y, @no ; Another row of a picture that is not wanted
+  INC pictures
+  LOAD Y, wanted_picture
+  EOR X, Y
+  IFNZ X, @no
+  COPY width, run_width
+  PUT height, 0
+  CALL keep_row
+  LDI X, 1
+  RTS
+@no:
+  LDI X, 0
+  RTS
+
+in_block:
+  CALL read_row
+  LOAD Y, width
+  IFSAME X, Y, keep_row
+@no:
+  LDI X, 0
+  RTS
+keep_row: ; X is 0 if there are too many
+  LOAD Z, height
+  IFEQ Z, MAX_ROWS, @full
+  SHL Z
+  SHL Z
+  LDI Y, 0
+@byte:
+  GET X, row_bytes, Y
+  SET picture, Z, X
+  ADI Z, 1
+  ADI Y, 1
+  IFLT Y, ROW_BYTES, @byte
+  INC height
+  LDI X, 1
+  RTS
+@full:
+  LDI X, 0
+  RTS
+
+end_block:
+  GOTO forget_states
+
+; row_bytes = the binary numbers after .DEF in this line, X = how many
+read_row:
+  LDI X, 0
+  STORE line_place, X
+  STORE row_count, X
+  STORE row_bytes, X
+  STORE row_bytes + 1, X
+  STORE row_bytes + 2, X
+  STORE row_bytes + 3, X
+  TEXT text_def
+  CALL line_is
+  IFEQ X, 0, @end
+@number:
+  CALL line_char
+  IFEQ X, '%', @binary
+@end:
+  LOAD X, row_count
+  RTS
+@binary:
+  LOAD X, row_count
+  IFEQ X, ROW_BYTES, @not_this
+  LDI Y, 0
+@digit:
+  INC line_place
+  LDR Z, X
+  GET X, text_line, Z
+  SUI X, '0'
+  IFLT X, 2, @bit
+  LOAD X, row_count
+  SET row_bytes, X, Y
+  ADI X, 1
+  STORE row_count, X
+  CALL line_char
+  IFEQ X, ',', @comma
+  GOTO @end
+@comma:
+  CALL line_comma
+  GOTO @number
+@bit:
+  SHL Y
+  IOR Y, X
+  GOTO @digit
+@not_this:
+  LDI X, 0
+  RTS
+
+write_header:
+  TEXT text_header
+  CALL write_text
+  GOTO new_line
+
+write_block:
+  LOAD X, block_found
+  IFNZ X, @rows
+  PUT block_found, 1 ; A new one gets a name
+  CALL new_line
+  TEXT label_name
+  CALL write_text
+  LDI X, ':'
+  CALL write_byte
+  CALL new_line
+  LOAD2 block_start
+  LOAD X, new_lines + 1
+  CALL add2
+  STORE2 block_start
+  PUT2 new_lines, 0
+@rows:
+write_rows:
+  PUT row, 0
+@row:
+  TEXT text_def_row
+  CALL write_text
+  PUT column, 0
+@byte:
+  LDI X, '%'
+  CALL write_byte
+@bit:
+  CALL picture_bit
+  LDI Y, '0'
+  IFEQ X, 0, @white
+  LDI Y, '1'
+@white:
+  LDR X, Y
+  CALL write_byte
+  INC column
+  LDI Y, 7
+  AND Y, X
+  IFNZ Y, @bit
+  LDR Y, X
+  CALL pixel_width
+  IFSAME X, Y, @row_end
+  CALL write_comma
+  GOTO @byte
+@row_end:
+  CALL new_line
+  INC row
+  LOAD Y, height
+  IFLESS X, Y, @row
+  RTS

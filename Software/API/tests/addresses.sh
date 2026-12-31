@@ -22,14 +22,16 @@ wanted=$(cat Software/*/tests/*.[ch] | tr -d '\n' | grep -oE 'ADDRESS\([a-z0-9_]
     folder_of=
     [[ $program == *08_* ]] && folder_of=$(find Software -maxdepth 1 -iname "${program%%_*}")
     source=$(find "${folder_of:-Software}" -name "${program#*08_}.A08" -not -path "*/tests/*" -print0 |
-      xargs -0 grep -lE '^ +(APP|DOS_PROGRAM|DOS_SYSTEM) |^ *(DOS_PROGRAM|DOS_SYSTEM|APP|\.ORG (MAIN_RAM|BOOT_AREA|\$0000))\b' || true)
+      xargs -0 grep -lE '^\.INC "main\.A08"|^ +(APP|DOS_PROGRAM|DOS_SYSTEM) |^ *(DOS_PROGRAM|DOS_SYSTEM|APP|\.ORG (MAIN_RAM|BOOT_AREA|\$0000))\b' || true)
     if [ "$(wc -l <<< "$source")" != 1 ] || [ ! "$source" ]; then
       echo "addresses.sh: which program is $program?" >&2
       exit 1
     fi
     mapfile -t names < <(sed -n "s/^$program //p" <<< "$wanted")
     from=tail
-    grep -q '^ *PART [0-9]' "$source" && from=head
+    main="$(dirname "$source")/main.A08" # Of a program with more than one target
+    [ -e "$main" ] || main=$source
+    grep -q '^ *PART [0-9]' "$source" "$main" && from=head
     {
       [ $from = head ] || echo ".INC \"$PWD/$source\""
       [ $from = tail ] || echo "  .ORG \$5000"

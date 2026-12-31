@@ -1,0 +1,478 @@
+; Tasks - A list of what has to be done
+;
+; This is an example for an app with parts. Most of an app is not needed all the
+; time, so only one of its parts is in the memory. The others wait in its file,
+; and NEED loads one:
+;
+;   Tasks.A08     Always there: events, drawing, data
+;   Changing.A08  Part 0: adding and changing tasks
+;   Files.A08     Part 1: opening and saving
+;   Printer.A08   Part 2
+;
+; The memory:  $5200  The start, until PART_AREA
+;              $5400  The part, 4K
+;              $6400  Everything else, until line_bits
+;
+; A part must not have variables that something else needs: they are lost when
+; another part is loaded. A part can call what is always there, but not another
+; part. Tutorial 5 is about this app.
+
+.INC "macros08.A08" ; It includes desk08.A08
+
+PARTS = 3
+
+MAX_TASKS  = 100
+TASK_BYTES = 24 ; 1 if it is done, then the text and a 0
+TASK_TEXT  = 20 ; Letters
+
+FIRST_ROW  = 6
+ROWS       = 15
+ROW_HEIGHT = 10
+STATUS_ROW = 164
+SCROLL_ROW   = 0 ; For scroll.A08
+SCROLL_ROWS  = 160
+SCROLL_LIMIT = 128
+
+DOCUMENT_TYPE   = TYPE_TEXT ; For filemenu.A08
+DOCUMENT_TYPE_2 = TYPE_TEXT
+DOCUMENT_SAVE   = TYPE_TEXT
+
+pick_memory = $9C00 ; Always free for this, see macros08.A08
+print_line  = pick_memory ; They are not used together
+
+  APP KIND_OFFICE, APP_NO_FILES
+  .DEF %00000000, %00000000, %00000000
+  .DEF %00011111, %11111111, %11111000
+  .DEF %00010000, %00000000, %00001000
+  .DEF %00010000, %00000000, %11001000
+  .DEF %00010111, %11000001, %10001000
+  .DEF %00010100, %01000011, %00001000
+  .DEF %00010101, %01100110, %00001000
+  .DEF %00010100, %11111100, %00001000
+  .DEF %00010111, %11011000, %00001000
+  .DEF %00010000, %00000000, %00001000
+  .DEF %00010111, %11000000, %00001000
+  .DEF %00010100, %01011111, %11001000
+  .DEF %00010100, %01000000, %00001000
+  .DEF %00010111, %11000000, %00001000
+  .DEF %00010000, %00000000, %00001000
+  .DEF %00010111, %11000000, %00001000
+  .DEF %00010100, %01011111, %11001000
+  .DEF %00010111, %11000000, %00001000
+  .DEF %00011111, %11111111, %11111000
+  .DEF %00000000, %00000000, %00000000
+  APP_BEGIN
+
+  LDI X, FONT_NARROW
+  INT SET_FONT
+  CALL parts_start ; Finds the parts in the file, before anything else is opened
+  NEED 1
+  CALL start_files
+
+loop:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_KEY, key
+  IFEQ X, EVENT_MENU, menu
+  IFEQ X, EVENT_CLICK, click
+  IFEQ X, EVENT_CLOSE, close
+  GOTO loop
+
+close:
+  NEED 1
+  GOTO quit
+
+menu: ; Menu Y, item Z
+  IFEQ Y, 0, @file
+  NEED 0
+  GOTO task_menu
+@file:
+  IFEQ Z, 4, @print
+  NEED 1
+  GOTO file_menu
+@print:
+  NEED 2
+  GOTO print
+
+key: ; Y = key
+  IFEQ Y, KEY_UP, @up
+  IFEQ Y, KEY_DOWN, @down
+  NEED 0
+  GOTO task_key
+@up:
+  LOAD X, cursor
+  IFEQ X, 0, loop
+  SUI X, 1
+  GOTO select
+@down:
+  LOAD X, cursor
+  ADI X, 1
+select: ; Task X, if there is one
+  LOAD Y, count
+  IFLESS X, Y, @possible
+  GOTO loop
+@possible:
+  STORE cursor, X
+  CALL show_list
+  GOTO loop
+
+early_end:
+  .RES PART_AREA - early_end ; An error here means that the start is too long
+
+  .ORG PART_AREA + PART_SIZE ; What is always there
+
+click: ; Column Y, row Z
+  IFEQ Y, SCROLL_COL, @scroll
+  IFLT Z, FIRST_ROW, loop
+  SUI Z, FIRST_ROW
+  LOAD X, top
+@row:
+  IFLT Z, ROW_HEIGHT, @found
+  SUI Z, ROW_HEIGHT
+  ADI X, 1
+  GOTO @row
+@found:
+  IFLT Y, 3, @box
+  GOTO select
+@box: ; Its box: done, or not
+  LOAD Y, count
+  IFLESS X, Y, @there
+  GOTO loop
+@there:
+  STORE cursor, X
+  NEED 0
+  GOTO done
+@scroll:
+  IFLT Z, SCROLL_ROWS, @bar
+  GOTO loop
+@bar:
+  CALL scroll_click
+  GOTO loop
+
+; scroll_use.A08 calls these two
+scroll_step: ; X = SCROLL_...
+  LOAD Y, top
+  IFEQ X, SCROLL_UP, @up
+  IFEQ X, SCROLL_DOWN, @down
+  IFEQ X, SCROLL_PAGE_UP, @page_up
+  ADI Y, ROWS - 1
+  GOTO @set
+@page_up:
+  IFLT Y, ROWS - 1, @first
+  SUI Y, ROWS - 1
+  GOTO @set
+@up:
+  IFEQ Y, 0, @set
+  SUI Y, 1
+  GOTO @set
+@down:
+  ADI Y, 1
+  GOTO @set
+@first:
+  LDI Y, 0
+@set:
+  LDR X, Y
+  GOTO scroll_top
+
+scroll_to: ; X of SCROLL_LIMIT
+  PSH X
+  CALL last_top
+  LDR Y, X
+  POP X
+  LDI Z, SCROLL_LIMIT
+  CALL scale ; X * Y / Z
+scroll_top: ; Shows the list from task X
+  PSH X
+  CALL last_top
+  POP Y
+  IFLESS X, Y, @set
+  LDR X, Y
+@set:
+  STORE top, X
+  INT DRAW_BEGIN
+  CALL draw_list
+  INT DRAW_END
+  RTS
+
+last_top: ; X = the last place that top can have
+  LOAD X, count
+  IFLT X, ROWS + 1, @all
+  SUI X, ROWS
+  RTS
+@all:
+  LDI X, 0
+  RTS
+
+;----------------------------------- Drawing ----------------------------------
+
+changed: ; The list is not the same any more
+  PUT modified, 1
+  TEXT window
+  INT WINDOW_REDRAW
+  GOTO loop
+
+show_list: ; Without the rest of the window
+  INT DRAW_BEGIN
+  CALL follow_cursor
+  CALL draw_list
+  INT DRAW_END
+  RTS
+
+draw: ; The system calls this
+  CALL follow_cursor
+  CALL scroll_draw
+  CALL count_done
+  LDI X, 1
+  LDI Y, STATUS_ROW
+  INT SET_CURSOR
+  LDI Y, 0
+  LOAD Z, done_count
+  INT DRAW_NUMBER
+  TEXT text_of
+  INT DRAW_TEXT
+  LDI Y, 0
+  LOAD Z, count
+  INT DRAW_NUMBER
+  TEXT text_done
+  INT DRAW_TEXT
+draw_list:
+  BOX 0, 0, SCROLL_COL, SCROLL_ROWS
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+  LDI X, 0
+@row:
+  STORE row, X
+  LOAD Y, top
+  ADD X, Y
+  LOAD Y, count
+  IFLESS X, Y, @draw
+  GOTO @ready
+@draw:
+  CALL draw_task
+  LOAD X, row
+  ADI X, 1
+  IFLT X, ROWS, @row
+@ready:
+  LOAD X, count
+  IFEQ X, 0, @empty
+  CALL last_top
+  LDI Z, 1
+  IFEQ X, 0, @value
+  LDR Z, X
+@value:
+  LOAD X, top
+  LDI Y, SCROLL_LIMIT
+  CALL scale
+  GOTO scroll_show
+@empty:
+  WRITE 2, 20, text_empty
+  LDI X, 0
+  GOTO scroll_show
+
+draw_task: ; Task X, in the row of the window
+  STORE task, X
+  LOAD X, row
+  CALL row_place
+  LDR Y, X
+  LDI X, 1
+  INT SET_CURSOR
+  LOAD X, task
+  CALL task_place
+  STOREW task_at
+  LDR M, Y
+  LDR N, Z
+  LDM Y
+  LDI X, CHAR_UNCHECKED
+  IFEQ Y, 0, @box
+  LDI X, CHAR_CHECKED
+@box:
+  INT DRAW_CHAR
+  LDI X, ' '
+  INT DRAW_CHAR
+  LOADW task_at
+  LDI X, 1
+  CALL add2
+  INT DRAW_TEXT
+  LOAD X, task
+  LOAD Y, cursor
+  IFSAME X, Y, @invert
+  RTS
+@invert:
+  LOAD X, row
+  CALL row_place
+  SUI X, 1
+  STORE box_row, X
+  PUT box_col, 0
+  PUT box_w, SCROLL_COL
+  PUT box_h, ROW_HEIGHT
+  INT DRAW_INVERT
+  RTS
+
+row_place: ; X = pixel row of row X: X * 10 + FIRST_ROW
+  LDR Y, X
+  SHL X
+  SHL X
+  ADD X, Y
+  SHL X
+  ADI X, FIRST_ROW
+  RTS
+
+follow_cursor: ; The cursor has to be in the window
+  LOAD X, cursor
+  LOAD Y, top
+  IFLESS X, Y, @set
+  SUB X, Y
+  IFLT X, ROWS, @end
+  LOAD X, cursor
+  SUI X, ROWS - 1
+@set:
+  STORE top, X
+@end:
+  RTS
+
+;------------------------------------ Tasks -----------------------------------
+
+task_place: ; Y:Z = task X, 24 bytes each
+  TEXT tasks
+@next:
+  IFEQ X, 0, @end
+  SUI X, 1
+  PSH X
+  LDI X, TASK_BYTES
+  CALL add2
+  POP X
+  GOTO @next
+@end:
+  RTS
+
+count_done:
+  LDI X, 0
+  STORE done_count, X
+@next:
+  LOAD Y, count
+  IFSAME X, Y, @end
+  PSH X
+  CALL task_place
+  LDR M, Y
+  LDR N, Z
+  LDM Y
+  IFEQ Y, 0, @not_done
+  INC done_count
+@not_done:
+  POP X
+  ADI X, 1
+  GOTO @next
+@end:
+  RTS
+
+; The list as a text with lines like "[x] Water the plants", for the file and for
+; the printer. next_letter: X = the next letter, 0 at the end.
+first_letter:
+  LDI X, 0
+  STORE letter_task, X
+  STORE letter, X
+  RTS
+
+next_letter:
+  LOAD X, letter_task
+  LOAD Y, count
+  IFSAME X, Y, @end
+  CALL task_place
+  LOAD X, letter
+  IFLT X, 4, @box
+  SUI X, 3 ; The text is from byte 1
+  CALL add2
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @line_end
+@next:
+  PSH X
+  INC letter
+  POP X
+  RTS
+@line_end:
+  STORE letter, X
+  INC letter_task
+  LDI X, '\n'
+  RTS
+@end:
+  LDI X, 0
+  RTS
+@box:
+  IFEQ X, 1, @mark
+  GET X, text_box, X
+  GOTO @next
+@mark:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  GET X, text_marks, X
+  GOTO @next
+
+.INC "parts.A08"
+.INC "words.A08"
+.INC "scroll.A08"
+.INC "scroll_use.A08"
+.INC "filedata.A08"
+
+;------------------------------------ Texts -----------------------------------
+
+window: WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_new, draw, 0
+
+menus:
+  .DEF "File", 0, "New", MENU_KEY, 'N', 0, "Open...", MENU_KEY, 'O', 0
+  .DEF "Save", MENU_KEY, 'S', 0, "Save as...", 0
+  .DEF "Print", MENU_KEY, 'P', 0, "-", 0, "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF "Task", 0, "Add...", MENU_KEY, 'A', 0, "Change...  Enter", 0
+  .DEF "Done  Space", 0, "-", 0, "Move up", MENU_KEY, 'U', 0
+  .DEF "Move down", MENU_KEY, 'D', 0, "-", 0, "Delete  Del", 0
+  .DEF "Delete all done", 0, 0
+  .DEF 0
+
+text_new:     .DEF "Tasks", 0
+text_discard: .DEF "The list is not saved.\nLose the changes?", 0
+text_empty:   .DEF "Add a task with Ctrl A.", 0
+text_of:      .DEF " of ", 0
+text_done:    .DEF " done", 0
+text_box:     .DEF "[ ] "
+text_marks:   .DEF " x"
+text_task:    .DEF "What has to be done?", 0
+text_full:    .DEF "There can be 100 tasks.", 0
+name_temporary: .DEF "Tasks.W08", 0
+
+;------------------------------------ Data ------------------------------------
+
+task_at = words ; These are used with LOADW and STOREW
+from    = words + 2
+to      = words + 4
+
+count:        .RES 1 ; Tasks
+cursor:       .RES 1 ; The selected one
+top:          .RES 1 ; The first one in the window
+row:          .RES 1
+task:         .RES 1
+done_count:   .RES 1
+letter_task:  .RES 1
+letter:       .RES 1
+scroll_shown: .RES 1
+tasks:        .RES MAX_TASKS * TASK_BYTES
+
+program_end:
+  .RES line_bits - program_end ; An error here means that it is too long
+
+; These are only needed once, the tasks can replace them after that
+  .ORG tasks
+.INC "chain.A08"
+.INC "parts_start.A08"
+
+;------------------------------------ Parts -----------------------------------
+
+  .ORG PART_AREA
+.INC "Changing.A08"
+  PART 1
+.INC "Files.A08"
+  PART 2
+.INC "Printer.A08"
+  .ORG APP_END + (PARTS - 1) * PART_SIZE - 1 ; The file has to have all of the last part
+  .RUN PART_AREA
+  .DEF 0

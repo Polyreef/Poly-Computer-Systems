@@ -59,13 +59,15 @@ assemble Office08 Write.G08=Write/write Sheet.G08=Sheet/sheet Slides.G08=Slides/
 $release/Tools/polywords Software/Office08/Write/Dictionary/English.txt $programs/Office08/English.Y08
 
 assemble Studio08 Studio.G08=Studio/studio Builder.G08=Builder/builder \
-  Debugger.G08=Debugger/debugger Designer.G08=Editors/designer \
-  "Icon editor.G08=Editors/icons" "Sound editor.G08=Editors/sounds" \
-  "Disk maker.G08=Maker/maker" "App setup.E08=Maker/app_setup" Help.G08=Help/help \
+  Debugger.G08=Debugger/debugger "DOS debugger.G08=Debugger/dos_debugger" Designer.G08=Designer/designer \
+  "Icon editor.G08=Icons/icons" "Sound editor.G08=Sounds/sounds" "Tune editor.G08=Tunes/tunes" Viewer.G08=Viewer/viewer \
+  Profiler.G08=Profiler/profiler \
+  Checker.G08=Checker/checker "Disk maker.G08=Maker/maker" "App setup.E08=Maker/app_setup" Help.G08=Help/help \
   Setup.E08=Setup/setup
 
 manual=Software/Studio08/Help/Manual
 $manual/make.sh "$PWD/$programs/Studio08/Help"
+Software/Studio08/Checker/names.sh "$PWD/$programs/Studio08"
 sed -n 's/^|//p' "$manual/Tutorial 2.H08" > $programs/Studio08/Ball.A08
 sed -n 's/^|//p' "$manual/Tutorial 4.H08" > $programs/Studio08/Guess.A08
 
@@ -79,7 +81,7 @@ done
 
 # The release: the ROM, the disks and the documents
 cp $programs/AUTO/AUTO.R08 $release/
-for list in DOS08/DOS08 Desk08/Desk08 "Desk08/Desk08 apps" Office08/Office08 Studio08/Studio08; do
+for list in DOS08/DOS08 Desk08/Desk08 "Desk08/Desk08 apps" Office08/Office08 Studio08/Studio08 "Studio08/Studio08 library"; do
   Tools/PolyDisk/make_disk.sh "$release/Disks/$(basename "$list").K08" "Software/$list.L08" $programs
 done
 for text in Software/{AUTO/AUTO,DOS08/DOS08,Desk08/Desk08,Desk08/Guide,Office08/Office08,Studio08/Studio08} \

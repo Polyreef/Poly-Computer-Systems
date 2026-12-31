@@ -1,0 +1,70 @@
+; Viewer - An instruction as a text
+
+; How its operands look
+FORM_NONE = 0
+FORM_ONE  = 1 ; A register
+FORM_TWO  = 2 ; Two registers
+FORM_BYTE = 3 ; A register and a byte
+FORM_INT  = 4 ; A byte
+
+draw_instruction: ; opcode, operand
+  LOAD X, opcode
+  SHR X
+  SHR X
+  SHR X
+  STORE index, X
+  GET Y, instruction_forms, X
+  STORE form, Y
+  LDR Y, X
+  SHL X
+  ADD X, Y
+  LDI Y, 3
+@letter:
+  PSH X
+  PSH Y
+  GET X, instruction_names, X
+  INT DRAW_CHAR
+  POP Y
+  POP X
+  ADI X, 1
+  SUI Y, 1
+  IFNZ Y, @letter
+  LOAD X, form
+  IFEQ X, FORM_NONE, @end
+  LDI X, ' '
+  INT DRAW_CHAR
+  LOAD X, form
+  IFEQ X, FORM_INT, @byte
+  LOAD X, opcode
+  CALL @register
+  LOAD X, form
+  IFEQ X, FORM_ONE, @end
+  LDI X, ','
+  INT DRAW_CHAR
+  LDI X, ' '
+  INT DRAW_CHAR
+  LOAD X, form
+  IFEQ X, FORM_BYTE, @byte
+  LOAD X, operand
+@register:
+  LDI Y, 7
+  AND X, Y
+  GET X, register_names, X
+  INT DRAW_CHAR
+@end:
+  RTS
+@byte:
+  LDI X, '$'
+  INT DRAW_CHAR
+  LOAD X, operand
+  GOTO draw_hex
+
+form: .RES 1
+
+register_names: .DEF "MNOSTXYZ"
+instruction_names:
+  .DEF "NOPJMPJSRRTSRTINOTSHLSHRSIRGIRSTRGTRSTMLDMPSHPOP"
+  .DEF "INTADISUIJEIJLILDILDRLSRADDSUBANDIOREORJERJLR???"
+instruction_forms:
+  .DEF 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
+  .DEF 4, 3, 3, 3, 3, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0

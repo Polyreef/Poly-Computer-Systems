@@ -1,0 +1,44 @@
+= Checker
+Project / Check in Studio (Ctrl + U) reads the
+source files and looks for typical mistakes. It
+does not change them. What it finds is a list
+like the errors: Enter goes to the line, F4 to
+the next one.
+
+Builder finds what is not a program. Checker
+finds what is one, but probably does something
+else than you want.
+
+= Its messages
+= X has changed
+"PUT in line 20 has changed X": the program puts
+a value into a register, then a macro or service
+changes it, then the program uses it. Keep it
+with PSH and POP, or put it there later.
+
+= O must be 0 here
+Every jump goes to M:N + O, and most macros jump
+or use the memory. LDI O, 0 is missing.
+
+= The program runs into this data
+There is no RTS or GOTO before the .DEF or .RES.
+
+= This text has no 0 at its end
+But it is used with TEXT, SAY or WRITE.
+
+= This is a service, it needs INT
+CALL and GOTO are for labels.
+
+= Nothing is less than 0
+IFLT X, 0 never jumps: bytes have no sign.
+
+= It can be wrong
+It only follows the program from one label to
+the next one. After a label it does not know
+what is in the registers, so it says nothing
+there. And sometimes a line is right, because
+you know more than it does: then leave it as it
+is.
+
+> Mistakes
+> Debugging

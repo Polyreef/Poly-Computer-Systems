@@ -88,7 +88,7 @@ recent_file:  .DEF "Last cards.Z08", 0
 name_temporary: .DEF "Cards new.W08", 0
 
 .INC "../Shared/export.A08"
-.INC "../Shared/recent.A08"
+.INC "../../Library/Desk08/recent.A08"
 .INC "../../Library/Desk08/filemenu.A08"
 
 files_end:

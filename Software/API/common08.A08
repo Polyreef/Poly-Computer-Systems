@@ -220,11 +220,13 @@ IO_ADDR_L   = $F004
   LDI Z, (addr) & $FF
 .CAM
 
+; Jumps to addr
 .MAC GOTO addr
   POINT addr
   JMP
 .CAM
 
+; Calls the routine at addr, it has to end with RTS
 .MAC CALL addr
   POINT addr
   JSR
@@ -297,7 +299,7 @@ IO_ADDR_L   = $F004
   PUT IVT + (number) * 2 + 1, (addr) & $FF
 .CAM
 
-; The start and the end of an interrupt handler
+; The start of an interrupt handler
 .MAC SAVE
   PSH M
   PSH N
@@ -308,6 +310,7 @@ IO_ADDR_L   = $F004
   LDI O, 0
 .CAM
 
+; The end of an interrupt handler, before RTI
 .MAC RESTORE
   POP Z
   POP Y

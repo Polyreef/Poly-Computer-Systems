@@ -9,6 +9,9 @@ Insert this disk in drive A, and write in DOS:
   A:
   INSTALL
 
+Setup asks for the second disk, "Studio08 library",
+later.
+
 Then open Studio on the desktop. F1 is the help, it
 starts with the first steps and four tutorials. The
 examples are in Desk08\Projects.

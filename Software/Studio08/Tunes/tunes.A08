@@ -1,0 +1,524 @@
+; Tunes - Writes tunes (.Q08) for Music and for apps, a part of Studio08
+;
+; Its format is in Library/Desk08/tune.A08.
+;
+;   tunes.A08    The start, the menus, keys and the mouse
+;   grid.A08     The window
+;   notes.A08    Changing the notes of a voice
+;   bars.A08     Copying, inserting and deleting whole bars
+;   undoing.A08  Undo and Redo
+;   playing.A08  Playing the tune
+;   sound.A08    Speed, waves, volumes, texts
+;   files.A08    Reading and writing
+
+.INC "../Shared/studio08.A08"
+
+DOCUMENT_TYPE   = TYPE_TUNE
+DOCUMENT_TYPE_2 = TYPE_TUNE
+DOCUMENT_SAVE   = TYPE_TUNE
+
+steps      = $8900
+STEP_PAGES = 4     ; See tune.A08, Music can play longer ones
+undo_logs  = $9500
+UNDO_PAGES = 3     ; For Undo, and the same for Redo
+line_text  = $9D00
+
+MAX_STEPS  = STEP_PAGES * 256 - 1
+LOWEST     = 12  ; C1
+HIGHEST    = 107 ; B8
+COLUMNS    = 32
+ROWS       = 24
+GRID_COL   = 4
+GRID_ROW   = 17
+CELL_ROWS  = 6
+PLACE_ROW  = GRID_ROW + ROWS * CELL_ROWS + 1 ; What is playing now
+BAR_ROW    = PLACE_ROW + 5
+COMMENTS   = 255
+
+STARTS     = $80 ; In cells: the note starts here
+
+found_place = words
+range_place = words + 2
+to_place    = words + 4
+limit       = words + 6
+
+  APP KIND_TOOL, TYPE_TUNE
+  .DEF %00000000, %00000000, %00000000
+  .DEF %01111111, %11111111, %11111110
+  .DEF %01000000, %00000000, %00000010
+  .DEF %01011100, %00000000, %00000010
+  .DEF %01011100, %00000000, %00000010
+  .DEF %01000011, %10000000, %00000010
+  .DEF %01000011, %10000000, %11100010
+  .DEF %01000000, %01110000, %11100010
+  .DEF %01000000, %01110011, %00000010
+  .DEF %01000000, %00001111, %00000010
+  .DEF %01000000, %00000000, %00000010
+  .DEF %01111111, %11111111, %11111110
+  .DEF %01001010, %10010101, %01001010
+  .DEF %01001010, %10010101, %01001010
+  .DEF %01001010, %10010101, %01001010
+  .DEF %01000100, %01001000, %10010010
+  .DEF %01000100, %01001000, %10010010
+  .DEF %01111111, %11111111, %11111110
+  .DEF %00000000, %00000000, %00000000
+  .DEF %00000000, %00000000, %00000000
+  APP_BEGIN
+
+  LDI X, FONT_NARROW
+  INT SET_FONT
+  LDI X, 0
+  STORE playing, X
+  STORE clip_steps, X
+  CALL start_files
+
+loop:
+  LOAD X, playing
+  IFNZ X, @play
+  LOAD X, next_row
+  IFLT X, ROWS, @draw
+  INT WAIT_EVENT
+  GOTO @event
+@play:
+  CALL play_step
+  LOAD X, next_row ; Only one row, or the rhythm would not be exact
+  IFLT X, ROWS, @draw
+  GOTO @poll
+@draw:
+  CALL draw_next_row
+@poll:
+  INT POLL_EVENT
+  IFEQ X, 0, loop
+@event:
+  PSH X
+  LOAD X, playing
+  IFEQ X, 0, @not_playing
+  CALL stop
+  POP X
+  IFEQ X, EVENT_CLICK, loop ; These only stop it
+  IFEQ X, EVENT_KEY, loop
+  GOTO @what
+@not_playing:
+  POP X
+@what:
+  IFEQ X, EVENT_KEY, key
+  IFEQ X, EVENT_MENU, menu
+  IFEQ X, EVENT_CLICK, click
+  IFEQ X, EVENT_CLOSE, quit
+  GOTO loop
+
+menu: ; Menu Y, item Z
+  IFEQ Y, 0, file_menu
+  IFEQ Y, 1, edit_menu
+  IFEQ Y, 2, voice_menu
+  IFEQ Y, 3, wave_menu
+  IFEQ Z, 0, play_here
+  IFEQ Z, 1, play_all
+  IFEQ Z, 3, change_title
+  IFEQ Z, 4, change_speed
+  GOTO change_bar
+
+edit_menu:
+  IFEQ Z, 0, undo
+  IFEQ Z, 1, redo
+  IFEQ Z, 3, copy_bar
+  IFEQ Z, 4, paste_bar
+  IFEQ Z, 5, insert_bar
+  IFEQ Z, 6, delete_bar
+  GOTO end_here
+
+;------------------------------------- Keys -----------------------------------
+
+key: ; Y = key
+  PUT start_column, COLUMNS - 1
+  IFEQ Y, KEY_UP, @up
+  IFEQ Y, KEY_DOWN, @down
+  IFEQ Y, KEY_LEFT, @left
+  IFEQ Y, KEY_RIGHT, @right
+  IFEQ Y, KEY_PAGE_UP, @page_up
+  IFEQ Y, KEY_PAGE_DOWN, @page_down
+  IFEQ Y, KEY_HOME, @home
+  IFEQ Y, KEY_END, @end
+  IFEQ Y, KEY_ENTER, @note
+  IFEQ Y, ' ', play_here
+  IFEQ Y, KEY_DELETE, @silent
+  IFEQ Y, KEY_BACKSPACE, @back
+  IFEQ Y, '-', @hold
+  IFEQ Y, '.', @rest
+  LDR X, Y
+  SUI X, '1'
+  IFLT X, VOICES, select_voice
+  LDR X, Y
+  SUI X, 'a'
+  LDI Z, 0
+  IFLT X, 7, @letter
+  LDR X, Y
+  SUI X, 'A' ; With Shift it is a sharp one
+  LDI Z, 1
+  IFLT X, 7, @letter
+  GOTO loop
+
+@up:
+  LOAD X, cursor_note
+  IFEQ X, HIGHEST, loop
+  ADI X, 1
+  GOTO go_to_note
+@down:
+  LOAD X, cursor_note
+  IFEQ X, LOWEST, loop
+  SUI X, 1
+  GOTO go_to_note
+@left:
+  CALL cursor_left
+  GOTO show_cursor
+@right:
+  LOAD X, KEY_LAST ; With Shift the note gets longer
+  LDI Y, 1
+  AND X, Y
+  IFNZ X, @hold_next
+  CALL cursor_right
+  GOTO show_cursor
+@hold_next:
+  CALL cursor_right
+  CALL new_command
+  LDI X, HOLD
+  CALL put_code
+  GOTO show_voice
+@page_up:
+  LOAD2 cursor
+  IFNZ Y, @far
+  IFLT Z, COLUMNS / 2, @home
+@far:
+  LDI X, COLUMNS / 2
+  CALL sub2
+  GOTO @go
+@page_down:
+  LOAD2 cursor
+  LDI X, COLUMNS / 2
+  CALL add2
+  CALL limit_step
+  GOTO @go
+@home:
+  LDI Y, 0
+  LDI Z, 0
+  GOTO @go
+@end:
+  LOAD2 length
+  CALL limit_step
+@go:
+  STORE2 cursor
+  GOTO show_cursor
+
+@note: ; Puts it there, or takes it away
+  CALL new_command
+  CALL change_note
+  GOTO show_voice
+@silent:
+  CALL new_command
+  LDI X, REST
+  CALL put_code
+  GOTO show_voice
+@back:
+  CALL cursor_left
+  GOTO @silent
+@hold:
+  LDI X, HOLD
+  GOTO @code
+@rest:
+  LDI X, REST
+@code:
+  PSH X
+  CALL new_command
+  POP X
+  CALL put_code
+  CALL cursor_right
+  GOTO show_voice
+
+@letter: ; X = 0 - 6: A - G, the nearest one to the cursor
+  GET X, letter_places, X
+  ADD X, Z
+  LOAD Y, cursor_note ; The first one that is not less than cursor_note - 6
+  SUI Y, 6
+@octave:
+  IFLESS X, Y, @higher
+  GOTO @found
+@higher:
+  ADI X, 12
+  GOTO @octave
+@found:
+  IFLT X, HIGHEST + 1, @possible
+  SUI X, 12
+@possible:
+  IFLT X, LOWEST, @too_low
+  GOTO @letter_ready
+@too_low:
+  ADI X, 12
+@letter_ready:
+  CALL set_cursor_note
+  CALL new_command
+  CALL put_note
+  CALL cursor_right
+  GOTO show_voice
+
+go_to_note: ; X
+  CALL set_cursor_note
+  GOTO show_cursor
+
+set_cursor_note: ; X, the rows move if it would not be visible
+  STORE cursor_note, X
+  LOAD Y, top_note
+  IFLESS Y, X, @above
+  SUB Y, X
+  IFLT Y, ROWS, @end
+  ADI X, ROWS - 1
+@above:
+  STORE top_note, X
+  PUT new_rows, 1
+@end:
+  RTS
+
+cursor_left:
+  LOAD2 cursor
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @end
+  LDI X, 1
+  CALL sub2
+  STORE2 cursor
+@end:
+  RTS
+
+cursor_right:
+  LOAD2 cursor
+  LDI X, 1
+  CALL add2
+  CALL limit_step
+  STORE2 cursor
+  RTS
+
+limit_step: ; Y:Z is not after the last possible step
+  IFLT Y, MAX_STEPS >> 8, @end
+  IFLT Y, (MAX_STEPS >> 8) + 1, @last_page
+  LDI Y, MAX_STEPS >> 8
+  GOTO @last
+@last_page:
+  IFLT Z, MAX_STEPS & $FF, @end
+@last:
+  LDI Z, (MAX_STEPS - 1) & $FF
+@end:
+  RTS
+
+;------------------------------------ Mouse -----------------------------------
+
+click: ; Column Y, row Z
+  IFLT Z, GRID_ROW - 1, @head
+  IFLT Z, GRID_ROW, loop
+  IFLT Z, GRID_ROW + ROWS * CELL_ROWS, @grid
+  IFLT Z, BAR_ROW - 1, loop
+  SUI Y, GRID_COL ; The bar shows the whole tune
+  IFLT Y, COLUMNS, @bar
+  GOTO loop
+@bar:
+  STORE column, Y
+  CALL bar_scale
+  LDI Y, 0
+  LDI Z, 0
+@times:
+  LOAD X, column
+  IFEQ X, 0, @go
+  DEC column
+  LOAD X, scale
+  CALL add2
+  GOTO @times
+@go:
+  CALL limit_step
+  STORE2 cursor
+  GOTO show_cursor
+
+@head:
+  SUI Y, 1
+  IFLT Y, VOICES * 2, @voice
+  GOTO loop
+@voice:
+  LDR X, Y
+  SHR X
+  GOTO select_voice
+
+@grid:
+  SUI Y, GRID_COL
+  IFLT Y, COLUMNS, @cell
+  GOTO loop
+@cell:
+  STORE start_column, Y
+  SUI Z, GRID_ROW
+  LOAD X, top_note
+@row:
+  IFLT Z, CELL_ROWS, @row_found
+  SUI Z, CELL_ROWS
+  SUI X, 1
+  GOTO @row
+@row_found:
+  STORE cursor_note, X
+  LOAD2 view
+  LOAD X, start_column
+  CALL add2
+  CALL limit_step
+  STORE2 cursor
+  CALL new_command
+  CALL change_note
+  IFEQ X, 0, show_voice ; It was taken away
+  LOAD X, start_column
+  STORE last_column, X
+  CALL update
+@held: ; The note becomes longer while the button is down
+  LOAD X, mouse_buttons
+  LDI Y, BUTTON_LEFT
+  AND X, Y
+  IFEQ X, 0, loop
+  LOAD X, mouse_col ; The window starts in column 0
+  SUI X, GRID_COL
+  IFLT X, COLUMNS, @inside
+  GOTO @held
+@inside:
+  LOAD Y, start_column
+  IFLESS X, Y, @held
+  LOAD Y, last_column
+  IFSAME X, Y, @held
+  STORE last_column, X
+  LOAD Y, start_column
+  SUB X, Y
+  CALL set_length
+  CALL update
+  GOTO @held
+
+; Shows everything that can be different after a command
+show_voice:
+  CALL update
+  GOTO loop
+show_cursor:
+  CALL update
+  GOTO loop
+
+.INC "grid.A08"
+.INC "notes.A08"
+.INC "bars.A08"
+.INC "undoing.A08"
+.INC "playing.A08"
+.INC "sound.A08"
+.INC "files.A08"
+
+.INC "../../Library/Desk08/tune.A08"
+.INC "../../Library/Desk08/undo.A08"
+.INC "../../Library/Desk08/undo_run.A08"
+.INC "../../Library/Desk08/filemenu.A08"
+.INC "../../Library/Desk08/filedata.A08"
+.INC "../../Library/Files/stream.A08"
+.INC "../../Library/General/words.A08"
+
+;------------------------------------ Texts -----------------------------------
+
+window: WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_new, draw, 0
+
+menus:
+  .DEF "File", 0, "New", MENU_KEY, 'N', 0, "Open...", MENU_KEY, 'O', 0
+  .DEF "Save", MENU_KEY, 'S', 0, "Save as...", 0, "-", 0
+  .DEF "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF "Edit", 0, "Undo", MENU_KEY, 'Z', 0, "Redo", MENU_KEY, 'Y', 0, "-", 0
+  .DEF "Copy bar", MENU_KEY, 'C', 0, "Paste bar", MENU_KEY, 'V', 0
+  .DEF "Insert bar", MENU_KEY, 'B', 0, "Delete bar", MENU_KEY, 'K', 0
+  .DEF "-", 0, "The end is here", 0, 0
+  .DEF "Voice", 0
+item_voice_1: .DEF MENU_NORMAL, "Voice 1  1", 0
+item_voice_2: .DEF MENU_NORMAL, "Voice 2  2", 0
+item_voice_3: .DEF MENU_NORMAL, "Voice 3  3", 0
+  .DEF "-", 0, "Volume...", 0, "Fade...", 0, 0
+  .DEF "Wave", 0
+item_wave_0: .DEF MENU_NORMAL, "Square", 0
+item_wave_1: .DEF MENU_NORMAL, "Pulse 1/4", 0
+item_wave_2: .DEF MENU_NORMAL, "Pulse 1/8", 0
+item_wave_3: .DEF MENU_NORMAL, "Triangle", 0
+item_wave_4: .DEF MENU_NORMAL, "Saw", 0
+item_wave_5: .DEF MENU_NORMAL, "Noise", 0
+  .DEF 0
+  .DEF "Tune", 0, "Play from here  Space", 0
+  .DEF "Play all", MENU_KEY, KEY_F1 + 8, 0, "-", 0
+  .DEF "Title...", 0, "Speed...", 0, "Steps of a bar...", 0, 0
+  .DEF 0
+
+item_marks: ; The voices, then the waves
+  WORD item_voice_1
+  WORD item_voice_2
+  WORD item_voice_3
+  WORD item_wave_0
+  WORD item_wave_1
+  WORD item_wave_2
+  WORD item_wave_3
+  WORD item_wave_4
+  WORD item_wave_5
+
+text_new:     .DEF "Tunes", 0
+text_title:   .DEF "New tune", 0
+text_volume:  .DEF "Volume ", 0
+text_fade:    .DEF "Fade ", 0
+text_bar:     .DEF "Bar ", 0
+text_ask_title:  .DEF "Title:", 0
+text_ask_speed:  .DEF "Frames for a step (60 are\na second), 1 - 120:", 0
+text_ask_bar:    .DEF "Steps of a bar, 1 - 32:", 0
+text_ask_volume: .DEF "Volume of this voice,\n0 - 15:", 0
+text_ask_fade:   .DEF "Fade of this voice: 0 is\nnever, 1 fast, 15 slow:", 0
+text_wrong:   .DEF "This number is not possible.", 0
+text_long:    .DEF "This editor can have tunes\nwith 1023 steps.", 0
+text_discard: .DEF "The changes are not saved.\nContinue without them?", 0
+text_speed:   .DEF "Speed ", 0
+text_voice:   .DEF "Voice ", 0
+note_letters: .DEF "CCDDEFFGGAAB"
+note_sharps:  .DEF 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0
+name_temporary: .DEF "Studio new.W08", 0
+
+;------------------------------------ Data ------------------------------------
+
+chosen:      .RES 1 ; The voice that is changed
+cursor:      .RES 2 ; Step
+cursor_note: .RES 1
+view:        .RES 2 ; The step in the first column
+top_note:    .RES 1 ; In the first row
+playing:     .RES 1
+last_step:   .RES 1
+next_row:    .RES 1 ; The next one that has to be drawn, or ROWS
+new_rows:    .RES 1 ; 1 if the notes of the rows are different
+shown_note:  .RES 1 ; Where the cursor is on the screen
+marker:      .RES 1 ; Column of the step that is played, or COLUMNS
+column:      .RES 1
+start_column: .RES 1 ; Of the note that the mouse makes longer
+last_column: .RES 1
+scale:       .RES 1
+row:         .RES 1
+row_note:    .RES 1
+line_edge:   .RES 1 ; The four different lines of a cell, see draw_row
+line_side:   .RES 1
+line_middle: .RES 1
+line_last:   .RES 1
+back_side:   .RES 1
+back_last:   .RES 1
+cursor_column: .RES 1
+sounding:    .RES 1
+bar_place:   .RES 2 ; See find_bar
+bar_size:    .RES 1
+bar_number:  .RES 1
+counted:     .RES 1
+many:        .RES 1
+used:        .RES 1
+code:        .RES 1
+ask_least:   .RES 1
+ask_most:    .RES 1
+clip_steps:  .RES 1
+clip:        .RES MAX_BAR * VOICES
+cells:       .RES COLUMNS * VOICES
+column_marks: .RES COLUMNS
+comments:    .RES COMMENTS + 1
+
+pages:
+  .ORG ((pages + $FF) >> 8) * $100
+row_picture: .RES COLUMNS * CELL_ROWS
+memory_end:
+  .RES steps - memory_end ; An error here means that it is too long

@@ -1,0 +1,161 @@
+; Builder, assembler - Errors
+;
+; Step 1 and step 3 both find errors, the list has them in the order of the lines in
+; the work file. There is only one for a line.
+
+; Notes error X, then continues with the next line. In quiet mode, it only goes
+; back to where that was started.
+fail:
+  LDI O, 0
+  LOAD Y, quiet
+  IFEQ Y, 0, @note
+  LOAD T, quiet_t
+  STORE error_code, X
+  LDI X, 1
+  STORE failed, X
+  RTS
+@note:
+  LOAD T, run_t
+  CALL note_error
+  LOAD X, pass
+  IFEQ X, 1, @step_1
+  RTS ; Only a problem with a disk comes from the other ones
+@step_1:
+  LDI X, 0
+  STORE arg_count, X
+  STORE arg_end, X
+@macro: ; Back to the scope of the file
+  LOAD X, macro_depth
+  IFEQ X, 0, @outside
+  SUI X, 1
+  STORE macro_depth, X
+  GET Y, macro_scope, X
+  GET Z, macro_scope + 16, X
+  IFEQ Y, 0, @macro
+  COPY2 locals_end, locals_start
+  STORE2 locals_start
+  GOTO @macro
+@outside:
+  LOAD X, fatal
+  IFEQ X, 0, next_line
+  RTS
+
+; Adds error X with the name in name_text to the list
+note_error:
+  STORE error_code, X
+  LOAD X, pass
+  LOAD Y, fatal
+  IFNZ Y, @noted
+  IFLT X, 2, @step_1
+  GOTO @noted
+@step_1:
+  LOAD X, work_pending
+  IFEQ X, 0, @noted
+  LDR X, T ; So a full disk cannot come back here
+  SUI X, 2
+  STORE quiet_t, X
+  LOAD X, error_code
+  PSH X
+  LOAD X, quiet_t
+  SUI X, 1
+  STORE quiet_t, X
+  PUT quiet, 1
+  CALL work_note
+  PUT quiet, 0
+  POP X
+  STORE error_code, X
+@noted:
+  LOAD X, error_count
+@find: ; The place after the ones that are before it
+  STORE error_new, X
+  IFEQ X, 0, @found
+  SUI X, 1
+  CALL error_store
+  ADI Z, ERROR_PLACE
+  CALL store_next
+  PSH X
+  CALL store_read
+  LDR Z, X
+  POP X
+  LOAD Y, work_lines
+  IFLESS X, Y, @found
+  IFLESS Y, X, @before
+  LOAD Y, work_lines + 1
+  IFLESS Z, Y, @found
+  IFSAME Z, Y, @end ; That line has one
+@before:
+  LOAD X, error_new
+  SUI X, 1
+  GOTO @find
+@found:
+  LOAD X, error_new
+  IFEQ X, MAX_ERRORS, @end
+  LOAD X, error_count
+  IFEQ X, MAX_ERRORS, @last
+  ADI X, 1
+  STORE error_count, X
+@last:
+  SUI X, 1
+@move: ; The ones after it, from the last one
+  LOAD Y, error_new
+  IFSAME X, Y, @write
+  STORE error_index, X
+  SUI X, 1
+  CALL error_store
+  CALL @block
+  CALL store_load
+  LOAD X, error_index
+  CALL error_store
+  CALL @block
+  CALL store_save
+  LOAD X, error_index
+  SUI X, 1
+  GOTO @move
+@block:
+  PUT2 block_at, error_entry
+  LDI X, ERROR_BYTES
+@end:
+  RTS
+
+@write:
+  LDI Z, 0
+@name:
+  LDI X, 0
+  LOAD Y, name_length
+  IFLESS Z, Y, @letter
+  GOTO @put
+@letter:
+  GET X, name_text, Z
+@put:
+  SET error_entry + 4, Z, X
+  ADI Z, 1
+  IFLT Z, ERROR_NAME, @name
+  LDI X, 0
+  STORE error_entry + 4 + ERROR_NAME, X
+  COPY error_entry, error_code
+  COPY error_entry + 1, file_now
+  COPY2 error_entry + 2, line_number
+  COPY2 error_entry + ERROR_PLACE, work_lines
+  LOAD X, error_new
+  CALL error_store
+  CALL @block
+  GOTO store_save
+
+error_store: ; Y:Z = error X in the document memory
+  LDI Y, ERRORS_PAGE
+  IFLT X, 8, @first
+  LDI Y, ERRORS_PAGE + 1
+@first:
+  LDR Z, X
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  RTS
+
+error_code:  .RES 1
+failed:      .RES 1
+error_new:   .RES 1
+error_index: .RES 1
+error_entry: .RES ERROR_BYTES

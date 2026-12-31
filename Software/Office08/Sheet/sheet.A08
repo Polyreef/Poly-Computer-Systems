@@ -250,8 +250,8 @@ write_data: ; Called by part 0
 .INC "../../Library/Files/stream_write.A08"
 type_bigger = type_char ; There are only small letters
 .INC "../Shared/type.A08"
-.INC "../Shared/undo.A08"
-.INC "../Shared/bars.A08"
+.INC "../../Library/Desk08/undo.A08"
+.INC "../../Library/Desk08/bars.A08"
 .INC "../../Library/Desk08/filedata.A08"
 
 ;------------------------------------ Texts -----------------------------------

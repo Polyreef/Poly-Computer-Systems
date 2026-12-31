@@ -1,10 +1,16 @@
 = Icon editor
-Draws the pictures in a source file. The mouse
-changes the pixel where you press the button,
-then paints with that colour. The arrows move
-the whole picture.
+Draws the pictures in a source file. Choose a
+tool on the right side or with 1 - 7: pen, line,
+box, block, oval, disc, fill. It paints with the
+other colour of the pixel where you start.
 
-F3         The next picture in the file
-Ctrl Z     Undo
+Arrows     Move the whole picture
+F3, F2     The next picture in the file, the
+           last one
+Ctrl C, V  Copy, Paste: also from another file,
+           or as a text into Studio
+Ctrl Z, Y  Undo, Redo
+
+New in file... makes one more in this file.
 
 > Studio

@@ -1,0 +1,126 @@
+; Lists of places in the source files: errors, what was found, the files, the routines.
+; Studio shows them, Builder makes one too.
+;
+; They are files in the folder Studio. Their first sector is the kind of the list, and
+; from RESULTS_FOLDER the folder of the project like desktop_state. Then RESULT_BYTES for
+; each of them, see RESULT_... in studio08.A08. The names of the files are in the
+; order of LIST_...
+;
+; results_start, then one_result is filled and results_add for each, then results_end.
+; results_sector are 512 bytes at the start of a page. The project can be read between
+; them, the new file is the other one of FILE_SWAP.
+
+; X = LIST_..., Y:Z = name of the file, the folder is in desktop_state
+results_start:
+  STORE results_kind, X
+  STORE2 results_name
+  LDI X, 0
+  STORE results_count, X
+  LDI Z, 0
+@clear:
+  SET results_sector, Z, X
+  SET results_sector + 256, Z, X
+  ADI Z, 1
+  IFNZ Z, @clear
+  COPY results_sector, results_kind
+@folder:
+  GET X, desktop_state, Z
+  SET results_sector + RESULTS_FOLDER, Z, X
+  ADI Z, 1
+  IFLT Z, DESKTOP_STATE_BYTES, @folder
+  CALL studio_folder
+  STORE results_error, X
+  IFNZ X, @end
+  LOAD2 results_name
+  INT FILE_DELETE
+  LOAD2 results_name
+  INT FILE_CREATE
+  STORE results_error, X
+  INT FILE_SWAP
+  GOTO results_write
+@end:
+  RTS
+
+; Adds one_result
+results_add:
+  LOAD X, results_count
+  IFEQ X, 255, @end
+  LDI Y, results_sector >> 8
+  LDI Z, 2
+  AND Z, X
+  IFEQ Z, 0, @page
+  ADI Y, 1
+@page:
+  STORE @to + 1, Y
+  LDI Z, 0
+  LDI Y, 1
+  AND X, Y
+  IFEQ X, 0, @half
+  LDI Z, RESULT_BYTES
+@half:
+  LDI Y, 0
+@next:
+  GET X, one_result, Y
+@to:
+  LDI M, 0 ; Patched
+  LDR N, Z
+  STM X
+  ADI Y, 1
+  ADI Z, 1
+  IFLT Y, RESULT_BYTES, @next
+  INC results_count
+  LDI Y, 3
+  AND X, Y
+  IFEQ X, 0, results_write
+@end:
+  RTS
+
+results_write: ; The complete sector
+  LDI Y, 2
+  LDI Z, 0
+results_write_bytes: ; Y:Z of them
+  LOAD X, results_error
+  IFNZ X, @end
+  PSH Y
+  PSH Z
+  INT FILE_SWAP
+  PUT IO_ADDR_H, results_sector >> 8
+  PUT IO_ADDR_L, 0
+  POP Z
+  POP Y
+  INT FILE_WRITE
+  STORE results_error, X
+  INT FILE_SWAP
+@end:
+  RTS
+
+; X = FILE_...
+results_end:
+  LOAD X, results_count
+  LDI Y, 3
+  AND X, Y
+  IFEQ X, 0, @complete
+  LDR Y, X
+  SHR Y
+  LDI Z, 0
+  LDI M, 1
+  AND X, M
+  IFEQ X, 0, @write
+  LDI Z, RESULT_BYTES
+@write:
+  CALL results_write_bytes
+@complete:
+  INT FILE_SWAP
+  INT FILE_CLOSE
+  LDR Y, X
+  LOAD X, results_error
+  IOR X, Y
+  RTS
+
+name_results: .DEF "Results.W08", 0
+
+results_kind:  .RES 1
+results_name:  .RES 2
+results_count: .RES 1
+results_error: .RES 1
+one_result:        .RES RESULT_BYTES

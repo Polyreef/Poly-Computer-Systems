@@ -1,0 +1,334 @@
+; Builder, assembler - Lines
+
+; Assembles the line from Z. In a file, a global label starts a new scope.
+assemble_line:
+  PUT labelled, 0
+@start:
+  CALL skip_spaces
+  IFEQ X, 0, @end
+  IFEQ X, '.', @word
+  IFEQ X, 1, @code
+  CALL read_name
+  LOAD X, name_length
+  IFEQ X, 0, @what
+@name:
+  CALL skip_spaces
+  IFEQ X, ':', @label
+  IFEQ X, '=', @constant
+  LOAD Z, name_start
+@word:
+  CALL read_word
+  CALL skip_spaces
+  CALL find_name
+  IFEQ X, 0, @what
+  LOAD X, kind
+  IFEQ X, WORD_MACRO, use_macro
+  IFEQ X, WORD_DIRECTIVE, @directive
+  LOAD X, value
+  GOTO instruction
+@directive:
+  LOAD X, value
+  GOTO directive
+@what:
+  FAIL ERROR_UNKNOWN_WORD
+@end:
+  RTS
+
+@code: ; A name with @ from outside the macro
+  CALL read_name
+  GOTO @name
+
+@label:
+  LOAD X, labelled
+  IFNZ X, @two
+  PUT labelled, 1
+  ADI Z, 1
+  CALL symbol_here
+  CALL set_defined
+  LOAD X, macro_depth
+  IFNZ X, @same_scope
+  LOAD X, name_text
+  IFEQ X, '@', @same_scope
+  CALL close_scope
+@same_scope:
+  PUT m_state, 0 ; The program can come from anywhere
+  LDI X, OP_LABEL
+  CALL work_op
+  CALL work_slot
+  GOTO @start
+@two:
+  FAIL ERROR_LABELS
+
+@constant:
+  ADI Z, 1
+  LDI X, 0 ; The name is kept while the expression uses other ones
+@keep:
+  STORE name_place, X
+  GET X, name_text, X
+  LOAD Y, name_place
+  SET kept_name, Y, X
+  INC name_place
+  IFLT X, NAME_MAX, @keep
+  COPY kept_length, name_length
+  COPY kept_hash, name_hash
+  COPY kept_slot, slot
+  COPY kept_slot + 1, slot + 1
+  CALL expression_end
+  CALL make_plain
+  LOAD X, base ; find_symbol changes value
+  PSH X
+  LOAD X, base + 1
+  PSH X
+  LDI Y, 0
+@result:
+  GET X, value, Y
+  SET new_value, Y, X
+  ADI Y, 1
+  IFLT Y, 3, @result
+  LDI Y, 0
+@back:
+  GET X, kept_name, Y
+  SET name_text, Y, X
+  ADI Y, 1
+  IFLT Y, NAME_MAX, @back
+  COPY name_length, kept_length
+  COPY name_hash, kept_hash
+  COPY slot, kept_slot
+  COPY slot + 1, kept_slot + 1
+
+  POP X
+  STORE base + 1, X
+  POP X
+  STORE base, X
+  IFNZ X, @symbol
+  LOAD X, name_length
+  IFEQ X, 0, @symbol
+  LOAD X, name_text
+  IFEQ X, '@', @symbol
+  CALL check_name
+  CALL find_name
+  IFNZ X, @used
+  PUT new_kind, WORD_FINAL ; It does not even need a symbol
+  GOTO new_entry
+@used: ; Before this line: step 2 has to know where it gets its value
+  LOAD X, kind
+  IFEQ X, WORD_NAME, @final
+  FAIL ERROR_USED_NAME
+@final:
+  COPY slot, value
+  COPY slot + 1, value + 1
+  LOAD2 entry
+  ADI Z, ENTRY_KIND
+  LDI X, WORD_FINAL
+  CALL store_put
+  LOAD X, new_value
+  CALL store_put
+  LOAD X, new_value + 1
+  CALL store_put
+  LOAD X, new_value + 2
+  CALL store_put
+  GOTO @assign
+@symbol:
+  LDI X, 0 ; new_entry uses new_value too
+@save:
+  PSH X
+  GET X, new_value, X
+  LDR Y, X
+  POP X
+  SET factor, X, Y
+  ADI X, 1
+  IFLT X, 3, @save
+  CALL symbol_here
+  CALL set_defined
+  LDI X, 0
+@load:
+  GET Y, factor, X
+  SET new_value, X, Y
+  ADI X, 1
+  IFLT X, 3, @load
+@assign:
+  COPY value, new_value
+  COPY value + 1, new_value + 1
+  COPY value + 2, new_value + 2
+  LDI X, OP_ASSIGN
+  CALL work_op
+  CALL work_slot
+  GOTO work_operand
+
+; slot = the symbol of the name that is defined here
+symbol_here:
+  LOAD X, name_length
+  IFEQ X, 0, @code
+  CALL check_name
+  GOTO find_symbol
+@code: ; Of a symbol, it cannot be in name_text then
+  STORE name_text, X
+  STORE kind, X
+  RTS
+
+check_name: ; It must not be a register
+  LOAD X, name_length
+  IFEQ X, 1, @short
+@possible:
+  RTS
+@short:
+  LOAD X, name_text
+  CALL register_number
+  IFEQ X, 8, @possible
+  FAIL ERROR_REGISTER
+
+; Z = place of the next character that is not a space, X = that
+skip_spaces:
+  CHAR X
+  IFEQ X, ' ', @more
+  RTS
+@more:
+  ADI Z, 1
+  GOTO skip_spaces
+
+; Nothing can be in the rest of the line
+line_end:
+  CALL skip_spaces
+  IFNZ X, @more
+  RTS
+@more:
+  LDR Y, X
+  PUT name_length, 0
+  IFEQ Y, ',', @many
+  FAIL ERROR_EXPRESSION
+@many:
+  FAIL ERROR_TOO_MANY
+
+comma:
+  CALL skip_spaces
+  IFEQ X, ',', @found
+  LDR Y, X
+  PUT name_length, 0
+  IFEQ Y, 0, @few
+  FAIL ERROR_EXPRESSION
+@few:
+  FAIL ERROR_FEW
+@found:
+  ADI Z, 1
+  RTS
+
+; Reads the name at Z. Its length is 0 if there is no name, or if there is the code of
+; a symbol: slot is that then.
+read_name:
+  STORE name_start, Z
+  LDI Y, 0
+  STORE name_hash, Y
+  STORE name_length, Y
+  CHAR X
+  IFEQ X, 1, @code
+  LDI M, classes >> 8
+  LDR N, X
+  LDM X
+  IFEQ X, 1, @next
+  RTS
+@code:
+  ADI Z, 1 ; 1HHHHHHH 1HLLLLLL
+  CHAR X
+  SHL X
+  ADI Z, 1
+  CHAR Y
+  SHL Y
+  IFLT Y, $80, @even
+  ADI X, 1
+@even:
+  SHL Y
+  STORE slot, X
+  STORE slot + 1, Y
+  ADI Z, 1
+  RTS
+@next:
+  CHAR X
+  LDI M, classes >> 8
+  LDR N, X
+  LDM X
+  SUI X, 1
+  IFLT X, 2, @character
+  STORE name_length, Y
+  RTS
+@character:
+  CHAR X
+  CALL name_put
+  ADI Z, 1
+  GOTO @next
+
+; Adds X to the name, Y = its length
+name_put:
+  IFEQ Y, NAME_MAX, @long
+  SET name_text, Y, X
+  ADI Y, 1
+  LOAD M, name_hash ; * 3, + X
+  LDR N, M
+  SHL N
+  ADD N, M
+  ADD X, N
+  STORE name_hash, X
+  RTS
+@long:
+  STORE name_length, Y
+  FAIL ERROR_LONG
+
+; Reads the word at Z: an instruction, a macro or a directive. The size of the
+; letters does not matter.
+read_word:
+  STORE name_start, Z
+  LDI Y, 0
+  STORE name_hash, Y
+  CHAR X
+  IFEQ X, '.', @directive
+  LDI X, '!'
+  CALL name_put
+  GOTO @next
+@directive:
+  CALL name_put
+  ADI Z, 1
+@next:
+  CHAR X
+  LDI M, classes >> 8
+  LDR N, X
+  LDM X
+  SUI X, 1
+  IFLT X, 2, @character
+  STORE name_length, Y
+  RTS
+@character:
+  CHAR X
+  CALL capital
+  CALL name_put
+  ADI Z, 1
+  GOTO @next
+
+capital:
+  IFLT X, 'a', @end
+  IFLT X, 'z' + 1, @small
+@end:
+  RTS
+@small:
+  SUI X, 'a' - 'A'
+  RTS
+
+; X = number of the register with the name X, 8 if there is none
+register_number:
+  CALL capital
+  IFLT X, 'M', @none
+  IFLT X, 'P', @mno
+  IFLT X, 'S', @none
+  IFLT X, 'U', @st
+  IFLT X, 'X', @none
+  IFLT X, 'Z' + 1, @xyz
+@none:
+  LDI X, 8
+  RTS
+@mno:
+  SUI X, 'M'
+  RTS
+@st:
+  SUI X, 'S' - 3
+  RTS
+@xyz:
+  SUI X, 'X' - 5
+  RTS

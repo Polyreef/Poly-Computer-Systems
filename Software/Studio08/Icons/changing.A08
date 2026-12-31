@@ -1,0 +1,215 @@
+; Icons - Moving, flipping and turning the picture. All of them start with the old
+; one in old_picture.
+
+copy_old: ; old_picture = picture, X, Y and Z change
+  LDI Z, 0
+@next:
+  GET X, picture, Z
+  SET old_picture, Z, X
+  ADI Z, 1
+  IFLT Z, PICTURE, @next
+  RTS
+
+invert:
+  LDI Z, 0
+@next:
+  GET X, picture, Z
+  NOT X
+  SET picture, Z, X
+  ADI Z, 1
+  IFLT Z, PICTURE, @next
+  GOTO changed
+
+move_up: ; The first row goes to the end
+  CALL copy_old
+  LDI X, 1
+  GOTO copy_rows
+move_down:
+  CALL copy_old
+  LOAD X, height
+  SUI X, 1
+copy_rows: ; The first row will be the old row X
+  STORE from_row, X
+  LDI Z, 0
+@row:
+  STORE row, Z
+  LOAD X, from_row
+  LOAD Y, height
+  IFLESS X, Y, @inside
+  SUB X, Y
+  STORE from_row, X
+@inside:
+  SHL X
+  SHL X
+  LDR Y, X
+  SHL Z
+  SHL Z
+@byte:
+  GET X, old_picture, Y
+  SET picture, Z, X
+  ADI Y, 1
+  ADI Z, 1
+  LDI X, ROW_BYTES - 1
+  AND X, Z
+  IFNZ X, @byte
+  INC from_row
+  LOAD Z, row
+  ADI Z, 1
+  LOAD X, height
+  IFLESS Z, X, @row
+  GOTO changed
+
+flip_down:
+  CALL copy_old
+  LDI Z, 0
+@row:
+  STORE row, Z
+  LOAD Y, height
+  SUI Y, 1
+  SUB Y, Z
+  SHL Y
+  SHL Y
+  SHL Z
+  SHL Z
+@byte:
+  GET X, old_picture, Y
+  SET picture, Z, X
+  ADI Y, 1
+  ADI Z, 1
+  LDI X, ROW_BYTES - 1
+  AND X, Z
+  IFNZ X, @byte
+  LOAD Z, row
+  ADI Z, 1
+  LOAD X, height
+  IFLESS Z, X, @row
+  GOTO changed
+
+move_left:
+  CALL copy_old
+  LDI X, 1
+  GOTO copy_columns
+move_right:
+  CALL copy_old
+  CALL pixel_width
+  SUI X, 1
+copy_columns: ; The first column will be the old column X
+  STORE from_first, X
+  PUT from_step, 1
+  GOTO columns
+flip_across:
+  CALL copy_old
+  CALL pixel_width
+  SUI X, 1
+  STORE from_first, X
+  PUT from_step, $FF
+columns:
+  PUT row, 0
+@row:
+  PUT column, 0
+  COPY from_column, from_first
+@pixel:
+  CALL old_pixel
+  LOAD Y, column
+  CALL set_pixel
+  LOAD X, from_column
+  LOAD Y, from_step
+  ADD X, Y
+  STORE from_column, X
+  CALL pixel_width
+  LOAD Y, from_column
+  IFLESS Y, X, @inside
+  PUT from_column, 0 ; Moving to the right comes here after the last one
+@inside:
+  INC column
+  CALL pixel_width
+  LOAD Y, column
+  IFLESS Y, X, @pixel
+  INC row
+  LOAD Y, height
+  IFLESS X, Y, @row
+  GOTO changed
+
+; A quarter to the right: the first column comes from the last row
+turn:
+  CALL pixel_width
+  LOAD Y, height
+  IFSAME X, Y, @square
+  TEXT text_not_square
+  LDI X, 0
+  INT ASK
+  GOTO loop
+@square:
+  CALL copy_old
+  PUT shape_row, 0
+@row:
+  PUT shape_column, 0
+@pixel:
+  LOAD X, height
+  SUI X, 1
+  LOAD Y, shape_column
+  SUB X, Y
+  STORE row, X
+  COPY from_column, shape_row
+  CALL old_pixel
+  PSH X
+  COPY row, shape_row
+  POP X
+  LOAD Y, shape_column
+  CALL set_pixel
+  INC shape_column
+  LOAD Y, height
+  IFLESS X, Y, @pixel
+  INC shape_row
+  LOAD Y, height
+  IFLESS X, Y, @row
+  GOTO changed
+
+pixel_width: ; X
+  LOAD X, width
+  SHL X
+  SHL X
+  SHL X
+  RTS
+
+; X is not 0 if the pixel in row, from_column was black
+old_pixel:
+  LOAD Y, from_column
+  CALL pixel_place
+  GET Z, old_picture, Z
+  AND X, Z
+  RTS
+
+; The pixel in row, column Y = X, 0 is white
+set_pixel:
+  PSH X
+  CALL pixel_place
+  GET Y, picture, Z
+  IOR Y, X
+  POP M
+  PSH X
+  LDR X, M
+  IFNZ X, @set
+  POP X
+  EOR Y, X
+  SET picture, Z, Y
+  RTS
+@set:
+  POP X
+  SET picture, Z, Y
+  RTS
+
+pixel_place: ; Column Y in row -> byte Z of the picture, X = its bit
+  LOAD Z, row
+  SHL Z
+  SHL Z
+  LDR X, Y
+  SHR X
+  SHR X
+  SHR X
+  ADD Z, X
+  LDI X, 7
+  AND Y, X
+  GET X, pixel_bits, Y
+  RTS
+pixel_bits: .DEF 128, 64, 32, 16, 8, 4, 2, 1

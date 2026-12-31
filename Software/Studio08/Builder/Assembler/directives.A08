@@ -1,0 +1,129 @@
+; Builder, assembler - Directives
+
+directive: ; X = its number
+  LOAD Y, macro_depth
+  IFEQ Y, 0, @possible
+  IFLT X, 4, @possible
+  PUT name_length, 0
+  FAIL ERROR_MACRO
+@possible:
+  IFEQ X, 4, directive_include
+  IFEQ X, 6, directive_macro
+  IFLT X, 7, @code
+  PUT name_length, 0
+  FAIL ERROR_CAM
+@code:
+  LDI Y, 0
+  STORE m_state, Y
+  IFEQ X, 1, directive_def
+  IFEQ X, 5, @optimize
+  LDR Y, X
+  LDI X, OP_ORG
+  IFEQ Y, 0, @address
+  LDI X, OP_RES
+  IFEQ Y, 2, @address
+  LDI X, OP_RUN
+@address: ; The value must be known here
+  PSH X
+  CALL expression_end
+  PUT name_length, 0
+  LOAD X, unknown
+  IFNZ X, @unknown
+  CALL make_plain
+  LOAD X, base
+  IFNZ X, @later ; Only step 2 knows the value of the name
+  LOAD X, value
+  LDI Y, $80
+  AND X, Y
+  IFNZ X, @wrong
+@later:
+  POP X
+  CALL work_op
+  GOTO work_operand
+@unknown:
+  FAIL ERROR_KNOWN
+@wrong:
+  FAIL ERROR_ADDRESS
+@optimize:
+  PUT optimize, 1
+  GOTO line_end
+
+directive_def:
+  CALL skip_spaces
+  IFEQ X, '"', @string
+  IFEQ X, 0, @few
+  CALL expression
+  PSH Z
+  CALL value_byte
+  POP Z
+@next:
+  CALL skip_spaces
+  IFEQ X, 0, @end
+  CALL comma
+  GOTO directive_def
+@end:
+  RTS
+@few:
+  PUT name_length, 0
+  FAIL ERROR_MISSING
+@string:
+  ADI Z, 1
+@character:
+  CHAR X
+  IFEQ X, '"', @string_end
+  CALL escape
+  CALL work_byte
+  GOTO @character
+@string_end:
+  ADI Z, 1
+  GOTO @next
+
+; Goes to the comma after the value at Z, or to the end
+skip_value:
+  LDI Y, 0 ; Open brackets
+@next:
+  CHAR X
+  IFEQ X, 0, @end
+  IFEQ X, '(', @open
+  IFEQ X, ')', @close
+  IFEQ X, $27, @quote
+  IFEQ X, '"', @quote
+  IFEQ X, ',', @comma
+@step:
+  ADI Z, 1
+  GOTO @next
+@comma:
+  IFNZ Y, @step
+@end:
+  RTS
+@open:
+  ADI Y, 1
+  GOTO @step
+@close:
+  SUI Y, 1
+  GOTO @step
+@quote:
+  CALL skip_quoted
+  GOTO @next
+
+; Z = after the string or character that starts at Z
+skip_quoted:
+  CHAR X
+  PSH Y
+  LDR Y, X
+@next:
+  ADI Z, 1
+  CHAR X
+  IFEQ X, 0, @end
+  IFEQ X, '\\', @code
+  EOR X, Y
+  IFNZ X, @next
+  ADI Z, 1
+@end:
+  POP Y
+  RTS
+@code:
+  ADI Z, 1
+  CHAR X
+  IFNZ X, @next
+  GOTO @end

@@ -1,0 +1,19 @@
+= Program
+Shows what is in a program: how long each part
+of it is, how much memory is free, its
+instructions and its bytes. It opens the one
+that was built last, File / Open is for others.
+
+Biggest names  Where the memory goes
+All names      In their order
+Instructions   The program as the processor sees
+               it
+Bytes          With their letters
+
+Enter      Go to the name in the row
+Backspace  Back
+Ctrl + G   Go to a name or address
+F4         The next part of an app with parts
+
+> Profile
+> Studio

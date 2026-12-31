@@ -1,0 +1,32 @@
+; Profiler - The part that stays in the memory while the program is running
+;
+; The timer interrupts the program 100 times in a second, and stub_timer notes where it
+; was. If that was in the system, it looks in the stack for the service that the program
+; has called. Up to 63 of these samples are a sector of the file Profile.W08.
+;
+; A sample: address (2 bytes), number of the service or 0, part. SAMPLE_BYTES is how many
+; bytes of the sector are used, only its first half has something.
+
+STUB         = $4E00 ; Menus do not use this memory while this is there
+SAMPLES      = STUB + $300 ; 256 bytes
+SAMPLE_BYTES = 252
+PERIOD       = 10 ; Milliseconds
+MAX_SECTORS  = 63 ; 40 seconds without the waiting. The one after them has the folder.
+STUB_BLOCKS  = 16
+INT_CODE     = $80
+
+; These are in the interrupt table, where no service is
+stub_data    = IVT + $A2
+stub_name    = stub_data       ; The program
+stub_blocks  = stub_name + NAME_BYTES ; The first sector of each block of the file
+stub_fill    = stub_blocks + STUB_BLOCKS * 2 ; Where the next sample will be in SAMPLES
+stub_waiting = stub_fill + 1   ; 3 bytes: samples while it waited for the user
+stub_lost    = stub_waiting + 3 ; 2 bytes: there was no place for them
+stub_written = stub_lost + 2   ; Sectors
+stub_started = stub_written + 1
+stub_busy    = stub_started + 1
+stub_drive   = stub_busy + 1
+stub_scan    = stub_drive + 1
+stub_service = stub_scan + 1
+stub_old_timer = stub_service + 1 ; 2 bytes: its vector
+stub_data_end  = stub_old_timer + 2

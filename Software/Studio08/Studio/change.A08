@@ -1,0 +1,284 @@
+; Studio - Changes that can be undone, see undo.A08 of the library
+;
+; Letters only change the current line. So before the first of them the old line is
+; kept, and it becomes a record when something else happens: another kind of change, or
+; the cursor moves. Records:
+;
+;   UNDO_LINE       Line (2 bytes), column, the old line
+;   UNDO_INSERTED   Where the new text is: line, column, the line and column of its end
+;   UNDO_DELETED    Line, column, the text that was there
+
+UNDO_LINE     = 1
+UNDO_INSERTED = 2
+UNDO_DELETED  = 3
+
+CHANGE_TYPE  = 1 ; What is done to the line, for line_open
+CHANGE_ERASE = 2
+CHANGE_OTHER = 3
+
+; Before the current line changes, X = CHANGE_... If same_group is not 0, this is a part
+; of the command before it.
+changing:
+  STORE change_kind, X
+  LOAD Y, same_group
+  IFNZ Y, @same_command
+  LOAD Y, line_open
+  IFSAME X, Y, @end
+  PSH X
+  CALL new_command
+  POP X
+  STORE change_kind, X
+  GOTO @keep
+@same_command:
+  PUT same_group, 0
+  LOAD X, line_open
+  IFNZ X, @kind
+@keep:
+  PUT modified, 1
+  COPY old_column, column
+  LOAD Y, current_length
+  STORE old_length, Y
+@next:
+  IFEQ Y, 0, @kind
+  SUI Y, 1
+  GET X, current, Y
+  SET old_line, Y, X
+  GOTO @next
+@kind:
+  COPY line_open, change_kind
+@end:
+  RTS
+
+; The next records are another step for Undo. If its log is nearly full, the older half
+; is lost.
+new_command:
+  CALL undo_new_group
+  LOAD X, undo_pages
+  IFEQ X, 0, @end
+  LDR Y, X
+  SHR Y
+  SHR Y
+  SUB X, Y
+  LOAD Y, undo_place
+  ADD Y, X
+  LOAD X, undo_ends
+  IFLESS X, Y, @end
+  LOAD X, undo_pages
+  SHR X
+  LOAD Y, undo_place
+  ADD X, Y
+  STORE keep_from, X
+  LOAD2 undo_ends
+  STOREW move_from
+@back: ; To the start of the record that ends at Y:Z
+  LDI X, 3
+  CALL sub2
+  CALL store_next
+  STORE undo_left, X
+  CALL store_next
+  STORE undo_left + 1, X
+  CALL store_read
+  STORE change_kind, X
+  LDI X, 2
+  CALL sub2
+  LOAD X, undo_left + 1
+  CALL sub2
+  LOAD X, undo_left
+  SUB Y, X
+  LOAD X, keep_from
+  IFLESS Y, X, @found
+  LOAD X, change_kind
+  IFLT X, UNDO_FIRST, @back
+  STOREW move_from
+  GOTO @back
+@found:
+  LOAD2 undo_ends
+  LOAD X, move_from + 1
+  CALL sub2
+  LOAD X, move_from
+  SUB Y, X
+  STOREW move_size
+  LOAD X, undo_place
+  STORE move_to, X
+  ADD X, Y
+  STORE undo_ends, X
+  STORE undo_ends + 1, Z
+  PUT move_to + 1, 0
+  LDR X, Y
+  IOR X, Z
+  IFNZ X, store_move
+@end:
+  RTS
+
+; The changes of the current line are complete
+undo_flush:
+  LOAD X, line_open
+  IFEQ X, 0, @end
+  PUT line_open, 0
+  LOADW line_number
+  LOAD X, old_column
+  CALL undo_add_place
+  LDI Z, 0
+@next:
+  LOAD X, old_length
+  IFSAME X, Z, @record
+  GET X, old_line, Z
+  CALL undo_add
+  ADI Z, 1
+  GOTO @next
+@record:
+  LDI X, UNDO_LINE
+  GOTO undo_record
+@end:
+  RTS
+
+undo_add_place: ; Line Y:Z, column X
+  PSH X
+  LDR X, Y
+  CALL undo_add
+  LDR X, Z
+  CALL undo_add
+  POP X
+  GOTO undo_add
+
+;------------------------------- Inserting a text ------------------------------
+
+; insert_start, insert_byte for each letter, then insert_end. The cursor will be after
+; the text.
+insert_start:
+  LOAD X, same_group
+  IFNZ X, @same_command
+  CALL new_command
+@same_command:
+  CALL undo_flush
+  LDI X, 0
+  STORE same_group, X
+  STORE insert_lost, X
+  LDI X, 1
+  STORE modified, X
+  COPY2 insert_line, line_number
+  COPY insert_column, column
+  LOAD Y, column ; What is after the cursor waits
+  LDI Z, 0
+@next:
+  LOAD X, current_length
+  IFSAME X, Y, @cut
+  GET X, current, Y
+  SET fetched, Z, X
+  ADI Y, 1
+  ADI Z, 1
+  GOTO @next
+@cut:
+  STORE tail_length, Z
+  COPY current_length, column
+  RTS
+
+insert_byte: ; X
+  IFEQ X, '\n', insert_line_end
+  LOAD Z, current_length
+  IFEQ Z, LINE_MAX, @long
+@put:
+  LOAD Y, insert_lost
+  IFNZ Y, @end
+  SET current, Z, X
+  INC current_length
+@end:
+  RTS
+@long: ; The rest is in another line
+  PSH X
+  CALL insert_line_end
+  POP X
+  LDI Z, 0
+  GOTO @put
+
+insert_line_end:
+  LOAD X, after_start
+  LOAD Y, before_end
+  SUB X, Y
+  IFLT X, 3, insert_full
+insert_new_line:
+  CALL push_before
+  PUT current_length, 0
+  INC2 line_number
+  INC2 line_count
+  RTS
+insert_full:
+  PUT insert_lost, 1
+  RTS
+
+insert_end:
+  LOAD X, current_length ; There is always enough memory for this
+  LOAD Y, tail_length
+  ADD X, Y
+  IFLESS X, Y, @too_long
+  IFLT X, LINE_MAX + 1, @fits
+@too_long:
+  CALL insert_new_line
+@fits:
+  COPY column, current_length
+  LDI Z, 0
+@tail:
+  LOAD X, tail_length
+  IFSAME X, Z, @record
+  GET X, fetched, Z
+  LOAD Y, current_length
+  SET current, Y, X
+  INC current_length
+  ADI Z, 1
+  GOTO @tail
+@record:
+  LOADW insert_line
+  LOAD X, insert_column
+  CALL undo_add_place
+  LOADW line_number
+  LOAD X, column
+  CALL undo_add_place
+  LDI X, UNDO_INSERTED
+  CALL undo_record
+  LOAD X, cursor_row
+  LOAD Y, insert_line + 1
+  LOAD Z, line_number + 1
+  IFSAME Y, Z, row_is_dirty
+  CALL dirty_from
+  GOTO show_line
+
+;------------------------------------ Letters ----------------------------------
+
+; Puts X in the line, the cursor is after it
+insert:
+  LOAD Z, current_length
+  IFEQ Z, LINE_MAX, @end
+  PSH X
+@move: ; What is after the cursor moves to the right
+  LOAD Y, column
+  IFSAME Z, Y, @put
+  SUI Z, 1
+  GET X, current, Z
+  ADI Z, 1
+  SET current, Z, X
+  SUI Z, 1
+  GOTO @move
+@put:
+  POP X
+  SET current, Z, X
+  INC column
+  INC current_length
+@end:
+  RTS
+
+; Removes the letter at the cursor, or those from column Y until Z
+remove_letter:
+  LOAD Y, column
+  LDR Z, Y
+  ADI Z, 1
+remove_letters:
+  LOAD X, current_length
+  IFSAME X, Z, @removed
+  GET X, current, Z
+  SET current, Y, X
+  ADI Y, 1
+  ADI Z, 1
+  GOTO remove_letters
+@removed:
+  STORE current_length, Y
+  RTS

@@ -31,12 +31,12 @@ code() { # Without comments and texts
 }
 report "$(code "$others" | grep -wE "$state")" "the private memory of DOS08 is used"
 report "$(code "$others" | grep -E 'file_data')" "FILE_... has names for this"
-report "$(code "$programs" | grep -E '\$[EF][0-9A-F]{3}\b' | grep -v 'Shared/store\|store.A08: STORE_SIZE\|\$FFFF')" \
+report "$(code "$programs" | grep -E '\$[EF][0-9A-F]{3}\b' | grep -v 'Shared/store\|store_bytes.A08: STORE_SIZE\|\$FFFF')" \
   "an address in the memory of the systems"
-# The debugger puts a part of itself there, with KEEP_VECTOR, and app_setup is a
+# The debugger and the profiler put a part of themselves there, with KEEP_VECTOR, and app_setup is a
 # program for DOS
 report "$(code "$programs" | grep '^Desk08/Apps\|^Office08\|^Studio08\|^Library/Desk08' |
-  grep -E '\$(4[0-9A-F]{3}|5[01][0-9A-F]{2})\b' | grep -v '^Studio08/Debugger/stub.A08\|^Studio08/Maker/app_setup.A08')" \
+  grep -E '\$(4[0-9A-F]{3}|5[01][0-9A-F]{2})\b' | grep -v '^Studio08/Debugger/target_app.A08\|^Studio08/Profiler/stub.A08\|^Studio08/Maker/app_setup.A08')" \
   "an address in the memory of Desk08"
 report "$(code "$programs" | grep -E '\bINT +[$0-9]')" "a service without its name"
 # The desktop and Files are parts of Desk08

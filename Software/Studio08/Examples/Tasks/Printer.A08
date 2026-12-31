@@ -1,0 +1,11 @@
+; Tasks - Part 2: printing. The library does it, it only asks for the letters.
+
+print:
+  CALL first_letter
+  CALL print_text
+  GOTO loop
+
+print_byte: ; X = the next letter, 0 at the end
+  GOTO next_letter
+
+.INC "printing.A08"

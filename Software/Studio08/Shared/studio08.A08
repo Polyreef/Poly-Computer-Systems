@@ -9,10 +9,26 @@ pick_memory = $9C00 ; For pick.A08, see macros08.A08
 ; What they tell each other. The folder of the project is the one that is open in
 ; Files.
 studio_job   = app_message     ; What the next app has to do: JOB_...
-studio_line  = app_message + 1 ; 2 bytes, for JOB_ERROR
 
 JOB_NONE  = 0 ; Studio opens the same file as the last time
 JOB_BUILD = 1 ; Builder: only build the file in document
 JOB_RUN   = 2 ; Builder: build it, then start it
 JOB_DEBUG = 3 ; Builder: build it, then start it in the debugger
-JOB_ERROR = 4 ; Studio: go to studio_line in the file in document
+JOB_ERROR = 4 ; Studio: show the list of the errors, see results.A08
+
+; Lists of places, see results.A08
+LIST_ERRORS   = 0
+LIST_FOUND    = 1
+LIST_WARNINGS = 2 ; Of Checker
+LIST_FILES    = 3 ; These are not kept
+LIST_ROUTINES = 4
+
+RESULTS_FOLDER = 1 ; In the first sector
+
+RESULT_LINE    = 0 ; 2 bytes, from 1. It is 0 if there is none.
+RESULT_LIBRARY = 2 ; 1: a file of the library
+RESULT_PATH    = 3 ; Maybe with a folder: "Shared/letters.A08"
+RESULT_TEXT    = 45
+RESULT_BYTES   = 128
+PATH_LENGTH    = 41
+TEXT_LENGTH    = 82

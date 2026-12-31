@@ -1,0 +1,163 @@
+; Tunes - Undo and Redo, see undo.A08. The logs are in the memory of this app.
+; Their records:
+;
+;   UNDO_CODES     Steps of a voice: how many, voice, place, the old codes
+;   UNDO_INSERTED  Steps were inserted: how many, place
+;   UNDO_DELETED   The same, their codes are in other records
+;   UNDO_LENGTH    The old length
+;   UNDO_SETTINGS  The old settings, see tune.A08
+
+UNDO_CODES    = 1
+UNDO_INSERTED = 2
+UNDO_DELETED  = 3
+UNDO_LENGTH   = 4
+UNDO_SETTINGS = 5
+
+SETTINGS = 12 ; Bytes from speed
+
+undo:
+  LDI X, 0
+  GOTO undo_or_redo
+redo:
+  LDI X, 1
+undo_or_redo:
+  CALL undo_run
+  IFEQ X, 0, loop
+  PUT modified, 1
+  CALL show_marks
+  GOTO show_voice
+
+undo_flush: ; Every record is complete
+  RTS
+
+undo_apply:
+  IFEQ X, UNDO_CODES, @codes
+  IFEQ X, UNDO_LENGTH, @length
+  IFEQ X, UNDO_SETTINGS, @settings
+  PSH X
+  CALL undo_byte
+  STORE used, X
+  CALL undo_byte
+  LDR Y, X
+  CALL undo_byte
+  LDR Z, X
+  STORE2 cursor
+  POP X
+  IFEQ X, UNDO_INSERTED, @inserted
+  LOAD X, used
+  GOTO insert_steps
+@inserted:
+  LOAD X, used
+  GOTO delete_steps
+@length:
+  CALL undo_byte
+  LDR Y, X
+  CALL undo_byte
+  LDR Z, X
+  GOTO set_tune_length
+@settings:
+  CALL log_settings
+  LDI Z, 0
+@setting:
+  CALL undo_byte
+  SET speed, Z, X
+  ADI Z, 1
+  IFLT Z, SETTINGS, @setting
+  RTS
+@codes:
+  CALL undo_byte
+  STORE used, X
+  CALL undo_byte
+  STORE voice, X
+  STORE chosen, X
+  CALL undo_byte
+  LDR Y, X
+  CALL undo_byte
+  LDR Z, X
+  STORE2 cursor
+  LOAD X, used
+  CALL log_codes
+  LOAD2 cursor
+@code:
+  CALL undo_byte
+  CALL store_code
+  LDI X, 1
+  CALL add2
+  DEC used
+  IFNZ X, @code
+  RTS
+
+; X steps of voice from Y:Z will be different
+log_codes:
+  STORE logged, X
+  CALL undo_add
+  LOAD X, voice
+  CALL undo_add
+  LDR X, Y
+  CALL undo_add
+  LDR X, Z
+  CALL undo_add
+@next:
+  CALL code_at
+  CALL undo_add
+  LDI X, 1
+  CALL add2
+  DEC logged
+  IFNZ X, @next
+  LDI X, UNDO_CODES
+  GOTO undo_record
+
+log_range: ; range_steps and range_place, X = the type
+  PSH X
+  LOAD X, range_steps
+  CALL undo_add
+  LOADW range_place
+  LDR X, Y
+  CALL undo_add
+  LDR X, Z
+  CALL undo_add
+  POP X
+  GOTO undo_record
+
+set_tune_length: ; Y:Z
+  LOAD X, length
+  CALL undo_add
+  LOAD X, length + 1
+  CALL undo_add
+  STORE2 length
+  LDI X, UNDO_LENGTH
+  GOTO undo_record
+
+log_settings:
+  LDI Z, 0
+@next:
+  GET X, speed, Z
+  CALL undo_add
+  ADI Z, 1
+  IFLT Z, SETTINGS, @next
+  LDI X, UNDO_SETTINGS
+  GOTO undo_record
+
+; The memory for undo.A08, usually store.A08 has these
+store_read: ; X = the byte at Y:Z
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  RTS
+store_next: ; Then goes to the next one
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  GOTO store_step
+store_put:
+  LDR M, Y
+  LDR N, Z
+  STM X
+store_step:
+  ADI Z, 1
+  IFNZ Z, @end
+  ADI Y, 1
+@end:
+  RTS
+
+logged: .RES 1

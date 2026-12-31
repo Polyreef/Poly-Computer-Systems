@@ -1,0 +1,228 @@
+; Builder, assembler - Reading
+
+; Reads the next line of the file to line, without its comment. X is 0 at the end
+; of the file.
+read_line:
+  LOAD X, source_high
+  LOAD Z, source_low
+  LDR M, X
+  LDR N, Z
+  LDM Y
+  IFNZ Y, @more
+  LDI X, 0
+  RTS
+@more:
+  STORE @next + 1, X
+  INC2 line_number
+  PUT work_pending, 1
+  LDI Y, 0
+@next:
+  LDI M, 0 ; Patched
+  LDR N, Z
+  LDM X
+  IFLT X, ' ', @control
+  IFEQ X, ';', @comment
+  IFEQ X, $27, @quoted
+  IFEQ X, '"', @quoted
+@put:
+  LDI M, line >> 8
+  LDR N, Y
+  STM X
+  ADI Y, 1
+  IFEQ Y, $F0, @long
+  ADI Z, 1
+  IFNZ Z, @next
+  CALL @page
+  GOTO @next
+
+@control:
+  IFEQ X, 0, @end
+  IFEQ X, '\n', @line_end
+  LDI X, ' '
+  GOTO @put
+
+@comment: ; Until the end of the line
+  LOAD X, @next + 1
+  STORE @skip + 1, X
+@skip:
+  LDI M, 0 ; Patched
+  LDR N, Z
+  LDM X
+  IFLT X, ' ', @maybe
+@skipped:
+  ADI Z, 1
+  IFNZ Z, @skip
+  CALL @page
+  GOTO @comment
+@maybe:
+  IFEQ X, '\n', @line_end
+  IFEQ X, 0, @end
+  GOTO @skipped
+
+@line_end:
+  ADI Z, 1
+  IFNZ Z, @end
+  CALL @page
+@end:
+  STORE source_low, Z
+  LOAD X, @next + 1
+  STORE source_high, X
+  LDI M, line >> 8
+  LDR N, Y
+  LDI X, 0
+  STM X
+  LOAD X, line_number + 1
+  IFNZ X, @done ; Drawing is slow, so only sometimes
+  CALL show_progress
+  IFNZ X, assemble_stop
+@done:
+  LDI X, 1
+  RTS
+
+@page: ; The next half of the sector, or the next sector. Y does not change.
+  LOAD X, @next + 1
+  IFEQ X, source >> 8, @second
+  PSH Y
+  CALL load_source
+  POP Y
+  LDI Z, 0
+  LDI X, source >> 8
+  STORE @next + 1, X
+  RTS
+@second:
+  ADI X, 1
+  STORE @next + 1, X
+  RTS
+
+@long:
+  PUT name_length, 0
+  LOAD X, @next + 1 ; The rest is the next line
+  STORE source_high, X
+  STORE source_low, Z
+  FAIL ERROR_LONG
+
+@quoted: ; A ; in it is not a comment
+  STORE read_quote, X
+@quoted_put:
+  LDI M, line >> 8
+  LDR N, Y
+  STM X
+  ADI Y, 1
+  IFEQ Y, $F0, @long
+  ADI Z, 1
+  IFNZ Z, @quoted_next
+  CALL @page
+@quoted_next:
+  LOAD M, @next + 1
+  LDR N, Z
+  LDM X
+  IFLT X, ' ', @next
+  IFEQ X, '\\', @code
+  PSH X
+  LOAD N, read_quote
+  EOR X, N
+  IFEQ X, 0, @quote_end
+  POP X
+  GOTO @quoted_put
+@quote_end:
+  POP X
+  GOTO @put
+@code: ; The next character does not end it
+  LDI M, line >> 8
+  LDR N, Y
+  STM X
+  ADI Y, 1
+  ADI Z, 1
+  IFNZ Z, @code_next
+  CALL @page
+@code_next:
+  LOAD M, @next + 1
+  LDR N, Z
+  LDM X
+  IFLT X, ' ', @next
+  GOTO @quoted_put
+
+; Reads the next sector of the file. A 0 is after its last character.
+load_source:
+  LDI Z, 0
+@keep: ; The place of this sector, to be able to come back
+  GET X, FILE_STATE, Z
+  SET source_state, Z, X
+  ADI Z, 1
+  IFLT Z, FILE_STATE_BYTES, @keep
+  PUT IO_ADDR_H, source >> 8
+  STORE source_high, X
+  PUT IO_ADDR_L, 0
+  LOAD X, FILE_LEFT ; How many bytes are left
+  LOAD Y, FILE_LEFT + 1
+  LOAD Z, FILE_LEFT + 2
+  IFNZ X, @full
+  IFLT Y, 2, @last
+@full:
+  LDI X, 1
+  INT FILE_READ
+  IFNZ X, @problem
+  RTS
+@last:
+  PSH Y
+  PSH Z
+  LDI X, 1
+  INT FILE_READ
+  POP Z
+  POP Y
+  ADI Y, source >> 8
+  LDR M, Y
+  LDR N, Z
+  LDI Y, 0
+  STM Y
+  IFEQ X, FILE_END, @read
+  IFNZ X, @problem
+@read:
+  RTS
+@problem:
+  PUT fatal, 1
+  PUT name_length, 0
+  FAIL ERROR_FILE
+
+; Selects the folder of the project (X = 1) or the one of Desk08 (2)
+select_folder:
+  LOAD Y, folder_now
+  EOR Y, X
+  IFEQ Y, 0, @selected
+  STORE folder_now, X
+  IFEQ X, 1, project_folder
+  GOTO library_folder
+@selected:
+  LDI X, 0
+  RTS
+
+; path_text = the path of source file X. X = 1 if it is in the library, or 0.
+get_path:
+  LDR Z, X
+  SHL Z
+  LDI Y, 0
+  CALL store_next
+  PSH X
+  CALL store_read
+  LDR Z, X
+  POP Y
+  CALL store_next
+  PSH X
+  CALL store_next
+  LDI X, 0
+@letter:
+  STORE take_place, X
+  CALL store_next
+  PSH Y
+  LOAD Y, take_place
+  SET path_text, Y, X
+  POP Y
+  PSH X
+  INC take_place
+  POP X
+  IFEQ X, 0, @end
+  LOAD X, take_place
+  GOTO @letter
+@end:
+  POP X
+  RTS

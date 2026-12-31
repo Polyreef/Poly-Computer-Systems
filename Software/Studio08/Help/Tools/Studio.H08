@@ -6,9 +6,14 @@ a page for every name and instruction.
 F8         Build
 F9         Build and run
 F5         Build and debug
+F2, F7     Complete a name, explain it
+Ctrl U     Check: look for typical mistakes
 
 > Debugger
 > Designer
 > Icon editor
 > Sound editor
+> Tune editor
+> Program
+> Profile
 > Disk maker

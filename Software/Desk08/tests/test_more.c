@@ -738,7 +738,7 @@ int main(int argc, char *argv[]) {
   in.place = ADDRESS(music, place);
   in.playing = ADDRESS(music, playing);
   in.note = ADDRESS(music, note);
-  in.result = ADDRESS(music, result);
+  in.result = ADDRESS(music, tune_result);
   in.title = ADDRESS(music, title);
   in.mines_state = ADDRESS(mines, state);
   in.left = ADDRESS(mines, left);

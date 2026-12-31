@@ -1,13 +1,13 @@
 ; Part 2 of Sheet: the keys, the mouse, and drawing. It is there most of the time.
 
-.INC "../Shared/toolbar.A08"
+.INC "../../Library/Desk08/toolbar.A08"
 .INC "keys.A08"
 .INC "mouse.A08"
 .INC "drawing.A08"
 .INC "scrolling.A08"
 .INC "../Shared/type_invert.A08"
-.INC "../Shared/scroll.A08"
-.INC "../Shared/scroll_use.A08"
+.INC "../../Library/Desk08/scroll.A08"
+.INC "../../Library/Desk08/scroll_use.A08"
 
 window_end:
   .RES PART_AREA + PART_SIZE - window_end ; An error here means that it is too long

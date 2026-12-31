@@ -1,0 +1,340 @@
+; Designer - What each type of control has
+;
+; ITEM_WIDTH is the width, or 1 for a checkbox or radio button that is chosen. ITEM_TEXT is
+; the text, for a list it is the name of the routine that gives its lines. The others:
+;
+;                ITEM_A        ITEM_B        ITEM_C
+;   Field        Most letters
+;   List         Rows          Lines
+;   Scroll bar   Height        Value         Biggest value
+
+TYPES = 7
+TYPE_BYTES = 6
+type_data: ; Width, A, B, C, text
+  .RES TYPE_BYTES
+  .DEF 10, 0, 0, 0
+  WORD text_label
+  .DEF 10, 0, 0, 0
+  WORD text_button
+  .DEF 0, 0, 0, 0
+  WORD text_checkbox
+  .DEF 0, 0, 0, 0
+  WORD text_radio
+  .DEF 14, 20, 0, 0
+  WORD text_nothing
+  .DEF 20, 5, 5, 0
+  WORD text_list
+  .DEF 1, 60, 0, 100
+  WORD text_nothing
+
+add_types: ; In the order of the menu "Add"
+  .DEF CONTROL_BUTTON, CONTROL_LABEL, CONTROL_CHECKBOX, CONTROL_RADIO
+  .DEF CONTROL_FIELD, CONTROL_LIST, CONTROL_SCROLL
+
+add_menu: ; Item Z
+  LOAD X, items
+  IFEQ X, MAX_ITEMS, items_full
+  PSH Z
+  CALL load_item ; Only for its place
+  POP Z
+  GET X, add_types, Z
+  STORE item + ITEM_TYPE, X
+  PUT item + ITEM_COL, 2
+  LOAD X, items ; Under the others, if there is place
+  IFLT X, 12, @row
+  LDI X, 12
+@row:
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  ADI X, 6
+  STORE item + ITEM_ROW, X
+
+  LOAD X, item + ITEM_TYPE
+  SHL X
+  LDR Y, X
+  SHL X
+  ADD X, Y
+  GET Y, type_data, X
+  STORE item + ITEM_WIDTH, Y
+  GET Y, type_data + 1, X
+  STORE item + ITEM_A, Y
+  GET Y, type_data + 2, X
+  STORE item + ITEM_B, Y
+  GET Y, type_data + 3, X
+  STORE item + ITEM_C, Y
+  GET Y, type_data + 4, X
+  GET Z, type_data + 5, X
+  LDI X, 0
+@text:
+  STORE index, X
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE letter, X
+  PSH Z
+  LOAD Z, index
+  SET item + ITEM_TEXT, Z, X
+  POP Z
+  LDI X, 1
+  CALL add2
+  LOAD X, letter
+  IFEQ X, 0, new_item
+  LOAD X, index
+  ADI X, 1
+  GOTO @text
+
+new_item: ; item is the new one
+  CALL store_item
+  LOAD X, items
+  STORE chosen, X
+  ADI X, 1
+  STORE items, X
+  LOAD X, chosen
+  CALL keep_inside
+  PUT modified, 1
+  GOTO refresh
+
+items_full:
+  TEXT text_full
+  LDI X, 0
+  INT ASK
+  GOTO loop
+
+duplicate: ; The same again under it
+  LOAD X, chosen
+  IFEQ X, NONE, loop
+  LOAD X, items
+  IFEQ X, MAX_ITEMS, items_full
+  CALL item_place
+  STORE2 copied_to
+  LOAD X, chosen
+  CALL load_item
+  CALL item_height
+  LOAD Y, item + ITEM_ROW
+  ADD X, Y
+  ADI X, 3
+  STORE item + ITEM_ROW, X
+  LOAD2 copied_to
+  STOREW from
+  GOTO new_item
+
+item_height: ; X = pixel rows of item
+  LOAD X, item + ITEM_TYPE
+  IFEQ X, CONTROL_BUTTON, @button
+  IFEQ X, CONTROL_FIELD, @button
+  IFEQ X, CONTROL_LIST, @list
+  IFEQ X, CONTROL_SCROLL, @scroll
+  LDI X, 8
+  RTS
+@button:
+  LDI X, BUTTON_HEIGHT
+  RTS
+@list:
+  LOAD X, item + ITEM_A
+  SHL X
+  LDR Y, X
+  SHL X
+  SHL X
+  ADD X, Y
+  ADI X, 2
+  RTS
+@scroll:
+  LOAD X, item + ITEM_A
+  RTS
+
+item_columns: ; X = its columns
+  LOAD X, item + ITEM_TYPE
+  IFEQ X, CONTROL_LABEL, @text
+  IFEQ X, CONTROL_CHECKBOX, @sign
+  IFEQ X, CONTROL_RADIO, @sign
+  LOAD X, item + ITEM_WIDTH
+  RTS
+@sign:
+  CALL text_length
+  ADI X, 2
+  RTS
+@text:
+  CALL text_length
+  IFNZ X, @end
+  LDI X, 1
+@end:
+  RTS
+
+text_length: ; X = letters in the text of item
+  LDI X, 0
+@next:
+  GET Y, item + ITEM_TEXT, X
+  IFEQ Y, 0, @end
+  ADI X, 1
+  GOTO @next
+@end:
+  RTS
+
+item_box: ; The BOX of item X
+  CALL load_item
+  LOAD X, item + ITEM_COL
+  STORE box_col, X
+  LOAD X, item + ITEM_ROW
+  STORE box_row, X
+  CALL item_columns
+  STORE box_w, X
+  CALL item_height
+  STORE box_h, X
+  RTS
+
+; X is not 0 if the size of item can change: X = 0: its columns, 1: its height
+can_size:
+  IFEQ X, 0, @columns
+  LOAD X, item + ITEM_TYPE
+  IFLT X, CONTROL_LIST, @no
+@yes:
+  LDI X, 1
+  RTS
+@columns:
+  LOAD X, item + ITEM_TYPE
+  IFEQ X, CONTROL_BUTTON, @yes
+  IFEQ X, CONTROL_FIELD, @yes
+  IFEQ X, CONTROL_LIST, @yes
+@no:
+  LDI X, 0
+  RTS
+
+; Item X has to be in the window
+keep_inside:
+  CALL load_item
+check_item: ; The same for item, and stores it
+  LOAD X, design + WINDOW_HEIGHT
+  SUI X, TITLE_HEIGHT + 1
+  STORE inside_height, X
+  LOAD X, item + ITEM_TYPE
+  IFEQ X, CONTROL_LIST, @list
+  IFEQ X, CONTROL_SCROLL, @scroll
+  GOTO @width
+@list: ; Rows with 10 pixels
+  LDI Y, 0
+  LOAD X, inside_height
+  SUI X, 2
+@rows:
+  IFLT X, 10, @rows_ready
+  SUI X, 10
+  ADI Y, 1
+  GOTO @rows
+@rows_ready:
+  LDI Z, 1
+  GOTO @limit
+@scroll:
+  LOAD Y, inside_height
+  LDI Z, 26
+@limit: ; ITEM_A: from Z to Y, but if Y is too small it is Y
+  LOAD X, item + ITEM_A
+  IFLESS X, Z, @smallest
+  IFLESS Y, X, @biggest
+  GOTO @a_ready
+@smallest:
+  LDR X, Z
+  IFLESS Y, X, @biggest
+  GOTO @a_ready
+@biggest:
+  LDR X, Y
+@a_ready:
+  STORE item + ITEM_A, X
+
+@width:
+  LDI X, 0
+  CALL can_size
+  IFEQ X, 0, @place
+  LOAD X, item + ITEM_WIDTH
+  IFLT X, 2, @narrow
+  IFLT X, 39, @width_ready
+@narrow:
+  LDI X, 2
+@width_ready:
+  LOAD Y, item + ITEM_TYPE
+  IFLT Y, CONTROL_LIST, @not_list
+  IFLT X, 6, @list_narrow
+  GOTO @not_list
+@list_narrow:
+  LDI X, 6
+@not_list:
+  STORE item + ITEM_WIDTH, X
+
+@place:
+  LOAD X, item + ITEM_COL
+  LOAD Y, design + WINDOW_WIDTH
+  SUI Y, 1
+  IFLT X, 128, @column
+  LDI X, 0
+@column:
+  IFLESS X, Y, @column_ready
+  LDR X, Y
+  SUI X, 1
+@column_ready:
+  STORE item + ITEM_COL, X
+  CALL item_height
+  LOAD Y, inside_height
+  LDR Z, X
+  LDI X, 0
+  IFLESS Y, Z, @row_put ; It does not fit
+  SUB Y, Z
+  LOAD X, item + ITEM_ROW
+  IFLT X, 240, @row
+  LDI X, 0
+@row:
+  IFLESS X, Y, @row_put
+  LDR X, Y
+@row_put:
+  STORE item + ITEM_ROW, X
+
+store_item: ; item -> the last one that was loaded
+  LDI Z, 0
+@next:
+  STORE index, Z
+  GET X, item, Z
+  STORE letter, X
+  LOADW from
+  LOAD X, index
+  CALL add2
+  LOAD X, letter
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LOAD Z, index
+  ADI Z, 1
+  IFLT Z, ITEM_BYTES, @next
+  RTS
+
+load_item: ; X -> item
+  CALL item_place
+  STOREW from
+  LDI X, 0
+@next:
+  STORE index, X
+  LOADW from
+  LOAD X, index
+  CALL add2
+  LDR M, Y
+  LDR N, Z
+  LDM Y
+  SET item, X, Y
+  ADI X, 1
+  IFLT X, ITEM_BYTES, @next
+  RTS
+
+item_place: ; Y:Z = record X
+  TEXT item_list
+record: ; Y:Z += X * 32
+  PSH X
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  CALL add2
+  POP X
+  SHR X
+  SHR X
+  SHR X
+  ADD Y, X
+  RTS

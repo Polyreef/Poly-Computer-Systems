@@ -1,0 +1,432 @@
+; Viewer - The program as instructions and as bytes
+
+; X = the byte of the program at address Y:Z, 0 after its end
+program_byte:
+  PSH Y
+  PSH Z
+  LOAD X, base
+  SUB Y, X
+  LOAD X, part
+  IFEQ X, 0, @first
+  IFLT Y, (PART_AREA - APP_START) >> 8, @first
+  IFLT Y, ((PART_AREA - APP_START) >> 8) + 16, @part
+  GOTO @first
+@part: ; Another part is after the whole memory of the app
+  SUI Y, (PART_AREA - APP_START) >> 8
+  LDR Z, X
+  SUI Z, 1
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  ADD Y, Z
+  ADI Y, (APP_END - APP_START) >> 8
+@first:
+  LOAD X, program_size
+  IFLESS Y, X, @inside
+  IFLESS X, Y, @outside
+  POP Z
+  PSH Z
+  LOAD X, program_size + 1
+  IFLESS Z, X, @inside
+@outside:
+  POP Z
+  POP Y
+  LDI X, 0
+  RTS
+@inside:
+  LDI X, 1
+  AND X, Y
+  STORE index_page, X
+  LDR X, Y
+  SHR X
+  CALL program_sector
+  LOAD Y, index_page
+  ADI Y, program_buffer >> 8
+  POP Z
+  PSH Z
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  POP Z
+  POP Y
+  RTS
+
+index_page: .RES 1
+
+last_address: ; Y:Z = the first one that is not shown
+  LOAD2 last_used
+  LDI X, 16
+  CALL add2
+  IFLT Y, APP_END >> 8, @end
+  LDI Y, APP_END >> 8
+  LDI Z, 0
+@end:
+  RTS
+
+row_length: ; X = the bytes in a row that starts at Y:Z
+  LOAD X, view
+  IFEQ X, VIEW_BYTES, @bytes
+  CALL program_byte
+  IFLT X, $80, @short
+  LDI X, 2
+  RTS
+@short:
+  LDI X, 1
+  RTS
+@bytes:
+  LDI X, 8
+  RTS
+
+; The row before top_at. An instruction can start at two places, so this starts at the
+; last name before it.
+address_up:
+  LOADW top_at
+  LOAD X, view
+  IFEQ X, VIEW_BYTES, @bytes
+  LDI X, 1
+  CALL sub2
+  STORE2 back_to
+  LOAD X, base
+  IFLESS Y, X, @end
+  CALL find_label
+  IFEQ X, 0, @far
+  LOAD X, label_distance
+  IFLT X, 65, @near
+@far: ; Without a name near it: from 16 bytes before it
+  LOAD2 back_to
+  LDI X, 15
+  CALL sub2
+  LOAD X, base
+  IFLESS Y, X, @start
+  GOTO @walk
+@start:
+  LOAD Y, base
+  LDI Z, 0
+  GOTO @walk
+@near:
+  CALL label_address
+@walk: ; The last one that starts before top_at
+  STOREW to
+  CALL row_length
+  CALL add2
+  STOREW next_at
+  LOADW top_at
+  STOREW limit
+  LOADW next_at
+  IFLESS2 limit, @walk
+  LOADW to
+  STOREW top_at
+@end:
+  RTS
+@bytes:
+  LDI X, 8
+  CALL sub2
+  LOAD X, base
+  IFLESS Y, X, @end
+  STOREW top_at
+  RTS
+
+; A row: address, bytes, name, instruction. A name is in the row of its address.
+draw_code:
+  CALL last_address
+  STOREW limit
+  LOADW row_at
+  IFLESS2 limit, @there
+  LDI X, 1
+  RTS
+@there:
+  LDI X, 1
+  CALL row_start
+  LOADW row_at
+  CALL draw_hex2
+  LDI X, 5
+  CALL row_start
+  LOADW row_at
+  CALL program_byte
+  STORE opcode, X
+  CALL draw_hex
+  LOADW row_at
+  LDI X, 1
+  CALL add2
+  CALL program_byte
+  STORE operand, X
+  LOAD X, opcode
+  IFLT X, $80, @one
+  LOAD X, operand
+  CALL draw_hex
+@one:
+  LOADW row_at
+  CALL find_label
+  IFEQ X, 0, @no_label
+  LOAD X, label_distance
+  IFNZ X, @no_label
+  PSH Y
+  PSH Z
+  LDI X, 9
+  CALL row_start
+  POP Z
+  POP Y
+  CALL label_name
+  LDI X, 12
+  CALL draw_name
+@no_label:
+  LDI X, 19
+  CALL row_start
+  CALL draw_instruction
+  LOADW row_at
+  CALL find_target
+  IFEQ X, 0, @next
+  PSH Y
+  PSH Z
+  LDI X, 28
+  CALL row_start
+  POP Z
+  POP Y
+  STORE2 found
+  CALL find_label
+  IFEQ X, 0, @address
+  LOAD X, label_distance
+  IFLT X, 64, @name
+@address: ; Something without a name
+  LDI X, '$'
+  INT DRAW_CHAR
+  LOAD2 found
+  CALL draw_hex2
+  GOTO @next
+@name:
+  CALL label_name
+  LDI X, 11
+  CALL draw_name
+  LOAD X, label_distance
+  IFEQ X, 0, @next
+  LDI X, '+'
+  INT DRAW_CHAR
+  LDI Y, 0
+  LOAD Z, label_distance
+  INT DRAW_NUMBER
+@next:
+  LOADW row_at
+  CALL row_length
+  CALL add2
+  STOREW row_at
+  LDI X, 0
+  RTS
+
+; The macros load an address with two instructions: LDI M, high and LDI N, low, or Y and Z.
+; X is not 0 if the second one is at Y:Z, then Y:Z = that address.
+find_target:
+  STOREW to
+  CALL program_byte
+  LDI Y, LDI_CODE + 1
+  IFEQ X, LDI_CODE + 1, @second ; N
+  LDI Y, LDI_CODE + 6
+  IFEQ X, LDI_CODE + 7, @before ; Z
+@no:
+  LDI X, 0
+  RTS
+@second:
+  LDI Y, LDI_CODE
+@before:
+  STORE wanted_code, Y
+  LOADW to
+  LDI X, 2
+  CALL sub2
+  LOAD X, base
+  IFLESS Y, X, @no
+  CALL program_byte
+  LOAD M, wanted_code
+  EOR X, M
+  IFNZ X, @no
+  LDI X, 1
+  CALL add2
+  CALL program_byte
+  LOAD Y, base ; Only something in the program
+  IFLESS X, Y, @no
+  IFLT X, APP_END >> 8, @inside
+  GOTO @no
+@inside:
+  PSH X
+  LOADW to
+  LDI X, 1
+  CALL add2
+  CALL program_byte
+  LDR Z, X
+  POP Y
+  LDI X, 1
+  RTS
+
+LDI_CODE = $15 * 8
+
+row_target: ; Of row X: X is not 0 if it has one, Y:Z = the address
+  STORE index, X
+  LOADW top_at
+@next:
+  LOAD X, index
+  IFEQ X, 0, @there
+  DEC index
+  CALL row_length
+  CALL add2
+  GOTO @next
+@there: ; For a jump it is in the one or two before it
+  STORE2 back_to
+  CALL find_target
+  IFNZ X, @end
+  LOAD2 back_to
+  LDI X, 2
+  CALL sub2
+  CALL find_target
+@end:
+  RTS
+
+back_to:     .RES 2
+opcode:      .RES 1
+operand:     .RES 1
+wanted_code: .RES 1
+
+; 8 bytes and their letters
+draw_bytes:
+  CALL last_address
+  STOREW limit
+  LOADW row_at
+  IFLESS2 limit, @there
+  LDI X, 1
+  RTS
+@there:
+  LDI X, 1
+  CALL row_start
+  LOADW row_at
+  CALL draw_hex2
+  LDI X, 5
+  CALL row_start
+  LDI X, 0
+@byte:
+  STORE index, X
+  LOADW row_at
+  CALL add2
+  CALL program_byte
+  LOAD Z, index
+  SET byte_row, Z, X
+  CALL draw_hex
+  LDI X, ' '
+  INT DRAW_CHAR
+  LOAD X, index
+  ADI X, 1
+  IFLT X, 8, @byte
+  LDI X, 24
+  CALL row_start
+  LDI X, 0
+@letter:
+  STORE index, X
+  GET X, byte_row, X
+  IFLT X, ' ', @dot
+  IFLT X, $7F, @draw
+@dot:
+  LDI X, '.'
+@draw:
+  INT DRAW_CHAR
+  LOAD X, index
+  ADI X, 1
+  IFLT X, 8, @letter
+  LOADW row_at
+  LDI X, 8
+  CALL add2
+  STOREW row_at
+  LDI X, 0
+  RTS
+
+byte_row: .RES 8
+
+; found = the address in input_text: $ and hexadecimal digits, or a name. X is 0 if
+; there is no such thing.
+find_text:
+  LOAD X, input_text
+  IFEQ X, '$', @hex
+  GOTO find_text_name
+@hex:
+  LDI Y, 0
+  LDI Z, 0
+  LDI X, 1
+@digit:
+  STORE index, X
+  GET X, input_text, X
+  IFEQ X, 0, @hex_end
+  SUI X, '0'
+  IFLT X, 10, @value
+  ADI X, '0'
+  LDI M, $DF ; A small letter too
+  AND X, M
+  SUI X, 'A'
+  IFLT X, 6, @letter
+@no:
+  LDI X, 0
+  RTS
+@letter:
+  ADI X, 10
+@value: ; Y:Z * 16 + X
+  PSH X
+  LDI X, 4
+@shift:
+  SHL Y
+  IFLT Z, $80, @no_carry
+  ADI Y, 1
+@no_carry:
+  SHL Z
+  SUI X, 1
+  IFNZ X, @shift
+  POP X
+  IOR Z, X
+  LOAD X, index
+  ADI X, 1
+  GOTO @digit
+@hex_end:
+  STORE2 found
+  LOAD X, base
+  IFLESS Y, X, @no
+  IFLT Y, APP_END >> 8, @yes
+  GOTO @no
+@yes:
+  LDI X, 1
+  RTS
+
+find_text_name: ; Every label
+  LDI Y, 0
+  LDI Z, 0
+@label:
+  STORE2 number
+  LOAD2 label_count
+  STOREW limit
+  LOAD2 number
+  IFLESS2 limit, @more
+  LDI X, 0
+  RTS
+@more:
+  CALL label_name
+  STORE2 name_place
+  CALL names_byte
+  LDR Z, X
+  GET X, input_text, X
+  IFNZ X, @next ; It is longer
+  STORE index, X
+  STORE left, Z
+@letter:
+  CALL names_byte
+  LOAD Z, index
+  GET Y, input_text, Z
+  IFSAME X, Y, @same
+@next:
+  LOAD2 number
+  LDI X, 1
+  CALL add2
+  GOTO @label
+@same:
+  INC index
+  DEC left
+  IFNZ X, @letter
+  LOAD2 number
+  CALL label_address
+  STORE2 found
+  LDI X, 1
+  RTS
+
+left: .RES 1

@@ -1,0 +1,741 @@
+; Builder, assembler - Step 2: finding the addresses
+;
+; It goes through the records of the work file. Only the ones that change an address
+; or a symbol matter here, the other ones only have a size. The first run writes what
+; matters to a second work file, a lot shorter, and the next ones only read that:
+; less than $80 is how many bytes there are, but they are not in it.
+
+; What each record does in step 2 and in step 3. These are the start of the part, because
+; each has to be in one page.
+arrange_table: ; From OP_END
+  WORD 0
+  WORD arrange_label
+  WORD arrange_assign
+  WORD arrange_calc
+  WORD arrange_org
+  WORD arrange_res
+  WORD arrange_run_at
+  WORD arrange_setm
+  WORD arrange_ref
+  WORD arrange_ref
+  WORD arrange_ref
+  WORD arrange_ref
+  WORD arrange_ref
+  WORD arrange_ref
+  WORD arrange_cand
+  WORD arrange_cand
+  WORD arrange_cand
+  WORD arrange_cand
+  WORD arrange_cand
+  WORD arrange_cand
+  WORD arrange_mload
+  WORD arrange_mload
+  WORD arrange_mload
+  WORD arrange_mload
+  WORD arrange_mload
+  WORD arrange_mload
+  WORD arrange_nlow
+  WORD arrange_nlow
+  WORD arrange_file
+write_table: ; From OP_END
+  WORD 0
+  WORD write_label
+  WORD write_assign
+  WORD write_calc
+  WORD arrange_org
+  WORD arrange_res
+  WORD arrange_run_at
+  WORD write_setm
+  WORD write_ref
+  WORD write_ref
+  WORD write_ref
+  WORD write_ref
+  WORD write_ref
+  WORD write_ref
+  WORD write_cand
+  WORD write_cand
+  WORD write_cand
+  WORD write_cand
+  WORD write_cand
+  WORD write_cand
+  WORD write_mload
+  WORD write_mload
+  WORD write_mload
+  WORD write_mload
+  WORD write_mload
+  WORD write_mload
+  WORD write_nlow
+  WORD write_nlow
+  WORD write_file
+
+MAX_RUNS = 100
+
+arrange:
+  STORE run_t, T
+  LOAD X, heap ; The flags of the OP_CAND records are after the names
+  ADI X, 1
+  STORE cand_start, X
+  LOAD Y, cand_count
+  ADD X, Y
+  ADI X, 1
+  LOAD Y, symbols_low
+  IFLESS X, Y, @run
+  PUT fatal, 1
+  PUT name_length, 0
+  LDI X, ERROR_MEMORY
+  GOTO note_error
+@run:
+  INC runs
+  PUT pass, 2
+  LDI X, 0
+  STORE changed, X
+  LOAD X, runs
+  IFEQ X, 1, @first
+  TEXT short_name
+  CALL start_run
+  CALL short_run
+  GOTO @checked
+@first:
+  CALL first_run
+@checked:
+  LOAD X, changed
+  IFEQ X, 0, @end
+  LOAD X, error_count ; It is only for finding more errors then
+  LOAD Y, fatal
+  IOR X, Y
+  IFNZ X, @end
+  LOAD X, runs
+  IFLT X, MAX_RUNS, @run
+@end:
+  RTS
+
+; The next record is the first one of the file Y:Z, then Z = 0
+start_run:
+  PSH Y
+  PSH Z
+  LDI X, 0
+  STORE here, X
+  STORE here + 1, X
+  STORE here + 2, X
+  STORE moved, X
+  STORE moved + 1, X
+  STORE moved + 2, X
+  STORE m_known, X
+  STORE work_sector, X
+  STORE cand_at + 1, X
+  PUT gap, 1
+  COPY cand_at, cand_start
+  INT DOS_HOME
+  POP Z
+  POP Y
+  INT FILE_OPEN
+  IFNZ X, work_error
+  CALL read_work
+  PUT take + 1, source >> 8
+  PUT short_run + 1, source >> 8
+  LDI Z, 0
+  RTS
+
+; Through the whole work file, it makes the short one
+first_run:
+  LDI X, 0
+  STORE bytes_left, X
+  STORE bytes_left + 1, X
+  INT DOS_HOME
+  TEXT short_name
+  INT FILE_DELETE
+  TEXT short_name
+  INT FILE_CREATE
+  IFNZ X, work_error
+  INT FILE_SWAP
+  CALL work_start
+  TEXT work_name
+  CALL start_run
+@next:
+  CALL take
+  IFLT X, $80, @bytes
+  IFLT X, OP_REF, @keep
+  IFLT X, OP_LINE, @record
+  GOTO @next
+@bytes:
+  LDR Y, X
+  CALL skip
+  LDR X, Y
+  CALL count_bytes
+  GOTO @next
+@record:
+  IFLT X, OP_CAND, @size
+  IFLT X, OP_NLOW, @keep
+@size: ; It has always the same size, so that is enough
+  CALL arrange_record
+  GOTO @next
+
+@keep:
+  PSH X
+  LOAD X, bytes_left
+  LOAD Y, bytes_left + 1
+  LDR M, X
+  IOR M, Y
+  LDR Y, M
+  IFEQ Y, 0, @no_bytes
+  CALL put_bytes
+@no_bytes:
+  POP X
+  CALL work_put
+  IFEQ X, OP_END, @end
+  LDI Y, 0 ; NOP: take copies what it reads
+  STORE take_copy, Y
+  CALL arrange_record
+  LDI Y, 3 * 8 ; RTS
+  STORE take_copy, Y
+  GOTO @next
+@end:
+  CALL work_finish
+  IFNZ X, work_error
+  RTS
+
+; Notes X bytes of the program
+count_bytes:
+  LOAD Y, bytes_left + 1
+  ADD Y, X
+  STM Y
+  IFLESS Y, X, @carry
+  GOTO add_here
+@carry:
+  PSH X
+  INC bytes_left
+  POP X
+  GOTO add_here
+
+put_bytes: ; They go to the short file, Z does not change
+  LOAD X, bytes_left
+  IFNZ X, @many
+  LOAD X, bytes_left + 1
+  IFLT X, $80, @last
+@many:
+  LDI X, $7F
+  CALL work_put
+  PSH Z
+  LOAD2 bytes_left
+  CALL sub2
+  STORE2 bytes_left
+  POP Z
+  GOTO put_bytes
+@last:
+  IFEQ X, 0, @end
+  CALL work_put
+@end:
+  LDI X, 0
+  STORE bytes_left, X
+  STORE bytes_left + 1, X
+  RTS
+
+; Through the short file
+short_run:
+  LDI M, 0 ; Patched. This is the same as take, but there are a lot of records.
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFEQ Z, 0, @page
+@taken:
+  IFLT X, $80, @bytes
+  IFEQ X, OP_END, @end
+  CALL arrange_record
+  GOTO short_run
+@page:
+  CALL take_page
+  GOTO @taken
+@end:
+  RTS
+@bytes:
+  LOAD Y, here + 2
+  ADD Y, X
+  STM Y
+  IFLESS Y, X, @carry
+  GOTO short_run
+@carry:
+  INC2 here
+  GOTO short_run
+
+arrange_record: ; X = its number
+  SHL X ; The highest bit is lost
+  LDI M, arrange_table >> 8
+  LDR N, X
+  ADI N, arrange_table & $FF
+  LDM Y
+  ADI N, 1
+  LDM N
+  LDR M, Y
+  JMP
+
+arrange_label:
+  CALL take_slot
+  COPY new_value, here
+  COPY new_value + 1, here + 1
+  COPY new_value + 2, here + 2
+  GOTO set_value
+
+arrange_assign:
+  CALL take_slot
+  CALL take_sum
+  IFNZ X, value_to_slot
+  RTS
+
+arrange_calc:
+  CALL take_calc
+  IFEQ X, 0, @end
+  CALL do_calc
+  LOAD X, failed
+  IFEQ X, 0, value_to_slot
+@end:
+  RTS
+
+arrange_ref:
+  CALL skip_ref
+  LDI X, 1
+  GOTO count_bytes
+
+arrange_nlow:
+  SUI X, (OP_NLOW - $80) * 2
+  IFEQ X, 0, @short
+  LDI X, 3
+@short:
+  ADI X, 2
+  CALL skip
+  LDI X, 2
+  GOTO count_bytes
+
+arrange_mload:
+  SUI X, (OP_MLOAD - $80) * 2
+  CALL take_ref
+  STORE m_known, Y
+  STORE m_now, X
+  LDI X, 2
+  GOTO add_here
+
+arrange_setm:
+  CALL take
+  STORE m_now, X
+  PUT m_known, 1
+  RTS
+
+; It is left out if M is the same already. If that was not true any more in a later
+; run, it stays there: this would never end if it changed again.
+arrange_cand:
+  SUI X, (OP_CAND - $80) * 2
+  CALL take_ref
+  PSH Z
+  LDI Z, 0 ; 1 = the same
+  STORE new_value, Y
+  STORE new_value + 1, X
+  LOAD M, m_known
+  AND Y, M ; Both are 0 or 1
+  IFEQ Y, 0, @compared
+  LOAD Y, m_now
+  EOR X, Y
+  IFNZ X, @compared
+  LDI Z, 1
+@compared:
+  COPY m_known, new_value
+  COPY m_now, new_value + 1
+  STORE new_value, Z
+  LOAD X, runs
+  IFEQ X, 1, @first
+  LOAD2 cand_at
+  CALL store_read
+  GOTO @flags
+@first:
+  LDI X, 0
+@flags: ; Bit 0: left out, bit 1: needed
+  LDR Y, X ; Y = the new flags
+  LOAD Z, new_value
+  IFEQ X, 2, @ready
+  IFSAME X, Z, @ready
+  LDI Y, 1
+  STORE changed, Y
+  LDR Y, Z
+  IFEQ X, 0, @ready
+  LDI Y, 2
+@ready:
+  PSH Y
+  LOAD Z, runs
+  IFEQ Z, 1, @write
+  IFSAME X, Y, @written
+@write:
+  LDR X, Y
+  LOAD2 cand_at
+  CALL store_write
+@written:
+  INC2 cand_at
+  POP X
+  POP Z
+  IFEQ X, 1, @left_out
+  LDI X, 2
+  GOTO add_here
+@left_out:
+  RTS
+
+arrange_org:
+  CALL mark_gap
+  CALL take_sum
+  LOAD X, value
+  IFLT X, 2, @possible
+  LDI X, ERROR_ADDRESS
+  GOTO address_error
+@possible:
+  LDI X, 0
+  STORE moved, X
+  STORE moved + 1, X
+  STORE moved + 2, X
+  GOTO value_to_here
+
+arrange_res:
+  CALL mark_gap
+  CALL take_sum
+  LOAD X, value
+  IFLT X, 2, @positive
+@bad:
+  LDI X, ERROR_ADDRESS
+  GOTO address_error
+@positive:
+  COPY left, here
+  COPY left + 1, here + 1
+  COPY left + 2, here + 2
+  PSH Z
+  CALL add_values
+  POP Z
+  LOAD X, value ; 10000 is the end, only more is wrong
+  IFEQ X, 0, value_to_here
+  IFLT X, 2, @maybe
+  GOTO @bad
+@maybe:
+  LOAD X, value + 1
+  LOAD Y, value + 2
+  IOR X, Y
+  IFNZ X, @bad
+  GOTO value_to_here
+
+arrange_run_at: ; moved = value - address, address = here - moved
+  CALL mark_gap
+  CALL take_sum
+  PSH Z
+  LDI Z, 0
+@swap: ; left = moved, new_value = the new place
+  GET X, value, Z
+  SET new_value, Z, X
+  GET X, moved, Z
+  SET left, Z, X
+  GET X, here, Z
+  SET value, Z, X
+  ADI Z, 1
+  IFLT Z, 3, @swap
+  CALL negate
+  CALL add_values ; moved - here
+  LDI Z, 0
+@add:
+  GET X, new_value, Z
+  SET left, Z, X
+  SET here, Z, X
+  ADI Z, 1
+  IFLT Z, 3, @add
+  CALL add_values
+  COPY moved, value
+  COPY moved + 1, value + 1
+  COPY moved + 2, value + 2
+  POP Z
+  RTS
+
+value_to_here:
+  COPY here, value
+  COPY here + 1, value + 1
+  COPY here + 2, value + 2
+  RTS
+
+; The next byte may not be after the last one: output_end = the place after that
+mark_gap:
+  LOAD X, gap
+  IFEQ X, 0, @mark
+  RTS
+@mark:
+  PUT gap, 1
+set_end:
+  PSH Z
+  CALL place_here
+  POP Z
+  COPY output_end, value
+  COPY output_end + 1, value + 1
+  COPY output_end + 2, value + 2
+  RTS
+
+; value = here - moved, Z changes
+place_here:
+  COPY value, moved
+  COPY value + 1, moved + 1
+  COPY value + 2, moved + 2
+  CALL negate
+  COPY left, here
+  COPY left + 1, here + 1
+  COPY left + 2, here + 2
+  GOTO add_values
+
+arrange_file:
+  LDI X, 3
+  GOTO skip
+
+;---------------------------------- Reading -----------------------------------
+
+; X = the next byte of the file, Z is its place. Y does not change.
+take:
+  LDI M, 0 ; Patched
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFEQ Z, 0, take_next_page
+take_copy:
+  RTS ; Patched, see first_run
+  GOTO work_put
+take_next_page:
+  CALL take_page
+  GOTO take_copy
+
+; Leaves out X bytes, Y does not change
+skip:
+  ADD Z, X
+  IFLESS Z, X, take_page
+  RTS
+
+take_page: ; No register changes
+  PSH X
+  LOAD X, take + 1
+  IFEQ X, source >> 8, @second
+  PSH Y
+  PSH Z
+  CALL read_work
+  POP Z
+  POP Y
+  LDI X, (source >> 8) - 1
+@second:
+  ADI X, 1
+  STORE take + 1, X
+  STORE short_run + 1, X
+  POP X
+  RTS
+
+read_work:
+  PUT IO_ADDR_H, source >> 8
+  PUT IO_ADDR_L, 0
+  LDI X, 1
+  INT FILE_READ
+  IFEQ X, 0, @read
+  IFLT X, FILE_END, work_error
+@read:
+  INC work_sector
+  LDI Y, 63
+  AND X, Y
+  IFEQ X, 0, @progress
+  RTS
+@progress:
+  CALL show_progress
+  IFNZ X, assemble_stop
+  RTS
+
+take_slot:
+  CALL take
+  STORE slot, X
+  CALL take
+  STORE slot + 1, X
+  RTS
+
+; Leaves out the symbol of a record with forms, X = its number * 2
+skip_ref:
+  SUI X, (OP_REF - $80) * 2
+  IFLT X, 6, @short
+  LDI X, 5
+  GOTO skip
+@short:
+  LDI X, 2
+  GOTO skip
+
+; value = the symbol of the record, with its number if X is not less than 6 (then it
+; has forms with that). X = the byte of it, Y = 1 if it is known.
+take_ref:
+  STORE ref_form, X
+  CALL take
+  STORE base, X
+  CALL take
+  STORE base + 1, X
+  CALL load_base
+  LOAD X, ref_form
+  IFLT X, 6, @form
+  SUI X, 6
+  STORE ref_form, X
+  CALL take_number
+@form:
+  LOAD Y, known
+  LOAD X, ref_form
+  IFEQ X, 2, @high
+  LOAD X, value + 2
+  RTS
+@high:
+  LOAD X, value + 1
+  RTS
+
+; value = s + v, X = 1 if it is known
+take_sum:
+  CALL take
+  STORE base, X
+  CALL take
+  STORE base + 1, X
+  CALL load_base
+  CALL take_number
+  LOAD X, known
+  RTS
+
+take_number: ; value += the next 3 bytes
+  CALL take
+  STORE left, X
+  CALL take
+  STORE left + 1, X
+  CALL take
+  STORE left + 2, X
+  PSH Z
+  CALL add_values
+  POP Z
+  RTS
+
+; value = the symbol in base, known = 1 if it has a value
+load_base:
+  PSH Z
+  LOAD2 base
+  IFEQ Y, 0, @number
+  CALL store_at
+  LDM X
+  ADI N, 1
+  LDM Y
+  ADI N, 1
+  LDM Z
+  ADI N, 1
+  LDM M
+  PSH M
+  STORE value, X
+  STORE value + 1, Y
+  STORE value + 2, Z
+  POP X
+  LDI Y, SYMBOL_KNOWN
+  AND X, Y
+  STORE known, X
+  IFNZ X, @end
+  COPY2 unknown_symbol, base
+@end:
+  POP Z
+  RTS
+@number:
+  LDI X, 0
+  STORE value, X
+  STORE value + 1, X
+  STORE value + 2, X
+  PUT known, 1
+  GOTO @end
+
+; The symbol and both operands of OP_CALC, X = 1 if they are known
+take_calc:
+  CALL take_slot
+  CALL take
+  STORE calc_code, X
+  CALL take_sum
+  STORE calc_known, X
+  COPY calc_left, value
+  COPY calc_left + 1, value + 1
+  COPY calc_left + 2, value + 2
+  CALL take_sum
+  LOAD Y, calc_known
+  AND X, Y
+  RTS
+
+; value = the result, failed is not 0 if it is not possible
+do_calc:
+  PSH Z
+  COPY left, calc_left
+  COPY left + 1, calc_left + 1
+  COPY left + 2, calc_left + 2
+  PUT failed, 0
+  LDR X, T
+  SUI X, 2
+  STORE quiet_t, X
+  PUT quiet, 1
+  CALL @calculate
+  PUT quiet, 0
+  POP Z
+  RTS
+@calculate:
+  LOAD X, calc_code
+  GOTO calculate
+
+;----------------------------------- Values -----------------------------------
+
+; The symbol in slot = value. Z does not change.
+value_to_slot:
+  COPY new_value, value
+  COPY new_value + 1, value + 1
+  COPY new_value + 2, value + 2
+; The symbol in slot = new_value
+set_value:
+  PSH Z
+  LOAD2 slot
+  CALL store_at
+  LDM X
+  ADI N, 1
+  LDM Y
+  ADI N, 1
+  LDM Z
+  ADI N, 1
+  LDM M
+  PSH M
+  LOAD M, new_value + 2
+  EOR Z, M
+  LOAD M, new_value + 1
+  EOR Y, M
+  LOAD M, new_value
+  EOR X, M
+  IOR X, Y
+  IOR X, Z
+  POP Y
+  IFNZ X, @write
+  LDI X, SYMBOL_KNOWN
+  AND X, Y
+  IFEQ X, 0, @write
+  POP Z
+  RTS
+@write:
+  PUT changed, 1
+  LDI X, SYMBOL_KNOWN
+  IOR X, Y
+  PSH X
+  LOAD2 slot
+  LOAD X, new_value
+  CALL store_put
+  LOAD X, new_value + 1
+  CALL store_put
+  LOAD X, new_value + 2
+  CALL store_put
+  POP X
+  CALL store_write
+  POP Z
+  RTS
+
+here:   .RES 3 ; The address that a label gets
+moved:  .RES 3 ; .RUN: the difference of that and the place in the program
+bytes_left: .RES 2 ; Those that are not in the short file yet
+m_known: .RES 1
+m_now:   .RES 1
+known:   .RES 1
+gap:     .RES 1 ; The place in the program has changed
+ref_form:   .RES 1
+cand_start: .RES 1
+cand_at:    .RES 2
+output_end: .RES 3
+calc_code:  .RES 1
+calc_known: .RES 1
+calc_left:  .RES 3
+work_sector:    .RES 1
+unknown_symbol: .RES 2

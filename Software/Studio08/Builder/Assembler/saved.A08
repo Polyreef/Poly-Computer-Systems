@@ -1,0 +1,354 @@
+; Builder, assembler - The names of the library, from the last time
+;
+; Nearly every program starts by including desk08.A08 or dos08.A08, and reading them
+; takes longer than reading a small app. So the memory of the names and macros is
+; written to the file Library.W08 after that, and the next program with the same
+; first file only loads it.
+;
+; This is only possible if there is nothing before it, and if the file only has names
+; with a value and macros, nothing for the work file. The sum of all the files that
+; were read has to be the same as then: the library can be changed.
+;
+;   Sector 0   SAVED_VERSION, name of the file (21), heap (2), file_count, sum (4)
+;   Sector 1   heads
+;   The rest   The document memory until heap
+
+SAVED_VERSION = 1
+SAVED_BYTES   = 29 ; In sector 0
+
+; X = 0: the file name_text of the library is open and will be included. If its names
+; could be loaded, X is 1 and it is not needed. If X is 2, everything has to start
+; again. X = 1: that file has ended.
+saved_start:
+  IFNZ X, @save
+  LOAD X, heap ; Something is before it
+  LOAD Y, start_heap
+  EOR X, Y
+  LOAD Y, heap + 1
+  LOAD Z, start_heap + 1
+  EOR Y, Z
+  IOR X, Y
+  IFEQ X, 0, @start
+  PUT saved_state, 2
+  LDI X, 0
+  RTS
+@start:
+  LDI Z, 0
+@name:
+  GET X, name_text, Z
+  SET saved_name, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @name
+  CALL load_saved
+  PSH X
+  PUT folder_now, 0 ; Open again, or it is the main file that continues
+  LDI X, 2
+  CALL select_folder
+  TEXT saved_name
+  INT FILE_OPEN
+  COPY saved_work, work_low
+  COPY saved_work + 1, work_high
+  POP X
+  RTS
+@save:
+  LOAD X, work_low ; Has it made something?
+  LOAD Y, saved_work
+  IFSAME X, Y, @same_low
+  RTS
+@same_low:
+  LOAD X, work_high
+  LOAD Y, saved_work + 1
+  IFSAME X, Y, @same_high
+  RTS
+@same_high:
+  LOAD X, symbols_low
+  LOAD Y, error_count
+  IOR Y, X
+  IFEQ Y, STORE_SIZE >> 8, @possible
+  RTS
+@possible:
+  LDI X, 1 ; This part of Builder was not in the memory since the start
+  CALL get_path
+  LDI Z, 0
+@path:
+  GET X, path_text, Z
+  SET saved_name, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @path
+  COPY saved_heap, heap
+  COPY saved_heap + 1, heap + 1
+  COPY saved_files, file_count
+  CALL sum_files
+  IFNZ X, @end
+  CALL saved_folder
+  TEXT saved_file
+  INT FILE_DELETE
+  TEXT saved_file
+  INT FILE_CREATE
+  IFNZ X, @end
+  PUT saved_header, SAVED_VERSION
+  LDI Z, 0
+@header:
+  GET X, saved_header, Z
+  SET source, Z, X
+  ADI Z, 1
+  IFLT Z, SAVED_BYTES, @header
+  LDI Y, source >> 8
+  CALL @write
+  IFNZ X, @failed
+  LDI Y, heads >> 8
+  CALL @write
+  IFNZ X, @failed
+  LDI Y, 0
+@sector:
+  STORE saved_page, Y
+  LDI X, 0
+  CALL move_sector
+  LDI Y, source >> 8
+  CALL @write
+  IFNZ X, @failed
+  LOAD Y, saved_page
+  LOAD X, heap
+  IFLESS X, Y, @close
+  GOTO @sector
+@close:
+  INT FILE_CLOSE
+  IFNZ X, @failed
+@end:
+  RTS
+@failed: ; There is no space for it, then it is read again the next time
+  INT FILE_CLOSE
+  TEXT saved_file
+  INT FILE_DELETE
+  RTS
+@write: ; Page Y and the next one
+  STORE IO_ADDR_H, Y
+  LDI Z, 0
+  STORE IO_ADDR_L, Z
+  LDI Y, 2
+  INT FILE_WRITE
+  RTS
+
+load_saved: ; X is 1 if it worked
+  CALL saved_folder
+  IFNZ X, @no
+  TEXT saved_file
+  INT FILE_OPEN
+  IFNZ X, @no
+  LDI Y, source >> 8
+  CALL read_saved
+  IFNZ X, @no
+  LOAD X, source
+  IFEQ X, SAVED_VERSION, @version
+@no:
+  LDI X, 0
+  RTS
+@version:
+  LDI Z, 1
+@compare:
+  GET X, source, Z
+  GET Y, saved_header, Z
+  EOR Y, X
+  IFNZ Y, @no
+  ADI Z, 1
+  IFNZ X, @compare
+  LDI Z, NAME_BYTES + 1
+@rest:
+  GET X, source, Z
+  SET saved_header, Z, X
+  ADI Z, 1
+  IFLT Z, SAVED_BYTES, @rest
+  LDI Z, 0
+@sum:
+  GET X, saved_sum, Z
+  SET wanted_sum, Z, X
+  ADI Z, 1
+  IFLT Z, 4, @sum
+
+  LDI Y, heads >> 8
+  CALL read_saved
+  IFNZ X, @damaged
+  LDI Y, 0
+@sector:
+  STORE saved_page, Y
+  LDI Y, source >> 8
+  CALL read_saved
+  IFNZ X, @damaged
+  LDI X, 1
+  CALL move_sector
+  LOAD Y, saved_page
+  LOAD X, saved_heap
+  IFLESS X, Y, @loaded
+  GOTO @sector
+@loaded:
+  LDI X, 0 ; The program has another name
+  CALL file_entry
+  LDI X, 2
+  CALL add2
+  LDI X, 0
+@letter:
+  STORE saved_page, X
+  GET X, main_name, X
+  CALL store_put
+  INC saved_page
+  IFLT X, NAME_BYTES, @letter
+  COPY file_count, saved_files
+  CALL sum_files
+  IFNZ X, @damaged
+  LDI Z, 0
+@same:
+  GET X, saved_sum, Z
+  GET Y, wanted_sum, Z
+  EOR X, Y
+  IFNZ X, @damaged
+  ADI Z, 1
+  IFLT Z, 4, @same
+  COPY heap, saved_heap
+  COPY heap + 1, saved_heap + 1
+  LDI X, 1
+  RTS
+
+@damaged: ; The names from the start are not there any more
+  CALL saved_folder
+  TEXT saved_file
+  INT FILE_DELETE
+  LDI X, 2
+  RTS
+
+read_saved: ; 512 bytes to page Y, X is not 0 if there is a problem
+  STORE IO_ADDR_H, Y
+  PUT IO_ADDR_L, 0
+  LDI X, 1
+  INT FILE_READ
+  IFEQ X, FILE_END, @end
+  RTS
+@end:
+  LDI X, 0
+  RTS
+
+saved_folder:
+  PUT folder_now, 0
+  INT DOS_HOME
+  TEXT name_studio
+  INT FOLDER_OPEN
+  RTS
+
+; The two pages from saved_page of the document memory -> source, or X = 1: the other
+; way. saved_page is after them then.
+move_sector:
+  STORE saved_way, X
+  PUT2 block_at, source
+  LDI Z, 0
+@block:
+  STORE saved_block, Z
+  LOAD Y, saved_page
+  LOAD X, saved_way
+  IFEQ X, 0, @load
+  LDI X, 128
+  CALL store_save
+  GOTO @next
+@load:
+  LDI X, 128
+  CALL store_load
+@next:
+  LOAD X, block_at + 1
+  ADI X, 128
+  STORE block_at + 1, X
+  LOAD Z, saved_block
+  ADI Z, 128
+  IFNZ Z, @block
+  INC block_at
+  INC saved_page
+  LDI Y, 1
+  AND X, Y
+  LDI Z, 0
+  IFNZ X, @block
+  RTS
+
+file_entry: ; Y:Z = the entry of file X
+  LDR Z, X
+  SHL Z
+  LDI Y, 0
+  CALL store_next
+  PSH X
+  CALL store_read
+  LDR Z, X
+  POP Y
+  RTS
+
+; saved_sum = the sum of the library files from number 1, X is not 0 if one of them is
+; not there
+sum_files:
+  LDI X, 0
+  STORE saved_sum, X
+  STORE saved_sum + 1, X
+  STORE saved_sum + 2, X
+  STORE saved_sum + 3, X
+  LDI X, 1
+@file:
+  STORE saved_page, X
+  CALL get_path
+  IFEQ X, 0, @other ; It is not from the library
+  LDI X, 2
+  CALL select_folder
+  IFNZ X, @end
+  TEXT path_text
+  INT FILE_OPEN
+  IFNZ X, @end
+@sector:
+  LOAD X, FILE_LEFT
+  LOAD Y, FILE_LEFT + 1
+  LOAD Z, FILE_LEFT + 2
+  IOR X, Y
+  IOR X, Z
+  IFEQ X, 0, @next
+  LDI Y, source >> 8
+  CALL read_saved
+  IFNZ X, @end
+  LOAD X, saved_sum
+  LOAD Y, saved_sum + 1
+  LDI Z, source >> 8
+  CALL @page
+  STORE saved_sum, X
+  STORE saved_sum + 1, Y
+  LOAD X, saved_sum + 2
+  LOAD Y, saved_sum + 3
+  LDI Z, (source >> 8) + 1
+  CALL @page
+  STORE saved_sum + 2, X
+  STORE saved_sum + 3, Y
+  GOTO @sector
+@next:
+  LOAD X, saved_page
+  ADI X, 1
+  LOAD Y, file_count
+  IFLESS X, Y, @file
+  LDI X, 0
+@end:
+  RTS
+@other:
+  LDI X, 1
+  RTS
+@page: ; Page Z, X = the sum of the bytes, Y = the sum of these sums
+  STORE @byte + 1, Z
+  LDI Z, 0
+@byte:
+  LDI M, 0 ; Patched
+  LDR N, Z
+  LDM M
+  ADD X, M
+  ADD Y, X
+  ADI Z, 1
+  IFNZ Z, @byte
+  RTS
+
+saved_file:   .DEF "Library.W08", 0
+saved_header: .RES 1
+saved_name:   .RES NAME_BYTES
+saved_heap:   .RES 2
+saved_files:  .RES 1
+saved_sum:    .RES 4
+wanted_sum:   .RES 4
+saved_page:   .RES 1
+saved_block:  .RES 1
+saved_way:    .RES 1

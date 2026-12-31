@@ -1,0 +1,297 @@
+; Profiler - The file with the samples, and counting them
+
+; program_sectors = the sectors of the file, and its last one has the folder of the
+; project. X is not 0 if there is no space.
+prepare_file:
+  CALL studio_folder
+  IFNZ X, @end
+  TEXT name_profile
+  INT FILE_OPEN
+  IFNZ X, @create
+  LOAD X, FILE_SIZE + 1
+  IFLT X, STUB_BLOCKS * 8, @not_complete
+  LDI Z, program_sectors & $FF
+  CALL find_sectors
+  IFNZ X, @end
+  LDI Z, 0
+@folder:
+  GET X, desktop_state, Z
+  SET program_buffer, Z, X
+  ADI Z, 1
+  IFLT Z, DESKTOP_STATE_BYTES, @folder
+  LDI X, MAX_SECTORS
+  LDI Y, program_sectors & $FF
+  LDI Z, program_buffer >> 8
+  CALL random_place
+  INT WRITE_SECTOR
+@end:
+  RTS
+@not_complete:
+  INT FILE_CLOSE
+  TEXT name_profile
+  INT FILE_DELETE
+@create:
+  TEXT name_profile
+  INT FILE_CREATE
+  IFNZ X, @end
+  LDI X, STUB_BLOCKS / 4 ; 8K at a time, what is in it does not matter
+@write:
+  STORE index, X
+  PUT IO_ADDR_H, APP_START >> 8
+  PUT IO_ADDR_L, 0
+  LDI Y, $20
+  LDI Z, 0
+  INT FILE_WRITE
+  IFNZ X, @full
+  LOAD X, index
+  SUI X, 1
+  IFNZ X, @write
+  INT FILE_CLOSE
+  IFNZ X, @end
+  GOTO prepare_file
+@full:
+  INT FILE_CLOSE
+  TEXT name_profile
+  INT FILE_DELETE
+  LDI X, 1
+  RTS
+
+; After the program: the sectors of the file and the folder
+take_samples:
+  LDI Z, 0
+@blocks:
+  GET X, stub_blocks, Z
+  SET program_sectors, Z, X
+  ADI Z, 1
+  IFLT Z, STUB_BLOCKS * 2, @blocks
+  COPY chain_drive, stub_drive
+  PUT program_now, $FF
+  LDI X, MAX_SECTORS
+  CALL program_sector
+  LDI Z, 0
+@folder:
+  GET X, program_buffer, Z
+  SET desktop_state, Z, X
+  ADI Z, 1
+  IFLT Z, DESKTOP_STATE_BYTES, @folder
+  RTS
+
+; The parts are after the end of the memory here, one after another
+label_wanted:
+  LOAD X, name_kind
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  LOAD Y, label
+  IFLT Y, APP_START >> 8, @no
+  IFLT Y, (APP_END >> 8) + 1, @possible
+@no:
+  LDI X, 0
+  RTS
+@possible:
+  CALL place_part
+  STORE label, Y
+  LDI X, 1
+  RTS
+
+place_part: ; Y = the page of page Y in part X
+  IFEQ X, 0, @end
+  IFLT Y, PART_AREA >> 8, @end
+  IFLT Y, (PART_AREA >> 8) + 16, @part
+@end:
+  RTS
+@part:
+  SUI X, 1
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  ADD Y, X
+  ADI Y, (APP_END - PART_AREA) >> 8
+  RTS
+
+; Counts the samples for the view, and makes the list
+count_view:
+  PUT biggest_count, 0
+  STORE top, X
+  STORE sample_count, X
+  STORE sample_count + 1, X
+  STORE own_count, X
+  STORE own_count + 1, X
+  STORE service_count, X
+  STORE service_count + 1, X
+  TEXT counts
+@clear:
+  LDI X, 0
+  LDR M, Y
+  LDR N, Z
+  STM X
+  ADI Z, 1
+  IFNZ Z, @clear_more
+  ADI Y, 1
+@clear_more:
+  IFLT Y, labels >> 8, @clear
+  IFLT Z, labels & $FF, @clear
+
+  COPY2 item_count, label_count
+  LOAD X, view
+  IFLT X, VIEW_SERVICES, @start
+  PUT2 item_count, 128
+@start:
+  PUT sector, 0
+@sector:
+  LOAD X, sector
+  LOAD Y, stub_written
+  IFSAME X, Y, @ready
+  CALL program_sector
+  LDI Z, 0
+@sample:
+  LOAD X, program_buffer + SAMPLE_BYTES ; How many are there
+  IFSAME X, Z, @next
+  STORE place, Z
+  CALL count_sample
+  LOAD Z, place
+  ADI Z, 4
+  GOTO @sample
+@next:
+  INC sector
+  GOTO @sector
+@ready:
+  CALL find_biggest
+  TEXT window
+  INT WINDOW_REDRAW
+  RTS
+
+count_sample: ; At place
+  INC2 sample_count
+  LOAD Z, place
+  LDI M, program_buffer >> 8
+  LDR N, Z
+  LDI O, 2
+  LDM X ; Its service
+  LDI O, 3
+  LDM Y ; Its part
+  LDI O, 0
+  STORE sample_service, X
+  STORE sample_part, Y
+  IFEQ X, 0, @own
+  INC2 service_count
+  LOAD X, view
+  IFEQ X, VIEW_OWN, @end
+  IFEQ X, VIEW_ALL, @routine
+  LDI Y, 0
+  LOAD Z, sample_service
+  GOTO @count
+@own:
+  INC2 own_count
+  LOAD X, view
+  IFEQ X, VIEW_SERVICES, @end
+@routine:
+  LDI Y, program_buffer >> 8
+  LOAD Z, place
+  CALL load_address
+  LOAD X, sample_part
+  CALL place_part
+  CALL find_label
+  IFEQ X, 0, @end
+@count:
+  CALL count_place
+  LDI O, 1
+  LDM X
+  ADI X, 1
+  STM X
+  LDI O, 0
+  IFNZ X, @end
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  ADI X, 1
+  STM X
+@end:
+  RTS
+
+count_place: ; Y:Z = M:N = the counter of label Y:Z
+  SHL Y
+  IFLT Z, $80, @low
+  ADI Y, 1
+@low:
+  SHL Z
+  LDI X, counts & $FF
+  CALL add2
+  ADI Y, counts >> 8
+  LDR M, Y
+  LDR N, Z
+  RTS
+
+label_weight: ; Y:Z = how many samples label Y:Z has
+  CALL count_place
+  GOTO load_address
+
+; X = how many percent of the samples Y:Z is: 100 times it, and how often all of them
+; are in that
+percent:
+  STOREW from
+  LOAD2 sample_count
+  STOREW limit
+  LDI X, 0
+  STORE percents, X
+  LDI Y, 0
+  LDI Z, 0
+  LDI X, 100
+@next:
+  PSH X
+  LOAD X, from + 1
+  CALL add2
+  LOAD X, from
+  ADD Y, X
+  STOREW to
+  IFLESS2 limit, @less
+  LOAD X, limit + 1
+  CALL sub2
+  LOAD X, limit
+  SUB Y, X
+  INC percents
+@less:
+  POP X
+  SUI X, 1
+  IFNZ X, @next
+  LOAD X, percents
+  RTS
+
+waiting_seconds: ; Y:Z = stub_waiting / 100
+  LDI X, 0
+  STORE rest, X
+  STORE index, X
+@byte: ; A division with one byte after another, only 2 of the results are kept
+  LOAD Z, index
+  GET X, stub_waiting, Z
+  LOAD Y, rest
+  LDI Z, 8
+@bit: ; Y = the rest, X = the bits that are left and the ones of the result
+  SHL Y
+  IFLT X, $80, @zero
+  ADI Y, 1
+@zero:
+  SHL X
+  IFLT Y, 100, @small
+  SUI Y, 100
+  ADI X, 1
+@small:
+  SUI Z, 1
+  IFNZ Z, @bit
+  STORE rest, Y
+  LOAD Z, index
+  SET quotient, Z, X
+  ADI Z, 1
+  STORE index, Z
+  IFLT Z, 3, @byte
+  LOAD2 quotient + 1
+  RTS
+
+quotient:       .RES 3
+rest:           .RES 1
+percents:       .RES 1
+sector:         .RES 1
+sample_service: .RES 1
+sample_part:    .RES 1

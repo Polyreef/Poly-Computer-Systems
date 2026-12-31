@@ -232,15 +232,12 @@ Source files:
     | Shared         | What more than one app uses:                            |
     |  type.A08      | Letters with different widths, also type_sizes and      |
     |                | type_invert                                             |
-    |  undo.A08      | The logs of Undo and Redo, undo_run                     |
-    |  toolbar.A08   | The buttons under the title                             |
-    |  scroll.A08    | The scroll bar, scroll_use, bars                        |
-    |  dialog.A08    | Windows with questions                                  |
-    |  recent.A08    | Recent documents, and opening templates                 |
     |  picture.A08   | Shows pictures, picture_print                           |
     |  print.A08     | The window Print, pages for the printer, print_view     |
     |  export.A08    | Saving as another type of file                          |
     |  csv.A08       | CSV files                                               |
+    |                | Undo, the scroll bar, the toolbar, questions and recent |
+    |                | documents are in Library/Desk08.                        |
     +----------------+---------------------------------------------------------+
     | Setup          | INSTALL on the disk                                     |
     +----------------+---------------------------------------------------------+

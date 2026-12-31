@@ -51,7 +51,7 @@ PART_SIZE    = PART_SECTORS * 512
   STORE to, X
 .CAM
 
-; LOAD2 and STORE2 for the variables in the page of words, they are shorter
+; Y:Z = 2 bytes at addr, addr is in the page of words. This is shorter than LOAD2.
 .MAC LOADW addr
   POINT addr
   LDM Y
@@ -59,6 +59,7 @@ PART_SIZE    = PART_SECTORS * 512
   LDM Z
 .CAM
 
+; 2 bytes at addr = Y:Z, addr is in the page of words
 .MAC STOREW addr
   POINT addr
   STM Y
@@ -66,6 +67,7 @@ PART_SIZE    = PART_SECTORS * 512
   STM Z
 .CAM
 
+; The same with 2 bytes
 .MAC COPY2 to, from
   COPY to, from
   COPY (to) + 1, (from) + 1
@@ -85,25 +87,27 @@ PART_SIZE    = PART_SECTORS * 512
   POP X
 .CAM
 
+; The 2 bytes at to = value, uses X
 .MAC PUT2 to, value
   PUT to, (value) >> 8
   PUT (to) + 1, (value) & $FF
 .CAM
 
-; Adds or subtracts 1, X = the new value
+; Adds 1, X = the new value
 .MAC INC at
   LOAD X, at
   ADI X, 1
   STM X
 .CAM
 
+; Subtracts 1, X = the new value
 .MAC DEC at
   LOAD X, at
   SUI X, 1
   STM X
 .CAM
 
-; The same with 2 bytes, X is not useful after them
+; Adds 1 to 2 bytes, X is not useful after it
 .MAC INC2 at
   INC (at) + 1
   IFNZ X, @done
@@ -111,6 +115,7 @@ PART_SIZE    = PART_SECTORS * 512
 @done:
 .CAM
 
+; Subtracts 1 from 2 bytes, X is not useful after it
 .MAC DEC2 at
   DEC (at) + 1
   IFLT X, $FF, @done

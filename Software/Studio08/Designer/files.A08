@@ -1,0 +1,785 @@
+; Designer - Files
+
+clear_block: ; A window with nothing in it
+  LDI X, 0
+  STORE items, X
+  STORE entries, X
+  STORE has_draw, X
+  STORE block_ended, X
+  STORE menu_state, X
+  PUT chosen, NONE
+  PUT changed, 1
+  LDI Z, 0
+@name:
+  GET X, text_new_name, Z
+  SET design_name, Z, X
+  ADI Z, 1
+  IFNZ X, @name
+  LDI Z, 0
+@title:
+  GET X, text_new_title, Z
+  SET design_title, Z, X
+  ADI Z, 1
+  IFLT Z, INPUT_LENGTH + 1, @title
+  LDI Z, 0
+@window:
+  GET X, new_design, Z
+  STORE letter, X
+  LOAD Y, is_open ; Closing it needs its old place
+  IFEQ Y, 0, @put
+  PSH Z
+  TEXT design
+  INT WINDOW_CLOSE
+  PUT is_open, 0
+  POP Z
+@put:
+  LOAD X, letter
+  SET design, Z, X
+  ADI Z, 1
+  IFLT Z, WINDOW_BYTES, @window
+  RTS
+
+find_block:
+  PUT line_place, 0
+  TEXT text_start
+  GOTO line_is
+
+in_block:
+  LDI X, 0
+  STORE line_place, X
+  LOAD Y, block_ended
+  IFEQ Y, 0, @inside
+  RTS
+@inside:
+  TEXT text_end
+  CALL line_is
+  IFEQ X, 0, @not_end
+  LDI X, 1
+  STORE block_ended, X
+  RTS
+@not_end:
+  TEXT text_control
+  CALL line_is
+  IFNZ X, @control
+  TEXT text_def
+  CALL line_is
+  IFNZ X, @entry
+  TEXT text_menus
+  CALL line_is
+  IFNZ X, @menus
+  PUT name_max, 32 ; A name, then WINDOW or a text
+  TEXT scratch
+  CALL line_name
+  TEXT text_window_macro
+  CALL line_is
+  IFNZ X, @window
+  TEXT text_text_macro
+  CALL line_is
+  IFNZ X, @text
+  TEXT text_field_data
+  LDI X, CONTROL_FIELD
+  CALL @is_data
+  TEXT text_list_data
+  LDI X, CONTROL_LIST
+  CALL @is_data
+  TEXT text_scroll_data
+  LDI X, CONTROL_SCROLL
+  CALL @is_data
+  GOTO @yes
+@is_data: ; Text Y:Z for type X. It does not return if it is there.
+  STORE new_value, X
+  CALL line_is
+  IFNZ X, @data_line
+  RTS
+@data_line:
+  POP X
+  POP X
+  LOAD X, new_value
+  GOTO @data
+
+@window:
+  LDI Z, 0
+@name:
+  GET X, scratch, Z
+  SET design_name, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_SIZE - 1, @name
+  LDI X, 0
+  SET design_name, Z, X
+@number:
+  STORE item_index, X
+  CALL line_number
+  LOAD Y, number + 1
+  LOAD X, item_index
+  SET design, X, Y
+  ADI X, 1
+  IFLT X, 4, @number
+  PUT new_value, 0 ; FLAG_CLOSE + FLAG_SIZE, or 0
+@flag:
+  LDI X, 0
+@which:
+  STORE item_index, X
+  SHL X
+  GET Y, flag_words, X
+  GET Z, flag_words + 1, X
+  CALL line_is
+  LDR Y, X
+  LOAD X, item_index
+  IFNZ Y, @this_flag
+  ADI X, 1
+  IFLT X, 3, @which
+  TEXT scratch ; Something else
+  CALL line_name
+  GOTO @more_flags
+@this_flag:
+  GET Y, flag_values, X
+  LOAD X, new_value
+  IOR X, Y
+  STORE new_value, X
+@more_flags:
+  CALL line_char
+  IFEQ X, '+', @plus
+  CALL line_comma
+  LOAD X, new_value
+  STORE design + WINDOW_FLAGS, X
+  TEXT scratch ; The name of the title
+  CALL line_name
+  CALL line_comma
+  TEXT scratch
+  CALL line_name
+  LDI Y, 0
+  LOAD X, scratch
+  IFEQ X, '0', @no_draw
+  LDI Y, 1
+@no_draw:
+  STORE has_draw, Y
+  CALL window_inside
+  GOTO @yes
+@plus:
+  INC line_place
+  GOTO @flag
+
+@text: ; The others belong to the controls: window_text_1
+  PUT name_max, INPUT_LENGTH + 1
+  CALL name_item
+  IFEQ X, 0, @yes
+  IFEQ X, 2, @title
+  LOAD X, item_index
+  CALL item_place
+  LDI X, ITEM_TEXT
+  CALL add2
+  GOTO @string
+@title:
+  TEXT design_title
+@string:
+  CALL line_string
+  GOTO @yes
+
+@data: ; Of a field, a list or a scroll bar: window_data_1. X = its type
+  STORE new_value, X
+  CALL name_item
+  IFEQ X, 1, @its_data
+  GOTO @yes
+@its_data:
+  LOAD X, item_index
+  CALL load_item
+  CALL line_number
+  COPY item + ITEM_A, number + 1
+  LOAD X, new_value
+  IFEQ X, CONTROL_FIELD, @data_ready
+  CALL line_number
+  COPY item + ITEM_B, number + 1
+  LOAD X, new_value
+  IFEQ X, CONTROL_LIST, @routine
+  CALL line_number
+  COPY item + ITEM_C, number + 1
+@data_ready:
+  CALL store_item
+  GOTO @yes
+@routine:
+  PUT name_max, INPUT_LENGTH + 1
+  TEXT item + ITEM_TEXT
+  CALL line_name
+  GOTO @data_ready
+
+@control:
+  LOAD X, items
+  IFEQ X, MAX_ITEMS, @yes
+  CALL load_item
+  LDI X, 0
+  LDI Z, 0
+@clear_item:
+  SET item, Z, X
+  ADI Z, 1
+  IFLT Z, ITEM_BYTES, @clear_item
+  LDI X, CONTROL_LABEL
+@type:
+  STORE new_value, X
+  SHL X
+  GET Y, type_words, X
+  GET Z, type_words + 1, X
+  CALL line_is
+  IFNZ X, @this_type
+  LOAD X, new_value
+  ADI X, 1
+  IFLT X, TYPES + 1, @type
+  GOTO @yes ; It is not known
+@this_type:
+  COPY item + ITEM_TYPE, new_value
+  CALL line_number
+  COPY item + ITEM_COL, number + 1
+  CALL line_number
+  COPY item + ITEM_ROW, number + 1
+  CALL line_number
+  COPY item + ITEM_WIDTH, number + 1
+  LOAD X, item + ITEM_TYPE
+  IFEQ X, CONTROL_CHECKBOX, @sign
+  IFEQ X, CONTROL_RADIO, @sign
+@item_ready:
+  CALL store_item
+  INC items
+  GOTO @yes
+@sign: ; Only 1 is chosen
+  LOAD X, item + ITEM_WIDTH
+  IFEQ X, 1, @item_ready
+  PUT item + ITEM_WIDTH, 0
+  GOTO @item_ready
+
+@menus:
+  PUT menu_state, 1
+  GOTO @yes
+@entry: ; menu_state 1: the name of a menu is next, 2: an item
+  LOAD X, menu_state
+  IFEQ X, 0, @yes
+  LOAD X, entries
+  IFEQ X, MAX_ENTRIES, @yes
+  LDI X, MENU_NORMAL ; Its mark
+@mark:
+  STORE new_value, X
+  IFEQ X, 0, @mark_ready
+  SHL X
+  GET Y, mark_words, X
+  GET Z, mark_words + 1, X
+  CALL line_is
+  IFNZ X, @mark_ready
+  LOAD X, new_value
+  SUI X, 1
+  GOTO @mark
+@mark_ready:
+  LOAD X, entries
+  CALL entry_place
+  LDI X, MENU_MARK
+  CALL add2
+  LOAD X, new_value
+  LDR M, Y
+  LDR N, Z
+  STM X
+  PUT name_max, LABEL_BYTES
+  LOAD X, entries
+  CALL entry_place
+  LDI X, MENU_TEXT
+  CALL add2
+  CALL line_string
+  IFEQ X, 0, @zero
+  CALL read_key
+  LOAD X, entries
+  CALL entry_place
+  LDI X, 2
+  LOAD M, menu_state
+  PSH M
+  POP N
+  SUB X, N
+  LDR M, Y
+  LDR N, Z
+  STM X
+  PUT menu_state, 2
+  INC entries
+  GOTO @yes
+@zero: ; Two of them are the end
+  LOAD X, menu_state
+  SUI X, 1
+  STORE menu_state, X
+@yes:
+  LDI X, 1
+end_block:
+  RTS
+
+; The control of the name in scratch, such as window_text_1. X = 1: item_index is its number,
+; 2: the name has no number, 0: there is no such control.
+name_item:
+  LDI Z, 0
+@end:
+  GET X, scratch, Z
+  IFEQ X, 0, @digits
+  ADI Z, 1
+  GOTO @end
+@digits: ; From the last one
+  PUT item_index, 0
+  LDI Y, 1
+@digit:
+  IFEQ Z, 0, @ready
+  SUI Z, 1
+  GET X, scratch, Z
+  SUI X, '0'
+  IFLT X, 10, @more
+@ready:
+  LOAD X, item_index
+  IFEQ X, 0, @none
+  SUI X, 1
+  STORE item_index, X
+  LOAD Y, items
+  IFLESS X, Y, @there
+  LDI X, 0
+  RTS
+@none:
+  LDI X, 2
+  RTS
+@there:
+  LDI X, 1
+  RTS
+@more: ; X * Y, Y = 1 or 10
+  IFEQ X, 0, @added
+  PSH X
+  LOAD X, item_index
+  ADD X, Y
+  STORE item_index, X
+  POP X
+  SUI X, 1
+  GOTO @more
+@added:
+  IFEQ Y, 10, @ready
+  LDI Y, 10
+  GOTO @digit
+
+; The key of an item is after its text in the list: "Quit^Q" or "Find next^F3". This
+; reads it after the text that is at copied_to.
+read_key:
+  TEXT text_menu_key
+  CALL line_is
+  IFEQ X, 0, @end
+  CALL line_comma
+  LDI Y, 0
+@letter: ; The end of the text
+  LOAD X, copied_to
+  LOAD N, copied_to + 1
+  LDR M, X
+  LDR O, Y
+  LDM X
+  LDI O, 0
+  IFEQ X, 0, @found
+  ADI Y, 1
+  GOTO @letter
+@found:
+  STORE index, Y
+  LDI X, '^'
+  CALL @add
+  TEXT text_key_f1
+  CALL line_is
+  IFNZ X, @function
+  CALL line_char ; 'Q'
+  INC line_place
+  LDR Z, X
+  GET X, text_line, Z
+@add:
+  LOAD Y, index
+  IFLT Y, LABEL_BYTES - 1, @fits
+  RTS
+@fits:
+  CALL copy_put
+  ADI Y, 1
+  STORE index, Y
+  LDI X, 0
+  GOTO copy_put
+@function:
+  LDI X, 'F'
+  CALL @add
+  PUT number + 1, 0
+  CALL line_char
+  IFEQ X, '+', @plus
+@digits:
+  LOAD X, number + 1
+  ADI X, 1
+  IFLT X, 10, @last
+  SUI X, 10
+  STORE number + 1, X
+  LDI X, '1'
+  CALL @add
+  LOAD X, number + 1
+@last:
+  ADI X, '0'
+  GOTO @add
+@plus:
+  INC line_place
+  CALL line_number
+  GOTO @digits
+@end:
+  RTS
+
+; Writes the text at Y:Z and its key
+write_entry:
+  STOREW from
+  LDI Z, 1 ; It cannot start with the key
+@next:
+  STORE index, Z
+  CALL @letter
+  IFEQ X, 0, @no_key
+  IFEQ X, '^', @key
+  LOAD Z, index
+  ADI Z, 1
+  GOTO @next
+@no_key:
+  LOADW from
+  GOTO write_string
+@key: ; ^ at the end belongs to the text
+  LOAD Z, index
+  ADI Z, 1
+  CALL @letter
+  IFEQ X, 0, @no_key
+  LDI X, 0
+  CALL @put
+  LOADW from
+  CALL write_string
+  LDI X, '^'
+  CALL @put
+  TEXT text_comma_key
+  CALL write_text
+  LOAD Z, index
+  ADI Z, 2
+  CALL @letter
+  SUI X, '0'
+  IFLT X, 10, @function
+@character:
+  LDI X, 39
+  CALL write_byte
+  LOAD Z, index
+  ADI Z, 1
+  CALL @letter
+  IFLT X, 'a', @capital
+  IFLT X, 'z' + 1, @small
+  GOTO @capital
+@small:
+  SUI X, 'a' - 'A'
+@capital:
+  CALL write_byte
+  LDI X, 39
+  GOTO write_byte
+@function: ; X = its first digit
+  STORE letter, X
+  LOAD Z, index
+  ADI Z, 3
+  CALL @letter
+  LDR Y, X
+  LOAD X, letter
+  SUI Y, '0'
+  IFLT Y, 10, @two
+  GOTO @number
+@two:
+  ADI Y, 10
+  LDR X, Y
+@number:
+  SUI X, 1
+  PSH X
+  TEXT text_key_f1
+  CALL write_text
+  POP X
+  IFEQ X, 0, @end
+  PSH X
+  TEXT text_plus
+  CALL write_text
+  POP X
+  GOTO write_small
+@end:
+  RTS
+@letter: ; X = letter Z
+  LOAD X, from
+  LOAD N, from + 1
+  LDR M, X
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  RTS
+@put:
+  LOAD Z, index
+  PSH X
+  LOAD X, from
+  LOAD N, from + 1
+  LDR M, X
+  LDR O, Z
+  POP X
+  STM X
+  LDI O, 0
+  RTS
+
+write_header:
+  RTS
+
+write_block:
+  LOAD X, block_found
+  IFNZ X, @start
+  PUT block_found, 1
+  CALL new_line
+  LOAD2 block_start
+  LDI X, 1
+  CALL add2
+  STORE2 block_start
+  PUT2 new_lines, 0
+@start:
+  TEXT text_start
+  CALL write_line
+  CALL write_name
+  TEXT text_window_macro
+  CALL write_text
+  LDI X, 0
+@number:
+  STORE item_index, X
+  GET X, design, X
+  CALL write_small
+  CALL write_comma
+  LOAD X, item_index
+  ADI X, 1
+  IFLT X, 4, @number
+  CALL @flags
+  CALL write_comma
+  CALL write_name
+  TEXT text_title_name
+  CALL write_text
+  CALL write_comma
+  TEXT text_draw_name
+  LOAD X, has_draw
+  CALL @or_zero
+  CALL write_comma
+  CALL write_name
+  TEXT text_controls_name
+  CALL write_text
+  CALL new_line
+  CALL write_name
+  TEXT text_title_name
+  CALL write_text
+  TEXT text_text_macro
+  CALL write_text
+  TEXT design_title
+  CALL write_string
+  TEXT text_zero
+  CALL write_line
+
+  CALL write_name
+  TEXT text_controls_name
+  CALL write_text
+  LDI X, ':'
+  CALL write_byte
+  CALL new_line
+  LDI X, 0
+@control:
+  STORE item_index, X
+  LOAD Y, items
+  IFSAME X, Y, @controls_end
+  CALL load_item
+  TEXT text_control
+  CALL write_indented
+  LOAD X, item + ITEM_TYPE
+  SHL X
+  GET Y, type_words, X
+  ADI X, 1
+  GET Z, type_words, X
+  CALL write_text
+  LOAD X, item + ITEM_COL
+  CALL write_small
+  CALL write_comma
+  LOAD X, item + ITEM_ROW
+  CALL write_small
+  CALL write_comma
+  LOAD X, item + ITEM_WIDTH
+  CALL write_small
+  CALL write_comma
+  LOAD X, item + ITEM_TYPE
+  IFLT X, CONTROL_FIELD, @its_text
+  CALL @data_name
+  GOTO @control_end
+@its_text:
+  CALL @text_name
+@control_end:
+  CALL new_line
+  LOAD X, item_index
+  ADI X, 1
+  GOTO @control
+@controls_end:
+  TEXT text_control_end
+  CALL write_line
+  LDI X, 0
+@text:
+  STORE item_index, X
+  LOAD Y, items
+  IFSAME X, Y, @texts_end
+  CALL load_item
+  LOAD X, item + ITEM_TYPE
+  IFLT X, CONTROL_FIELD, @its_text_line
+  CALL @data_name
+  LOAD X, item + ITEM_TYPE
+  TEXT text_field_data
+  IFEQ X, CONTROL_FIELD, @data_macro
+  TEXT text_list_data
+  IFEQ X, CONTROL_LIST, @data_macro
+  TEXT text_scroll_data
+@data_macro:
+  CALL write_text
+  LOAD X, item + ITEM_A
+  CALL write_small
+  CALL write_comma
+  LOAD X, item + ITEM_TYPE
+  IFEQ X, CONTROL_FIELD, @field_data
+  LOAD X, item + ITEM_B
+  CALL write_small
+  CALL write_comma
+  LOAD X, item + ITEM_TYPE
+  IFEQ X, CONTROL_LIST, @list_data
+  LOAD X, item + ITEM_C
+  CALL write_small
+  CALL new_line
+  GOTO @text_next
+@list_data:
+  TEXT item + ITEM_TEXT
+  CALL write_line
+  GOTO @text_next
+@field_data:
+  CALL @text_name
+  CALL new_line
+@its_text_line:
+  CALL @text_name
+  TEXT text_text_macro
+  CALL write_text
+  TEXT item + ITEM_TEXT
+  CALL write_string
+  TEXT text_zero
+  CALL write_line
+  LOAD X, item + ITEM_TYPE
+  IFEQ X, CONTROL_FIELD, @field_rest
+@text_next:
+  LOAD X, item_index
+  ADI X, 1
+  GOTO @text
+@field_rest: ; Place for more letters
+  CALL text_length
+  LOAD Y, item + ITEM_A
+  SUB Y, X
+  IFEQ Y, 0, @text_next
+  PSH Y
+  TEXT text_res
+  CALL write_text
+  POP X
+  CALL write_small
+  CALL new_line
+  GOTO @text_next
+@texts_end:
+
+  LOAD X, entries
+  IFEQ X, 0, @end
+  TEXT text_menus
+  CALL write_line
+  LDI X, 0
+@entry:
+  STORE item_index, X
+  LOAD Y, entries
+  IFSAME X, Y, @entries_end
+  CALL entry_place
+  STOREW from
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @item
+  LOAD X, item_index
+  IFEQ X, 0, @name ; The first one has none before it
+  TEXT text_last
+  CALL write_line
+  GOTO @name
+@item:
+  TEXT text_spaces
+  CALL write_text
+@name:
+  TEXT text_def
+  CALL write_indented
+  LOADW from
+  LDI X, MENU_MARK
+  CALL add2
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  SHL X
+  GET Y, mark_words, X
+  GET Z, mark_words + 1, X
+  CALL write_text
+  LOADW from
+  LDI X, MENU_TEXT
+  CALL add2
+  CALL write_entry
+  TEXT text_zero
+  CALL write_line
+  LOAD X, item_index
+  ADI X, 1
+  GOTO @entry
+@entries_end:
+  TEXT text_last
+  CALL write_line
+  TEXT text_last
+  CALL write_line
+@end:
+  TEXT text_end
+  GOTO write_line
+
+@or_zero: ; The text Y:Z, or 0 if X is 0
+  IFNZ X, write_text
+  GOTO write_small
+@flags: ; FLAG_CLOSE + FLAG_SIZE, or 0
+  LOAD X, design + WINDOW_FLAGS
+  STORE new_value, X
+  IFEQ X, 0, write_small
+  LDI X, 0
+@flag:
+  STORE item_index, X
+  GET Y, flag_values, X
+  LOAD X, new_value
+  AND Y, X
+  IFEQ Y, 0, @next_flag
+  EOR X, Y
+  STORE new_value, X
+  LOAD X, item_index
+  SHL X
+  GET Y, flag_words, X
+  GET Z, flag_words + 1, X
+  CALL write_text
+  LOAD X, new_value
+  IFEQ X, 0, @flags_end
+  TEXT text_plus
+  CALL write_text
+@next_flag:
+  LOAD X, item_index
+  ADI X, 1
+  IFLT X, 3, @flag
+@flags_end:
+  RTS
+@data_name:
+  TEXT text_data_name
+  GOTO @its_name
+@text_name:
+  TEXT text_text_name
+@its_name:
+  PSH Y
+  PSH Z
+  CALL write_name
+  POP Z
+  POP Y
+  CALL write_text
+  LOAD X, item_index
+  ADI X, 1
+  GOTO write_small
+
+write_name:
+  TEXT design_name
+  GOTO write_text
+write_line:
+  CALL write_text
+  GOTO new_line
+write_indented:
+  LDI X, ' '
+  CALL write_byte
+  CALL write_byte
+  GOTO write_text

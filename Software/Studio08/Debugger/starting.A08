@@ -1,0 +1,108 @@
+; Debugger - Starting the program
+
+restart:
+  CALL start_app
+  GOTO stopped
+
+; Starts it from the beginning, it stops at its first instruction
+start_app:
+  LDI X, NOT_STARTED
+  STORE state, X
+  STORE stub_reason, X
+  STORE stub_skip, X
+  PUT really_ran, 1
+  PUT2 stop_at, 0
+  CALL copy_app
+  PSH X
+  PUT info_now, $FF
+  POP X
+  IFNZ X, @problem
+  CALL before_start
+  CALL forget_frames
+  LOAD2 IVT ; INT 0
+  STORE2 own_vector
+  PUT2 IVT, stub_trap
+  LDI X, 0
+  CALL STUB
+  LOAD2 own_vector
+  STORE2 IVT
+  CALL forget_frames
+  CALL take_state
+  LDI Y, FIRST_CODE >> 8 ; The first instruction was not there yet
+  LDI Z, FIRST_CODE & $FF
+  LOAD X, first_bytes
+  CALL app_write
+  ADI Z, 1
+  LOAD X, first_bytes + 1
+  CALL app_write
+  LDI Y, STACK >> 8 ; Its last RTS goes to the stub
+  LDI Z, $FE
+  LDI X, stub_ended & $FF
+  CALL app_write
+  ADI Z, 1
+  LDI X, stub_ended >> 8
+  CALL app_write
+
+  LDI X, stub_hook_1 ; The services that it can wait in
+  LDI Y, stub_wait_1 >> 8
+  LDI Z, stub_wait_1 & $FF
+  CALL set_vector
+  STORE2 old_1
+  LDI X, stub_hook_2
+  LDI Y, stub_wait_2 >> 8
+  LDI Z, stub_wait_2 & $FF
+  CALL set_vector
+  STORE2 old_2
+  LDI X, IRQ_FRAME * 2
+  LDI Y, stub_frame >> 8
+  LDI Z, stub_frame & $FF
+  CALL set_vector
+  STORE stub_old_frame + 6, Y
+  STORE stub_old_frame + 1, Z
+  CALL after_start
+  CALL document_folder ; Its folder is that of the project
+  LDI Y, FOLDER_NOW >> 8
+  LDI Z, FOLDER_NOW & $FF ; The first byte is the drive
+@folder:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  CALL app_write
+  ADI Z, 1
+  IFLT Z, (FOLDER_NOW & $FF) + 3, @folder
+  RTS
+@problem:
+  TEXT text_no_copy
+  IFLT X, NOT_POSSIBLE, @ask
+  TEXT text_not_possible
+@ask:
+  LDI X, 0
+  INT ASK
+  RTS
+
+; The vector at X in the interrupt table of the program = Y:Z, Y:Z = the old one
+set_vector:
+  STORE2 new_vector
+  LDR Z, X
+  LDI Y, IVT >> 8
+  CALL app_read
+  PSH X
+  LOAD X, new_vector
+  CALL app_write
+  ADI Z, 1
+  CALL app_read
+  PSH X
+  LOAD X, new_vector + 1
+  CALL app_write
+  POP Z
+  POP Y
+  RTS
+
+  START_CODE
+
+text_no_copy: .DEF "The program cannot start.", 0
+
+own_vector: .RES 2
+new_vector: .RES 2
+old_1:      .RES 2
+old_2:      .RES 2

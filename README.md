@@ -66,7 +66,7 @@ So far, it runs a BIOS with a setup screen, a DOS, and a graphical system with w
 | Desk08: desktop with groups, more open apps, file manager with a trash, help, notepad, paint, calculator, music, disk tools, settings, and its own setup program | |
 | More apps for Desk08: Snake, Mines, Solitaire | |
 | Office08: word processor, spreadsheet with charts, presentations, database, and its own setup program | |
-| Studio08: source editor, assembler, debugger, designers, help with tutorials, and its own setup program, on the P08 itself | |
+| Studio08: source editor, assembler, checker, debuggers, profiler, designers, help with tutorials, and its own setup program, on the P08 itself | |
 | R080 printer, the emulator saves the pages as PDF | |
 
 DOS08 is the operating system. It has the usual commands, and everything else is installed from it, from its own floppy disk. A program gets the whole main memory, and if it needs more than the computer has, then too bad: "Not enough memory".
@@ -93,9 +93,9 @@ Desk08 is the graphical system. It is installed from DOS, and it can start the p
 
 ![Write, Sheet, Slides and Cards](Images/office.png)
 
-[Studio08](Software/Studio08/Studio08.txt) is for making apps on the P08 itself, in assembly, for Desk08 or for DOS. It has a source editor, an assembler that makes the same programs as PolyASM, a debugger, editors for windows, icons and sounds, and complete help with tutorials. Disk maker puts a finished app on a floppy disk with its own setup.
+[Studio08](Software/Studio08/Studio08.txt) is for making apps on the P08 itself, in assembly, for Desk08 or for DOS. It has a source editor that completes and explains names, an assembler that makes the same programs as PolyASM, a checker for typical mistakes, debuggers for apps and DOS programs, a profiler, a view of what is in a program, editors for windows, icons, sounds and tunes, and complete help with tutorials. Disk maker puts a finished app on a floppy disk with its own setup.
 
-![Studio, Debugger, Windows and Help](Images/studio.png)
+![Studio completing a name, Debugger, Profile, Program, Windows and Tunes](Images/studio.png)
 
 This was a personal project, and now AI is finishing it, so successors such as a C160 processor or a Poly P16 are unlikely.
 

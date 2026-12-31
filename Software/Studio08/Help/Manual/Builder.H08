@@ -4,12 +4,21 @@ to start it too. The files are saved first.
 Studio comes back when the program ends.
 
 If there are problems, it shows a list. Up and
-Down select one, Go to error opens the line in
-Studio. One mistake can cause more messages, so
-start with the first one.
+Down select one, Go to opens the line in Studio,
+and F4 there goes to the next one. One mistake
+can cause more messages, so start with the first
+one.
 
 A file in .INC is first looked for in the folder
-of the project, then in the library of Studio08.
+of the file that includes it, then in the
+project, then in the library of Studio08. With a
+folder, "Tools/lines.A08" is in the folder Tools
+of the project. Only the last folder matters.
+Capital and small letters are the same in the
+name of a file.
+
+The first time after a change of the library is
+a bit slower: Builder keeps its names.
 
 = Messages
 = Unknown name
@@ -32,6 +41,9 @@ M, N, O, S, T, X, Y and Z cannot be names.
 LDI, ADI, .DEF and the others need 0 - 255, or a
 negative number until -128. For an address, use
 name >> 8 and name & $FF.
+
+= Too many files
+A program can have 127 source files.
 
 = The value must be known
 .ORG and .RES cannot use a name that is defined
@@ -56,3 +68,4 @@ program has 32K from $2000.
 
 > Assembler
 > Mistakes
+> Checker

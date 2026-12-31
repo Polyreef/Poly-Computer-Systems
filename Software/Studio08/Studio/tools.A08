@@ -1,0 +1,83 @@
+; Studio - Starting the other apps of Studio08
+
+tools_menu: ; Z = item
+  IFEQ Z, 3, @tunes
+  IFEQ Z, 5, @program
+  IFEQ Z, 6, @profile
+  IFEQ Z, 8, help
+  SHL Z
+  GET X, tool_names, Z
+  ADI Z, 1
+  GET Z, tool_names, Z
+  LDR Y, X
+  STOREW place
+  CALL save_first
+  IFEQ X, 0, loop
+  CALL write_session
+  LOADW place
+  IFEQ Z, name_maker & $FF, @maker ; It needs the main file
+  LDI Z, 0 ; The others can change the parts of this one
+@document:
+  GET X, name, Z
+  SET document, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @document
+  GOTO start_ready
+@maker:
+  CALL find_main
+  GOTO start_ready
+@tunes: ; They are not in a source file
+  TEXT name_tunes
+  GOTO start_saved
+@program: ; These two are about the last program that was built
+  TEXT name_viewer
+  GOTO start_saved
+@profile:
+  TEXT name_profiler
+  GOTO start_saved
+
+help: ; It shows what it knows about the word in input_text
+  TEXT name_help
+  STOREW place
+  LOAD X, name
+  LOAD Y, modified
+  LDR Z, X
+  IOR X, Y
+  IFEQ X, 0, start_unnamed ; An empty window, there is nothing to save
+  LOADW place
+start_saved:
+  STOREW place
+  CALL save_first
+  IFEQ X, 0, loop
+  CALL write_session
+start_unnamed:
+  CALL keep_folder
+  PUT document, 0
+start_ready:
+  PUT studio_job, JOB_NONE
+  LOADW place
+
+; Starts the app with the name at Y:Z in the folder of Studio08, it comes back
+; here after that
+start_tool:
+  STOREW place
+  CALL return_to_studio
+  CALL studio_folder
+  LOADW place
+  INT RUN
+  CALL file_folder
+  PUT return_app, 0
+  PUT studio_job, JOB_NONE
+  TEXT text_no_tool
+  LDI X, 0
+  INT ASK
+  GOTO loop
+
+.INC "../Shared/return.A08"
+
+tool_names:
+  WORD name_designer
+  WORD name_icons
+  WORD name_sounds
+  WORD name_tunes
+  WORD name_maker

@@ -1,0 +1,90 @@
+= Tutorial 5: More than 19K
+An app has 19.5K of memory for everything. A
+bigger one is divided into parts: only one of
+them is in the memory, the others wait on the
+disk. The apps of Office08 work like this.
+
+Make a project with the template App with parts.
+It has two buttons, and each needs a part.
+
+= The memory
+$5200  The start: the header, the loop
+$5400  PART_AREA: the part, 4K
+$6400  What is always there
+
+|PARTS = 2
+
+The number of the parts is at the start. Part 0
+begins at PART_AREA, the others after the
+program, with PART:
+
+|  .ORG PART_AREA
+|first_part:
+|  PUT2 shown, text_first
+|  RTS
+
+|  PART 1
+|second_part:
+|  PUT2 shown, text_second
+|  RTS
+
+= NEED
+It loads a part, if it is not there already.
+Then its routines can be called:
+
+|  NEED 1
+|  CALL second_part
+
+= The rules
+- A part can call what is always there, but
+  never another part: that is not in the memory.
+- A part cannot use NEED, it would replace
+  itself. If a part starts another one, a short
+  routine after $6400 has to do that.
+- The variables of a part are lost when another
+  one is loaded. Keep them after $6400.
+- The same with texts: shown is the address of a
+  text that is always there, because draw needs
+  it later.
+- draw must not be in a part. The system can
+  call it at any time.
+
+= What belongs to a part
+What the user does with one command: opening and
+saving, printing, a window with settings. They
+wait for the disk only once, at the start of the
+command. What runs for every key should always
+be there.
+
+= A real one
+Open the project Tasks, it is with the examples:
+Desk08\Projects\Tasks. It is a list of what has
+to be done, in four source files:
+
+Tasks.A08     Always there: events, drawing
+Changing.A08  Part 0: changing the list
+Files.A08     Part 1: opening, saving
+Printer.A08   Part 2: printing
+
+Look at these in it:
+
+- menu loads the part first, then jumps to the
+  routine. Every command ends with GOTO loop.
+- The list as a text is made by next_letter.
+  Both saving and printing need that, so it is
+  not in a part.
+- parts_start.A08 is only needed at the start.
+  So the list of the tasks replaces it later:
+  .ORG tasks. That is more free memory.
+
+= How full is it?
+Build it, then select Tools / Program. The
+second row shows the free memory, and what is
+free in this part. F4 shows the next part.
+
+If a part is too big, Builder says that an
+address is used twice. Make another part.
+
+> Tutorial 6
+> Measuring
+> Memory

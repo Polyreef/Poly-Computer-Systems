@@ -15,7 +15,10 @@ while IFS= read -r app; do
     local folder=${1%/*} line
     while IFS= read -r line || [ "$line" ]; do
       if [[ $line =~ ^[[:space:]]*\.INC[[:space:]]+\"(.*)\" ]]; then
-        flat "$folder/${BASH_REMATCH[1]}"
+        file=$folder/${BASH_REMATCH[1]}
+        # The templates and examples of Studio08 only have the names of the library
+        [ -f "$file" ] || file=$(find Software/Library Software/API -name "${file##*/}")
+        flat "$file"
       else
         printf '%s\n' "$line"
       fi

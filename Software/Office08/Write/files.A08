@@ -207,7 +207,7 @@ write_data:
   GOTO @next
 
 .INC "../Shared/export.A08"
-.INC "../Shared/recent.A08"
+.INC "../../Library/Desk08/recent.A08"
 .INC "../../Library/Desk08/filemenu.A08"
 
 text_discard:  .DEF "The document is not saved.\nContinue without saving it?", 0

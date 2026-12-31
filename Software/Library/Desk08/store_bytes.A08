@@ -1,0 +1,300 @@
+; The memory of the document: 56K on both models. An address in it is 2 bytes,
+; from 0.
+;
+;   Model 2   It is in the high memory.
+;   Model 1   It is in the file "Swap 1.W08" (for app 1) in the folder of the system. The
+;             parts that are used are in the memory, 512 bytes each: as many as
+;             there is space for after the app. The one that was not used for the
+;             longest time is replaced by a new one.
+;
+; The end of an app:
+;
+;   program_end:
+;   .RES STORE_LIMIT - program_end ; An error here means that it is too long
+;   .ORG program_end
+;   .INC "store_start.A08"
+
+STORE_BANK  = 2 ; The first two belong to Desk08
+STORE_SIZE  = $E000
+STORE_LIMIT = line_bits - 3 * 512 ; Fewer parts would be very slow
+
+store_main  = ((program_end + $FF) >> 8) < 8
+SWAP_FRAMES = (line_bits - store_main) / 512
+SWAP_PARTS  = STORE_SIZE / 512
+SWAP_BLOCK  = 4 ; Sectors in a block of the hard drive
+
+; M:N = the place of Y:Z in the memory, the other registers do not change. After
+; writing something there, store_dirty must not be 0.
+store_at:
+  PSH X
+  LDR X, Y
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  ADI X, STORE_BANK
+  STORE SYS_BANK, X
+  LDI X, $1F
+  AND X, Y
+  ADI X, HIGH_RAM >> 8
+  LDR M, X
+  LDR N, Z
+  POP X
+  RTS
+
+; X = the byte at Y:Z
+store_read:
+  CALL store_at
+  LDM X
+  RTS
+
+store_write:
+  CALL store_at
+  STM X
+  POINT store_dirty
+  STM M ; Not 0
+  RTS
+
+; The same, then goes to the next byte
+store_next:
+  CALL store_at
+  LDM X
+  GOTO store_step
+store_put:
+  CALL store_write
+store_step:
+  ADI Z, 1
+  IFNZ Z, @end
+  ADI Y, 1
+@end:
+  RTS
+
+; Copies X bytes (1 - 255) from Y:Z to block_at in the main memory, or in the
+; other direction. Y:Z moves after them. This is a lot faster than single bytes.
+store_load:
+  PSH X
+  LDI X, 0
+  GOTO copy_block
+store_save:
+  PSH X
+  LDI X, 1
+copy_block:
+  STORE block_save, X
+  POP X
+@part: ; X bytes are left
+  STORE block_left, X
+  PSH Y
+  CALL store_at
+  PSH N
+  PSH M
+  LOAD X, block_save
+  IFNZ X, @save
+  POP X
+  STORE @from + 1, X
+  POP X
+  STORE @from + 3, X
+  COPY @to + 1, block_at
+  COPY @to + 3, block_at + 1
+  GOTO @count
+@save:
+  POP X
+  STORE @to + 1, X
+  POP X
+  STORE @to + 3, X
+  COPY @from + 1, block_at
+  COPY @from + 3, block_at + 1
+  PUT store_dirty, 1
+@count: ; Until the end of the page
+  LOAD X, block_left
+  LDI Y, 0
+  SUB Y, Z
+  IFEQ Y, 0, @copy
+  POINT @copy
+  JLR X, Y
+  LDR X, Y
+@copy:
+  PSH Z
+  LDR Y, X
+  LDI Z, 0
+@from:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Z
+  LDM X
+@to:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  POINT @from
+  JLR Z, Y
+  POP Z
+  LOAD X, block_left
+  SUB X, Y
+  IFNZ X, @more
+  LDR X, Y
+  POP Y
+  GOTO add2 ; The place after them
+@more:
+  STORE block_left, X
+  LOAD X, block_at + 1
+  ADD X, Y
+  STORE block_at + 1, X
+  POINT @page
+  JLR X, Y
+@next_part:
+  LDR X, Y
+  POP Y
+  CALL add2
+  LOAD X, block_left
+  GOTO @part
+@page:
+  INC block_at
+  GOTO @next_part
+
+block_at:   .RES 2
+block_left: .RES 1
+block_save: .RES 1
+
+store_dirty: .RES 1
+
+;------------------------------------ Swap ------------------------------------
+
+swap_at: ; store_at on model 1
+  PSH X
+  PSH Y
+  LDR X, Y
+  SHR X
+  LOAD Y, swap_now
+  EOR X, Y
+  POP Y
+  IFNZ X, @other
+@ready:
+  LDI X, 1
+  AND X, Y
+  POINT swap_base
+  LDM M
+  ADD M, X
+  LDR N, Z
+  POP X
+  RTS
+
+@other:
+  PSH Y
+  PSH Z
+  LOAD Z, swap_frame ; The last one
+  LOAD X, store_dirty
+  SET swap_dirty, Z, X
+  SHR Y
+  STORE swap_now, Y
+  LDI Z, 0
+@find:
+  GET X, swap_parts, Z
+  EOR X, Y
+  IFEQ X, 0, @found
+  ADI Z, 1
+  IFLT Z, SWAP_FRAMES, @find
+
+  LDI Z, 0 ; The oldest one
+  LDR Y, Z
+  LDI X, $FF
+  STORE swap_oldest, X
+@age:
+  GET X, swap_ages, Z
+  PSH Y
+  LOAD Y, swap_oldest
+  IFLESS X, Y, @older
+  POP Y
+  GOTO @next
+@older:
+  POP Y
+  STORE swap_oldest, X
+  LDR Y, Z
+@next:
+  ADI Z, 1
+  IFLT Z, SWAP_FRAMES, @age
+  LDR Z, Y
+  GET X, swap_dirty, Z
+  IFEQ X, 0, @read
+  GET X, swap_parts, Z
+  CALL swap_place
+  PSH Z
+  INT WRITE_SECTOR
+  POP Z
+@read:
+  LOAD X, swap_now
+  SET swap_parts, Z, X
+  LDI Y, 0
+  SET swap_dirty, Z, Y
+  CALL swap_place
+  PSH Z
+  INT READ_SECTOR
+  POP Z
+
+@found: ; Part Z of the memory
+  STORE swap_frame, Z
+  GET X, swap_dirty, Z
+  STORE store_dirty, X
+  INC swap_clock
+  IFNZ X, @age_ready
+  LDR Y, X ; It started again, so all of them are old
+@forget:
+  SET swap_ages, Y, X
+  ADI Y, 1
+  IFLT Y, SWAP_FRAMES, @forget
+  ADI X, 1
+  STORE swap_clock, X
+@age_ready:
+  SET swap_ages, Z, X
+  SHL Z
+  ADI Z, store_main >> 8
+  STORE swap_base, Z
+  POP Z
+  POP Y
+  GOTO @ready
+
+; Prepares the transfer of part X of the file, Z is its place. Y and Z do not
+; change.
+swap_place:
+  PSH Z
+  SHL Z
+  ADI Z, store_main >> 8
+  STORE IO_ADDR_H, Z
+  LDI Z, 0
+  STORE IO_ADDR_L, Z
+  LDI Z, SWAP_BLOCK - 1
+  AND Z, X
+  SHR X ; Block * 2
+  LDI M, $FE
+  AND X, M
+  PSH Y
+  GET Y, swap_sectors, X
+  STORE IO_SECTOR_H, Y
+  ADI X, 1
+  GET Y, swap_sectors, X
+  ADD Y, Z ; A block does not start near the end of 256 sectors
+  STORE IO_SECTOR_L, Y
+  POP Y
+  LOAD X, swap_drive
+  STORE IO_DRIVE, X
+  POP Z
+  RTS
+
+swap_now:    .RES 1 ; Part of the file that was used last
+swap_frame:  .RES 1 ; Its place in the memory
+swap_base:   .RES 1 ; The page of that
+swap_clock:  .RES 1
+swap_oldest: .RES 1
+swap_drive:  .RES 1
+
+; For each place in the memory
+swap_parts: .RES 16
+swap_dirty: .RES 16
+swap_ages:  .RES 16
+
+; First sector of the blocks
+swap_sectors = words - SWAP_PARTS / SWAP_BLOCK * 2 ; After the memory of pick.A08
+
+.INC "../General/words.A08"

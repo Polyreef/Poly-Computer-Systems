@@ -1,0 +1,239 @@
+; The file Debug.N08 that Builder makes for the last program: its lines and names. This is
+; for tools that only need the names, the debugger has its own way to read it.
+;
+;   First sector:  name of the program, INFO_...
+;   INFO_FILES:    64 bytes for each source file
+;   After them:    INFO_PAGES pages with lines: address, line, file, part (6 bytes)
+;   Until the end: names: value (2 bytes), kind, length, letters. The bits of the kind:
+;                  0: a label, 4 - 7: its part
+;
+; The app contains debug_sectors and program_sectors (128 bytes each, in a page),
+; debug_buffer and program_buffer (512 bytes, at the start of a page).
+
+INFO_FILES   = 1
+INFO_ADDRESS = 32
+INFO_PAGES   = 34
+INFO_COUNT   = 35
+INFO_PART    = 36
+INFO_END     = 38 ; 2 bytes: the address after the program
+MAX_BLOCKS   = 64 ; 2K each
+
+; X is 0 if the file is there, then program_name is the name of its program
+open_debug:
+  CALL studio_folder
+  IFNZ X, @end
+  TEXT name_debug
+  INT FILE_OPEN
+  IFNZ X, @end
+  LDI Z, debug_sectors & $FF
+  CALL find_sectors
+  IFNZ X, @end
+  PUT debug_now, $FF
+  LDI X, 0
+  CALL debug_sector
+  LDI Z, 0
+@name:
+  GET X, debug_buffer, Z
+  SET program_name, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @name
+  COPY first_address, debug_buffer + INFO_ADDRESS
+  COPY program_end, debug_buffer + INFO_END
+  COPY program_end + 1, debug_buffer + INFO_END + 1
+  COPY part_place, debug_buffer + INFO_PART
+  COPY part_place + 1, debug_buffer + INFO_PART + 1
+  LOAD X, debug_buffer + INFO_COUNT ; 8 files are in a sector
+  ADI X, 7
+  SHR X
+  SHR X
+  SHR X
+  ADI X, INFO_FILES
+  LOAD Y, debug_buffer + INFO_PAGES
+  LDI Z, 1
+  AND Z, Y
+  STORE names_half, Z
+  SHR Y
+  ADD X, Y
+  STORE names_sector, X
+  LDI X, 0
+@end:
+  RTS
+
+; The first sectors of the blocks of the open file -> the table at Z in the page of
+; debug_sectors, then the file is closed. X is not 0 if this is not possible.
+find_sectors:
+  STORE table_at, Z
+  LOAD X, DISK_BLOCK
+  IFEQ X, 4, @drive_c
+  INT FILE_CLOSE
+  LDI X, 1
+  RTS
+@drive_c:
+  LOAD2 FILE_SIZE ; The blocks: size / 2048 + 1
+  SHL Y
+  SHL Y
+  SHL Y
+  SHL Y
+  SHL Y
+  SHR Z
+  SHR Z
+  SHR Z
+  ADD Z, Y
+  ADI Z, 1
+  IFLT Z, MAX_BLOCKS + 1, @count
+  LDI Z, MAX_BLOCKS
+@count:
+  STORE blocks_left, Z
+  CALL chain_start
+@block:
+  CALL chain_sector
+  LOAD X, table_at
+  LDI M, debug_sectors >> 8
+  LDR N, X
+  STM Y
+  ADI N, 1
+  STM Z
+  ADI X, 2
+  STORE table_at, X
+  DEC blocks_left
+  IFEQ X, 0, @ready
+  CALL chain_next
+  GOTO @block
+@ready:
+  INT FILE_CLOSE
+  LDI X, 0
+  RTS
+
+; debug_buffer = sector X of the debug file, program_sector is the same for the program
+debug_sector:
+  LOAD Y, debug_now
+  IFSAME X, Y, sector_there
+  STORE debug_now, X
+  LDI Y, debug_sectors & $FF
+  LDI Z, debug_buffer >> 8
+  GOTO random_sector
+program_sector:
+  LOAD Y, program_now
+  IFSAME X, Y, sector_there
+  STORE program_now, X
+  LDI Y, program_sectors & $FF
+  LDI Z, program_buffer >> 8
+random_sector: ; Sector X with the table Y -> page Z
+  CALL random_place
+  INT READ_SECTOR
+sector_there:
+  RTS
+
+random_place: ; Only prepares reading or writing it
+  STORE IO_ADDR_H, Z
+  LDR Z, X
+  SHR X ; / 4 * 2
+  LDI M, $FE
+  AND X, M
+  ADD Y, X
+  LDI X, 3
+  AND Z, X
+  LDI M, debug_sectors >> 8
+  LDR N, Y
+  LDM X
+  STORE IO_SECTOR_H, X
+  ADI Y, 1
+  LDI M, debug_sectors >> 8
+  LDR N, Y
+  LDM X
+  ADD X, Z
+  STORE IO_SECTOR_L, X
+  LDI X, 0
+  STORE IO_ADDR_L, X
+  COPY IO_DRIVE, chain_drive
+  RTS
+
+; X = byte name_place of the names, then it is the next one. Y and Z do not change.
+names_byte:
+  PSH Y
+  PSH Z
+  LOAD X, name_place
+  LOAD Y, names_half
+  ADD X, Y
+  LDI Y, 1
+  AND Y, X
+  STORE byte_page, Y
+  LOAD Y, name_place
+  PSH X
+  SHR X
+  POP Z
+  IFLESS Z, Y, @carry ; More than 255
+@sector:
+  LOAD Y, names_sector
+  ADD X, Y
+  CALL debug_sector
+  LOAD Y, byte_page
+  ADI Y, debug_buffer >> 8
+  LOAD Z, name_place + 1
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  PSH X
+  INC2 name_place
+  POP X
+  POP Z
+  POP Y
+  RTS
+@carry:
+  ADI X, $80
+  GOTO @sector
+
+; The next name: label = its value, name_kind, name_at = the place of its length. X is 0
+; at the end. The first one is after PUT2 name_place, 0.
+next_name:
+  CALL names_byte
+  STORE label, X
+  CALL names_byte
+  STORE label + 1, X
+  CALL names_byte
+  STORE name_kind, X
+  COPY2 name_at, name_place
+  CALL names_byte
+  IFEQ X, 0, @end
+  PSH X
+  LOAD2 name_place
+  CALL add2
+  STORE2 name_place
+  POP X
+@end:
+  RTS
+
+; Draws the name with its length at Y:Z, at most X letters
+draw_name:
+  STORE blocks_left, X
+  STORE2 name_place
+  CALL names_byte
+  LOAD Y, blocks_left
+  IFLESS X, Y, @length
+  LDR X, Y
+@length:
+  STORE blocks_left, X
+@letter:
+  CALL names_byte
+  INT DRAW_CHAR
+  DEC blocks_left
+  IFNZ X, @letter
+  RTS
+
+name_debug:   .DEF "Debug.N08", 0
+
+program_name:  .RES NAME_BYTES
+first_address: .RES 1 ; High byte of its first address
+program_end:   .RES 2
+part_place:    .RES 2 ; The byte with the number of the part, or 0
+names_sector:  .RES 1
+names_half:    .RES 1
+name_place:    .RES 2
+name_at:       .RES 2
+name_kind:     .RES 1
+label:         .RES 2
+table_at:      .RES 1
+blocks_left:   .RES 1
+byte_page:     .RES 1
+debug_now:     .RES 1
+program_now:   .RES 1

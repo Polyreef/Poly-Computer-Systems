@@ -1,23 +1,11 @@
-; Debugger - Breaks
+; Debugger - Breakpoints
 
 toggle_break: ; At the cursor, or the first instruction after it
   CALL cursor_address
   IFEQ X, 0, loop
   COPY2 cursor, place
-  LDI X, 0
-@find:
-  STORE index, X
-  GET Y, break_high, X
-  LOAD Z, found_at
-  EOR Y, Z
-  GET Z, break_low, X
-  LOAD X, found_at + 1
-  EOR Z, X
-  IOR Y, Z
-  IFEQ Y, 0, @remove
-  LOAD X, index
-  ADI X, 1
-  IFLT X, MAX_BREAKS, @find
+  CALL find_break
+  IFNZ X, @remove
   LDI X, 0
 @free:
   GET Y, break_high, X
@@ -37,6 +25,10 @@ toggle_break: ; At the cursor, or the first instruction after it
   LOADW cursor
   SET break_line_high, X, Y
   SET break_line_low, X, Z
+  CALL break_entry
+  LDI Y, 0
+  SET break_data + BREAK_OP, X, Y
+  SET break_data + BREAK_TEXT, X, Y
   GOTO @show
 @remove:
   LOAD X, index
@@ -48,16 +40,55 @@ toggle_break: ; At the cursor, or the first instruction after it
   GOTO loop
 
 clear_breaks:
-  CALL no_breaks
-  PUT draw_all, 1
-  CALL draw_source
-  GOTO loop
-
-no_breaks:
   LDI X, 0
   LDI Y, 0
 @next:
   SET break_high, X, Y
   ADI X, 1
   IFLT X, MAX_BREAKS, @next
+  PUT draw_all, 1
+  CALL draw_source
+  GOTO loop
+
+text_breaks: .DEF "There are too many\nbreakpoints.", 0
+
+; X is not 0 if the condition of breakpoint X is true
+condition:
+  CALL break_entry
+  GET Y, break_data + BREAK_OP, X
+  IFEQ Y, 0, @always
+  STORE operand, Y
+  PSH X
+  CALL @value ; The left one
+  STOREW place
+  POP X
+  ADI X, BREAK_RIGHT - BREAK_LEFT
+  CALL @value
+  LDI X, 1
+  STORE length, X ; 1: the left one is less, 2: the same, 4: more
+  LOAD X, place
+  IFSAME X, Y, @low
+  IFLESS X, Y, @compared
+@more:
+  PUT length, 4
+  GOTO @compared
+@low:
+  LOAD X, place + 1
+  IFLESS X, Z, @compared
+  IFSAME X, Z, @same
+  GOTO @more
+@same:
+  PUT length, 2
+@compared:
+  LOAD X, length
+  LOAD Y, operand
+  AND X, Y
   RTS
+@always:
+  LDI X, 1
+  RTS
+@value:
+  GET Y, break_data + BREAK_LEFT + 1, X
+  GET Z, break_data + BREAK_LEFT + 2, X
+  GET X, break_data + BREAK_LEFT, X
+  GOTO operand_value

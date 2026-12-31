@@ -4,20 +4,23 @@ the icon of the app and the pictures for
 DRAW_PICTURE. They are the .DEF lines with
 binary numbers, 1 is black.
 
-It opens the first picture. Picture / Next in
-file goes to the next one, so the file can have
-many. A new file starts with an empty picture.
+It opens the first picture. Picture / New in
+file makes one more in the same file.
 
 = Using it
 The mouse draws: it changes the pixel where it
-starts, and paints with that colour. The arrows
-move the whole picture. Edit can invert it, flip
-it, or clear it, Ctrl + Z is undo.
+starts, and paints with that colour. The tools
+are on the right side, or 1 - 7: pen, line, box,
+block, oval, disc, fill. The arrows move the
+whole picture.
+
+Ctrl + C, V  Copy, paste, also into Studio
+Ctrl + Z, Y  Undo, redo
+F3, F2       Next one in the file, last one
 
 = Sizes
 An icon is always 24 x 20. A picture can be 8,
-16,
-24 or 32 pixels wide and at most 32 high.
+16, 24 or 32 pixels wide and at most 32 high.
 
 |  BOX 4, 10, 2, 16 ; Column, row, 16 x 16 pixels
 |  TEXT picture

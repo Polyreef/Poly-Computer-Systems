@@ -1,0 +1,392 @@
+; Studio - Changing many lines, and Undo
+
+LINES_INDENT      = 0 ; For change_lines, in the order of the menu
+LINES_UNINDENT    = 1
+LINES_COMMENT     = 2
+LINES_COMMENT_OFF = 3
+
+; X is 0 if it would make a line that is too long. The next change will belong to the
+; same command.
+delete_selection:
+  CALL new_command
+  CALL order_marks
+delete_text: ; From from_line, from_column until to_line, to_column
+  CALL selection_dirty
+  PUT selecting, 0
+  LOADW from_line
+  CALL go_to_line
+  COPY column, from_column
+  PUT same_group, 1
+  LOADW to_line
+  LOAD X, line_number
+  EOR Y, X
+  IFNZ Y, @lines
+  LOAD X, line_number + 1
+  EOR X, Z
+  IFNZ X, @lines
+  LDI X, CHANGE_OTHER
+  CALL changing
+  LOAD Y, from_column
+  LOAD Z, to_column
+  CALL remove_letters
+  CALL cursor_dirty
+@ready:
+  PUT same_group, 1
+  LDI X, 1
+  RTS
+
+@lines:
+  CALL last_line
+  STOREW rest
+  LOAD X, shown_length ; What stays of the two lines
+  LOAD Y, to_column
+  SUB X, Y
+  LOAD Y, from_column
+  ADD X, Y
+  IFLESS X, Y, @long
+  IFLT X, LINE_MAX + 1, @fits
+@long:
+  TEXT text_long
+  LDI X, 0
+  INT ASK
+  PUT same_group, 0
+  LDI X, 0
+  RTS
+@fits:
+  PUT modified, 1
+  LOADW from_line
+  LOAD X, from_column
+  CALL undo_add_place
+  LDI X, 1
+  CALL each_selected
+  LDI X, UNDO_DELETED
+  CALL undo_record
+  LOAD Y, from_column
+  LOAD Z, to_column
+@end_of_line:
+  LOAD X, shown_length
+  IFSAME X, Z, @joined
+  GET X, fetched, Z
+  SET current, Y, X
+  ADI Y, 1
+  ADI Z, 1
+  GOTO @end_of_line
+@joined:
+  STORE current_length, Y
+  COPY2 after_start, rest
+  LOADW line_count
+  LOAD X, to_line + 1
+  CALL sub2
+  LOAD X, to_line
+  SUB Y, X
+  LOAD X, from_line + 1
+  CALL add2
+  LOAD X, from_line
+  ADD Y, X
+  STOREW line_count
+  CALL below_dirty
+  GOTO @ready
+
+; fetched = the last selected line, it starts at place. Y:Z = the line after it. The
+; current one is from_line, it is another one.
+last_line:
+  LOADW to_line
+  LOAD X, from_line + 1
+  CALL sub2
+  LOAD X, from_line
+  SUB Y, X
+  LDI X, 1
+  CALL sub2
+  STOREW count
+  LOADW after_start
+  CALL scan_down
+  STOREW place
+  GOTO fetch_line
+
+; Copies the selected text to the open file, or to the log of Undo if X is 1. It is in
+; more than one line, and last_line was called.
+each_selected:
+  STORE each_undo, X
+  LOAD Z, from_column
+@first:
+  LOAD X, current_length
+  IFSAME X, Z, @first_end
+  GET X, current, Z
+  CALL @byte
+  ADI Z, 1
+  GOTO @first
+@first_end:
+  LDI X, '\n'
+  CALL @byte
+  LOADW after_start
+@middle:
+  IFLESS2 place, @middle_byte
+  LDI Z, 0
+@last:
+  LOAD X, to_column
+  IFSAME X, Z, @end
+  GET X, fetched, Z
+  CALL @byte
+  ADI Z, 1
+  GOTO @last
+@middle_byte:
+  CALL store_next
+  CALL @byte
+  GOTO @middle
+@end:
+  RTS
+@byte:
+  PSH Y
+  LOAD Y, each_undo
+  IFNZ Y, @undo
+  POP Y
+  GOTO write_byte
+@undo:
+  POP Y
+  GOTO undo_add
+
+select_all:
+  CALL undo_flush
+  LDI X, 0
+  STORE marked, X
+  STORE marked + 1, X
+  STORE mark_column, X
+  LOADW line_count
+  CALL go_to_line
+  PUT selecting, 1
+  CALL all_dirty
+  LOAD X, current_length
+  GOTO set_column
+
+;------------------------------- Indent and Comment ----------------------------
+
+; Changes the selected lines or the current one, X = LINES_...
+change_lines:
+  STORE lines_job, X
+  COPY lines_selected, selecting
+  IFNZ X, @order
+  CALL mark_here
+@order:
+  CALL order_marks
+  LOAD X, to_column ; A line is not selected if only its start is
+  IFNZ X, @start
+  LOAD X, lines_selected
+  IFEQ X, 0, @start
+  LOADW to_line
+  LDI X, 1
+  CALL sub2
+  STOREW to_line
+@start:
+  CALL new_command
+  COPY lines_column, column
+  COPY2 first, from_line
+  LOAD X, lines_job
+  IFEQ X, LINES_COMMENT, @comment
+@line:
+  LOADW first
+  CALL go_to_line
+  PUT same_group, 1
+  LDI X, CHANGE_OTHER
+  CALL changing
+  PUT column, 0
+  LOAD X, current_length ; Not the empty ones
+  IFEQ X, 0, @next
+  LOAD X, lines_job
+  LDI Y, ' '
+  IFEQ X, LINES_INDENT, @two
+  IFEQ X, LINES_UNINDENT, @remove
+  LDI Y, ';'
+  IFEQ X, LINES_COMMENT_OFF, @remove
+  GOTO @one
+@two:
+  LDI X, ' '
+  CALL insert
+  LDI Y, ' '
+@one:
+  LDR X, Y
+  CALL insert
+  GOTO @next
+@remove: ; One of them, or two spaces
+  PUT column, 0
+  LOAD X, current
+  EOR X, Y
+  IFNZ X, @next
+  LOAD X, current_length
+  IFEQ X, 0, @next
+  CALL remove_letter
+  LOAD X, lines_job
+  IFEQ X, LINES_COMMENT_OFF, @next
+  LOAD X, current
+  IFEQ X, ' ', @second
+  GOTO @next
+@second:
+  LOAD X, current_length
+  IFEQ X, 0, @next
+  PUT column, 0
+  CALL remove_letter
+@next:
+  INC2 first
+  LOADW to_line
+  IFLESS2 first, @ready
+  GOTO @line
+@comment: ; They lose it if the first one has it
+  LOADW first
+  CALL go_to_line
+  LOAD X, current_length
+  IFEQ X, 0, @line
+  LOAD X, current
+  IFEQ X, ';', @off
+  GOTO @line
+@off:
+  PUT lines_job, LINES_COMMENT_OFF
+  GOTO @line
+
+@ready: ; The same lines are selected
+  PUT same_group, 0
+  LOAD X, lines_selected
+  IFEQ X, 0, @column
+  COPY2 marked, from_line
+  PUT mark_column, 0
+  PUT selecting, 1
+  CALL all_dirty
+  LOAD X, current_length
+  GOTO set_column
+@column:
+  LOAD X, lines_column
+  LOAD Y, current_length
+  IFLESS X, Y, set_column
+  LDR X, Y
+  GOTO set_column
+
+;------------------------------------- Undo ------------------------------------
+
+undo_command: ; X = 0: Undo, 1: Redo
+  PSH X
+  CALL stop_marking
+  POP X
+  CALL undo_run
+  GOTO typed
+
+; undo_run calls this for each record, X = its type
+undo_apply:
+  STORE apply_type, X
+  CALL @place
+  STOREW from_line
+  STORE from_column, X
+  LOAD X, apply_type
+  IFEQ X, UNDO_INSERTED, @inserted
+  LOADW from_line
+  CALL go_to_line
+  COPY column, from_column
+  PUT same_group, 1
+  LOAD X, apply_type
+  IFEQ X, UNDO_LINE, @line
+  CALL insert_start
+@byte:
+  CALL @left
+  IFEQ X, 0, @inserted_again
+  CALL undo_byte
+  CALL insert_byte
+  GOTO @byte
+@inserted_again:
+  CALL insert_end
+  COPY wanted, column
+  RTS
+
+@line:
+  LDI X, CHANGE_OTHER
+  CALL changing
+  LDI Z, 0
+@letter:
+  STORE current_length, Z
+  CALL @left
+  IFEQ X, 0, @line_ready
+  LOAD Z, current_length
+  CALL undo_byte
+  SET current, Z, X
+  ADI Z, 1
+  GOTO @letter
+@line_ready:
+  COPY wanted, column
+  GOTO cursor_dirty
+
+@inserted:
+  CALL @place
+  STOREW to_line
+  STORE to_column, X
+  CALL delete_text
+  PUT same_group, 0
+  COPY wanted, column
+  RTS
+
+@place: ; Y:Z = line, X = column
+  CALL undo_byte
+  LDR Y, X
+  CALL undo_byte
+  LDR Z, X
+  GOTO undo_byte
+@left: ; X is not 0 if there is more in the record
+  LOAD X, undo_left
+  LOAD Y, undo_left + 1
+  IOR X, Y
+  RTS
+
+each_undo:      .RES 1
+lines_job:      .RES 1
+lines_selected: .RES 1
+lines_column:   .RES 1
+apply_type:     .RES 1
+
+text_long: .DEF "The line would be too long.", 0
+
+tab: ; To the next even column
+  LOAD X, mods
+  LDI Y, MOD_SHIFT
+  AND X, Y
+  LDI Z, LINES_UNINDENT
+  IFNZ X, @lines
+  LOAD X, selecting
+  IFEQ X, 0, @spaces
+  LOADW marked
+  LOAD X, line_number
+  EOR Y, X
+  LOAD X, line_number + 1
+  EOR X, Z
+  IOR X, Y
+  LDI Z, LINES_INDENT
+  IFNZ X, @lines
+@spaces:
+  CALL replace_selection
+  IFEQ X, 0, loop
+  LDI X, CHANGE_TYPE
+  CALL changing
+  LDI X, ' '
+  CALL insert
+  LOAD X, column
+  LDI Y, 1
+  AND X, Y
+  IFEQ X, 0, typed
+  LDI X, ' '
+  CALL insert
+  GOTO typed
+@lines:
+  LDR X, Z
+  GOTO change_lines
+
+; Completes a name, see insert_found
+insert_name:
+  COPY2 marked, line_number
+  PUT selecting, 1
+  CALL replace_selection
+  IFEQ X, 0, loop
+  LDI X, CHANGE_TYPE
+  CALL changing
+  LDI Z, 0
+@letter:
+  GET X, found_word, Z
+  IFEQ X, 0, typed
+  PSH Z
+  CALL insert
+  POP Z
+  ADI Z, 1
+  GOTO @letter

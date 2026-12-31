@@ -1,0 +1,252 @@
+; Studio - The files of the project: the sources in its folder, and in the folders there
+
+NAMES_MANY = 16 ; They are found together, because nothing can be written until then
+
+; Makes the list List.W08, in the order of the names
+make_files:
+  CALL find_project
+  LDI X, LIST_FILES
+  TEXT name_list
+  CALL results_start
+  CALL clear_result
+  LDI X, 0
+  STORE folder_length, X
+  STORE last_folder, X
+  CALL @sources
+@folder: ; The next one
+  LDI Z, 0
+@after:
+  GET X, last_folder, Z
+  SET last_name, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @after
+  LDI X, TYPE_FOLDER
+  CALL collect_names
+  LOAD X, names_count
+  IFEQ X, 0, @end
+  LDI X, 0
+  CALL take_name
+  LDI Z, 0
+@name: ; "Name/"
+  GET X, last_name, Z
+  SET last_folder, Z, X
+  IFEQ X, 0, @name_end
+  SET one_result + RESULT_PATH, Z, X
+  ADI Z, 1
+  GOTO @name
+@name_end:
+  LDI X, '/'
+  SET one_result + RESULT_PATH, Z, X
+  ADI Z, 1
+  STORE folder_length, Z
+  CALL @sources
+  PUT folder_length, 0
+  GOTO @folder
+@end:
+  CALL results_end
+  GOTO file_folder
+
+@sources:
+  PUT last_name, 0
+@more:
+  LDI X, TYPE_SOURCE
+  CALL collect_names
+  LDI X, 0
+@add:
+  STORE name_number, X
+  LOAD Y, names_count
+  IFSAME X, Y, @added
+  CALL take_name
+  LDI Z, 0
+  LOAD Y, folder_length
+@letter:
+  GET X, last_name, Z
+  SET one_result + RESULT_PATH, Y, X
+  ADI Y, 1
+  ADI Z, 1
+  IFNZ X, @letter
+  CALL results_add
+  LOAD X, name_number
+  ADI X, 1
+  GOTO @add
+@added:
+  LOAD X, names_count
+  IFEQ X, NAMES_MANY, @more
+  RTS
+
+; last_name = name X in the order
+take_name:
+  GET X, names_order, X
+  CALL name_place
+  STORE @letter + 1, Y
+  LDI Y, 0
+@letter:
+  LDI M, 0 ; Patched
+  LDR N, Z
+  LDM X
+  SET last_name, Y, X
+  ADI Z, 1
+  ADI Y, 1
+  IFNZ X, @letter
+  RTS
+
+; Y:Z = place X for a name in line_bits: 32 bytes for each, so it is in one page
+name_place:
+  LDI Y, line_bits >> 8
+  IFLT X, 8, @first
+  ADI Y, 1
+@first:
+  LDR Z, X
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  RTS
+
+; Finds the names with type X that are after last_name, only the first NAMES_MANY of
+; them. The folder is the one of the project, or the folder in one_result there.
+collect_names:
+  STORE names_type, X
+  PUT names_count, 0
+  CALL document_folder
+  IFNZ X, @end
+  LOAD Y, folder_length
+  IFEQ Y, 0, @first
+  SUI Y, 1
+  LDI X, 0
+  SET one_result + RESULT_PATH, Y, X
+  TEXT one_result + RESULT_PATH
+  INT FOLDER_OPEN
+  PSH X
+  LOAD Y, folder_length
+  SUI Y, 1
+  LDI X, '/'
+  SET one_result + RESULT_PATH, Y, X
+  POP X
+  IFNZ X, @end
+@first:
+  INT FOLDER_FIRST
+@next:
+  IFNZ X, @end
+  LOAD X, FILE_ENTRY + ENTRY_TYPE
+  LOAD Y, names_type
+  EOR X, Y
+  IFNZ X, @skip
+  LOAD X, FILE_ENTRY
+  IFEQ X, '.', @skip
+  LDI Y, last_name >> 8
+  LDI Z, last_name & $FF
+  CALL is_after
+  IFEQ X, 0, @skip
+  CALL add_name
+@skip:
+  INT FOLDER_NEXT
+  GOTO @next
+@end:
+  RTS
+
+; FILE_ENTRY gets its place in the order
+add_name:
+  LOAD X, names_count
+@find: ; The last one that is before it
+  STORE name_number, X
+  IFEQ X, 0, @found
+  SUI X, 1
+  GET X, names_order, X
+  CALL name_place
+  CALL is_after
+  IFNZ X, @found
+  LOAD X, name_number
+  SUI X, 1
+  GOTO @find
+@found:
+  LOAD X, name_number
+  IFEQ X, NAMES_MANY, @end
+  LOAD Y, names_count
+  LDR Z, Y ; Its place in line_bits
+  IFLT Y, NAMES_MANY, @new
+  LOAD Z, names_order + NAMES_MANY - 1 ; The last one is lost
+  SUI Y, 1
+  GOTO @move
+@new:
+  PSH Y
+  ADI Y, 1
+  STORE names_count, Y
+  POP Y
+@move: ; The ones after it, X = its place
+  IFSAME X, Y, @moved
+  PSH X
+  SUI Y, 1
+  GET X, names_order, Y
+  ADI Y, 1
+  SET names_order, Y, X
+  SUI Y, 1
+  POP X
+  GOTO @move
+@moved:
+  SET names_order, X, Z
+  LDR X, Z
+  CALL name_place
+  STORE @to + 1, Y
+  LDI Y, 0
+@letter:
+  GET X, FILE_ENTRY, Y
+@to:
+  LDI M, 0 ; Patched
+  LDR N, Z
+  STM X
+  ADI Z, 1
+  ADI Y, 1
+  IFLT Y, NAME_BYTES, @letter
+@end:
+  RTS
+
+; X is not 0 if FILE_ENTRY is after the name at Y:Z, that is in one page
+is_after:
+  STORE @other + 1, Y
+  LDI Y, 0
+@next:
+  GET X, FILE_ENTRY, Y
+  CALL small
+  STORE name_letter, X
+@other:
+  LDI M, 0 ; Patched
+  LDR N, Z
+  LDM X
+  CALL small
+  PSH Y
+  LOAD Y, name_letter
+  IFSAME X, Y, @same
+  IFLESS X, Y, @yes
+  POP Y
+@no:
+  LDI X, 0
+  RTS
+@yes:
+  POP Y
+  LDI X, 1
+  RTS
+@same:
+  POP Y
+  IFEQ X, 0, @no
+  ADI Z, 1
+  ADI Y, 1
+  GOTO @next
+
+clear_result:
+  LDI X, 0
+  LDI Z, 0
+@next:
+  SET one_result, Z, X
+  ADI Z, 1
+  IFLT Z, RESULT_BYTES, @next
+  RTS
+
+folder_length: .RES 1 ; Letters before the name of the file
+last_folder:   .RES NAME_BYTES
+names_type:    .RES 1
+names_count:   .RES 1
+names_order:   .RES NAMES_MANY
+name_number:   .RES 1
+name_letter:   .RES 1

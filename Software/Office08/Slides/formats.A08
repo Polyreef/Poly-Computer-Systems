@@ -400,7 +400,7 @@ effect_names:
   .DEF "No effect", 0, "Wipe", 0, "Curtain", 0, "Zoom", 0, "Blinds", 0
   .DEF "Rise", 0, "Fall", 0, "Dissolve", 0, "Checks", 0
 
-.INC "../Shared/dialog.A08"
+.INC "../../Library/Desk08/dialog.A08"
 
 formats_end:
   .RES PART_AREA + PART_SIZE - formats_end ; An error here means that it is too long

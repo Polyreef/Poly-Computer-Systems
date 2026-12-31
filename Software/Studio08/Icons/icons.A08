@@ -1,0 +1,443 @@
+; Icons - Draws icons and small pictures, a part of Studio08
+;
+; A picture is a few .DEF lines with binary numbers in a source file, like the icon
+; in the header of an app. Only those lines are changed, see splice.A08.
+;
+;   icons.A08     The start, the menus and the data
+;   tools.A08     Drawing with the mouse: pen, line, box, oval, fill
+;   changing.A08  Moving, flipping, turning
+;   copying.A08   The clipboard
+;   drawing.A08   The window
+;   files.A08     Reading and writing the lines
+
+.INC "../Shared/studio08.A08"
+
+DOCUMENT_TYPE   = TYPE_SOURCE
+DOCUMENT_TYPE_2 = TYPE_SOURCE
+DOCUMENT_SAVE   = DOCUMENT_TYPE
+
+GRID_COL   = 2
+GRID_ROW   = 4
+SMALL_COL  = 35 ; The picture in its real size
+MAX_ROWS   = 32
+ROW_BYTES  = 4
+PICTURE    = MAX_ROWS * ROW_BYTES
+TOOLS_COL  = 34
+TOOLS_ROW  = 112
+TOOL_ROWS  = 9
+STATES      = 16 ; Undo, see history.A08
+STATE_PAGES = 1
+state_data  = picture
+
+fill_end = words ; See tools.A08
+
+TOOL_PEN   = 0
+TOOL_LINE  = 1
+TOOL_BOX   = 2
+TOOL_BLOCK = 3
+TOOL_OVAL  = 4
+TOOL_DISC  = 5
+TOOL_FILL  = 6
+TOOLS      = 7
+
+  APP KIND_TOOL, APP_NO_FILES
+  .DEF %00000000, %00000000, %00000000
+  .DEF %01111111, %11111111, %11100000
+  .DEF %01000000, %00000000, %00100000
+  .DEF %01011011, %01101101, %10100000
+  .DEF %01011011, %01101101, %10100000
+  .DEF %01000000, %00000000, %00100000
+  .DEF %01011011, %01101100, %00100000
+  .DEF %01011011, %01101100, %00110000
+  .DEF %01000000, %00000000, %01111000
+  .DEF %01011011, %01100000, %11111100
+  .DEF %01011011, %01100001, %11111000
+  .DEF %01000000, %00000011, %11110000
+  .DEF %01011011, %00000111, %11100000
+  .DEF %01011011, %00001111, %11000000
+  .DEF %01000000, %00001111, %10100000
+  .DEF %01000000, %00001111, %00100000
+  .DEF %01000000, %00000000, %00100000
+  .DEF %01111111, %11111111, %11100000
+  .DEF %00000000, %00000000, %00000000
+  .DEF %00000000, %00000000, %00000000
+  APP_BEGIN
+
+  LDI X, FONT_NARROW
+  INT SET_FONT
+
+  LDI X, 1
+  STORE wanted_picture, X
+  CALL default_name
+  CALL start_files
+
+loop:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_KEY, key
+  IFEQ X, EVENT_MENU, menu
+  IFEQ X, EVENT_CLICK, click
+  IFEQ X, EVENT_CLOSE, quit
+  GOTO loop
+
+menu: ; Menu Y, item Z
+  IFEQ Y, 1, edit_menu
+  IFEQ Y, 2, change_menu
+  IFEQ Y, 3, picture_menu
+  IFEQ Y, 4, @tool
+  IFLT Z, 2, @first
+  GOTO file_menu
+@first: ; Another file
+  PUT wanted_picture, 1
+  CALL default_name
+  GOTO file_menu
+@tool:
+  LDR X, Z
+  GOTO select_tool
+
+key: ; Y = key
+  IFEQ Y, KEY_UP, move_up
+  IFEQ Y, KEY_DOWN, move_down
+  IFEQ Y, KEY_LEFT, move_left
+  IFEQ Y, KEY_RIGHT, move_right
+  LDR X, Y
+  SUI X, '1'
+  IFLT X, TOOLS, select_tool
+  GOTO loop
+
+edit_menu:
+  IFEQ Z, 0, undo
+  IFEQ Z, 1, redo
+  IFEQ Z, 3, copy_picture
+  IFEQ Z, 4, paste_picture
+  LDI X, 0
+  LDI Z, 0
+@clear:
+  SET picture, Z, X
+  ADI Z, 1
+  IFLT Z, PICTURE, @clear
+  GOTO changed
+
+change_menu:
+  IFEQ Z, 0, invert
+  IFEQ Z, 1, flip_across
+  IFEQ Z, 2, flip_down
+  GOTO turn
+
+picture_menu:
+  IFEQ Z, 0, @icon
+  IFEQ Z, 1, @small
+  IFEQ Z, 2, @middle
+  IFEQ Z, 3, @big
+  IFEQ Z, 4, other_size
+  IFEQ Z, 6, next_picture
+  IFEQ Z, 7, last_picture
+  GOTO new_picture
+@icon:
+  LDI Y, 3
+  LDI Z, ICON_HEIGHT
+  GOTO set_size
+@small:
+  LDI Y, 1
+  LDI Z, 8
+  GOTO set_size
+@middle:
+  LDI Y, 2
+  LDI Z, 16
+  GOTO set_size
+@big:
+  LDI Y, 4
+  LDI Z, 32
+set_size: ; Y bytes, Z rows
+  STORE width, Y
+  STORE height, Z
+; Something is different
+changed:
+  CALL keep_state
+refresh: ; Only what has to be drawn
+  LOAD X, width
+  LOAD Y, shown_width
+  EOR X, Y
+  LOAD Y, height
+  LOAD Z, shown_height
+  EOR Y, Z
+  IOR X, Y
+  IFNZ X, redraw
+  INT DRAW_BEGIN
+  CALL draw_changes
+  INT DRAW_END
+  GOTO loop
+
+other_size:
+  PUT input_text, 0
+  TEXT text_size
+  INT INPUT
+  IFEQ X, 0, loop
+  LDI Z, 0 ; The parts of splice.A08 can read it
+@copy:
+  GET X, input_text, Z
+  SET text_line, Z, X
+  ADI Z, 1
+  IFNZ X, @copy
+  PUT line_place, 0
+  CALL line_number
+  LOAD Z, number + 1
+  STORE new_width, Z
+  INC line_place ; "x"
+  CALL line_number
+  IFEQ X, 0, @wrong
+  LOAD Y, new_width
+  LDI X, 7
+  AND X, Y
+  IFNZ X, @wrong
+  SHR Y
+  SHR Y
+  SHR Y
+  IFEQ Y, 0, @wrong
+  IFLT Y, ROW_BYTES + 1, @height
+@wrong:
+  TEXT text_wrong_size
+  LDI X, 0
+  INT ASK
+  GOTO loop
+@height:
+  LOAD Z, number + 1
+  IFEQ Z, 0, @wrong
+  IFLT Z, MAX_ROWS + 1, set_size
+  GOTO @wrong
+
+; Another picture of the same file, the first one is after the last one
+last_picture:
+  LDI X, $FF
+  GOTO other_picture
+next_picture:
+  LDI X, 1
+other_picture: ; X = 1 or -1
+  STORE direction, X
+  LOAD X, name
+  IFEQ X, 0, loop
+  CALL can_discard
+  IFEQ X, 0, loop
+  CALL default_name
+  LOAD X, wanted_picture
+  LOAD Y, direction
+  ADD X, Y
+  IFNZ X, @wanted
+  LDI X, $FF ; The last one: they are counted while it is not found
+  STORE wanted_picture, X
+  CALL load_again
+  LOAD X, message
+  IFNZ X, @message
+  LOAD X, pictures
+  IFNZ X, @wanted
+  LDI X, 1
+@wanted:
+  STORE wanted_picture, X
+  CALL load_again
+  LOAD X, message
+  IFNZ X, @message
+  LOAD X, block_found
+  IFNZ X, redraw
+  PUT wanted_picture, 1
+  CALL load_again
+@message:
+  LOAD X, message
+  IFEQ X, 0, redraw
+  CALL show_message
+  GOTO redraw
+load_again:
+  PUT modified, 0
+  CALL clear_block
+  GOTO load
+
+; It will be at the end of the file with this name
+new_picture:
+  CALL can_discard
+  IFEQ X, 0, loop
+  PUT input_text, 0
+  TEXT text_name
+  INT INPUT
+  IFEQ X, 0, loop
+  LOAD X, input_text
+  IFLT X, 'A', @wrong
+  LDI Z, 0
+@letter: ; All of them can be in a name
+  GET X, input_text, Z
+  IFEQ X, 0, @name_ok
+  IFEQ X, '_', @next
+  IFLT X, '0', @wrong
+  IFLT X, '9' + 1, @next
+  IFLT X, 'A', @wrong
+  IFLT X, 'Z' + 1, @next
+  IFLT X, 'a', @wrong
+  IFLT X, 'z' + 1, @next
+@wrong:
+  TEXT text_wrong_name
+  LDI X, 0
+  INT ASK
+  GOTO loop
+@next:
+  ADI Z, 1
+  GOTO @letter
+@name_ok:
+  LDI Z, 0
+@copy:
+  GET X, input_text, Z
+  SET label_name, Z, X
+  ADI Z, 1
+  IFNZ X, @copy
+  LOAD X, name
+  IFNZ X, @in_file
+  CALL new_document
+  GOTO redraw
+@in_file:
+  PUT wanted_picture, $FF
+  CALL load_again
+  LOAD X, message
+  IFNZ X, @problem
+  LOAD X, pictures
+  ADI X, 1
+  STORE wanted_picture, X
+  GOTO redraw
+@problem:
+  CALL show_message
+  GOTO redraw
+
+default_name: ; Of a new picture
+  LDI Z, 0
+@next:
+  GET X, text_label, Z
+  SET label_name, Z, X
+  ADI Z, 1
+  IFNZ X, @next
+  RTS
+
+.INC "tools.A08"
+.INC "changing.A08"
+.INC "copying.A08"
+.INC "drawing.A08"
+.INC "files.A08"
+
+file_used: ; For filemenu.A08
+  RTS
+
+.INC "../Shared/history.A08"
+.INC "../Shared/splice.A08"
+.INC "../../Library/Desk08/filemenu.A08"
+.INC "../../Library/Desk08/filedata.A08"
+.INC "../../Library/Files/stream.A08"
+.INC "../../Library/General/clipboard.A08"
+.INC "../../Library/General/words.A08"
+
+;------------------------------------ Texts -----------------------------------
+
+window: WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_new, draw, 0
+
+menus:
+  .DEF "File", 0, "New", MENU_KEY, 'N', 0, "Open...", MENU_KEY, 'O', 0
+  .DEF "Save", MENU_KEY, 'S', 0, "Save as...", 0, "-", 0
+  .DEF "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF "Edit", 0, "Undo", MENU_KEY, 'Z', 0, "Redo", MENU_KEY, 'Y', 0, "-", 0
+  .DEF "Copy", MENU_KEY, 'C', 0, "Paste", MENU_KEY, 'V', 0, "-", 0, "Clear", 0, 0
+  .DEF "Change", 0, "Invert", 0, "Flip across", 0, "Flip down", 0, "Turn", 0, 0
+  .DEF "Picture", 0, "24 x 20: icon", 0, " 8 x 8", 0, "16 x 16", 0
+  .DEF "32 x 32", 0, "Other size...", 0, "-", 0
+  .DEF "Next in file", MENU_KEY, KEY_F1 + 2, 0
+  .DEF "Last one", MENU_KEY, KEY_F1 + 1, 0, "New in file...", 0, 0
+  .DEF "Tools", 0, "Pen  1", 0, "Line  2", 0, "Box  3", 0, "Block  4", 0
+  .DEF "Oval  5", 0, "Disc  6", 0, "Fill  7", 0, 0
+  .DEF 0
+
+tool_names:
+  WORD tool_0
+  WORD tool_1
+  WORD tool_2
+  WORD tool_3
+  WORD tool_4
+  WORD tool_5
+  WORD tool_6
+tool_0: .DEF "Pen", 0
+tool_1: .DEF "Line", 0
+tool_2: .DEF "Box", 0
+tool_3: .DEF "Block", 0
+tool_4: .DEF "Oval", 0
+tool_5: .DEF "Disc", 0
+tool_6: .DEF "Fill", 0
+
+text_new:        .DEF "Icons", 0
+text_size:       .DEF "Size (width x height):", 0
+text_wrong_size: .DEF "The width can be 8, 16, 24\nor 32, the height 1 - 32.", 0
+text_name:       .DEF "Name of the picture:", 0
+text_wrong_name: .DEF "A name has letters, digits\nand _.", 0
+text_not_square: .DEF "Only a square picture can\nbe turned.", 0
+text_no_picture: .DEF "There is no picture in the\nclipboard. It is a text with\nlines like .DEF %00111100", 0
+text_number:     .DEF "No. ", 0
+name_clipboard:  .DEF "Clipboard.T08", 0
+text_discard:    .DEF "The changes are not saved.\nContinue without them?", 0
+name_temporary:  .DEF "Studio new.W08", 0
+
+text_header:  .DEF "; A picture for DRAW_PICTURE", 0
+text_label:   .DEF "picture", 0
+text_def:     .DEF ".DEF", 0
+text_def_row: .DEF "  .DEF ", 0
+
+;------------------------------------ Data ------------------------------------
+
+label_name:  .RES INPUT_LENGTH + 1
+direction:   .RES 1
+tool:        .DEF TOOL_PEN
+shown_width:  .RES 1 ; What is on the screen
+shown_height: .RES 1
+shown:       .RES PICTURE
+start_row:   .RES 1 ; Where the button was pressed
+start_column: .RES 1
+shape_row:   .RES 1
+shape_column: .RES 1
+top:         .RES 1
+bottom:      .RES 1
+left:        .RES 1
+right:       .RES 1
+delta_row:   .RES 1
+delta_column: .RES 1
+step_row:    .RES 1
+step_column: .RES 1
+part_row:    .RES 1
+part_column: .RES 1
+steps:       .RES 1
+steps_left:  .RES 1
+inset:       .RES 1
+insets:      .RES MAX_ROWS
+wanted_picture: .RES 1 ; Which one in the file, from 1
+pictures:    .RES 1
+run_width:   .RES 1
+new_width:   .RES 1
+row:         .RES 1
+column:      .RES 1
+last_row:    .RES 1
+last_column: .RES 1
+from_row:    .RES 1
+from_first:  .RES 1
+from_column: .RES 1
+from_step:   .RES 1
+pen:         .RES 1
+cell:        .RES 1
+cell_last:   .RES 1
+cell_height: .RES 1
+small_mask:  .RES 1
+row_count:   .RES 1
+row_bytes:   .RES ROW_BYTES
+old_picture: .RES PICTURE
+
+
+pages:
+  .ORG ((pages + $FF) >> 8) * $100
+picture:   .RES PICTURE
+width:     .RES 1 ; In bytes
+height:    .RES 1
+  .RES $100 - PICTURE - 2
+source:    .RES 512
+text_line: .RES 256
+expanded:  .RES 256
+history:   .RES STATES * 256
+filled:    .RES MAX_ROWS * 32 * 2 ; The pixels whose neighbours are not done
+memory_end:
+  .RES line_bits - memory_end ; An error here means that it is too long

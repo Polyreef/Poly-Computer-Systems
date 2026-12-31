@@ -15,7 +15,7 @@ at the start: PUT a value into them.
 
 ! .INC INC
 = .INC - Includes another file
-From the folder of the project or the library.
+From the project or the library, see Builder.
 |.INC "desk08.A08"
 
 ! .ORG ORG
@@ -46,8 +46,11 @@ next .ORG.
 
 ! .OPT OPT
 = .OPT - Shorter programs
-Only PolyASM on a PC uses it, Builder does not
-change anything because of it.
+LOAD, STORE and other macros start with LDI M.
+After .OPT it is left out where M already has
+that value. The program does the same, but it is
+shorter and faster. It is at the start of the
+main file.
 
 > Macros
 > Assembler

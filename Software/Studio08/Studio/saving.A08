@@ -1,0 +1,88 @@
+; Studio - Saving for the projects
+
+; These use part 0, but the other parts need them
+
+; Saves the file if it is needed, X is not 0 if it worked
+save_first:
+  LOAD X, name
+  IFEQ X, 0, @no_name
+  LOAD X, modified
+  IFEQ X, 0, @saved
+  LOAD X, part_now
+  PSH X
+  NEED 0
+  CALL save
+  POP X
+  CALL need_part
+  LOAD X, message
+  IFEQ X, 0, @saved
+  CALL show_message
+  LDI X, 0
+  RTS
+@saved:
+  LDI X, 1
+  RTS
+@no_name:
+  TEXT text_save_first
+  LDI X, 0
+  INT ASK
+  LDI X, 0
+  RTS
+
+; The template of the new project is the open file, its name is in found_word
+project_ready:
+  NEED 0
+  CALL new_document
+  CALL load_data
+  TEXT found_word
+  CALL set_name
+  CALL save
+  TEXT window
+  INT WINDOW_REDRAW
+  LOAD X, message
+  IFEQ X, 0, loop
+  CALL show_message
+  GOTO loop
+
+; Opens the file input_text in desktop_state, then goes to session_line
+open_there:
+  NEED 0
+  CALL new_document
+  TEXT input_text
+  CALL set_name
+  CALL load
+  TEXT window
+  INT WINDOW_REDRAW
+  LOAD X, message
+  IFEQ X, 0, go_there
+  CALL show_message
+  GOTO loop
+go_there:
+  LOAD2 session_line
+  CALL go_to_line
+  LDI X, 0
+  GOTO set_column
+
+find_name: ; A name that is not in this file, maybe in another one of the project
+find_everywhere:
+  CALL draw_again
+  NEED 5
+  GOTO find_files
+
+draw_again: ; What was behind the last window, this needs another part
+  CALL draw_dirty
+  GOTO draw_bars
+
+insert_found: ; The name in found_word instead of what is after mark_column
+  NEED 1
+  GOTO insert_name
+
+found_ready: ; X = LIST_FOUND, what is in it is ready
+  NEED 4
+  GOTO show_found
+
+show_not_found:
+  TEXT text_not_found
+  LDI X, 0
+  INT ASK
+  RTS

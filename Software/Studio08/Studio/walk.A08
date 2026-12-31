@@ -1,0 +1,44 @@
+; Studio - Going over all lines, for parts that cannot be in the memory together
+
+; Calls the routine for each line, with the line in fetched and its number in first,
+; from 1. shown_length is its length. The routine cannot change place.
+.MAC WALK_LINES routine
+  PUT2 first, 0
+  LDI Y, 0
+  LDI Z, 0
+@before:
+  IFLESS2 before_end, @before_line
+  LOAD Y, current_length
+  STORE shown_length, Y
+@copy:
+  IFEQ Y, 0, @current
+  SUI Y, 1
+  GET X, current, Y
+  SET fetched, Y, X
+  GOTO @copy
+@current:
+  INC2 first
+  CALL routine
+  LOADW after_start
+@after:
+  LOAD X, after_end
+  EOR X, Y
+  IFNZ X, @after_line
+  LOAD X, after_end + 1
+  EOR X, Z
+  IFEQ X, 0, @end
+@after_line:
+  CALL @line
+  GOTO @after
+@before_line:
+  CALL @line
+  GOTO @before
+@line: ; Y:Z, then the next one
+  CALL fetch_line
+  STOREW place
+  INC2 first
+  CALL routine
+  LOADW place
+  RTS
+@end:
+.CAM

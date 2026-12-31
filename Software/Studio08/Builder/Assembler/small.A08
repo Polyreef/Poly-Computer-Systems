@@ -1,0 +1,122 @@
+; Builder, assembler - Small routines that are always in the memory, there is space for
+; them before the parts of the app
+
+; Reads the letters of the name at Z, without a scope
+raw_name:
+  LDI Y, 0
+  STORE name_hash, Y
+@next:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  LDI M, classes >> 8
+  LDR N, X
+  LDM X
+  SUI X, 1
+  IFLT X, 2, @character
+  STORE name_length, Y
+  RTS
+@character:
+  LDI M, line >> 8
+  LDR N, Z
+  LDM X
+  CALL name_put
+  ADI Z, 1
+  GOTO @next
+
+; X = number of the part of the app that is assembled now, 0 if it is always in the
+; memory. Y and Z do not change.
+part_here:
+  LOAD X, moved
+  IFNZ X, @part
+  LDI X, 0
+  RTS
+@part: ; The first one is at APP_END, with 4K for each
+  PSH Y
+  PSH Z
+  CALL place_here
+  LOAD X, value + 1
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  LOAD Y, value
+  IFEQ Y, 0, @low
+  ADI X, 16
+@low:
+  SUI X, (APP_END >> 12) - 1
+  IFLT X, 16, @found
+  LDI X, 0 ; It is copied from the memory itself
+@found:
+  POP Z
+  POP Y
+  RTS
+
+; The names of the first library file can be there from the last time, see saved.A08.
+; X is not 0 if it is not necessary to read the file.
+saved_first:
+  LOAD X, saved_state
+  LOAD Y, file_count
+  ADD X, Y
+  IFEQ X, 1, @first
+@no:
+  LDI X, 0
+  RTS
+@first:
+  LOAD X, path_library
+  IFEQ X, 0, @no
+  PUT saved_state, 1
+  LDI X, 0
+  CALL saved_part
+  IFEQ X, 2, @again
+  IFEQ X, 0, @end
+  PUT saved_state, 2
+@end:
+  RTS
+@again: ; The library has changed
+  LOAD T, assemble_t
+  NEED 1
+  CALL prepare
+  NEED 0
+  GOTO assemble
+
+saved_last: ; An included file has ended
+  LOAD X, include_depth
+  LOAD Y, saved_state
+  EOR Y, X
+  IFEQ Y, 1, @save
+@end:
+  RTS
+@save:
+  IFNZ X, @end
+  PUT saved_state, 2
+  LDI X, 1
+saved_part:
+  NEED 3
+  CALL saved_start
+  NEED 0
+  RTS
+
+address_error: ; Only step 3 reports it
+  LOAD Y, pass
+  IFEQ Y, 3, value_error
+  RTS
+
+; here += X. X and Z do not change.
+add_here:
+  LOAD Y, here + 2
+  ADD Y, X
+  STM Y
+  IFLESS Y, X, @carry
+  RTS
+@carry:
+  PSH X
+  INC2 here
+  POP X
+  RTS
+
+studio_folder: ; X = FILE_...
+  INT DOS_HOME
+  TEXT name_studio
+  INT FOLDER_OPEN
+  RTS

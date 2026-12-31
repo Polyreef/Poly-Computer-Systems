@@ -1,0 +1,259 @@
+; Tunes - Changing the notes of the chosen voice. Each change goes to Undo first.
+
+new_command: ; Everything until the next one is taken back together
+  PUT modified, 1
+  GOTO undo_new_group
+
+; X = the code at the cursor, M:N is its address
+code_at_cursor:
+  COPY voice, chosen
+  LOAD2 cursor
+  GOTO code_at
+
+; Is there a note at the cursor? Then X is not 0, and found_place is where it starts.
+find_note:
+  COPY voice, chosen
+  LOAD2 cursor
+@next:
+  CALL code_at
+  IFEQ X, REST, @no
+  IFNZ X, @found
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @no
+  LDI X, 1
+  CALL sub2
+  GOTO @next
+@no:
+  LDI X, 0
+  RTS
+@found:
+  STOREW found_place
+  RTS
+
+; The same note at the cursor is taken away from there, another one gets a new pitch if
+; it starts there, and the rest is a new note. X is 0 if it was taken away.
+change_note:
+  CALL past_end
+  IFNZ X, put_note
+  CALL find_note
+  LOAD Y, cursor_note
+  IFSAME X, Y, take_note
+put_note:
+  CALL code_at_cursor
+  IFLT X, REST + 1, @new
+  CALL log_note ; The length stays
+  LOAD X, cursor_note
+  CALL write_code
+  GOTO @sound
+@new: ; If it was in another note, that ends here
+  CALL log_note
+  LOAD X, cursor_note
+  CALL write_code
+  LDI X, 0
+  CALL clear_holds
+@sound:
+  CALL make_longer
+  CALL hear_note
+  LDI X, 1
+  RTS
+take_note:
+  CALL log_note
+  LDI X, REST
+  CALL write_code
+  LDI X, 0
+  CALL clear_holds
+  LDI X, 0
+  RTS
+
+write_code: ; X at the cursor
+  STORE code, X
+  CALL code_at_cursor
+  LOAD X, code
+  GOTO store_code
+
+put_code: ; X = HOLD or REST at the cursor
+  STORE code, X
+  CALL past_end ; There it is silent already
+  LOAD Y, code
+  IFEQ Y, HOLD, @hold
+  IFEQ X, 0, @rest
+  RTS
+@hold:
+  LDI X, 1
+  CALL keep_codes
+  LOAD X, code
+  PSH X
+  CALL code_at_cursor
+  POP X
+  CALL store_code
+  GOTO make_longer
+@rest: ; The holds after it would hold nothing
+  CALL log_note
+  CALL code_at_cursor
+  LDI X, REST
+  CALL store_code
+  LDI X, 0
+  GOTO clear_holds
+
+; code_at was called for Y:Z: X will be there
+store_code:
+  PSH X
+  LOAD X, voice
+  GET X, voice_pages, X
+  ADD X, Y
+  ADI X, steps >> 8
+  LDR M, X
+  LDR N, Z
+  POP X
+  STM X
+  RTS
+
+; X is not 0 if the cursor is not in the tune
+past_end:
+  LOAD2 length
+  STOREW limit
+  LOAD2 cursor
+  IFLESS2 limit, @inside
+  LDI X, 1
+  RTS
+@inside:
+  LDI X, 0
+  RTS
+
+; The cursor is in the tune: it has whole bars
+make_longer:
+  CALL past_end
+  IFEQ X, 0, @end
+  LOAD2 cursor
+  CALL find_bar
+  LOAD2 bar_place
+  LOAD X, bar_size
+  CALL add2
+  IFLT Y, MAX_STEPS >> 8, @set
+  LDI Y, MAX_STEPS >> 8
+  LDI Z, MAX_STEPS & $FF
+@set:
+  GOTO set_tune_length
+@end:
+  RTS
+
+; Goes to Undo: the code at the cursor, the holds after it, and what the mouse can change
+log_note:
+  COPY voice, chosen
+  LOAD2 cursor
+  LDI X, 1
+@next:
+  STORE many, X
+  LDI X, 1
+  CALL add2
+  IFEQ Y, (MAX_STEPS >> 8) + 1, @ready
+  CALL code_at
+  IFNZ X, @ready
+  LOAD X, many
+  ADI X, 1
+  IFLT X, 255, @next
+@ready:
+  LOAD X, start_column ; A note can be as long as the view
+  LDI Y, COLUMNS + 1
+  SUB Y, X
+  LOAD X, many
+  IFLESS X, Y, @view
+  GOTO keep_codes
+@view:
+  LDR X, Y
+keep_codes: ; X steps from the cursor, but not after the last one
+  STORE many, X
+  COPY voice, chosen
+  LOAD2 cursor
+  IFLT Y, MAX_STEPS >> 8, @ready_2
+  LDI X, 0 ; $100 - Z are in this page
+  SUB X, Z
+  LOAD Y, many
+  IFEQ X, 0, @ready_2
+  IFLESS X, Y, @fewer
+  GOTO @ready_2
+@fewer:
+  STORE many, X
+@ready_2:
+  LOAD2 cursor
+  LOAD X, many
+  GOTO log_codes
+
+; The holds that are X + 1 steps after the cursor and later become rests
+clear_holds:
+  LOAD2 cursor
+  CALL add2
+  COPY voice, chosen
+@next:
+  LDI X, 1
+  CALL add2
+  IFEQ Y, (MAX_STEPS >> 8) + 1, @end
+  CALL code_at
+  IFNZ X, @end
+  LDI X, REST
+  CALL store_code
+  GOTO @next
+@end:
+  RTS
+
+; The mouse: the note at the cursor is X steps longer than one. What was there before
+; does not come back if it gets shorter again.
+set_length:
+  STORE counted, X
+  STORE many, X
+  COPY voice, chosen
+  LOAD2 cursor
+@next:
+  LOAD X, counted
+  IFEQ X, 0, @ready
+  DEC counted
+  LDI X, 1
+  CALL add2
+  IFEQ Y, MAX_STEPS >> 8, @last_page
+@write:
+  LDI X, HOLD
+  CALL store_code
+  GOTO @next
+@last_page:
+  IFLT Z, MAX_STEPS & $FF, @write
+@ready:
+  LOAD X, many
+  CALL clear_holds
+  LOAD2 cursor ; Its end is in the tune too
+  PSH Y
+  PSH Z
+  LOAD X, many
+  CALL add2
+  CALL limit_step
+  STORE2 cursor
+  CALL make_longer
+  POP Z
+  POP Y
+  STORE2 cursor
+  RTS
+
+; The bar with step Y:Z: bar_place is its first step, bar_size, bar_number from 1
+find_bar:
+  STOREW limit
+  PUT2 bar_place, 0
+  PUT bar_number, 1
+  LOAD X, bar_first
+  IFNZ X, @size
+  LOAD X, bar_steps
+@size:
+  STORE bar_size, X
+@next:
+  LOAD2 bar_place
+  LOAD X, bar_size
+  CALL add2
+  STOREW to_place
+  LOADW limit
+  IFLESS2 to_place, @end
+  LOADW to_place
+  STORE2 bar_place
+  INC bar_number
+  COPY bar_size, bar_steps
+  GOTO @next
+@end:
+  RTS

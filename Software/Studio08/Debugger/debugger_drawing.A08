@@ -13,7 +13,7 @@ draw: ; The system draws the window
   IFEQ X, 0, @end ; It has not started
   CALL draw_source
   CALL draw_registers
-  CALL draw_memory
+  CALL draw_panel
 @end:
   RTS
 
@@ -80,6 +80,7 @@ draw_source: ; Only the rows that have changed if draw_all is 0
   COPY changed_rows, changed_rows + 2
   COPY changed_rows + 1, changed_rows + 3
   PUT draw_all, 0
+  PUT info_now, $FF ; line_bits is something else now
   RTS
 
 ; The line at Y:Z -> fetched, Y:Z = the next one
@@ -249,79 +250,10 @@ draw_hex: ; X
   INT DRAW_CHAR
   RTS
 
-draw_memory: ; 3 rows with 8 bytes from memory_at
-  COPY2 place, memory_at
-  WRITE 2, MEMORY_ROW, text_blank
-  WRITE 2, MEMORY_ROW, memory_name
-  LDI X, 1
-@row:
-  STORE index, X
-  LDR Y, X
-  SHL Y
-  SHL Y
-  ADD Y, X
-  SHL Y
-  ADI Y, MEMORY_ROW - 1
-  LDI X, 2
-  INT SET_CURSOR
-  LOAD X, place
-  CALL draw_hex
-  LOAD X, place + 1
-  CALL draw_hex
-  LDI X, ':'
-  INT DRAW_CHAR
-  LDI X, 0
-@byte:
-  STORE column_index, X
-  LDI X, ' '
-  INT DRAW_CHAR
-  LOADW place
-  IFLT Y, $C0, @read
-  IFLT Y, $F0, @hidden ; Reading these can change something
-@read:
-  LOAD X, state
-  IFEQ X, NOT_STARTED, @hidden
-  CALL app_read
-  CALL draw_hex
-@byte_next:
-  INC2 place
-  LOAD X, column_index
-  ADI X, 1
-  IFLT X, 8, @byte
-  LOAD X, index
-  ADI X, 1
-  IFLT X, 4, @row
-  RTS
-@hidden:
-  TEXT text_hidden
-  INT DRAW_TEXT
-  GOTO @byte_next
-
-; The screen of the app is there after it was running
+; The screen of the program is there after it was running
 refresh:
   TEXT menus
   INT SET_MENUS
   TEXT window
   INT WINDOW_REDRAW
   RTS
-
-show_screen: ; Of the app, until a key or a click
-  LOAD X, state
-  IFEQ X, NOT_STARTED, loop
-  CALL write_frames
-  INT DRAW_BEGIN
-  LDI X, $80 ; It uses S:T for something else
-  SIR X
-  LDI X, 1
-  CALL stub_screen
-  LDI X, 0
-  SIR X
-@wait:
-  LOAD X, KEY_DATA
-  IFNZ X, @end
-  LOAD X, mouse_buttons
-  IFEQ X, 0, @wait
-@end:
-  INT DRAW_END
-  CALL refresh
-  GOTO loop

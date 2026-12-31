@@ -1,0 +1,267 @@
+; Debugger - Fast conditions
+;
+; When a breakpoint is reached, the program and the debugger have to be exchanged, that takes
+; about 2 seconds. A simple condition is a small routine in the memory of the program
+; instead, it only stops if the condition is true. The breakpoint is an INT with a number of
+; its own, so the instruction that was there runs at the end of the routine:
+;
+;   PSH M, PSH N, PSH O, PSH X, PSH Y
+;   LDI O, 0
+;   X = the left value, Y = the right one
+;   POINT @true
+;   JER X, Y and JLR ...
+;   POP Y, POP X, POP O, POP N, POP M
+;   the instruction
+;   RTS
+; @true:
+;   POP Y, POP X, POP O, POP N, POP M
+;   INT 0
+
+FAST_BREAKS = 2 ; There is only place for so many
+FAST_VECTOR = $7E ; The first one of them. Nothing uses the interrupts from $51.
+FAST_CODE   = IVT + $A2
+FAST_BYTES  = 44
+
+CODE_RTS = $03 << 3
+CODE_LDM = $0D << 3
+CODE_PSH = $0E << 3
+CODE_POP = $0F << 3
+CODE_LDI = $15 << 3
+CODE_LDR = $16 << 3
+CODE_JER = $1D << 3
+CODE_JLR = $1E << 3
+
+; Makes the condition of breakpoint index at Y:Z fast. X = its length, or 0 if that is not
+; possible.
+fast_break:
+  STOREW fast_at
+  LOAD X, index
+  IFEQ X, MAX_BREAKS, @no
+  LOAD X, fast_count
+  IFEQ X, FAST_BREAKS, @no
+  LOAD X, index
+  CALL break_entry
+  STORE fast_entry, X
+  GET Y, break_data + BREAK_OP, X
+  IFEQ Y, 0, @no
+  STORE fast_op, Y
+  GET Y, break_data + BREAK_LEFT, X
+  IFEQ Y, OPERAND_BYTE, @right
+  IFEQ Y, OPERAND_REGISTER, @register
+@no:
+  LOADW fast_at
+  LDI X, 0
+  RTS
+@register: ; Only X, Y and Z
+  GET Y, break_data + BREAK_LEFT + 2, X
+  IFLT Y, 5, @no
+@right:
+  GET Y, break_data + BREAK_RIGHT, X
+  IFEQ Y, OPERAND_BYTE, @instruction
+  IFNZ Y, @no
+  GET Y, break_data + BREAK_RIGHT + 1, X
+  IFNZ Y, @no ; Too big for a byte
+
+@instruction: ; It must have 2 bytes, and not use the stack or jump
+  LOADW fast_at
+  CALL app_read
+  STORE first_bytes, X
+  LDI Y, 7
+  AND Y, X
+  IFEQ Y, REG_S - app_regs, @no
+  IFEQ Y, REG_T - app_regs, @no
+  LDR Y, X
+  SHR X
+  SHR X
+  SHR X
+  STORE opcode, X
+  IFLT X, $11, @no
+  IFLT X, $13, @fits
+  IFLT X, $15, @no
+  IFLT X, $1D, @fits
+  GOTO @no
+@fits:
+  LOADW fast_at
+  LDI X, 1
+  CALL add2
+  CALL app_read
+  STORE first_bytes + 1, X
+  LOAD Y, opcode
+  IFLT Y, $16, @put
+  LDI Y, 7
+  AND X, Y
+  IFEQ X, REG_S - app_regs, @no
+  IFEQ X, REG_T - app_regs, @no
+
+@put:
+  LOAD X, fast_count ; Its vector, and where its routine is
+  LDR Y, X
+  ADI Y, FAST_VECTOR
+  STORE fast_number, Y
+  LDI Z, FAST_CODE & $FF
+  IFEQ X, 0, @first
+  LDI Z, (FAST_CODE + FAST_BYTES) & $FF
+@first:
+  STORE fast_from, Z
+  STORE fast_to, Z
+  LDI Y, IVT >> 8
+  LOAD Z, fast_number
+  SHL Z
+  LDR X, Y
+  CALL app_write
+  ADI Z, 1
+  LOAD X, fast_from
+  CALL app_write
+
+  LDI Z, 0
+@start:
+  GET X, fast_start, Z
+  CALL fast_put
+  ADI Z, 1
+  IFLT Z, 7, @start
+  LOAD X, fast_entry ; The left value
+  GET Y, break_data + BREAK_LEFT, X
+  IFEQ Y, OPERAND_BYTE, @left_byte
+  LDI X, CODE_LDR + 5
+  CALL fast_put
+  LOAD X, fast_entry
+  GET X, break_data + BREAK_LEFT + 2, X
+  CALL fast_put
+  GOTO @right_value
+@left_byte:
+  LOAD X, fast_entry
+  LDI Y, 5
+  CALL fast_load
+@right_value:
+  LOAD X, fast_entry
+  ADI X, BREAK_RIGHT - BREAK_LEFT
+  GET Y, break_data + BREAK_LEFT, X
+  IFEQ Y, OPERAND_BYTE, @right_byte
+  LDI X, CODE_LDI + 6
+  CALL fast_put
+  LOAD X, fast_entry
+  GET X, break_data + BREAK_RIGHT + 2, X
+  CALL fast_put
+  GOTO @compare
+@right_byte:
+  LDI Y, 6
+  CALL fast_load
+
+@compare: ; Each bit of the operator is an instruction with 2 bytes
+  LDI X, 0
+  LDI Z, 0
+@size:
+  LOAD Y, fast_op
+  GET M, fast_bits, Z
+  AND Y, M
+  IFEQ Y, 0, @no_bit
+  ADI X, 2
+@no_bit:
+  ADI Z, 1
+  IFLT Z, 3, @size
+  LOAD Y, fast_to
+  ADD X, Y
+  ADI X, 4 + 8 ; POINT, and the part for false
+  PSH X
+  LDI X, CODE_LDI
+  CALL fast_put
+  LDI X, IVT >> 8
+  CALL fast_put
+  LDI X, CODE_LDI + 1
+  CALL fast_put
+  POP X
+  CALL fast_put
+  LDI Z, 0
+@bit:
+  STORE fast_bit, Z
+  LOAD Y, fast_op
+  GET M, fast_bits, Z
+  AND Y, M
+  IFEQ Y, 0, @next_bit
+  SHL Z
+  GET X, fast_jumps, Z
+  CALL fast_put
+  GET X, fast_jumps + 1, Z
+  CALL fast_put
+@next_bit:
+  LOAD Z, fast_bit
+  ADI Z, 1
+  IFLT Z, 3, @bit
+  CALL @pops
+  LOAD X, first_bytes
+  CALL fast_put
+  LOAD X, first_bytes + 1
+  CALL fast_put
+  LDI X, CODE_RTS
+  CALL fast_put
+  CALL @pops
+  LDI X, BREAK
+  CALL fast_put
+  CALL fast_put
+
+  LDI X, 0 ; The breakpoint
+  STORE length, X
+  CALL old_place
+  LOAD Y, old_index
+  LOAD X, first_bytes
+  SET old_bytes, Y, X
+  LOAD X, first_bytes + 1
+  SET old_bytes + 1, Y, X
+  LOADW fast_at
+  LDI X, BREAK
+  CALL app_write
+  LDI X, 1
+  CALL add2
+  LOAD X, fast_number
+  CALL app_write
+  INC fast_count
+  LDI X, 2
+  RTS
+@pops:
+  LDI Z, 0
+@pop:
+  GET X, fast_end, Z
+  CALL fast_put
+  ADI Z, 1
+  IFLT Z, 5, @pop
+  RTS
+
+; Register Y = the byte at the address in the operand X
+fast_load:
+  PSH Y
+  STORE fast_bit, X
+  LDI X, CODE_LDI
+  CALL fast_put
+  LOAD X, fast_bit
+  GET X, break_data + BREAK_LEFT + 1, X
+  CALL fast_put
+  LDI X, CODE_LDI + 1
+  CALL fast_put
+  LOAD X, fast_bit
+  GET X, break_data + BREAK_LEFT + 2, X
+  CALL fast_put
+  POP X
+  ADI X, CODE_LDM
+
+fast_put: ; X, only Y changes
+  PSH Z
+  LDI Y, IVT >> 8
+  LOAD Z, fast_to
+  CALL app_write
+  ADI Z, 1
+  STORE fast_to, Z
+  POP Z
+  RTS
+
+fast_start: .DEF CODE_PSH, CODE_PSH + 1, CODE_PSH + 2, CODE_PSH + 5, CODE_PSH + 6, CODE_LDI + 2, 0
+fast_end:   .DEF CODE_POP + 6, CODE_POP + 5, CODE_POP + 2, CODE_POP + 1, CODE_POP
+fast_bits:  .DEF 1, 2, 4
+fast_jumps: .DEF CODE_JLR + 5, 6, CODE_JER + 5, 6, CODE_JLR + 6, 5 ; Less, equal, more
+
+fast_count:  .RES 1
+fast_entry:  .RES 1
+fast_op:     .RES 1
+fast_number: .RES 1
+fast_from:   .RES 1
+fast_to:     .RES 1
+fast_bit:    .RES 1

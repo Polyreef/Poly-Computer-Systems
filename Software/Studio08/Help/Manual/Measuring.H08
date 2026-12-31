@@ -1,0 +1,44 @@
+= Measuring
+Two tools show what the finished program is
+like. Both are in the menu Tools, for the
+program that was built last.
+
+= Program - What is in it
+The first rows show where the program is in the
+memory and how much is free. An app can use
+$5200 - $9FFF, 19.5K.
+
+View / Biggest names  Where the memory goes
+View / All names      In their order
+View / Instructions   As the processor sees it
+View / Bytes          With their letters
+
+Enter goes to the name in the row, Backspace
+back, Ctrl + G to a name or an address. If the
+app has parts, F4 shows the next one.
+
+The size of a name is until the next name, so
+the variables without a name belong to the one
+before them.
+
+= Profile - Where the time goes
+F9 starts the app. Use what is slow in it, then
+quit it: Profile shows its routines, the slowest
+first.
+
+Most apps spend nearly all of their time in
+drawing. View / Services shows which kind. Draw
+only what has changed, and use one DRAW_FILL for
+a big box instead of many small ones.
+
+View / Routines alone is without the services.
+
+It looks 100 times in a second where the app is,
+and there is space for 40 seconds of work. The
+time when the app waits for the user does not
+count. It is only for apps, and not for those
+that use the interrupt of the timer.
+
+> Tricks
+> Drawing
+> Tutorial 6

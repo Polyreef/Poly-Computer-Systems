@@ -1,6 +1,13 @@
 = Sound editor
-Makes the sounds of a program. Add has examples,
-change their values and press Space to hear
-them.
+Makes the sounds of a program. Add has examples
+and random ones, change their values and press
+Space to hear them.
 
+Left, Right  Change the value, more with Shift
+Ctrl E       Write the value. The pitch can be
+             a note too: C5, F#4
+Ctrl D       The same sound again
+Ctrl Z, Y    Undo, Redo
+
+> Tune editor
 > Studio

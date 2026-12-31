@@ -1,0 +1,93 @@
+; Studio - The file and the cursor of the last time
+
+SESSION_BYTES = DESKTOP_STATE_BYTES + NAME_BYTES + 3
+
+; What Studio has to open: the same as the last time
+find_session:
+  PUT2 session_line, 0
+  PUT session_column, 0
+  LOAD X, document
+  IFNZ X, @end
+  CALL studio_folder
+  IFNZ X, @end
+  TEXT name_session
+  INT FILE_OPEN
+  IFNZ X, @end
+  PUT IO_ADDR_H, line_bits >> 8
+  PUT IO_ADDR_L, 0
+  LDI X, 1
+  INT FILE_READ
+  IFNZ X, @end
+  LDI Z, 0
+@folder:
+  GET X, desktop_state, Z
+  SET old_state, Z, X
+  GET X, line_bits, Z
+  SET desktop_state, Z, X
+  ADI Z, 1
+  IFLT Z, DESKTOP_STATE_BYTES, @folder
+  LDI Z, 0
+@name:
+  GET X, line_bits + DESKTOP_STATE_BYTES, Z
+  SET document, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @name
+  LOAD2 line_bits + DESKTOP_STATE_BYTES + NAME_BYTES
+  STORE2 session_line
+  COPY session_column, line_bits + DESKTOP_STATE_BYTES + NAME_BYTES + 2
+  CALL document_folder ; Is it still there?
+  IFNZ X, @missing
+  TEXT document
+  INT FILE_OPEN
+  IFNZ X, @missing
+@end:
+  RTS
+@missing:
+  PUT document, 0
+  LDI Z, 0
+@back:
+  GET X, old_state, Z
+  SET desktop_state, Z, X
+  ADI Z, 1
+  IFLT Z, DESKTOP_STATE_BYTES, @back
+  RTS
+
+; Remembers the file and the cursor
+write_session:
+  CALL keep_folder
+  LOAD X, name
+  IFEQ X, 0, @end
+  CALL studio_folder
+  IFNZ X, @end
+  TEXT name_session
+  INT FILE_DELETE
+  TEXT name_session
+  INT FILE_CREATE
+  IFNZ X, @end
+  LDI Z, 0
+@folder:
+  GET X, desktop_state, Z
+  SET line_bits, Z, X
+  ADI Z, 1
+  IFLT Z, DESKTOP_STATE_BYTES, @folder
+  LDI Z, 0
+@name:
+  GET X, name, Z
+  SET line_bits + DESKTOP_STATE_BYTES, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @name
+  LOADW line_number
+  STORE2 line_bits + DESKTOP_STATE_BYTES + NAME_BYTES
+  COPY line_bits + DESKTOP_STATE_BYTES + NAME_BYTES + 2, column
+  PUT IO_ADDR_H, line_bits >> 8
+  PUT IO_ADDR_L, 0
+  LDI Y, 0
+  LDI Z, SESSION_BYTES
+  INT FILE_WRITE
+  INT FILE_CLOSE
+@end:
+  RTS
+
+leave: ; Everything is saved or not needed
+  CALL write_session
+  RTS

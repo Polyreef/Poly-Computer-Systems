@@ -73,13 +73,13 @@ problem:
   CALL show_message
   GOTO loop
 
-.INC "../Shared/scroll.A08"
-.INC "../Shared/toolbar.A08"
+.INC "../../Library/Desk08/scroll.A08"
+.INC "../../Library/Desk08/toolbar.A08"
 .INC "drawing.A08"
 .INC "keys.A08"
 .INC "mouse.A08"
 .INC "scrolling.A08"
-.INC "../Shared/scroll_use.A08"
+.INC "../../Library/Desk08/scroll_use.A08"
 
 part_2_end:
   .RES PART_AREA + PART_SIZE - part_2_end ; An error here means that it is too long

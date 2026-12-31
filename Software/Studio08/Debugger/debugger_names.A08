@@ -1,138 +1,40 @@
-; Debugger - Names
+; Debugger - Finding a name of the program
 
-show_address:
-  PUT input_text, 0
-  TEXT text_address
-  INT INPUT
-  IFEQ X, 0, loop
-  PUT2 found_at, 0
-  LDI Z, 0
-@digit:
-  GET X, input_text, Z
-  IFEQ X, '$', @next
+; found_at and name_kind of the name in name_text, X is 0 if there is no such name
+find_name:
+  CALL names_start
+@next:
+  CALL next_name
   IFEQ X, 0, @end
-  SUI X, '0'
-  IFLT X, 10, @add
-  SUI X, 'A' - '0' - 10
-  LDI Y, $DF
-  IFLT X, 16, @add
-  SUI X, 32
-  IFLT X, 16, @add
-  GOTO @end
-@add: ; found_at * 16 + X
-  PSH X
-  LDI Y, 4
-@shift:
-  LOAD X, found_at + 1
-  PSH X
-  SHL X
-  STORE found_at + 1, X
-  POP X
-  LDI M, 0
-  SHR X
-  SHR X
-  SHR X
-  SHR X
-  SHR X
-  SHR X
-  SHR X
-  LOAD M, found_at
-  SHL M
-  IOR X, M
-  STORE found_at, X
-  SUI Y, 1
-  IFNZ Y, @shift
-  POP X
-  LOAD Y, found_at + 1
-  ADD X, Y
-  STORE found_at + 1, X
-@next:
-  ADI Z, 1
-  GOTO @digit
-@end:
-  GOTO show_found
-
-; Shows the memory at a label, or the value of a name
-show_name:
-  PUT input_text, 0
-  TEXT text_name
-  INT INPUT
-  IFEQ X, 0, loop
-  LOAD X, line_pages ; They are after the lines
-  ADI X, INFO_LINES * 2
-  STORE scan_page, X
-  PUT scan_low, 0
-@next:
-  CALL scan_byte
-  STORE found_at, X
-  CALL scan_byte
-  STORE found_at + 1, X
-  CALL scan_byte
-  CALL scan_byte
-  IFEQ X, 0, @none
-  STORE name_left, X
   LDI Z, 0
   PUT different, 0
 @letter:
-  STORE index, Z
-  CALL scan_byte
-  LOAD Z, index
-  IFLT Z, NAME_BYTES - 1, @compare
+  STORE letter_place, Z
+  CALL name_byte
+  LOAD Z, letter_place
+  IFLT Z, NAME_LETTERS, @compare
   GOTO @wrong
 @compare:
-  GET Y, input_text, Z
+  GET Y, name_text, Z
   EOR X, Y
   IFEQ X, 0, @right
 @wrong:
   PUT different, 1
 @right:
   ADI Z, 1
-  LOAD X, name_left
-  SUI X, 1
-  STORE name_left, X
+  DEC name_left
   IFNZ X, @letter
-  IFLT Z, NAME_BYTES, @end
+  IFLT Z, NAME_LETTERS + 1, @last
   GOTO @next
-@end:
-  GET X, input_text, Z
+@last:
+  GET X, name_text, Z
   LOAD Y, different
   IOR X, Y
   IFNZ X, @next
-  GOTO show_found
-@none:
-  TEXT text_no_name
-  LDI X, 0
-  INT ASK
-  GOTO loop
-
-show_found: ; found_at with the name in input_text
-  COPY2 memory_at, found_at
-  LDI Z, 0
-@name:
-  GET X, input_text, Z
-  SET memory_name, Z, X
-  ADI Z, 1
-  IFLT Z, NAME_BYTES, @name
-  CALL draw_memory
-  GOTO loop
-
-scan_byte: ; The next byte of the names in the file Debug
-  LOAD X, scan_page
-  SHR X
-  CALL read_info
-  LOAD X, scan_page
-  LDI Y, 1
-  AND Y, X
-  ADI Y, info >> 8
-  LOAD Z, scan_low
-  LDR M, Y
-  LDR N, Z
-  LDM X
-  ADI Z, 1
-  STORE scan_low, Z
-  IFNZ Z, @end
-  PSH X
-  INC scan_page
-  POP X
+  LDI X, 1
 @end:
   RTS
+
+name_text:    .RES NAME_LETTERS + 1
+letter_place: .RES 1
+different:    .RES 1

@@ -1,0 +1,105 @@
+; Debugger - What is only for apps of Desk08. target_dos.A08 is the same for DOS.
+
+STUB         = $4E00
+MEMORY_START = APP_START
+MEMORY_END   = APP_END   ; The program cannot be after this
+FIRST_CODE   = APP_CODE
+FRAMES       = 4 ; Sectors of its memory that are here
+TEXT_SIZE    = $0900     ; Source that is in the memory
+OWN_END      = line_bits ; The debugger can use the memory until this
+
+; The memory of the app that has to be kept, and the same of the debugger: first
+; page and number of sectors. A block has 4 sectors, and a new part starts a new block.
+.MAC RANGES
+  .DEF APP_START >> 8, (APP_END - APP_START) / 512
+  .DEF SYSTEM_RAM >> 8, (0 - SYSTEM_RAM & $FFFF) / 512
+  .DEF 0
+.CAM
+RANGE_BLOCKS = 10 + 2
+SKIP_BLOCKS  = (own_data - APP_START) / $800
+
+; The system is the same for both, so its pointer has to be off the screen
+.MAC PAUSE_APP
+  INT DRAW_BEGIN
+.CAM
+.MAC CONTINUE_APP
+  INT DRAW_END
+.CAM
+
+; Starts it, this does not come back
+.MAC RUN_APP
+  INT DRAW_END
+  TEXT stub_name
+  INT RUN
+  RTS
+.CAM
+
+; The services that wait: Control and Alt can stop them
+stub_hook_1 = WAIT_EVENT * 2
+stub_hook_2 = POLL_EVENT * 2
+
+.MAC STUB_HOOKS
+stub_wait_1: ; Instead of WAIT_EVENT
+  LOAD X, KEY_MODS
+  IFEQ X, KEYS_BREAK, stub_keys
+  CALL stub_old_2
+  IFEQ X, 0, stub_wait_1
+  RTS
+stub_wait_2: ; Instead of POLL_EVENT
+  LOAD X, KEY_MODS
+  IFEQ X, KEYS_BREAK, stub_keys
+stub_old_2:
+  GOTO 0 ; Patched: the service of the system
+stub_name: .DEF "Debug app.G08", 0
+.CAM
+
+; Before the program is loaded, fail = where to go with X = NOT_POSSIBLE. Its first sector
+; is in line_bits.
+.MAC CHECK_HEADER fail
+  LOAD X, SYS_BANKS
+  LOAD Y, line_bits + APP_BANKS
+  LDI Z, KIND_FIRST - 1
+  AND Y, Z
+  IFLESS X, Y, fail
+.CAM
+
+; What starting.A08 needs
+.MAC START_CODE
+before_start:
+  RTS
+
+after_start:
+  LOAD2 old_2
+  STORE stub_old_2 + 1, Y
+  STORE stub_old_2 + 3, Z
+  RTS
+
+text_not_possible: .DEF "This app needs model 2.", 0
+.CAM
+
+; Menus must not use the memory of the stub
+.MAC SYSTEM_PREPARE
+  LOAD X, SYS_BANKS
+  LDI Y, (STUB >> 8) - 1
+  CALL keep_page
+.CAM
+
+.MAC SYSTEM_BACK
+  LOAD X, SYS_BANKS
+  LDI Y, (APP_START >> 8) - 1
+  CALL keep_page
+.CAM
+
+.MAC SYSTEM_CODE
+keep_page: ; They only do that without banks, X = how many there are
+  IFNZ X, @end
+  PSH Y
+  LOAD2 IVT + KEEP_VECTOR * 2
+  LDR M, Y
+  LDR N, Z
+  POP Y
+  ADI N, 1
+  STM Y
+@end:
+  RTS
+.CAM

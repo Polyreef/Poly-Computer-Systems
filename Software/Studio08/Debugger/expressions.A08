@@ -1,0 +1,326 @@
+; Debugger - What the user writes: names, numbers and registers
+;
+;   score        A name. In conditions and watches, a label is the byte at its address.
+;   $6400        Also 100, %1010, 'A', and a register: X
+;   score + 3    Also with -
+;   (lives)      The byte at the address, for names that are not labels
+;   score, 2     2 bytes there
+;   title, T     A text there, only for watches
+
+expression_start:
+  PUT parse_at, 0
+  RTS
+
+; X = the next character, without spaces. It does not go over it.
+peek:
+  LOAD Z, parse_at
+@next:
+  GET X, input_text, Z
+  IFEQ X, ' ', @space
+  STORE parse_at, Z
+  RTS
+@space:
+  ADI Z, 1
+  GOTO @next
+
+skip: ; Goes over a character
+  INC parse_at
+  RTS
+
+; op_kind, op_value = the operand from parse_at, X is 0 if it is wrong
+read_operand:
+  CALL read_expression
+  IFEQ X, 0, @end
+  CALL peek
+  IFEQ X, ',', @size
+  LOAD X, op_kind
+  LOAD Y, op_label
+  IFNZ X, @right
+  IFEQ Y, 0, @right
+  PUT op_kind, OPERAND_BYTE
+@right:
+  LDI X, 1
+@end:
+  RTS
+@size:
+  CALL skip
+  LOAD X, op_kind
+  IFEQ X, OPERAND_REGISTER, @wrong
+  CALL peek
+  LDI Y, OPERAND_BYTE
+  IFEQ X, '1', @kind
+  LDI Y, OPERAND_WORD
+  IFEQ X, '2', @kind
+  LDI Y, OPERAND_TEXT
+  IFEQ X, 'T', @kind
+  IFEQ X, 't', @kind
+@wrong:
+  LDI X, 0
+  RTS
+@kind:
+  STORE op_kind, Y
+  CALL skip
+  GOTO @right
+
+; The same without the size
+read_expression:
+  LDI X, 0
+  STORE op_kind, X
+  STORE op_label, X
+  STORE op_inside, X
+  CALL peek
+  IFEQ X, '(', @open
+  GOTO @first
+@open:
+  STORE op_inside, X
+  CALL skip
+@first:
+  CALL read_term
+  IFEQ X, 0, @end
+@more:
+  CALL peek
+  IFEQ X, '+', @offset
+  IFEQ X, '-', @offset
+  LOAD Y, op_inside
+  IFEQ Y, 0, @ready
+  IFEQ X, ')', @close
+@wrong:
+  LDI X, 0
+@end:
+  RTS
+@close:
+  CALL skip
+  LOAD X, op_kind
+  IFNZ X, @wrong
+  PUT op_kind, OPERAND_BYTE
+@ready:
+  LDI X, 1
+  RTS
+@offset:
+  PSH X
+  CALL skip
+  LOAD2 op_value
+  PSH Y
+  PSH Z
+  LOAD X, op_label
+  PSH X
+  LOAD X, op_kind
+  PSH X
+  CALL read_term
+  LDR Y, X
+  POP X
+  LOAD M, op_kind
+  IOR X, M ; Only numbers can be added
+  STORE offset_kind, X
+  POP X
+  STORE op_label, X
+  POP Z
+  LDR X, Y
+  POP Y
+  STORE2 offset_from
+  POP Y
+  IFEQ X, 0, @end
+  LOAD X, offset_kind
+  IFNZ X, @wrong
+  IFEQ Y, '-', @minus
+  LOAD2 offset_from
+  LOAD X, op_value + 1
+  CALL add2
+  LOAD X, op_value
+  ADD Y, X
+  GOTO @result
+@minus:
+  LOAD2 offset_from
+  LOAD X, op_value + 1
+  CALL sub2
+  LOAD X, op_value
+  SUB Y, X
+@result:
+  STORE2 op_value
+  GOTO @more
+
+; op_kind, op_value = a number, a name, or a register. X is 0 if it is wrong.
+read_term:
+  PUT2 op_value, 0
+  CALL peek
+  IFEQ X, '$', @hexadecimal
+  IFEQ X, '%', @binary
+  IFEQ X, $27, @character
+  IFLT X, '0', @wrong
+  IFLT X, '9' + 1, @decimal
+  CALL is_name
+  IFNZ X, @name
+@wrong:
+  LDI X, 0
+  RTS
+@hexadecimal:
+  LDI X, 16
+  GOTO @based
+@binary:
+  LDI X, 2
+@based:
+  PSH X
+  CALL skip
+  POP X
+  GOTO read_number
+@decimal:
+  LDI X, 10
+  GOTO read_number
+@character: ; 'A'
+  LOAD Z, parse_at
+  GET X, input_text + 1, Z
+  STORE op_value + 1, X
+  IFEQ X, 0, @wrong
+  GET X, input_text + 2, Z
+  IFEQ X, $27, @quoted
+  GOTO @wrong
+@quoted:
+  ADI Z, 3
+  STORE parse_at, Z
+@right:
+  LDI X, 1
+  RTS
+
+@name:
+  LOAD Z, parse_at
+  LDI Y, 0
+@letter:
+  GET X, input_text, Z
+  STORE name_kind, X
+  CALL is_name
+  IFEQ X, 0, @name_end
+  LOAD X, name_kind
+  SET name_text, Y, X
+  ADI Y, 1
+  ADI Z, 1
+  GOTO @letter
+@name_end:
+  SET name_text, Y, X
+  STORE parse_at, Z
+  IFEQ Y, 1, @register
+@find:
+  CALL find_name
+  IFEQ X, 0, @end
+  COPY2 op_value, found_at
+  LOAD X, name_kind
+  LDI Y, 1
+  AND X, Y
+  STORE op_label, X
+  GOTO @right
+@register:
+  LDI Z, 0
+@compare:
+  GET X, register_names, Z
+  IFEQ X, 0, @find
+  LOAD Y, name_text
+  IFSAME X, Y, @found
+  ADI Z, 1
+  GOTO @compare
+@found:
+  STORE op_value + 1, Z
+  PUT op_kind, OPERAND_REGISTER
+  GOTO @right
+@end:
+  RTS
+
+register_names: .DEF "MNOSTXYZ", 0 ; In the order of app_regs
+
+read_number: ; With the base X, there must be a digit
+  STORE base_kept, X
+  CALL @digit
+  IFEQ X, 0, @end
+@next:
+  CALL @digit
+  IFNZ X, @next
+  LDI X, 1
+@end:
+  RTS
+@digit: ; X is 0 if it is not a digit
+  LOAD Z, parse_at
+  GET X, input_text, Z
+  IFLT X, '0', @no
+  SUI X, '0'
+  IFLT X, 10, @known
+  LDI Y, $DF ; Small letters too
+  ADI X, '0'
+  AND X, Y
+  IFLT X, 'A', @no
+  SUI X, 'A' - 10
+@known:
+  LOAD Y, base_kept
+  IFLESS X, Y, @add
+@no:
+  LDI X, 0
+  RTS
+@add: ; op_value * its base + X
+  STORE number_base, Y
+  LDR Z, X
+  LDI Y, 0
+@times:
+  LOAD X, op_value + 1
+  CALL add2
+  LOAD X, op_value
+  ADD Y, X
+  DEC number_base
+  IFNZ X, @times
+  STORE2 op_value
+  CALL skip
+  LDI X, 1
+  RTS
+
+; Asks for the text at Y:Z, the last one that was used for that is not kept. X is 0 if it
+; was cancelled or empty.
+ask:
+  PUT input_text, 0
+ask_again:
+  INT INPUT
+  IFEQ X, 0, @end
+  CALL expression_start
+  CALL peek
+@end:
+  RTS
+
+wrong_text:
+  TEXT text_wrong
+  LDI X, 0
+  INT ASK
+  GOTO loop
+
+; The text in input_text -> page Y, from Z, not more than X letters with the 0
+copy_input:
+  STORE copy_left, X
+  STORE @to + 1, Y
+  LDI Y, 0
+@next:
+  GET X, input_text, Y
+  PSH X
+  LOAD X, copy_left
+  SUI X, 1
+  STORE copy_left, X
+  POP X
+  PSH Y
+  LOAD Y, copy_left
+  IFNZ Y, @to
+  LDI X, 0
+@to:
+  LDI M, 0 ; Patched
+  LDR N, Z
+  STM X
+  POP Y
+  ADI Y, 1
+  ADI Z, 1
+  IFNZ X, @next
+  RTS
+
+text_wrong: .DEF "This is not possible.\nHelp has examples.", 0
+
+parse_at:    .RES 1
+op_kind:     .RES 1 ; OPERAND_...
+op_value:    .RES 2
+op_label:    .RES 1 ; 1: the name was a label
+op_inside:   .RES 1 ; Not 0 inside ( )
+offset_from: .RES 2
+offset_kind: .RES 1
+number_base: .RES 1
+base_kept:   .RES 1
+copy_left:   .RES 1

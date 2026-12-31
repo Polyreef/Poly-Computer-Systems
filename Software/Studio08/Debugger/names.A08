@@ -1,0 +1,101 @@
+; Debugger - What more than one part needs: the names of the program, they are at the end of
+; the file Debug, and going to a line
+
+names_start: ; next_name goes through them after this
+  COPY scan_sector, names_sector
+  COPY scan_half, names_half
+  PUT scan_low, 0
+  RTS
+
+; found_at = value of the next name, name_kind = its kind. X = its length or 0 at the
+; end, then name_byte has to be called for each letter.
+next_name:
+  CALL name_byte
+  STORE found_at, X
+  CALL name_byte
+  STORE found_at + 1, X
+  CALL name_byte
+  STORE name_kind, X
+  CALL name_byte
+  STORE name_left, X
+  RTS
+
+name_byte: ; X = the next byte of the names in the file Debug
+  LOAD X, scan_sector
+  CALL read_info
+  LOAD Y, scan_half
+  ADI Y, info >> 8
+  LOAD Z, scan_low
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  STORE scan_low, Z
+  IFNZ Z, @end
+  PSH X
+  LOAD X, scan_half
+  LDI Y, 1
+  EOR X, Y
+  STORE scan_half, X
+  IFNZ X, @half
+  INC scan_sector
+@half:
+  POP X
+@end:
+  RTS
+
+NAME_LETTERS = 31
+
+name_kind:    .RES 1 ; Bit 0: a label, the high 4 bits: its part
+name_left:    .RES 1
+scan_sector:  .RES 1
+scan_half:    .RES 1
+scan_low:     .RES 1
+
+go_to_line: ; Line cursor of file X
+  LOAD Y, view_file
+  IFSAME X, Y, @show
+  STORE view_file, X
+  PUT text_end, 0
+@show:
+  PUT draw_all, 1
+  CALL show_cursor
+  CALL draw_source
+  GOTO loop
+
+; line_there and file_there = the line of the address Y:Z, X is 0 if it does not have one.
+; The current line of the program does not change.
+line_of:
+  STORE2 line_address
+  LDI X, 0
+@keep:
+  GET Y, words, X
+  SET kept_words, X, Y
+  ADI X, 1
+  IFLT X, KEPT_WORDS, @keep
+  LOAD X, now_file
+  PSH X
+  LOAD2 line_address
+  CALL find_line
+  STORE line_known, X
+  LOADW now_line
+  STORE2 line_there
+  COPY file_there, now_file
+  LDI X, 0
+@back:
+  GET Y, kept_words, X
+  SET words, X, Y
+  ADI X, 1
+  IFLT X, KEPT_WORDS, @back
+  POP X
+  STORE now_file, X
+  LOAD X, line_known
+  RTS
+
+KEPT_WORDS = 42 ; The bytes of words that the debugger uses
+
+line_there:   .RES 2
+file_there:   .RES 1
+line_address: .RES 2
+line_known:   .RES 1
+kept_words:   .RES KEPT_WORDS

@@ -553,7 +553,7 @@ part_at: .RES 1
 
 text_many: .DEF "There can be 200 slides.", 0
 
-.INC "../Shared/undo_run.A08"
+.INC "../../Library/Desk08/undo_run.A08"
 .INC "../../Library/General/clipboard.A08"
 
 commands_end:

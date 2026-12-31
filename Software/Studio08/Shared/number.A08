@@ -1,0 +1,65 @@
+; Numbers in texts that are being made. The program contains:
+;
+;   put_letter   Adds letter X to its text. It can change every register.
+
+; Adds Y:Z as a decimal number
+put_number:
+  STORE2 number
+  LDI X, 0
+  STORE digits, X
+@digit:
+  STORE digit_at, X
+  PUT digit, '0'
+@subtract:
+  LOAD X, digit_at
+  GET Y, powers, X
+  GET Z, powers + 1, X
+  STORE2 power
+  LOAD X, number ; Is it less than that power of 10?
+  IFLESS X, Y, @known
+  IFLESS Y, X, @more
+  LOAD X, number + 1
+  IFLESS X, Z, @known
+@more:
+  LOAD X, number + 1
+  IFLESS X, Z, @borrow
+  GOTO @low
+@borrow:
+  ADI Y, 1
+@low:
+  SUB X, Z
+  STORE number + 1, X
+  LOAD X, number
+  SUB X, Y
+  STORE number, X
+  INC digit
+  GOTO @subtract
+@known:
+  LOAD X, digit
+  LOAD Z, digits
+  IFNZ Z, @show
+  IFEQ X, '0', @next
+@show:
+  PSH X
+  PUT digits, 1
+  POP X
+  CALL put_letter
+@next:
+  LOAD X, digit_at
+  ADI X, 2
+  IFLT X, 8, @digit
+  LOAD X, number + 1 ; The last one is always there
+  ADI X, '0'
+  GOTO put_letter
+
+powers:
+  WORD 10000
+  WORD 1000
+  WORD 100
+  WORD 10
+
+number:   .RES 2
+power:    .RES 2
+digits:   .RES 1 ; Not 0 after the first one that is not 0
+digit:    .RES 1
+digit_at: .RES 1

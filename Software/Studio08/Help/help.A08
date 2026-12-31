@@ -11,6 +11,7 @@
 
 .INC "../Shared/studio08.A08"
 
+FIRST_ROW = 2
 ROWS      = 19
 NONE      = $FF
 SCROLL    = 3  ; Lines for Up and Down

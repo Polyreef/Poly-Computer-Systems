@@ -1,10 +1,14 @@
 = Sounds
 Tools / Sounds changes the lines with SOUND in
-the file. Add makes a new one from an example.
+the file. Add makes a new one from an example,
+or a random one.
 
 Space          Play it
 Up, Down       Select a value
-Left, Right    Change it
+Left, Right    Change it, more with Shift
+Ctrl + E       Write it, a note too: C5, F#4
+Ctrl + D       The same sound again
+Ctrl + Z, Y    Undo, redo
 Page up, down  Other sound
 Delete         Delete the sound
 Ctrl + S       Save
@@ -23,3 +27,4 @@ stop alone.
 
 > Playing sounds
 > SOUND
+> Tunes

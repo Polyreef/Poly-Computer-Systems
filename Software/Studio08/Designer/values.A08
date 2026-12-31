@@ -1,0 +1,194 @@
+; Designer - The other values of a control: how many letters or lines, what is chosen
+
+change_values:
+  LOAD X, chosen
+  IFEQ X, NONE, loop
+  CALL load_item
+  LOAD X, item + ITEM_TYPE
+  IFEQ X, CONTROL_CHECKBOX, @checkbox
+  IFEQ X, CONTROL_RADIO, @radio
+  IFEQ X, CONTROL_FIELD, @field
+  IFEQ X, CONTROL_LIST, @list
+  IFEQ X, CONTROL_SCROLL, @scroll
+  TEXT text_no_values
+  LDI X, 0
+  INT ASK
+  GOTO loop
+
+@checkbox:
+  LOAD X, item + ITEM_WIDTH
+  LDI Y, 1
+  EOR X, Y
+  STORE item + ITEM_WIDTH, X
+  GOTO @changed
+
+@radio: ; Only one of those after each other
+  LOAD X, chosen
+@back:
+  STORE item_index, X
+  IFEQ X, 0, @group
+  SUI X, 1
+  CALL load_item
+  LOAD X, item + ITEM_TYPE
+  IFEQ X, CONTROL_RADIO, @before
+  GOTO @group
+@before:
+  LOAD X, item_index
+  SUI X, 1
+  GOTO @back
+@group:
+  LOAD X, item_index
+  LOAD Y, items
+  IFSAME X, Y, @redraw
+  CALL load_item
+  LOAD X, item + ITEM_TYPE
+  IFEQ X, CONTROL_RADIO, @member
+@redraw:
+  PUT modified, 1
+  GOTO refresh
+@member:
+  LDI Z, 1
+  LOAD X, item_index
+  LOAD Y, chosen
+  IFSAME X, Y, @set
+  LDI Z, 0
+@set:
+  STORE item + ITEM_WIDTH, Z
+  CALL store_item
+  INC item_index
+  GOTO @group
+
+@field:
+  PUT input_text, 0
+  LOAD X, item + ITEM_A
+  CALL add_number
+  TEXT text_letters
+  CALL ask_numbers
+  IFEQ X, 0, loop
+  CALL line_number
+  LOAD X, number
+  IFNZ X, @big
+  LOAD X, number + 1
+  IFEQ X, 0, loop
+  IFLT X, MAX_LETTERS + 1, @letters
+@big:
+  LDI X, MAX_LETTERS
+@letters:
+  STORE item + ITEM_A, X
+  IFLT X, TEXT_BYTES, @cut
+  GOTO @changed
+@cut: ; The text cannot be longer
+  LDR Z, X
+  LDI X, 0
+  SET item + ITEM_TEXT, Z, X
+  GOTO @changed
+
+@list:
+  PUT input_text, 0
+  LOAD X, item + ITEM_B
+  CALL add_number
+  TEXT text_lines
+  CALL ask_numbers
+  IFEQ X, 0, loop
+  CALL line_byte
+  STORE item + ITEM_B, X
+  GOTO @changed
+
+@scroll:
+  PUT input_text, 0
+  LOAD X, item + ITEM_B
+  CALL add_number
+  LDI X, ','
+  CALL add_letter
+  LDI X, ' '
+  CALL add_letter
+  LOAD X, item + ITEM_C
+  CALL add_number
+  TEXT text_value
+  CALL ask_numbers
+  IFEQ X, 0, loop
+  CALL line_byte
+  STORE item + ITEM_B, X
+  CALL line_byte
+  IFNZ X, @most
+  LDI X, 1
+@most:
+  STORE item + ITEM_C, X
+  LOAD Y, item + ITEM_B
+  IFLESS Y, X, @changed
+  STORE item + ITEM_B, X
+
+@changed:
+  LOAD X, chosen ; It can be another one since then
+  CALL item_place
+  STOREW from
+  CALL store_item
+  PUT modified, 1
+  GOTO refresh
+
+line_byte: ; X = the next number, up to 255
+  CALL line_number
+  LOAD X, number
+  IFNZ X, @big
+  LOAD X, number + 1
+  RTS
+@big:
+  LDI X, 255
+  RTS
+
+; Asks for input_text with the question at Y:Z, line_number can read it then. X is 0 if the
+; answer is Cancel.
+ask_numbers:
+  INT INPUT
+  IFEQ X, 0, input_end
+input_to_line:
+  LDI Z, 0
+@letter:
+  GET X, input_text, Z
+  SET text_line, Z, X
+  ADI Z, 1
+  IFNZ X, @letter
+  PUT line_place, 0
+  LDI X, 1
+input_end:
+  RTS
+
+add_number: ; X after input_text
+  LDI Y, 0
+  STORE digit_written, Y
+  LDI Y, 100
+  CALL number_digit
+  LDI Y, 10
+  CALL number_digit
+  ADI X, '0'
+add_letter: ; Letter X
+  LDI Z, 0
+@find:
+  GET Y, input_text, Z
+  IFEQ Y, 0, @end
+  ADI Z, 1
+  GOTO @find
+@end:
+  SET input_text, Z, X
+  LDI X, 0
+  SET input_text + 1, Z, X
+  RTS
+number_digit: ; X = X without that digit
+  LDI Z, 0
+@count:
+  IFLESS X, Y, @counted
+  SUB X, Y
+  ADI Z, 1
+  GOTO @count
+@counted:
+  LOAD Y, digit_written
+  IOR Y, Z
+  IFEQ Y, 0, @none
+  STORE digit_written, Y
+  PSH X
+  LDR X, Z
+  ADI X, '0'
+  CALL add_letter
+  POP X
+@none:
+  RTS

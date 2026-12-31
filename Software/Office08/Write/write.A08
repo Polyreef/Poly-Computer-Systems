@@ -337,9 +337,9 @@ find_picture: ; For part 4: X is 0 if the picture input_text is there
 .INC "../Shared/type.A08"
 .INC "../Shared/type_invert.A08"
 .INC "../Shared/type_sizes.A08"
-.INC "../Shared/undo.A08"
-.INC "../Shared/bars.A08"
-.INC "../Shared/dialog.A08"
+.INC "../../Library/Desk08/undo.A08"
+.INC "../../Library/Desk08/bars.A08"
+.INC "../../Library/Desk08/dialog.A08"
 .INC "../../Library/Desk08/filedata.A08"
 .INC "../../Library/Files/chain.A08"
 

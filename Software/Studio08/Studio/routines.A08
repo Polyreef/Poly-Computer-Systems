@@ -1,0 +1,56 @@
+; Studio - The labels and macros of the open file
+
+; Makes the list List.W08, routine_here = the one with the cursor
+make_routines:
+  LDI X, LIST_ROUTINES
+  TEXT name_list
+  CALL results_start
+  CALL clear_result
+  LDI X, 0
+  STORE routine_here, X
+  WALK_LINES check_routine
+  GOTO results_end
+
+check_routine: ; Is something defined in this line?
+  LOAD X, shown_length
+  IFEQ X, 0, @no
+  LOAD X, fetched
+  IFEQ X, '.', @macro
+  IFLT X, 'A', @no
+  CALL is_name
+  IFEQ X, 0, @no
+  LDI Z, 0
+@name:
+  ADI Z, 1
+  LOAD X, shown_length
+  IFSAME X, Z, @no
+  GET X, fetched, Z
+  IFEQ X, ':', @add
+  CALL is_name
+  IFNZ X, @name
+  RTS
+@macro: ; .MAC
+  LOAD X, shown_length
+  IFLT X, 6, @no
+  LOAD X, fetched + 1
+  LOAD Y, fetched + 4
+  LDI Z, $DF
+  AND X, Z
+  IFEQ X, 'M', @space
+  RTS
+@space:
+  IFEQ Y, ' ', @add
+  RTS
+@add:
+  LOADW first
+  CALL add_line
+  LOADW line_number ; Is it after the cursor? That is from 0.
+  LDI X, 1
+  CALL add2
+  IFLESS2 first, @no
+  LOAD X, results_count
+  SUI X, 1
+  STORE routine_here, X
+  RTS
+@no:
+  RTS

@@ -1,0 +1,851 @@
+; Builder, assembler - Making and using macros
+
+; The parameters of the macros that are being used, all of them are in the page
+; args. A value has its 6 bytes there and 1 at ARG_KNOWN, a text has its place in
+; arg_texts.
+ARG_KNOWN = MAX_ARGS * 6
+ARG_TEXT  = MAX_ARGS * 7
+
+; Starts the macro at value, its parameters are at Z
+use_macro:
+  PSH Z
+  LOAD2 value
+  CALL store_at
+  LDM X
+  LDI O, 1
+  LDM Y
+  LDI O, 0
+  STORE macro_params, X
+  STORE macro_flags, Y
+  POP Z
+  LOAD X, macro_depth
+  IFLT X, MAX_MACROS, @possible
+  PUT name_length, 0
+  FAIL ERROR_DEEP
+@possible:
+  LOAD Y, value
+  SET macro_place, X, Y
+  LOAD Y, value + 1
+  ADI Y, 2
+  SET macro_place + 16, X, Y
+  LOAD Y, arg_count
+  SET macro_args, X, Y
+  STORE first_arg, Y
+  LOAD Y, arg_end
+  SET macro_texts, X, Y
+  LDI Y, 0 ; It has no scope
+  SET macro_scope, X, Y
+
+  PUT name_length, 0
+  CALL skip_spaces
+  IFEQ X, 0, @counted
+@arg:
+  CALL take_arg
+  INC arg_count
+  CALL skip_spaces
+  IFEQ X, 0, @counted
+  CALL comma
+  GOTO @arg
+@counted:
+  LOAD X, arg_count
+  LOAD Y, first_arg
+  SUB X, Y
+  LOAD Y, macro_params
+  IFLESS X, Y, @few
+  IFLESS Y, X, @many
+  LOAD X, macro_flags
+  LDI Y, MACRO_LOCALS
+  AND X, Y
+  IFEQ X, 0, @started
+  LOAD X, macro_depth ; The old one is kept
+  LOAD Y, locals_start
+  SET macro_scope, X, Y
+  LOAD Y, locals_start + 1
+  SET macro_scope + 16, X, Y
+  CALL open_scope
+@started:
+  INC macro_depth
+  RTS
+@few:
+  FAIL ERROR_FEW
+@many:
+  FAIL ERROR_TOO_MANY
+
+; The parameter at Z will be number arg_count
+take_arg:
+  LOAD X, arg_count
+  IFLT X, MAX_ARGS, @fits
+  FAIL ERROR_DEEP
+@fits:
+  STORE arg_start, Z
+  LOAD X, macro_flags
+  LDI Y, MACRO_TEXTUAL
+  AND X, Y
+  IFNZ X, @as_text
+  CHAR X ; A register
+  CALL register_number
+  IFEQ X, 8, @try
+  ADI Z, 1
+  CHAR X
+  SUI Z, 1
+  IFEQ X, 0, @as_text
+  IFEQ X, ',', @as_text
+@try:
+  LDR X, T ; The place of the address that CALL puts on the stack
+  SUI X, 2
+  STORE quiet_t, X
+  PUT unknown, 0
+  PUT quiet, 1
+  CALL @value
+  LDR Y, X
+  PUT quiet, 0
+  IFNZ Y, @as_text
+  PSH Z
+  LOAD Z, arg_count ; Its place in the page
+  LDI Y, 0
+@store:
+  GET X, value, Y
+  LDI M, args >> 8
+  LDR N, Z
+  STM X
+  ADI Z, MAX_ARGS
+  ADI Y, 1
+  IFLT Y, VALUE_BYTES, @store
+  LOAD X, unknown ; 1, or 2 if it has a name that was not defined yet
+  ADI X, 1
+  LDI M, args >> 8
+  LDR N, Z
+  STM X
+  POP Z
+  RTS
+@value: ; X is 0 if the whole parameter is a value
+  LOAD X, macro_flags
+  LDI Y, MACRO_LOOSE
+  AND X, Y
+  IFNZ X, @single
+  CALL expression
+  GOTO @rest
+@single:
+  CALL parse_value
+@rest:
+  CALL skip_spaces
+  IFEQ X, 0, @whole
+  IFEQ X, ',', @whole
+  LDI X, 1
+  RTS
+@whole:
+  LDI X, 0
+  RTS
+
+@as_text:
+  LOAD Y, arg_count
+  LDI M, args >> 8
+  LDR N, Y
+  ADI N, ARG_KNOWN
+  LDI X, 0
+  STM X
+  LOAD X, arg_end
+  LDI M, args >> 8
+  LDR N, Y
+  ADI N, ARG_TEXT
+  STM X
+  LOAD Z, arg_start
+  CALL skip_value
+  STORE arg_stop, Z
+  LOAD Z, arg_start
+  LOAD Y, arg_end
+@character:
+  LOAD X, arg_stop
+  EOR X, Z
+  IFEQ X, 0, @end
+  CHAR X
+  IFEQ X, '@', @local
+  IFEQ X, 1, @has_scope
+  IFEQ X, $27, @quoted
+  IFEQ X, '"', @quoted
+@put:
+  CALL arg_put
+  ADI Z, 1
+  GOTO @character
+@has_scope: ; It comes from another macro
+  CALL arg_put
+  ADI Z, 1
+  CHAR X
+  CALL arg_put
+  ADI Z, 1
+  CHAR X
+  GOTO @put
+@local: ; It belongs to this scope, not to the one of the macro
+  PSH Y
+  CALL read_name
+  CALL find_symbol
+  POP Y
+  LDI X, 1
+  CALL arg_put
+  LOAD X, slot
+  SHR X
+  ADI X, $80
+  CALL arg_put
+  LOAD X, slot
+  PSH Y
+  LDI Y, 1
+  AND X, Y
+  POP Y
+  IFEQ X, 0, @even
+  LDI X, $40
+@even:
+  LOAD M, slot + 1
+  PSH Z
+  LDR Z, M
+  SHR Z
+  SHR Z
+  ADD X, Z
+  POP Z
+  ADI X, $80
+  CALL arg_put
+  GOTO @character
+@quoted:
+  STORE arg_first, Z
+  CALL skip_quoted
+  LDR X, Z
+  LOAD Z, arg_first
+@quoted_next:
+  PSH X
+  CHAR X
+  CALL arg_put
+  POP X
+  ADI Z, 1
+  IFLESS Z, X, @quoted_next
+  GOTO @character
+@end:
+  LDI X, 0
+  CALL arg_put
+  STORE arg_end, Y
+  RTS
+
+arg_put: ; X = next character of the text, Y = its place
+  SET arg_texts, Y, X
+  ADI Y, 1
+  IFEQ Y, 0, @full
+  RTS
+@full:
+  FAIL ERROR_DEEP
+
+; Assembles the next line of the macro that is being used
+macro_line:
+  LOAD X, macro_depth
+  SUI X, 1
+  GET Y, macro_place, X
+  GET Z, macro_place + 16, X
+  GET X, macro_args, X
+  STORE first_arg, X
+@again:
+  STORE2 line_from
+  CALL store_at
+  LDR X, M
+  LDR Y, N
+  STORE @from + 1, X
+  ADI Y, 3
+  STORE @from + 3, Y
+  SUI Y, 3
+  LDR M, X
+  LDR N, Y
+  LDM Z ; What it is
+  LDI O, 1
+  LDM X
+  LDI O, 2
+  LDM Y
+  LDI O, 0
+  STORE value, X
+  STORE value + 1, Y
+  STORE kind, Z
+  IFEQ Z, LINE_PAGE, @page
+  IFEQ Z, LINE_END, @macro_end
+  LDI Z, 0
+  LDI Y, 0
+@from:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Z
+  LDM X
+  LDI O, 0
+  ADI Z, 1
+  IFLT X, $80, @plain
+  GOTO @param
+@plain:
+  LDI M, line >> 8
+  LDR N, Y
+  STM X
+  ADI Y, 1
+  IFNZ X, @from
+  LOAD X, line_from + 1 ; The next line
+  ADD X, Z
+  ADI X, 3
+  PSH X
+  LOAD X, macro_depth
+  SUI X, 1
+  POP Y
+  SET macro_place + 16, X, Y ; There is always something after it in the page
+  LOAD Z, line_from
+  SET macro_place, X, Z
+
+  LDI Z, 0
+  LOAD Y, kind
+  IFEQ Y, 0, assemble_line
+  IFEQ Y, WORD_MACRO, use_macro
+  LOAD X, value
+  IFEQ Y, WORD_DIRECTIVE, directive
+  GOTO instruction
+@page:
+  LOAD Y, line_from
+  ADI Y, 1
+  LDI Z, 0
+  GOTO @again
+
+@macro_end:
+  LOAD X, macro_depth
+  SUI X, 1
+  STORE macro_depth, X
+  GET Y, macro_args, X
+  STORE arg_count, Y
+  GET Y, macro_texts, X
+  STORE arg_end, Y
+  GET Y, macro_scope, X
+  GET Z, macro_scope + 16, X
+  IFNZ Y, @scope_end
+  RTS
+@scope_end:
+  PSH Y
+  PSH Z
+  CALL close_scope
+  POP Z
+  POP Y
+  STORE2 locals_start
+  RTS
+
+@param: ; X = code + number of the parameter
+  STORE param_code, X
+  PSH Z
+  LDI Z, $1F
+  AND X, Z
+  LOAD Z, first_arg
+  ADD X, Z
+  STORE param_arg, X
+  LDI M, args >> 8
+  LDR N, X
+  ADI N, ARG_KNOWN
+  LDM Z
+  IFEQ Z, 0, @insert
+  LOAD Z, param_code ; 80, A0, C0 -> 2, 3, 4
+  SHR Z
+  SHR Z
+  SHR Z
+  SHR Z
+  SHR Z
+  SUI Z, 2
+  LDI M, line >> 8
+  LDR N, Y
+  STM Z
+  ADI X, $80
+  ADI N, 1
+  STM X
+  ADI Y, 2
+  POP Z
+  GOTO @from
+@insert:
+  LOAD X, param_code
+  IFLT X, $A0, @text
+  LDI X, '('
+  CALL @put
+@text:
+  LOAD X, param_arg
+  LDI M, args >> 8
+  LDR N, X
+  ADI N, ARG_TEXT
+  LDM Z
+@text_next:
+  LDI M, arg_texts >> 8
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @text_end
+  CALL @put
+  ADI Z, 1
+  GOTO @text_next
+@text_end:
+  LOAD X, param_code
+  IFLT X, $A0, @done
+  IFLT X, $C0, @high
+  LDI X, ')'
+  CALL @put
+  LDI X, '&'
+  CALL @put
+  LDI X, '2'
+  CALL @put
+  LDI X, '5'
+  CALL @put
+  LDI X, '5'
+  CALL @put
+@done:
+  POP Z
+  GOTO @from
+@high:
+  LDI X, ')'
+  CALL @put
+  LDI X, '>'
+  CALL @put
+  LDI X, '8'
+  CALL @put
+  GOTO @done
+@put:
+  LDI M, line >> 8
+  LDR N, Y
+  STM X
+  ADI Y, 1
+  IFEQ Y, $F0, @long
+  RTS
+@long:
+  PUT name_length, 0
+  FAIL ERROR_LONG
+
+; .MAC: the rest of the line is its name and parameters
+directive_macro:
+  CALL skip_spaces
+  CALL read_word
+  LOAD X, name_length
+  IFLT X, 2, @no_name
+  CALL find_name
+  IFEQ X, 0, @new
+  FAIL ERROR_USED_NAME
+@no_name:
+  FAIL ERROR_PARAMETER
+@new:
+  LDI Y, 0
+@keep:
+  GET X, name_text, Y
+  SET kept_name, Y, X
+  ADI Y, 1
+  LOAD X, name_length
+  IFLESS Y, X, @keep
+  LOAD X, name_length
+  STORE kept_length, X
+  LOAD X, name_hash
+  STORE kept_hash, X
+  LDI X, 0
+  STORE macro_flags, X
+  STORE macro_params, X
+  CALL skip_spaces
+  IFEQ X, 0, @params_done
+@param:
+  CALL skip_spaces
+  CALL raw_name
+  LOAD X, name_length
+  IFEQ X, 0, @no_name
+  IFLT X, PARAM_BYTES, @short
+  GOTO @no_name
+@short:
+  LOAD X, name_text
+  IFEQ X, '@', @no_name
+  LOAD X, macro_params
+  IFEQ X, MAX_PARAMS, @no_name
+  CALL param_place ; Y = its place in the page params
+  PSH Z
+  LDI Z, 0
+@param_letter:
+  GET X, name_text, Z
+  SET params, Y, X
+  ADI Y, 1
+  ADI Z, 1
+  LOAD X, name_length
+  IFLESS Z, X, @param_letter
+  LDI X, 0
+  SET params, Y, X
+  POP Z
+  INC macro_params
+  CALL skip_spaces
+  IFEQ X, 0, @params_done
+  CALL comma
+  GOTO @param
+
+@params_done:
+  LDI X, 3 ; Its first 2 bytes, and there must be something after them
+  CALL allocate
+  STORE2 macro_start
+  ADI Z, 2
+  STORE heap + 1, Z
+@line:
+  CALL read_line
+  IFEQ X, 0, @no_end
+  CALL is_macro_end
+  IFNZ X, @finish
+  LDI Z, 0
+  CALL skip_spaces
+  IFEQ X, 0, @line
+  CALL macro_take_line
+  GOTO @line
+@no_end:
+  PUT name_length, 0
+  FAIL ERROR_CAM
+
+@finish:
+  LOAD2 heap
+  LDI X, LINE_END
+  CALL store_put
+  STORE heap + 1, Z
+  STORE heap, Y
+  LOAD2 macro_start
+  LOAD X, macro_params
+  CALL store_put
+  LOAD X, macro_flags
+  CALL store_put
+  LDI Y, 0
+@back:
+  GET X, kept_name, Y
+  SET name_text, Y, X
+  ADI Y, 1
+  LOAD X, kept_length
+  IFLESS Y, X, @back
+  COPY name_length, kept_length
+  COPY name_hash, kept_hash
+  PUT new_kind, WORD_MACRO
+  COPY new_value, macro_start
+  COPY new_value + 1, macro_start + 1
+  GOTO new_entry
+
+; X is not 0 if the line is .CAM
+is_macro_end:
+  LDI Z, 0
+  CALL skip_spaces
+  IFEQ X, '.', @word
+@no:
+  LDI X, 0
+  RTS
+@word:
+  CALL read_word
+  CALL find_name
+  IFEQ X, 0, @no
+  LOAD X, value
+  IFLT X, 6, @no
+  IFEQ X, 7, @end
+  PUT name_length, 0 ; .MAC
+  FAIL ERROR_MACRO
+@end:
+  RTS
+
+param_place: ; Y = X * PARAM_BYTES
+  LDR Y, X
+  SHL Y
+  SHL Y
+  ADD Y, X
+  SHL Y
+  SHL Y
+  RTS
+
+; X = number of the parameter with the name in name_text, or $FF
+find_param:
+  PSH Z
+  LDI X, 0
+@next:
+  STORE param_arg, X
+  LOAD Y, macro_params
+  IFSAME X, Y, @none
+  CALL param_place
+  LDI Z, 0
+@letter:
+  LOAD X, name_length
+  IFSAME X, Z, @end
+  GET X, params, Y
+  GET M, name_text, Z
+  EOR X, M
+  IFNZ X, @different
+  ADI Y, 1
+  ADI Z, 1
+  GOTO @letter
+@end:
+  GET X, params, Y
+  IFNZ X, @different
+  LOAD X, param_arg
+  POP Z
+  RTS
+@different:
+  LOAD X, param_arg
+  ADI X, 1
+  GOTO @next
+@none:
+  LDI X, $FF
+  POP Z
+  RTS
+
+; Adds the line to the macro, its first character is at Z
+macro_take_line:
+  LDI Y, 0
+  STORE take_type, Y
+  STORE take_1, Y
+  STORE take_2, Y
+  STORE take_operand, Y
+  STORE take_length, Y
+  CHAR X
+  IFEQ X, '.', @word
+  STORE take_start, Z
+  CALL raw_name
+  LOAD X, name_length
+  IFEQ X, 0, @as_text
+  CALL skip_spaces
+  IFEQ X, ':', @label
+  IFEQ X, '=', @label
+  CALL find_param
+  IFLT X, MAX_PARAMS, @textual ; It is the name of an instruction or a macro
+  LOAD Z, take_start
+@word:
+  STORE take_start, Z
+  CALL read_word
+  CALL find_name
+  IFEQ X, 0, @as_text
+  COPY take_type, kind
+  COPY take_1, value
+  COPY take_2, value + 1
+  GOTO @copy
+@label:
+  CALL find_param
+  IFLT X, MAX_PARAMS, @textual
+  GOTO @as_text
+@textual:
+  LDI X, MACRO_TEXTUAL
+  CALL set_flag
+@as_text:
+  LOAD Z, take_start
+
+@copy:
+  CHAR X
+  IFEQ X, 0, @end
+  IFEQ X, ' ', @space
+  IFEQ X, $27, @quoted
+  IFEQ X, '"', @quoted
+  LDI M, classes >> 8
+  LDR N, X
+  LDM X
+  SUI X, 1
+  IFLT X, 2, @name
+  CHAR X
+  IFEQ X, ',', @comma
+@put:
+  CALL take_put
+  ADI Z, 1
+  GOTO @copy
+@space: ; Only the lines without a known word need them
+  LOAD Y, take_type
+  IFEQ Y, 0, @put
+  ADI Z, 1
+  GOTO @copy
+@comma:
+  CALL take_operand_end
+  LDI X, ','
+  CALL take_put
+  COPY take_operand, take_length
+  ADI Z, 1
+  GOTO @copy
+@quoted:
+  STORE arg_first, Z
+  CALL skip_quoted
+  LDR X, Z
+  LOAD Z, arg_first
+@quoted_next:
+  PSH X
+  CHAR X
+  CALL take_put
+  POP X
+  ADI Z, 1
+  IFLESS Z, X, @quoted_next
+  GOTO @copy
+@name:
+  CALL raw_name
+  LOAD X, name_text
+  IFEQ X, '@', @local
+@param:
+  CALL find_param
+  IFLT X, MAX_PARAMS, @is_param
+  LDI Y, 0
+@name_letter:
+  PSH Y
+  GET X, name_text, Y
+  CALL take_put
+  POP Y
+  ADI Y, 1
+  LOAD X, name_length
+  IFLESS Y, X, @name_letter
+  GOTO @copy
+@is_param:
+  LOAD Y, take_type
+  IFNZ Y, @operand
+  PSH X
+  LDI X, MACRO_LOOSE ; It can be anywhere in the expression of a constant
+  CALL set_flag
+  POP X
+@operand:
+  ADI X, $80
+  CALL take_put
+  GOTO @copy
+@local:
+  LDI X, MACRO_LOCALS
+  CALL set_flag
+  GOTO @param
+
+@end:
+  CALL take_operand_end
+  LDI X, 0
+  CALL take_put
+  LOAD2 heap ; Is there space for it in this page, and for 1 byte after it?
+  LOAD X, take_length
+  ADI X, 4
+  ADD X, Z
+  IFLESS X, Z, @page
+@store:
+  LOAD X, take_type
+  CALL store_put
+  LOAD X, take_1
+  CALL store_put
+  LOAD X, take_2
+  CALL store_put
+  LDI X, 0
+@byte:
+  STORE take_place, X
+  LDI M, taken >> 8
+  LDR N, X
+  LDM X
+  CALL store_put
+  INC take_place
+  LOAD M, take_length
+  EOR X, M
+  IFEQ X, 0, @stored
+  LOAD X, take_place
+  GOTO @byte
+@stored:
+  STORE2 heap
+  RTS
+@page:
+  LDI X, LINE_PAGE
+  CALL store_write
+  ADI Y, 1
+  LDI Z, 0
+  LOAD X, symbols_low
+  IFLESS Y, X, @store
+  PUT fatal, 1
+  FAIL ERROR_MEMORY
+
+set_flag:
+  LOAD Y, macro_flags
+  IOR X, Y
+  STORE macro_flags, X
+  RTS
+
+take_put: ; X = next character of the line, Z does not change
+  LOAD Y, take_length
+  LDI M, taken >> 8
+  LDR N, Y
+  STM X
+  ADI Y, 1
+  STORE take_length, Y
+  IFEQ Y, $F0, @long
+  RTS
+@long:
+  PUT name_length, 0
+  FAIL ERROR_LONG
+
+; (name) >> 8 and (name) & $FF are only one code. If a parameter is neither alone nor
+; in brackets, only single values can replace it.
+take_operand_end:
+  LOAD X, take_type
+  IFEQ X, 0, @end
+  PSH Z
+  LOAD Y, take_operand
+@check:
+  LOAD X, take_length
+  IFSAME X, Y, @checked
+  LDI M, taken >> 8
+  LDR N, Y
+  LDM X
+  IFLT X, $80, @checked_one
+  LDI Z, 0
+  LOAD X, take_operand
+  IFSAME X, Y, @before
+  LDI M, taken >> 8
+  LDR N, Y
+  SUI N, 1
+  LDM X
+  IFEQ X, '(', @before
+  LDI Z, 1
+@before:
+  LOAD X, take_length
+  SUI X, 1
+  IFSAME X, Y, @after
+  LDI M, taken >> 8
+  LDR N, Y
+  ADI N, 1
+  LDM X
+  IFEQ X, ')', @after
+  LDI Z, 1
+@after:
+  IFEQ Z, 0, @checked_one
+  PSH Y
+  LDI X, MACRO_LOOSE
+  CALL set_flag
+  POP Y
+@checked_one:
+  ADI Y, 1
+  GOTO @check
+@checked:
+  LOAD Y, take_operand
+  LOAD Z, take_length
+  SUB Z, Y
+  IFEQ Z, 6, @high
+  IFEQ Z, 7, @low
+@no:
+  POP Z
+@end:
+  RTS
+@high: ; ( name ) > > 8
+  LDI Z, high_form & $FF
+  GOTO @compare
+@low:
+  LDI Z, low_form & $FF
+@compare:
+  LDI M, taken >> 8
+  LDR N, Y
+  LDM X
+  PSH Y
+  LDI M, high_form >> 8
+  LDR N, Z
+  LDM Y
+  IFEQ Y, 0, @yes
+  IFEQ Y, 1, @param
+  EOR X, Y
+  POP Y
+  IFNZ X, @no
+  GOTO @step
+@param:
+  POP Y
+  IFLT X, $80, @no
+  STORE param_code, X
+@step:
+  ADI Y, 1
+  ADI Z, 1
+  GOTO @compare
+@yes:
+  POP Y
+  LDI X, $20
+  IFLT Z, low_form & $FF, @add
+  LDI X, $40
+@add:
+  LOAD Y, param_code
+  ADD X, Y
+  LOAD Y, take_operand
+  LDI M, taken >> 8
+  LDR N, Y
+  STM X
+  ADI Y, 1
+  STORE take_length, Y
+  GOTO @no
+
+forms: ; They must be in one page
+.ORG ((forms + 15) / 16) * 16
+high_form: .DEF "(", 1, ")>>8", 0
+low_form:  .DEF "(", 1, ")&$FF", 0

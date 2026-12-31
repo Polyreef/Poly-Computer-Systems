@@ -218,7 +218,7 @@ write_sheet:
 .INC "../../Library/Files/stream_read.A08"
 .INC "../Shared/csv.A08"
 .INC "../Shared/export.A08"
-.INC "../Shared/recent.A08"
+.INC "../../Library/Desk08/recent.A08"
 .INC "../../Library/Desk08/filemenu.A08"
 
 text_discard:  .DEF "The sheet is not saved.\nContinue without saving it?", 0

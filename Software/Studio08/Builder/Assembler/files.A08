@@ -1,0 +1,388 @@
+; Builder, assembler - Including files
+;
+; Where a file is depends on what is before its name in the line:
+;
+;   "../Shared/undo.A08"   The folder Shared of the project, then the library of
+;                          Studio08, then the project
+;   "undo.A08"             The folder of the file that includes it, then the project,
+;                          then the library
+;
+; Only the last folder matters, so a project can have the files of a bigger one with
+; the same lines in them.
+
+directive_include:
+  CALL skip_spaces
+  IFEQ X, '"', @name
+@bad:
+  PUT name_length, 0
+  FAIL ERROR_STRING
+@name:
+  LDI X, 0
+  STORE kept_name, X ; The folder
+  STORE name_text, X
+@part:
+  LDI Y, 0
+@next:
+  ADI Z, 1
+  CHAR X
+  IFEQ X, 0, @bad
+  IFEQ X, '"', @end
+  IFEQ X, '/', @folder
+  IFEQ X, '\\', @folder
+  IFEQ Y, NAME_BYTES - 1, @bad
+  SET name_text, Y, X
+  ADI Y, 1
+  LDI X, 0
+  SET name_text, Y, X
+  GOTO @next
+@folder:
+  PSH Z
+  LDI Y, 0
+  LOAD X, name_text
+  IFEQ X, '.', @clear ; ".."
+@keep:
+  GET X, name_text, Y
+  SET kept_name, Y, X
+  ADI Y, 1
+  IFNZ X, @keep
+@clear:
+  LDI X, 0
+  STORE name_text, X
+  POP Z
+  GOTO @part
+@end:
+  STORE name_length, Y
+  IFEQ Y, 0, @bad
+  ADI Z, 1
+  CALL skip_spaces
+  IFNZ X, @bad
+
+  LOAD X, include_depth
+  IFEQ X, MAX_INCLUDES, @deep
+  LOAD X, file_count
+  IFEQ X, MAX_FILES, @many
+  COPY2 source_scope, locals_start
+  LOAD X, include_depth
+  CALL include_place ; Keeps where this file is
+  LDI Y, 0
+@state:
+  GET X, source_state, Y
+  LDI M, includes >> 8
+  LDR N, Z
+  STM X
+  ADI Z, 1
+  ADI Y, 1
+  IFLT Y, SOURCE_BYTES, @state
+
+  LOAD X, kept_name
+  IFEQ X, 0, @no_folder
+  CALL try_folder
+  IFEQ X, 0, @found
+@library:
+  CALL try_library
+  IFEQ X, 0, @found
+  CALL try_project
+  IFEQ X, 0, @found
+@not_found: ; The old one continues
+  CALL reopen_source
+  FAIL ERROR_FILE
+@many:
+  FAIL ERROR_FILES
+@deep:
+  FAIL ERROR_DEEP
+
+@no_folder:
+  LOAD X, file_now
+  CALL get_path
+  IFNZ X, @library
+  LDI Y, 0 ; Its folder is before the /
+@letter:
+  GET X, path_text, Y
+  IFEQ X, 0, @project
+  IFEQ X, '/', @same
+  SET kept_name, Y, X
+  ADI Y, 1
+  GOTO @letter
+@same:
+  LDI X, 0
+  SET kept_name, Y, X
+  CALL try_folder
+  IFEQ X, 0, @found
+@project:
+  LDI X, 0
+  STORE kept_name, X
+  CALL try_project
+  IFEQ X, 0, @found
+  CALL try_library
+  IFNZ X, @not_found
+
+@found: ; path_text is where it was
+  CALL saved_first
+  IFNZ X, reopen_source
+  CALL new_file
+  STORE file_now, X
+  INC include_depth
+  CALL open_scope
+  GOTO start_source
+
+; They open name_text there, X is 0 if that worked. path_text and path_library say
+; where it is.
+try_folder:
+  PUT folder_now, 0
+  CALL project_folder
+  IFNZ X, try_failed
+  TEXT kept_name
+  INT FOLDER_OPEN
+  IFNZ X, try_failed
+  PUT path_library, 0
+  LDI Y, 0
+@folder:
+  GET X, kept_name, Y
+  IFEQ X, 0, @end
+  SET path_text, Y, X
+  ADI Y, 1
+  GOTO @folder
+@end:
+  LDI X, '/'
+  SET path_text, Y, X
+  ADI Y, 1
+  GOTO try_open
+try_project:
+  LDI X, 1
+  CALL select_folder
+  IFNZ X, try_failed
+  PUT path_library, 0
+  LDI Y, 0
+  GOTO try_open
+try_library:
+  LDI X, 2
+  CALL select_folder
+  IFNZ X, try_failed
+  PUT path_library, 1
+  LDI Y, 0
+try_open: ; Y = place for the name in path_text
+  LDI Z, 0
+@letter:
+  GET X, name_text, Z
+  SET path_text, Y, X
+  ADI Y, 1
+  ADI Z, 1
+  IFNZ X, @letter
+  TEXT name_text
+  INT FILE_OPEN
+try_failed:
+  RTS
+
+include_place: ; Z = place for include number X, 32 bytes for each
+  LDR Z, X
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  RTS
+
+; Opens the file of the program itself
+open_main:
+  LDI X, 0
+  STORE kept_name, X
+  STORE file_count, X
+  LDR Y, X
+@letter:
+  GET X, main_name, Y
+  SET name_text, Y, X
+  ADI Y, 1
+  IFLT Y, NAME_BYTES, @letter
+  CALL try_project
+  PSH X
+  CALL new_file
+  POP X
+  IFEQ X, 0, start_source
+  PUT fatal, 1
+  PUT name_length, 0
+  FAIL ERROR_FILE
+
+; X = number of the new file with path_text
+new_file:
+  LDI Y, 0
+@length:
+  GET X, path_text, Y
+  ADI Y, 1
+  IFNZ X, @length
+  STORE take_length, Y ; With the 0
+  LDR X, Y
+  ADI X, 2
+  LOAD Y, file_count
+  IFNZ Y, @exact
+  LDI X, NAME_BYTES + 2 ; What is after the main file is always at the same place
+@exact:
+  CALL allocate
+  PSH Y
+  PSH Z
+  LOAD Z, file_count
+  SHL Z
+  LDR X, Y
+  LDI Y, 0
+  CALL store_put
+  POP X
+  PSH X
+  CALL store_put
+  POP Z
+  POP Y
+  LOAD X, path_library
+  CALL store_put
+  LOAD X, take_length
+  CALL store_put
+  LDI X, 0
+@next:
+  STORE take_place, X
+  GET X, path_text, X
+  CALL store_put
+  INC take_place
+  LOAD M, take_length
+  EOR X, M
+  IFEQ X, 0, @end
+  LOAD X, take_place
+  GOTO @next
+@end:
+  INC file_count
+  SUI X, 1
+  RTS
+
+; The open file is read from its start
+start_source:
+  LDI X, 0
+  STORE line_number, X
+  STORE line_number + 1, X
+  STORE source_low, X
+  GOTO load_source
+
+; Starts a new scope inside the one that is there now. The old locals_start has to
+; be kept somewhere.
+open_scope:
+  COPY2 locals_start, locals_end
+  RTS
+
+; The end of the names with @ in this scope. A name that nothing has defined gets an
+; entry, so an error can show it. Z does not change.
+close_scope:
+  PSH Z
+  LOAD2 locals_start
+@entry:
+  LOAD X, locals_end + 1
+  EOR X, Z
+  IFNZ X, @check
+  LOAD X, locals_end
+  EOR X, Y
+  IFEQ X, 0, @end
+@check:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFLT X, LOCAL_DEFINED, @undefined
+@next:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LDI M, $7F
+  AND X, M
+  ADI X, 4
+  CALL add2
+  GOTO @entry
+@end:
+  COPY2 locals_end, locals_start
+  POP Z
+  RTS
+
+@undefined:
+  PSH Y
+  PSH Z
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE name_length, X
+  LDR M, Y
+  LDR N, Z
+  LDI O, 1
+  LDM X
+  LDI O, 0
+  STORE name_hash, X
+  PUT new_kind, WORD_LOCAL
+  LDR M, Y
+  LDR N, Z
+  LDI O, 2
+  LDM X
+  LDI O, 3
+  LDM M
+  LDI O, 0
+  PSH M
+  STORE new_value, X
+  POP X
+  STORE new_value + 1, X
+  LDI X, 4
+  CALL add2
+  LDI X, 0
+@letter:
+  STORE name_place, X
+  LDR M, Y
+  LDR N, Z
+  LDR O, X
+  LDM X
+  LDI O, 0
+  LOAD M, name_place
+  PSH Y
+  LDR Y, M
+  SET name_text, Y, X
+  POP Y
+  INC name_place
+  LOAD M, name_length
+  EOR X, M
+  IFEQ X, 0, @complete
+  LOAD X, name_place
+  GOTO @letter
+@complete:
+  CALL new_entry
+  POP Z
+  POP Y
+  GOTO @next
+
+; Goes back to the file that included this one, X is 0 if there is none
+close_source:
+  CALL close_scope
+  LOAD X, include_depth
+  IFNZ X, @possible
+  RTS
+@possible:
+  SUI X, 1
+  STORE include_depth, X
+  CALL saved_last
+  CALL reopen_source
+  COPY2 locals_start, source_scope
+  LDI X, 1
+  RTS
+
+; Continues the file of include_depth
+reopen_source:
+  LOAD X, include_depth
+  CALL include_place
+  LDI Y, 0
+@next:
+  LDI M, includes >> 8
+  LDR N, Z
+  LDM X
+  SET source_state, Y, X
+  ADI Z, 1
+  ADI Y, 1
+  IFLT Y, SOURCE_BYTES, @next
+  LDI Z, 0
+@state:
+  GET X, source_state, Z
+  SET FILE_STATE, Z, X
+  ADI Z, 1
+  IFLT Z, FILE_STATE_BYTES, @state
+  LOAD X, source_high ; load_source changes it
+  PSH X
+  CALL load_source
+  POP X
+  STORE source_high, X
+  RTS

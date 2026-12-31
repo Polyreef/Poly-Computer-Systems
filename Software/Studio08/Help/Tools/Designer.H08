@@ -1,10 +1,15 @@
 = Designer
-Makes a window for your program: buttons, texts,
-checkboxes and menus.
+Makes a window for your program with every kind
+of control, and its menus.
 
 Add puts a new one in the window, then drag it
-to its place. Enter changes its text, Delete
-removes it.
+to its place. Enter changes its text, Ctrl E its
+values, Ctrl D makes the same one again, Delete
+removes it. With Shift the arrows change its
+size.
+
+F9 tries the window: it works like in the
+program, and shows its events. Esc ends it.
 
 It writes the source between two comments in the
 file, do not change that part by hand.

@@ -1,0 +1,227 @@
+; Checker - The words and the parameters of a line
+
+MAX_PARAMS = 10
+
+; Removes the comment and the spaces before it
+cut_comment:
+  LDI Z, 0
+  LDI Y, 0 ; The quotation mark that has not ended
+@next:
+  GET X, line, Z
+  IFEQ X, 0, @end
+  IFEQ X, '\\', @escape
+  IFNZ Y, @inside
+  IFEQ X, ';', @end
+  IFEQ X, '"', @open
+  IFEQ X, $27, @open
+@skip:
+  ADI Z, 1
+  IFNZ Z, @next
+  RTS
+@open:
+  LDR Y, X
+  GOTO @skip
+@inside:
+  IFSAME X, Y, @close
+  GOTO @skip
+@close:
+  LDI Y, 0
+  GOTO @skip
+@escape: ; The next letter is not a mark, if this is in a text
+  IFEQ Y, 0, @skip
+  ADI Z, 1
+  GET X, line, Z
+  IFNZ X, @skip
+@end:
+  IFEQ Z, 0, @empty
+  SUI Z, 1
+  GET X, line, Z
+  IFEQ X, ' ', @end
+  ADI Z, 1
+@empty:
+  LDI X, 0
+  SET line, Z, X
+  RTS
+
+; Goes over the spaces from letter Z, X = the letter there
+skip_spaces:
+  GET X, line, Z
+  IFEQ X, ' ', @skip
+  RTS
+@skip:
+  ADI Z, 1
+  GOTO skip_spaces
+
+; word = the letters from Z until a space, Z = the place after them
+take_word:
+  CALL skip_spaces
+  LDI Y, 0
+@next:
+  GET X, line, Z
+  IFLT X, ' ' + 1, @end
+  IFEQ Y, WORD_BYTES - 1, @long
+  SET word, Y, X
+  ADI Y, 1
+@long:
+  ADI Z, 1
+  GOTO @next
+@end:
+  LDI X, 0
+  SET word, Y, X
+  RTS
+
+; Is there a label or a constant at the start of the line? X = ':' or '=', Z = the place
+; after it. Or X = 0 and Z = 0.
+take_label:
+  LDI Z, 0
+  CALL skip_spaces
+@letter:
+  GET X, line, Z
+  CALL is_name
+  IFEQ X, 0, @end
+  ADI Z, 1
+  GOTO @letter
+@end:
+  IFEQ Z, 0, @no
+  CALL skip_spaces
+  ADI Z, 1
+  IFEQ X, ':', @yes
+  IFEQ X, '=', @yes
+@no:
+  LDI X, 0
+  LDI Z, 0
+@yes:
+  RTS
+
+; The parameters from letter Z. arg_from and arg_to are the places of each, without
+; the spaces around them. arg_count is how many there are.
+take_args:
+  LDI X, 0
+  STORE arg_count, X
+  STORE arg_depth, X
+  STORE arg_mark, X
+  CALL skip_spaces
+  IFEQ X, 0, @end
+@start:
+  CALL skip_spaces
+  LOAD Y, arg_count
+  SET arg_from, Y, Z
+@next:
+  GET X, line, Z
+  IFEQ X, 0, @ready
+  LOAD Y, arg_mark
+  IFNZ Y, @inside
+  IFEQ X, '"', @open
+  IFEQ X, $27, @open
+  IFEQ X, '(', @deeper
+  IFEQ X, ')', @back
+  IFEQ X, ',', @comma
+@skip:
+  ADI Z, 1
+  GOTO @next
+@open:
+  STORE arg_mark, X
+  GOTO @skip
+@inside:
+  IFEQ X, '\\', @escape
+  IFSAME X, Y, @close
+  GOTO @skip
+@escape:
+  ADI Z, 1
+  GET X, line, Z
+  IFEQ X, 0, @ready
+  GOTO @skip
+@close:
+  PUT arg_mark, 0
+  GOTO @skip
+@deeper:
+  INC arg_depth
+  GOTO @skip
+@back:
+  DEC arg_depth
+  GOTO @skip
+@comma:
+  LOAD Y, arg_depth
+  IFNZ Y, @skip
+  CALL @ends
+  ADI Z, 1
+  LOAD X, arg_count
+  IFLT X, MAX_PARAMS, @start
+@end:
+  RTS
+@ready:
+  CALL @ends
+  RTS
+@ends: ; It ends before Z, without the spaces there
+  PSH Z
+@trim:
+  LOAD Y, arg_count
+  GET X, arg_from, Y
+  IFSAME X, Z, @trimmed
+  SUI Z, 1
+  GET X, line, Z
+  IFEQ X, ' ', @trim
+  ADI Z, 1
+@trimmed:
+  LOAD Y, arg_count
+  SET arg_to, Y, Z
+  ADI Y, 1
+  STORE arg_count, Y
+  POP Z
+  RTS
+
+; X = the register that parameter X is, or 0
+arg_register:
+  LOAD Y, arg_count
+  IFLESS X, Y, @there
+@no:
+  LDI X, 0
+  RTS
+@there:
+  GET Z, arg_from, X
+  GET Y, arg_to, X
+  SUB Y, Z
+  IFEQ Y, 1, @letter
+  GOTO @no
+@letter:
+  GET X, line, Z
+  IFLT X, 'M', @no
+  IFLT X, 'Z' + 1, @maybe
+  GOTO @no
+@maybe:
+  IFLT X, 'P', @yes
+  IFLT X, 'X', @no
+@yes:
+  RTS
+
+; word = parameter X, the first letters of it
+arg_word:
+  LOAD Y, arg_count
+  IFLESS X, Y, @there
+  PUT word, 0
+  RTS
+@there:
+  GET Z, arg_from, X
+  GET X, arg_to, X
+  STORE arg_end, X
+  LDI Y, 0
+@next:
+  LOAD X, arg_end
+  IFSAME X, Z, @end
+  IFEQ Y, WORD_BYTES - 1, @end
+  GET X, line, Z
+  SET word, Y, X
+  ADI Z, 1
+  ADI Y, 1
+  GOTO @next
+@end:
+  LDI X, 0
+  SET word, Y, X
+  RTS
+
+arg_count: .RES 1
+arg_depth: .RES 1
+arg_mark:  .RES 1
+arg_end:   .RES 1
+arg_from:  .RES MAX_PARAMS + 1
+arg_to:    .RES MAX_PARAMS + 1

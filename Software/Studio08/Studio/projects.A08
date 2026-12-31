@@ -1,0 +1,250 @@
+; Studio - Projects
+
+project_menu: ; Z = item
+  IFEQ Z, 3, @check
+  IFEQ Z, 6, new_source
+  IFEQ Z, 7, main_file
+  LDR X, Z
+  ADI X, JOB_BUILD
+  GOTO start_builder
+@check:
+  TEXT name_checker
+  GOTO start_saved
+
+start_builder: ; X = JOB_...
+  STORE job, X
+  CALL save_first
+  IFEQ X, 0, loop
+  CALL write_session
+  CALL find_main
+  COPY studio_job, job
+  TEXT name_builder
+  GOTO start_tool
+
+; document = the main file of the project: the file Project.J08 contains its name.
+; Without that, it is the file that is open.
+find_main:
+  LDI Z, 0
+@name:
+  GET X, name, Z
+  SET document, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @name
+  CALL find_project
+  IFNZ X, @end
+  PUT IO_ADDR_H, line_bits >> 8
+  PUT IO_ADDR_L, 0
+  LDI X, 1
+  INT FILE_READ
+  IFNZ X, @end
+  LDI Z, 0
+@letter:
+  GET X, line_bits, Z
+  IFLT X, ' ', @last
+  SET document, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES - 1, @letter
+@last:
+  IFEQ Z, 0, @end
+  LDI X, 0
+  SET document, Z, X
+@end:
+  RTS
+
+main_file:
+  CALL save_first
+  IFEQ X, 0, loop
+  LDI Z, 0
+@name:
+  GET X, name, Z
+  SET found_word, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @name
+  CALL write_main
+  IFNZ X, @problem
+  TEXT text_main_ready
+  GOTO @show
+@problem:
+  TEXT text_no_file
+@show:
+  LDI X, 0
+  INT ASK
+  GOTO loop
+
+; Writes the name in found_word to the file Project.J08
+write_main:
+  CALL document_folder
+  IFNZ X, @end
+  TEXT name_project
+  INT FILE_DELETE
+  TEXT name_project
+  INT FILE_CREATE
+  IFNZ X, @end
+  CALL write_start
+  LDI Z, 0
+@letter:
+  GET X, found_word, Z
+  IFEQ X, 0, @line_end
+  CALL write_byte
+  ADI Z, 1
+  GOTO @letter
+@line_end:
+  LDI X, '\n'
+  CALL write_byte
+  CALL write_end
+  PSH X
+  INT FILE_CLOSE
+  POP Y
+  IOR X, Y
+@end:
+  RTS
+
+; Another source file, in the folder of this one
+new_source:
+  PUT input_text, 0
+  TEXT text_source_name
+  INT INPUT
+  IFEQ X, 0, loop
+  LOAD X, input_text
+  IFEQ X, 0, loop
+  CALL save_first
+  IFEQ X, 0, loop
+  LDI Z, 0
+@name:
+  GET X, input_text, Z
+  IFEQ X, 0, @name_end
+  IFEQ X, '.', @name_end
+  ADI Z, 1
+  IFLT Z, NAME_BYTES - 5, @name
+@name_end:
+  LDI Y, 0
+@extension:
+  GET X, name_extension, Y
+  SET input_text, Z, X
+  ADI Y, 1
+  ADI Z, 1
+  IFNZ X, @extension
+  CALL document_folder
+  IFNZ X, @problem
+  TEXT input_text
+  INT FILE_OPEN
+  IFEQ X, 0, @problem
+  TEXT input_text
+  INT FILE_CREATE
+  IFNZ X, @problem
+  INT FILE_CLOSE
+  IFNZ X, @problem
+  PUT2 session_line, 0
+  GOTO open_there
+@problem:
+  TEXT text_no_source
+  LDI X, 0
+  INT ASK
+  GOTO loop
+
+new_project:
+  TEXT template_window
+  INT WINDOW_OPEN
+@wait:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_CONTROL, @template
+  IFEQ X, EVENT_CLOSE, @cancel
+  IFEQ X, EVENT_KEY, @key
+  GOTO @wait
+@key:
+  IFEQ Y, KEY_ESCAPE, @cancel
+  GOTO @wait
+@cancel:
+  CALL @close
+  GOTO loop
+@close:
+  TEXT template_window
+  INT WINDOW_CLOSE
+  RTS
+@template:
+  STORE template, Y
+  CALL @close
+  PUT input_text, 0
+  TEXT text_project_name
+  INT INPUT
+  IFEQ X, 0, loop
+  LOAD X, input_text
+  IFEQ X, 0, loop
+
+  ; The folder is Desk08\Projects\name
+  INT DOS_HOME
+  TEXT name_projects
+  INT FOLDER_CREATE
+  INT DOS_HOME
+  TEXT name_projects
+  INT FOLDER_OPEN
+  IFNZ X, @problem
+  TEXT input_text
+  INT FOLDER_CREATE
+  IFNZ X, @problem
+  LOAD X, dos_home
+  ADI X, 1
+  STORE desktop_state, X
+  LDI Z, 0
+@path:
+  GET X, project_path, Z
+  SET desktop_state + 1, Z, X
+  ADI Z, 1
+  IFLT Z, project_path_end - project_path, @path
+  LDI Y, 0
+@path_name:
+  GET X, input_text, Y
+  SET desktop_state + 1, Z, X
+  ADI Y, 1
+  ADI Z, 1
+  IFNZ X, @path_name
+  SET desktop_state + 1, Z, X
+
+  LDI Z, 0 ; Its file is name.A08
+@name:
+  GET X, input_text, Z
+  IFEQ X, 0, @name_end
+  SET found_word, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES - 5, @name
+@name_end:
+  LDI Y, 0
+@extension:
+  GET X, name_extension, Y
+  SET found_word, Z, X
+  ADI Y, 1
+  ADI Z, 1
+  IFNZ X, @extension
+  CALL write_main
+  IFNZ X, @problem
+
+  CALL studio_folder
+  IFNZ X, @problem
+  TEXT folder_templates
+  INT FOLDER_OPEN
+  IFNZ X, @problem
+  LOAD X, template
+  TEXT template_names
+@find:
+  IFEQ X, 0, @open
+  PSH X
+@skip:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  ADI Z, 1
+  IFNZ Z, @same_page
+  ADI Y, 1
+@same_page:
+  IFNZ X, @skip
+  POP X
+  SUI X, 1
+  GOTO @find
+@open:
+  INT FILE_OPEN
+  IFEQ X, 0, project_ready
+@problem:
+  TEXT text_no_project
+  LDI X, 0
+  INT ASK
+  GOTO loop

@@ -1,0 +1,219 @@
+; Tunes - The settings of the tune and its voices
+
+select_voice: ; X
+  STORE chosen, X
+  CALL show_marks
+  GOTO show_voice
+
+voice_menu:
+  LDR X, Z
+  IFLT X, VOICES, select_voice
+  IFEQ X, VOICES + 1, @volume
+  LOAD Z, chosen
+  GET X, fades, Z
+  LDI Y, 0
+  LDI Z, 15
+  CALL set_limits
+  TEXT text_ask_fade
+  CALL ask_number
+  LOAD Z, chosen
+  SET fades, Z, X
+  GOTO show_voice
+@volume:
+  LOAD Z, chosen
+  GET X, volumes, Z
+  LDI Y, 0
+  LDI Z, 15
+  CALL set_limits
+  TEXT text_ask_volume
+  CALL ask_number
+  LOAD Z, chosen
+  SET volumes, Z, X
+  GOTO show_voice
+
+wave_menu: ; Wave Z
+  STORE used, Z
+  CALL new_command
+  CALL log_settings
+  LOAD X, used
+  LOAD Z, chosen
+  SET waves, Z, X
+  CALL show_marks
+  CALL hear_note
+  GOTO show_voice
+
+change_speed:
+  LOAD X, speed
+  LDI Y, 1
+  LDI Z, 120
+  CALL set_limits
+  TEXT text_ask_speed
+  CALL ask_number
+  STORE speed, X
+  GOTO show_voice
+
+change_bar:
+  LOAD X, bar_steps
+  LDI Y, 1
+  LDI Z, MAX_BAR
+  CALL set_limits
+  TEXT text_ask_bar
+  CALL ask_number
+  STORE bar_steps, X
+  PUT bar_first, 0
+  GOTO show_voice
+
+change_title:
+  LDI Z, 0
+@copy:
+  GET X, title, Z
+  SET input_text, Z, X
+  ADI Z, 1
+  IFLT Z, INPUT_LENGTH, @copy
+  LDI X, 0
+  SET input_text, Z, X
+  TEXT text_ask_title
+  INT INPUT
+  IFEQ X, 0, loop
+  LDI Z, 0
+@back:
+  GET X, input_text, Z
+  SET title, Z, X
+  ADI Z, 1
+  IFNZ X, @back
+  PUT modified, 1
+  GOTO loop
+
+set_limits: ; The old number X, the new one is Y - Z
+  STORE number, X
+  STORE ask_least, Y
+  STORE ask_most, Z
+  RTS
+
+; X = the new number, and the old settings are in Undo. If there is none, this goes to
+; loop instead of the caller.
+ask_number: ; Y:Z = the question
+  PSH Y
+  PSH Z
+  PUT counted, 0
+  LOAD X, number
+  CALL number_digits
+@digit:
+  LOAD Y, counted
+  GET X, digits, Y
+  SET input_text, Y, X
+  INC counted
+  IFLT X, 4, @digit
+  POP Z
+  POP Y
+  INT INPUT
+  IFEQ X, 0, @cancel
+  PUT number, 0
+  LDI Z, 0
+@next:
+  GET X, input_text, Z
+  IFEQ X, 0, @end
+  SUI X, '0'
+  IFLT X, 10, @possible
+  GOTO @wrong
+@possible:
+  LOAD Y, number
+  IFLT Y, 26, @fits
+  GOTO @wrong
+@fits:
+  PSH X
+  LDR X, Y ; * 10
+  SHL Y
+  SHL Y
+  ADD Y, X
+  SHL Y
+  POP X
+  ADD Y, X
+  STORE number, Y
+  ADI Z, 1
+  GOTO @next
+@end:
+  IFEQ Z, 0, @wrong
+  LOAD X, number
+  LOAD Y, ask_least
+  IFLESS X, Y, @wrong
+  LOAD Y, ask_most
+  IFLESS Y, X, @wrong
+  CALL new_command
+  CALL log_settings
+  LOAD X, number
+  RTS
+@wrong:
+  TEXT text_wrong
+  LDI X, 0
+  INT ASK
+@cancel:
+  POP X ; The address of the caller
+  POP X
+  GOTO loop
+
+; digits = the number X as a text, without zeros before it
+number_digits:
+  LDI Z, 0 ; Place in digits
+  LDI Y, 100
+  CALL @digit
+  LDI Y, 10
+  CALL @digit
+  ADI X, '0'
+  SET digits, Z, X
+  ADI Z, 1
+  LDI X, 0
+  SET digits, Z, X
+  RTS
+@digit: ; X / Y
+  PSH Z
+  LDI Z, 0
+@divide:
+  IFLESS X, Y, @divided
+  SUB X, Y
+  ADI Z, 1
+  GOTO @divide
+@divided:
+  LDR Y, Z
+  POP Z
+  IFNZ Y, @write
+  IFNZ Z, @write ; A 0 in the middle
+  RTS
+@write:
+  ADI Y, '0'
+  SET digits, Z, Y
+  ADI Z, 1
+  RTS
+
+digits: .RES 4
+
+; The ticks in the menus: the voice and its wave
+show_marks:
+  LDI X, 0
+@next:
+  STORE counted, X
+  LOAD Y, chosen
+  IFLT X, VOICES, @compare
+  LOAD Z, chosen
+  GET Y, waves, Z
+  ADI Y, VOICES
+@compare:
+  LDI Z, MENU_NORMAL
+  IFSAME X, Y, @tick
+  GOTO @write
+@tick:
+  LDI Z, MENU_CHECKED
+@write:
+  PSH Z
+  SHL X
+  GET Y, item_marks, X
+  ADI X, 1
+  GET Z, item_marks, X
+  POP X
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LOAD X, counted
+  ADI X, 1
+  IFLT X, VOICES + 6, @next
+  RTS

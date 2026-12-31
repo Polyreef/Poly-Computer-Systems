@@ -1,0 +1,254 @@
+; Studio - Finding
+
+ask_name:
+  CALL word_here
+  TEXT text_go_name
+  INT INPUT
+  IFEQ X, 0, loop
+  LDI X, 1
+  GOTO start_search
+
+find:
+  CALL ask_text
+  IFEQ X, 0, loop
+  LDI X, 0
+  GOTO start_search
+
+ask_text: ; The text in the question is the selected one, or the last one
+  LDI Z, 0
+@copy:
+  GET X, searched, Z
+  SET input_text, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @copy
+  CALL selected_word
+  TEXT text_find
+  INT INPUT
+  RTS
+
+start_search:
+  STORE search_names, X
+  CALL keep_searched
+  GOTO search
+
+find_in_files:
+  CALL ask_text
+  IFEQ X, 0, loop
+  PUT search_names, 0
+  CALL keep_searched
+  GOTO find_everywhere
+
+keep_searched:
+  LDI Z, 0
+@next:
+  GET X, input_text, Z
+  SET searched, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @next
+  GOTO search_ready
+find_next:
+  PUT search_names, 0
+
+; Goes to the next place with the text searched, and selects it
+search:
+  LOAD X, searched
+  IFEQ X, 0, loop
+  CALL undo_flush
+  LOAD Z, column
+  CALL search_below
+  IFNZ X, @found
+  PUT2 first, $FFFF ; From the start
+  LDI Y, 0
+  LDI Z, 0
+@above:
+  IFLESS2 before_end, @line
+  COPY2 first, line_number ; The start of the first one
+  COPY shown_length, current_length
+  LDI X, current >> 8
+  LDI Z, 0
+  CALL match_from
+  IFNZ X, @found
+  LOAD X, search_names ; It can be in another file
+  IFNZ X, find_name
+  CALL show_not_found
+  GOTO loop
+@line:
+  CALL fetch_line
+  STOREW place
+  INC2 first
+  CALL match_fetched
+  IFNZ X, @found
+  LOADW place
+  GOTO @above
+
+@found:
+  LOAD X, search_names
+  IFEQ X, 0, @text
+  PSH Y
+  CALL stop_marking
+  LOADW first
+  CALL go_to_line
+  POP X
+  GOTO set_column
+@text:
+  CALL select_found
+  GOTO set_column
+
+; Selects what was found at line first, column Y. The cursor has to go to column X.
+select_found:
+  PSH Y
+  CALL stop_marking
+  LOADW first
+  CALL go_to_line
+  POP X
+  STORE column, X
+  CALL mark_here
+  PUT selecting, 1
+  LOAD X, column
+  LOAD Y, searched_length
+  ADD X, Y
+  RTS
+
+; Searches from column Z of the current line until the end. X is not 0 if the text is
+; there: at line first, column Y.
+search_below:
+  COPY shown_length, current_length
+  COPY2 first, line_number
+  LDI X, current >> 8
+  CALL match_from
+  IFNZ X, @end
+  LOADW after_start
+@next:
+  LOAD X, after_end
+  EOR X, Y
+  IFNZ X, @line
+  LOAD X, after_end + 1
+  EOR X, Z
+  IFEQ X, 0, @end
+@line:
+  CALL fetch_line
+  STOREW place
+  INC2 first
+  CALL match_fetched
+  IFNZ X, @end
+  LOADW place
+  GOTO @next
+@end:
+  RTS
+
+search_ready: ; Small letters in searched, and its length
+  LDI Z, 0
+@next:
+  GET X, searched, Z
+  IFEQ X, 0, @end
+  CALL small
+  SET searched, Z, X
+  ADI Z, 1
+  GOTO @next
+@end:
+  STORE searched_length, Z
+  RTS
+
+; input_text = the selected text, if it is not too long
+selected_word:
+  LOAD X, selecting
+  IFEQ X, 0, @end
+  CALL order_marks
+  LOADW from_line
+  IFLESS2 to_line, @end
+  LOAD Z, from_column
+  LDI Y, 0
+@next:
+  LOAD X, to_column
+  IFSAME X, Z, @ready
+  IFEQ Y, NAME_BYTES - 1, @ready
+  GET X, current, Z
+  SET input_text, Y, X
+  ADI Y, 1
+  ADI Z, 1
+  GOTO @next
+@ready:
+  LDI X, 0
+  SET input_text, Y, X
+@end:
+  RTS
+
+; input_text = the word at the cursor, or nothing
+word_here:
+  LOAD Z, column
+@back:
+  IFEQ Z, 0, @start
+  SUI Z, 1
+  GET X, current, Z
+  CALL is_name
+  IFNZ X, @back
+  ADI Z, 1
+@start:
+  LDI Y, 0
+@next:
+  LOAD X, current_length
+  IFSAME X, Z, @end
+  GET X, current, Z
+  CALL is_name
+  IFEQ X, 0, @end
+  IFEQ Y, NAME_BYTES - 1, @end
+  GET X, current, Z
+  SET input_text, Y, X
+  ADI Z, 1
+  ADI Y, 1
+  GOTO @next
+@end:
+  LDI X, 0
+  SET input_text, Y, X
+  RTS
+
+ask_line:
+  PUT input_text, 0
+  TEXT text_go_line
+  INT INPUT
+  IFEQ X, 0, loop
+  LDI X, 0
+  STORE first, X
+  STORE first + 1, X
+  LDI Z, 0
+@digit:
+  GET X, input_text, Z
+  SUI X, '0'
+  IFLT X, 10, @more
+  LOADW first
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, loop
+  LDI X, 1
+  CALL sub2
+  GOTO @go
+@more: ; first * 10 + X
+  PSH Z
+  PSH X
+  LOADW first
+  LDI X, 9
+@times:
+  PSH X
+  LOAD X, first + 1
+  CALL add2
+  LOAD X, first
+  ADD Y, X
+  POP X
+  SUI X, 1
+  IFNZ X, @times
+  POP X
+  CALL add2
+  STOREW first
+  POP Z
+  ADI Z, 1
+  GOTO @digit
+@go:
+  STOREW first
+  CALL stop_marking
+  LOADW first
+  CALL go_to_line
+  GOTO loop
+
+text_find:      .DEF "Find:", 0
+text_go_line:   .DEF "Go to line:", 0
+text_go_name:   .DEF "Go to the name:", 0

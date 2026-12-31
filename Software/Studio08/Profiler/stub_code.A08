@@ -1,0 +1,276 @@
+; The code of the part that stays in the memory, see stub.A08
+
+.MAC UNHOOK service, old
+  LOAD Y, old + 1
+  ADI N, 2
+  LDM Z
+  STORE IVT + service * 2, Y
+  ADI N, 1
+  STM Z
+  .RES ((old + 1) >> 8) - ((old + 3) >> 8) ; An error here: they are in two pages
+.CAM
+
+stub_code:
+  .RUN STUB
+stub_go: ; Starts the program, it only comes back if that is not possible
+  PUT SYS_TIMER, PERIOD
+  ADI N, 1 ; SYS_CTRL
+  LDI X, 1
+  STM X
+  TEXT stub_name
+  CALL stub_old_run
+  GOTO stub_stop
+
+stub_timer:
+  PSH M
+  PSH N
+  PSH O
+  PSH X
+  PSH Y
+  PSH Z
+  LDI O, 0
+  LOAD X, stub_busy
+  IFNZ X, @end
+  LDR M, S
+  LDR N, T
+  ADI N, 6
+  LDM Z ; Y:Z = where the program was
+  ADI N, 1
+  LDM Y
+  LDR X, N
+  IFLT Y, APP_START >> 8, @system
+  IFLT Y, APP_END >> 8, @own
+@system:
+  LOAD Y, stub_started
+  IFEQ Y, 0, @end
+@scan: ; X = the last place in the stack, never over its end
+  IFLT X, $FE, @possible
+@end:
+  POP Z
+  POP Y
+  POP X
+  POP O
+  POP N
+  POP M
+  RTI
+@possible:
+  ADI X, 1
+  LDR M, S
+  LDR N, X
+  LDM Z
+  ADI N, 1
+  LDM Y
+  IFLT Y, APP_START >> 8, @scan
+  IFLT Y, APP_END >> 8, @address
+  GOTO @scan
+@address: ; Is it after an INT?
+  STORE stub_scan, X
+  SUI Z, 2
+  IFLT Z, $FE, @same_page
+  SUI Y, 1
+@same_page:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, INT_CODE, @service
+  LOAD X, stub_scan
+  GOTO @scan
+@service:
+  LDR M, Y
+  LDR N, Z
+  LDI O, 1
+  LDM X
+  LDI O, 0
+  POINT @waiting ; The user is slower than the program
+  JEI X, WAIT_EVENT
+  JEI X, WAIT_FRAME
+  JEI X, ASK
+  JEI X, INPUT
+  JEI X, PICK_FILE
+  STORE stub_service, X
+  LOAD X, stub_fill
+  IFLT X, SAMPLE_BYTES, @store
+  LOAD X, stub_service
+  IFLT X, DRAW_BEGIN, @lost
+  IFLT X, DRAW_PICTURE, @drawing
+@lost:
+  INC2 stub_lost
+  GOTO @end
+@drawing: ; These do not use the disk
+  CALL stub_flush
+  GOTO @store
+@waiting:
+  INC stub_waiting + 2
+  IFNZ X, @end
+  INC2 stub_waiting
+  GOTO @end
+
+@own:
+  LOAD X, stub_started
+  IFNZ X, @started
+  LOAD X, APP_START ; Until the program is there, this is 0: the system can still
+  IFEQ X, 0, @end   ; draw the window of Profiler
+  STORE stub_started, X
+  LOAD X, STACK + $FE ; Its last RTS goes to stub_ended
+  STORE stub_ended + 3, X
+  LOAD X, STACK + $FF
+  STORE stub_ended + 1, X
+  PUT STACK + $FE, stub_ended & $FF
+  ADI N, 1
+  LDI X, stub_ended >> 8
+  STM X
+@started:
+  PUT stub_service, 0
+  CALL stub_half ; The disk is not used now
+@store:
+  LDR X, Y
+  SUI X, PART_AREA >> 8
+  IFLT X, 16, @part
+  LDI X, 0
+  GOTO stub_part_known
+@part:
+stub_part:
+  LOAD X, stub_zero ; Patched: part_now of the program
+stub_part_known:
+  PSH X
+  LOAD X, stub_service
+  PSH X
+  PSH Z
+  PSH Y
+  LOAD Z, stub_fill
+  LDI M, SAMPLES >> 8
+  LDR N, Z
+  POP X
+  STM X
+  ADI N, 1
+  POP X
+  STM X
+  ADI N, 1
+  POP X
+  STM X
+  ADI N, 1
+  POP X
+  STM X
+  ADI Z, 4
+  STORE stub_fill, Z
+  GOTO stub_timer@end
+stub_zero: .DEF 0
+
+; The samples -> the next sector of the file
+stub_flush:
+  PSH X
+  PSH Y
+  PSH Z
+  PUT stub_busy, 1
+  LOAD X, DISK_DRIVE ; The two after it are the sector
+  PSH X
+  ADI N, 1
+  LDM X
+  PSH X
+  ADI N, 1
+  LDM X
+  PSH X
+  COPY SAMPLES + SAMPLE_BYTES, stub_fill
+  COPY DISK_DRIVE, stub_drive
+  LOAD X, stub_written
+  LDI Z, 3
+  AND Z, X
+  SHR X
+  SHR X
+  SHL X
+  GET Y, stub_blocks, X
+  STORE DISK_SECTOR_H, Y
+  ADI X, 1
+  GET Y, stub_blocks, X
+  ADD Y, Z
+  STORE DISK_SECTOR_L, Y
+  LDI Z, 0
+@byte: ; What the other half of the sector has does not matter
+  GET X, SAMPLES, Z
+  STORE DISK_DATA, X
+  ADI Z, 1
+  IFNZ Z, @byte
+  PUT DISK_COMMAND, 2
+@wait:
+  LOAD X, DISK_STATUS
+  IFLT X, $80, @written
+  GOTO @wait
+@written:
+  POP X
+  STORE DISK_SECTOR_L, X
+  POP X
+  SUI N, 1
+  STM X
+  POP X
+  SUI N, 1
+  STM X
+  LDI X, 0
+  STORE stub_fill, X
+  LDI N, stub_busy & $FF ; In the same page
+  STM X
+  INC stub_written
+  IFLT X, MAX_SECTORS, @end
+  PUT SYS_CTRL, 0 ; The file is full
+@end:
+  POP Z
+  POP Y
+  POP X
+  RTS
+
+; Instead of WAIT_EVENT and POLL_EVENT: the disk is not used there
+stub_wait:
+  CALL stub_half
+stub_old_wait:
+  GOTO 0 ; Patched: the service of the system
+stub_poll:
+  CALL stub_half
+stub_old_poll:
+  GOTO 0 ; Patched: the service of the system
+stub_half: ; Writes the samples if there are many
+  PSH X
+  LOAD X, stub_fill
+  IFLT X, 128, @end
+  CALL stub_flush
+@end:
+  POP X
+  RTS
+
+; The program starts another one, this is the end too
+stub_run:
+  CALL stub_stop
+stub_old_run:
+  GOTO 0 ; Patched: the service of the system
+
+; The timer still has its vector, so Profiler knows that there are samples
+stub_stop:
+  PUT SYS_CTRL, 0
+  PSH Y
+  PSH Z
+  UNHOOK WAIT_EVENT, stub_old_wait
+  UNHOOK POLL_EVENT, stub_old_poll
+  UNHOOK RUN, stub_old_run
+  POP Z
+  POP Y
+  LOAD X, stub_written
+  IFEQ X, MAX_SECTORS, @end
+  CALL stub_flush ; The rest of the samples, there can be 0
+@end:
+  RTS
+
+; The program returns here at its end. This looks as if it had started Profiler.
+stub_ended:
+  LDI Y, 0 ; Patched: where it had to return
+  LDI Z, 0
+  PSH Y
+  PSH Z
+  CALL stub_stop
+  INT DOS_HOME
+  TEXT stub_folder
+  INT FOLDER_OPEN
+  TEXT stub_profiler
+  INT RUN
+  RTS
+stub_folder:   .DEF "Studio", 0
+stub_profiler: .DEF "Profiler.G08", 0
+stub_end:
+  .RES SAMPLES - stub_end ; An error here means that it is too long

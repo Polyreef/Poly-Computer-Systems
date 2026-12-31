@@ -7,13 +7,12 @@ file_buffer = $F400
 
 ; What DOS remembers while any program is running. It is at the place of the code
 ; that starts DOS, until the end of the first sector. dos_system, dos_drive,
-; dos_paths, dos_arguments and dos_result in it are for the programs too, see
+; dos_paths, dos_arguments, dos_result and dos_swapped in it are for the programs too, see
 ; system08.A08.
 DOS_STATE   = $E0C0
 dos_first   = DOS_STATE     ; Not 0 until the command line has started once
 dos_run     = DOS_STATE + 1 ; Not 0 if there are lines from DOS_RUN
 dos_vector  = DOS_STATE + 2 ; 2 bytes: the handler of the unused interrupts
-dos_swapped = dos_result + 1 ; 1: DOS_RAM is on the disk, 2: it was lost
 
 ; The lines for DOS_RUN are here while the command line is loaded
 RUN_LINES = $9F00

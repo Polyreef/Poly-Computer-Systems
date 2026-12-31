@@ -1,0 +1,211 @@
+; Builder, assembler - Instructions
+
+INT_CODE = 16
+LDI_CODE = 21
+LSR_CODE = 23
+
+; Assembles the instruction with the opcode X, its operands are at Z
+instruction:
+  STORE op_code, X
+  LDR Y, X
+  SHL Y
+  SHL Y
+  SHL Y
+  STORE op_byte, Y
+  IFLT X, 5, @plain
+  IFLT X, INT_CODE, @register
+  IFEQ X, INT_CODE, @value
+  CALL parse_register
+  STORE op_first, X
+  LOAD Y, op_byte
+  ADD Y, X
+  STORE op_byte, Y
+  CALL comma
+  LOAD X, op_code
+  IFLT X, $16, @register_value
+  CALL parse_register
+  PSH X
+  CALL line_end
+  LOAD Y, op_first
+  IFEQ Y, 0, @changes
+  POP X
+  PSH X
+  IFNZ X, @both
+  LOAD Y, op_code
+  IFEQ Y, LSR_CODE, @changes
+@both:
+  LOAD X, op_byte
+  CALL work_byte
+  POP X
+  GOTO work_byte
+@changes:
+  PUT m_state, 0
+  GOTO @both
+
+@register_value:
+  CALL expression_end
+  LOAD X, op_code
+  IFEQ X, LDI_CODE, @load
+@other:
+  LOAD X, op_first
+  IFNZ X, @byte
+  PUT m_state, 0
+@byte:
+  LOAD X, op_byte
+  CALL work_byte
+  GOTO value_byte
+@load:
+  LOAD X, optimize
+  IFEQ X, 0, @byte
+  LOAD X, op_first
+  IFEQ X, 0, load_m
+  IFEQ X, 1, @load_n
+  GOTO @byte
+@load_n: ; This is in most of the macros, so it has its own record
+  LOAD X, form
+  IFLT X, FORM_LOW, @byte
+  LDI X, OP_NLOW - FORM_LOW
+  LOAD Y, value
+  LOAD Z, value + 1
+  IOR Y, Z
+  LOAD Z, value + 2
+  IOR Y, Z
+  IFEQ Y, 0, work_reference
+  LDI X, OP_NLOW - FORM_LOW - 2 ; It will add 3
+  GOTO work_reference
+
+@value:
+  CALL expression_end
+  GOTO @other_code
+@register:
+  CALL parse_register
+  STORE op_first, X
+  LOAD Y, op_byte
+  ADD Y, X
+  STORE op_byte, Y
+  CALL line_end
+  LOAD X, op_first
+  IFNZ X, @one
+  LOAD X, op_code
+  IFEQ X, 12, @one ; STM M and PSH M do not change it
+  IFEQ X, 14, @one
+  PUT m_state, 0
+@one:
+  LOAD X, op_byte
+  GOTO work_byte
+@plain:
+  CALL line_end
+  LOAD X, op_code
+  IFEQ X, 0, @one ; NOP
+  PUT m_state, 0
+  GOTO @one
+@other_code:
+  PUT m_state, 0
+  GOTO @byte
+
+; LDI M, value. With .OPT, it is left out of a macro if M is the same already. Often
+; only step 2 knows that.
+load_m:
+  LOAD X, base
+  IFNZ X, @symbol
+  CALL to_byte
+  LDR Y, X
+  LOAD X, macro_depth
+  IFEQ X, 0, @there
+  LOAD X, m_state
+  IFEQ X, 0, @there
+  IFEQ X, 2, @maybe
+  LOAD X, m_value
+  EOR X, Y
+  IFNZ X, @there
+  RTS
+@maybe:
+  STORE m_value, Y
+  PUT m_state, 1
+  INC2 cand_count
+  LDI X, OP_CAND + 3
+  CALL work_op
+  LDI X, 0
+  CALL work_put
+  CALL work_put
+  GOTO work_value
+@there:
+  STORE m_value, Y
+  PUT m_state, 1
+  LDI X, LDI_CODE * 8
+  CALL work_byte
+  LDR X, Y
+  GOTO work_byte
+
+@symbol:
+  LOAD X, macro_depth
+  IFEQ X, 0, @always
+  LOAD X, m_state
+  IFEQ X, 0, @always
+  IFEQ X, 2, @candidate
+  LDI X, OP_SETM
+  CALL work_op
+  LOAD X, m_value
+  CALL work_put
+@candidate:
+  INC2 cand_count
+  LDI X, OP_CAND
+  GOTO @put
+@always:
+  LDI X, OP_MLOAD
+@put:
+  PSH X
+  PUT m_state, 2
+  POP X
+  GOTO work_reference
+
+; X = the register at Z
+parse_register:
+  PUT name_length, 0
+  CALL skip_spaces
+  LDR Y, X
+  IFEQ X, 0, @few
+  ADI Z, 1
+  CHAR X ; The name ends here
+  LDI M, classes >> 8
+  LDR N, X
+  LDM X
+  SUI X, 1
+  IFLT X, 2, @bad
+  LDR X, Y
+  CALL register_number
+  IFEQ X, 8, @bad
+  RTS
+@bad:
+  FAIL ERROR_NOT_REGISTER
+@few:
+  FAIL ERROR_FEW
+
+; Adds value as the next byte of the program. Y and Z change.
+value_byte:
+  LOAD X, base
+  IFNZ X, @symbol
+  CALL to_byte
+  GOTO work_byte
+@symbol:
+  LDI X, OP_REF
+  GOTO work_reference
+
+; X = value, it has to be from -128 to 255
+to_byte:
+  LOAD X, value
+  LOAD Y, value + 1
+  IFEQ X, 0, @positive
+  IFEQ X, $FF, @negative
+@bad:
+  PUT name_length, 0
+  FAIL ERROR_BYTE
+@positive:
+  IFNZ Y, @bad
+  LOAD X, value + 2
+  RTS
+@negative:
+  IFLT Y, $FF, @bad
+  LOAD X, value + 2
+  IFLT X, $80, @bad
+  RTS

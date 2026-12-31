@@ -1,0 +1,472 @@
+; Icons - Drawing with the mouse. The first pixel changes its colour, and everything
+; until the button is up has that colour.
+
+select_tool: ; X
+  STORE tool, X
+  INT DRAW_BEGIN
+  CALL draw_tools
+  INT DRAW_END
+  GOTO loop
+
+click: ; Column Y, row Z
+  IFLT Y, TOOLS_COL, @picture
+  IFLT Z, TOOLS_ROW, loop
+  SUI Z, TOOLS_ROW
+  LDI X, 0
+@tool:
+  IFLT Z, TOOL_ROWS, @tool_found
+  SUI Z, TOOL_ROWS
+  ADI X, 1
+  GOTO @tool
+@tool_found:
+  IFLT X, TOOLS, select_tool
+  GOTO loop
+
+@picture:
+  CALL mouse_pixel
+  IFEQ X, 0, loop
+  CALL copy_old
+  COPY start_row, row
+  COPY start_column, column
+  CALL picture_bit
+  LDI Y, 1
+  IFEQ X, 0, @colour
+  LDI Y, 0
+@colour:
+  STORE pen, Y
+  LOAD X, tool
+  IFEQ X, TOOL_FILL, @fill
+@draw:
+  COPY last_row, row
+  COPY last_column, column
+  LOAD X, tool
+  IFEQ X, TOOL_PEN, @pen
+  LDI Z, 0 ; A shape starts again with the old picture
+@restore:
+  GET X, old_picture, Z
+  SET picture, Z, X
+  ADI Z, 1
+  IFLT Z, PICTURE, @restore
+  CALL draw_shape
+  GOTO @show
+@pen: ; A line from the last pixel, because the mouse can be fast
+  CALL draw_line
+  COPY start_row, last_row
+  COPY start_column, last_column
+@show:
+  INT DRAW_BEGIN
+  CALL draw_changes
+  INT DRAW_END
+@wait:
+  LOAD X, mouse_buttons
+  LDI Y, BUTTON_LEFT
+  AND X, Y
+  IFEQ X, 0, changed
+  CALL mouse_pixel
+  IFEQ X, 0, @wait
+  LOAD X, row
+  LOAD Y, last_row
+  IFSAME X, Y, @same_row
+  GOTO @draw
+@same_row:
+  LOAD X, column
+  LOAD Y, last_column
+  IFSAME X, Y, @wait
+  GOTO @draw
+@fill:
+  CALL fill
+  GOTO changed
+
+; From start_row, start_column to last_row, last_column
+draw_shape:
+  LOAD X, tool
+  IFEQ X, TOOL_LINE, draw_line
+  LOAD X, start_row ; The top is the smaller one...
+  LOAD Y, last_row
+  CALL @sort
+  STORE top, X
+  STORE bottom, Y
+  LOAD X, start_column
+  LOAD Y, last_column
+  CALL @sort
+  STORE left, X
+  STORE right, Y
+  LOAD X, tool
+  IFLT X, TOOL_OVAL, draw_box
+  GOTO draw_oval
+@sort:
+  IFLESS X, Y, @sorted
+  LDR Z, X
+  LDR X, Y
+  LDR Y, Z
+@sorted:
+  RTS
+
+plot: ; The pixel in shape_row, shape_column
+  COPY row, shape_row
+  LOAD X, pen
+  LOAD Y, shape_column
+  GOTO set_pixel
+
+;------------------------------------ Line ------------------------------------
+
+draw_line:
+  COPY shape_row, start_row
+  LOAD Y, last_row
+  CALL @distance
+  STORE delta_row, X
+  STORE step_row, Y
+  COPY shape_column, start_column
+  LOAD Y, last_column
+  CALL @distance
+  STORE delta_column, X
+  STORE step_column, Y
+  LOAD Y, delta_row ; The longer one is the number of the steps
+  IFLESS Y, X, @longer
+  LDR X, Y
+@longer:
+  STORE steps, X
+  STORE steps_left, X
+  SHR X
+  STORE part_row, X
+  STORE part_column, X
+@next:
+  CALL plot
+  LOAD X, steps_left
+  IFEQ X, 0, @end
+  DEC steps_left
+  LOAD X, part_row
+  LOAD Y, delta_row
+  ADD X, Y
+  LOAD Y, steps
+  IFLESS X, Y, @same_row
+  SUB X, Y
+  PSH X
+  LOAD X, shape_row
+  LOAD Y, step_row
+  ADD X, Y
+  STORE shape_row, X
+  POP X
+@same_row:
+  STORE part_row, X
+  LOAD X, part_column
+  LOAD Y, delta_column
+  ADD X, Y
+  LOAD Y, steps
+  IFLESS X, Y, @same_column
+  SUB X, Y
+  PSH X
+  LOAD X, shape_column
+  LOAD Y, step_column
+  ADD X, Y
+  STORE shape_column, X
+  POP X
+@same_column:
+  STORE part_column, X
+  GOTO @next
+@distance: ; From X to Y: X = how many, Y = 1 or -1
+  IFLESS X, Y, @forwards
+  SUB X, Y
+  LDI Y, $FF
+  RTS
+@forwards:
+  SUB Y, X
+  LDR X, Y
+  LDI Y, 1
+@end:
+  RTS
+
+;------------------------------------- Box ------------------------------------
+
+draw_box:
+  COPY shape_row, top
+@row:
+  COPY shape_column, left
+@pixel:
+  LOAD X, tool
+  IFEQ X, TOOL_BLOCK, @plot
+  LOAD X, shape_row
+  LOAD Y, top
+  IFSAME X, Y, @plot
+  LOAD Y, bottom
+  IFSAME X, Y, @plot
+  LOAD X, shape_column
+  LOAD Y, left
+  IFSAME X, Y, @plot
+  LOAD Y, right
+  IFSAME X, Y, @plot
+  GOTO @next
+@plot:
+  CALL plot
+@next:
+  INC shape_column
+  LOAD Y, right
+  IFLESS Y, X, @row_end
+  GOTO @pixel
+@row_end:
+  INC shape_row
+  LOAD Y, bottom
+  IFLESS Y, X, @end
+  GOTO @row
+@end:
+  RTS
+
+;------------------------------------ Oval ------------------------------------
+
+; insets = how many pixels are empty on both sides in each row. The line of an oval
+; in a row goes from there until the inset of the row farther from the middle.
+draw_oval:
+  LOAD X, bottom
+  LOAD Y, top
+  SUB X, Y
+  ADI X, 1
+  STORE delta_row, X ; Height
+  LOAD X, right
+  LOAD Y, left
+  SUB X, Y
+  ADI X, 1
+  STORE delta_column, X ; Width
+  LDI X, 0
+@inset:
+  STORE steps, X
+  SHL X ; Distance from the middle in half pixels: 2 * X + 1 - height
+  ADI X, 1
+  LOAD Y, delta_row
+  IFLESS X, Y, @before
+  SUB X, Y
+  GOTO @distance
+@before:
+  SUB Y, X
+  LDR X, Y
+@distance: ; * 32 / height
+  STORE part_row, X
+  LDI Z, 32
+  LDI X, 0
+  LDI Y, 0 ; Y = the result
+@divide:
+  LOAD M, part_row
+  ADD X, M
+  STORE part_column, Z
+  LOAD Z, delta_row
+  IFLESS X, Z, @smaller
+  SUB X, Z
+  ADI Y, 1
+@smaller:
+  LOAD Z, part_column
+  SUI Z, 1
+  IFNZ Z, @divide
+  GET X, circle, Y
+  STORE inset, X
+  LDI Y, 1 ; (width * that + 256) / 512
+  LDI Z, 0
+  LOAD X, delta_column
+@multiply:
+  PSH X
+  LOAD X, inset
+  CALL add2
+  POP X
+  SUI X, 1
+  IFNZ X, @multiply
+  SHR Y
+  LOAD X, steps
+  SET insets, X, Y
+  ADI X, 1
+  LOAD Y, delta_row
+  IFLESS X, Y, @inset
+
+  LDI X, 0
+@row:
+  STORE steps, X
+  LOAD Y, top
+  ADD Y, X
+  STORE shape_row, Y
+  GET Y, insets, X
+  STORE inset, Y
+  LOAD Y, tool
+  IFEQ Y, TOOL_DISC, @whole
+  LDR Y, X ; The row that is farther from the middle
+  SHL Y
+  ADI Y, 1
+  LOAD Z, delta_row
+  IFLESS Z, Y, @lower
+  IFEQ X, 0, @whole
+  SUI X, 1
+  GOTO @neighbour
+@lower:
+  ADI X, 1
+  IFSAME X, Z, @whole
+@neighbour:
+  GET X, insets, X
+  LOAD Y, inset
+  IFLESS Y, X, @span
+  LDR X, Y ; At least one pixel
+  ADI X, 1
+  GOTO @span
+@whole:
+  LDI X, MAX_ROWS
+@span: ; Until X, and not farther than the middle
+  LOAD Y, delta_column
+  ADI Y, 1
+  SHR Y
+  IFLESS X, Y, @end_known
+  LDR X, Y
+@end_known:
+  STORE steps_left, X
+@pixel: ; On both sides
+  LOAD X, left
+  LOAD Y, inset
+  ADD X, Y
+  STORE shape_column, X
+  CALL plot
+  LOAD X, right
+  LOAD Y, inset
+  SUB X, Y
+  STORE shape_column, X
+  CALL plot
+  INC inset
+  LOAD Y, steps_left
+  IFLESS X, Y, @pixel
+  LOAD X, steps
+  ADI X, 1
+  LOAD Y, delta_row
+  IFLESS X, Y, @row
+  RTS
+
+circle: ; 256 - 256 * sqrt(1 - x * x), x = 0 - 1
+  .DEF 0, 0, 1, 2, 3, 4, 5, 7, 9, 12, 14, 17, 20, 24, 28, 32
+  .DEF 37, 42, 47, 53, 59, 66, 74, 82, 91, 101, 113, 125, 140, 157, 179, 211
+
+;------------------------------------ Fill ------------------------------------
+
+; The pixels next to each other that have the colour of the one in row, column. The
+; ones that are changed wait in filled for their neighbours.
+fill:
+  TEXT filled
+  STOREW fill_end
+  CALL @put
+@next:
+  LOADW fill_end
+  IFNZ Z, @more
+  IFEQ Y, filled >> 8, @ready
+@more:
+  LDI X, 2
+  CALL sub2
+  STOREW fill_end
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LDI O, 1
+  LDM Y
+  LDI O, 0
+  STORE shape_row, X
+  STORE shape_column, Y
+  IFEQ X, 0, @below
+  SUI X, 1
+  STORE row, X
+  COPY column, shape_column
+  CALL @try
+@below:
+  LOAD X, shape_row
+  ADI X, 1
+  LOAD Y, height
+  IFLESS X, Y, @below_ok
+  GOTO @left
+@below_ok:
+  STORE row, X
+  COPY column, shape_column
+  CALL @try
+@left:
+  COPY row, shape_row
+  LOAD X, shape_column
+  IFEQ X, 0, @right
+  SUI X, 1
+  STORE column, X
+  CALL @try
+@right:
+  CALL pixel_width
+  LOAD Y, shape_column
+  ADI Y, 1
+  IFLESS Y, X, @right_ok
+  GOTO @next
+@right_ok:
+  STORE column, Y
+  CALL @try
+  GOTO @next
+@ready:
+  RTS
+@try: ; Does the pixel have the other colour?
+  CALL picture_bit
+  LOAD Y, pen
+  IFEQ Y, 0, @white
+  IFNZ X, @ready
+  GOTO @put
+@white:
+  IFEQ X, 0, @ready
+@put:
+  LOAD X, pen
+  LOAD Y, column
+  CALL set_pixel
+  LOADW fill_end
+  LOAD X, row
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LOAD X, column ; It changes M:N
+  LDR M, Y
+  LDR N, Z
+  LDI O, 1
+  STM X
+  LDI O, 0
+  LDI X, 2
+  CALL add2
+  STOREW fill_end
+  RTS
+
+;------------------------------------ Mouse -----------------------------------
+
+picture_bit: ; X is not 0 if the pixel in row, column is black
+  LOAD Y, column
+  CALL pixel_place
+  GET Z, picture, Z
+  AND X, Z
+  RTS
+
+; row and column = the pixel under the mouse. X is 0 if there is none.
+mouse_pixel:
+  LOAD X, window + WINDOW_COL
+  ADI X, GRID_COL
+  LOAD Y, mouse_col
+  SUB Y, X
+  CALL pixel_width
+  IFLESS Y, X, @column
+@none:
+  LDI X, 0
+  RTS
+@column:
+  LOAD X, window + WINDOW_ROW
+  ADI X, TITLE_HEIGHT + GRID_ROW
+  LOAD Z, mouse_row
+  IFLESS Z, X, @none
+  SUB Z, X
+  LDI X, 0
+@row:
+  LOAD M, cell_height
+  PSH M
+  POP N
+  PSH Y
+  LDR Y, N
+  IFLESS Z, Y, @found
+  SUB Z, Y
+  POP Y
+  ADI X, 1
+  GOTO @row
+@found:
+  POP Y
+  LOAD Z, height
+  IFLESS X, Z, @inside
+  GOTO @none
+@inside:
+  STORE row, X
+  STORE column, Y
+  LDI X, 1
+  RTS

@@ -1,0 +1,279 @@
+; Builder, assembler - Writing the work file, see assemble.A08 about what is in it
+;
+; It is the other open file while a source is read, and its next sector is in
+; line_bits.
+
+; Adds X. Only M and N change.
+work_put:
+  PSH X
+@low:
+  LDI N, 0 ; Patched
+  LDI M, line_bits >> 8
+  STM X
+  ADI N, 1
+  LDR X, N
+  STORE @low + 1, X
+  IFEQ X, 0, @page
+  POP X
+  RTS
+@page:
+  LOAD X, @low + 3
+  IFEQ X, line_bits >> 8, @second
+  PSH Y
+  PSH Z
+  LDI Y, 2
+  LDI Z, 0
+  CALL work_write
+  POP Z
+  POP Y
+  LDI X, (line_bits >> 8) - 1
+@second:
+  ADI X, 1
+  STORE @low + 3, X
+  POP X
+  RTS
+work_low  = work_put + 2
+work_high = work_put + 4
+
+; Writes Y:Z bytes to the file
+work_write:
+  PSH Y
+  PSH Z
+  INT FILE_SWAP
+  PUT IO_ADDR_H, line_bits >> 8
+  PUT IO_ADDR_L, 0
+  POP Z
+  POP Y
+  INT FILE_WRITE
+  PSH X
+  INT FILE_SWAP
+  PUT work_lits, 0
+  LOAD X, output_type
+  IFNZ X, @known
+  COPY output_type, line_bits ; Its header starts with its type
+@known:
+  POP X
+  IFNZ X, work_error
+  RTS
+
+work_error:
+  PUT fatal, 1
+  PUT name_length, 0
+  FAIL ERROR_OUTPUT
+
+; The next byte of the program is X. Only M and N change.
+work_byte:
+  PSH Y
+  LOAD Y, work_pending
+  IFEQ Y, 0, @noted
+  CALL work_note
+@noted:
+  LOAD Y, work_lits
+  IFNZ Y, @count
+  PSH X
+@open:
+  COPY @from + 1, work_high ; A 0 will be the number of the bytes
+  COPY @from + 3, work_low
+  LDI X, 0
+  CALL work_put
+  LOAD X, work_low
+  IFNZ X, @opened
+  LOAD X, work_high
+  IFEQ X, line_bits >> 8, @open ; That one was written already, it does nothing
+@opened:
+  POP X
+  LDI Y, 0
+@count:
+  ADI Y, 1
+@from:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  STM Y
+  IFLT Y, $7F, @more
+  LDI Y, 0
+@more:
+  STORE work_lits, Y
+  POP Y
+  GOTO work_put
+
+; Starts the record X
+work_op:
+  PSH Y
+  LOAD Y, work_pending
+  IFEQ Y, 0, @noted
+  CALL work_note
+@noted:
+  LDI Y, 0
+  STORE work_lits, Y
+  POP Y
+  GOTO work_put
+
+; Notes the line. No register changes but M and N.
+work_note:
+  PSH X
+  PSH Y
+  PSH Z
+  LDI X, 0
+  STORE work_pending, X
+  STORE work_lits, X
+  LOAD X, file_now
+  LOAD Y, work_file
+  EOR X, Y
+  IFNZ X, @file
+  LOAD2 line_number
+  LOAD X, work_line + 1
+  CALL sub2
+  LOAD X, work_line
+  EOR X, Y
+  IFNZ X, @file
+  LDR X, Z
+  IFLT X, $40, @near
+@file:
+  LDI X, OP_FILE
+  CALL work_put
+  LOAD X, file_now
+  CALL work_put
+  LOAD X, line_number
+  CALL work_put
+  LOAD X, line_number + 1
+  CALL work_put
+  GOTO @end
+@near:
+  ADI X, OP_LINE
+  CALL work_put
+@end:
+  COPY work_file, file_now
+  COPY2 work_line, line_number
+  INC2 work_lines
+  POP Z
+  POP Y
+  POP X
+  RTS
+
+; Adds the symbol in slot
+work_slot:
+  LOAD X, slot
+  CALL work_put
+  LOAD X, slot + 1
+  GOTO work_put
+
+; Adds value: its symbol, then the number. It must be plain.
+work_operand:
+  LOAD X, base
+  CALL work_put
+  LOAD X, base + 1
+  CALL work_put
+work_value:
+  LOAD X, value
+  CALL work_put
+  LOAD X, value + 1
+  CALL work_put
+  LOAD X, value + 2
+  GOTO work_put
+
+; Adds value as a byte that step 3 will know. X = OP_REF, OP_CAND or OP_MLOAD.
+work_reference:
+  LOAD Y, form
+  ADD X, Y
+  LOAD Y, value
+  LOAD Z, value + 1
+  IOR Y, Z
+  LOAD Z, value + 2
+  IOR Y, Z
+  IFNZ Y, @offset
+  CALL work_op
+@symbol:
+  LOAD X, base
+  CALL work_put
+  LOAD X, base + 1
+  GOTO work_put
+@offset:
+  ADI X, 3
+  CALL work_op
+  CALL @symbol
+  GOTO work_value
+
+; The new file
+work_create:
+  LDI X, 0
+  STORE work_lines, X
+  STORE work_lines + 1, X
+  STORE folder_now, X
+  STORE work_line, X
+  STORE work_line + 1, X
+  PUT work_file, 255
+  INT DOS_HOME
+  TEXT work_name
+  INT FILE_DELETE
+  TEXT work_name
+  INT FILE_CREATE
+  IFNZ X, work_error
+  INT FILE_SWAP
+; The first byte of a file, the same routines write the program too
+work_start:
+  PUT work_low, 0
+  PUT work_high, line_bits >> 8
+  PUT work_lits, 0
+  RTS
+
+; The end of the file, X = FILE_...
+work_close:
+  LDI X, OP_END
+  CALL work_put
+work_finish:
+  LOAD Y, work_high
+  SUI Y, line_bits >> 8
+  LOAD Z, work_low
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @written
+  CALL work_write
+@written:
+  PUT folder_now, 0
+  INT FILE_SWAP
+  INT FILE_CLOSE
+  RTS
+
+; The pieces of the program that step 3 writes, see joining.A08
+piece_place: ; Z = the place of piece X in the page pieces
+  LDR Z, X
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  RTS
+
+piece_put:
+  LDI M, pieces >> 8
+  LDR N, Z
+  STM Y
+  ADI Z, 1
+  RTS
+
+; The last piece ends at output_end
+piece_end:
+  LOAD X, piece_count
+  IFEQ X, 0, @end ; The program is empty
+  SUI X, 1
+  CALL piece_place
+  ADI Z, 3
+  LDI X, 0
+@byte:
+  GET Y, output_end, X
+  CALL piece_put
+  ADI X, 1
+  IFLT X, 3, @byte
+@end:
+  RTS
+
+work_delete:
+  PUT folder_now, 0
+  INT DOS_HOME
+  TEXT work_name
+  INT FILE_DELETE
+  TEXT short_name
+  INT FILE_DELETE
+  RTS
+
+work_name:  .DEF "Build.W08", 0
+short_name: .DEF "Build 2.W08", 0

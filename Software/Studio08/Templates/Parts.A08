@@ -1,0 +1,117 @@
+; ` - An app with parts, for more than 19K of code
+;
+; Only one part is in the memory at a time, from PART_AREA. NEED loads the one
+; that is needed. What all of them use is after the parts. A part cannot call
+; another part, and its variables are lost when another one is loaded.
+; Tutorial 5 is about this, and the example Tasks.
+
+.INC "macros08.A08" ; It includes desk08.A08
+
+PARTS = 2
+
+  APP 0, APP_NO_FILES
+  .DEF %00000000, %00000000, %00000000
+  .DEF %01111111, %11111111, %11111110
+  .DEF %01000000, %00000000, %00000010
+  .DEF %01011111, %11001111, %11100010
+  .DEF %01010000, %01001000, %00100010
+  .DEF %01010000, %01001000, %00100010
+  .DEF %01010000, %01001000, %00100010
+  .DEF %01010000, %01001000, %00100010
+  .DEF %01011111, %11001111, %11100010
+  .DEF %01000000, %00000000, %00000010
+  .DEF %01000000, %00000000, %00000010
+  .DEF %01011111, %11111111, %11100010
+  .DEF %01011111, %11111111, %11100010
+  .DEF %01011111, %11111111, %11100010
+  .DEF %01011111, %11111111, %11100010
+  .DEF %01011111, %11111111, %11100010
+  .DEF %01000000, %00000000, %00000010
+  .DEF %01111111, %11111111, %11111110
+  .DEF %00000000, %00000000, %00000000
+  .DEF %00000000, %00000000, %00000000
+  APP_BEGIN
+
+  LDI X, FONT_NARROW
+  INT SET_FONT
+  CALL parts_start ; Before anything else uses files
+  PUT2 shown, text_start
+  TEXT window
+  INT WINDOW_OPEN
+
+loop:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_CONTROL, button
+  IFEQ X, EVENT_CLOSE, quit
+  GOTO loop
+
+quit:
+  RTS
+
+button: ; Number Y
+  IFEQ Y, 0, @first
+  NEED 1
+  CALL second_part
+  GOTO redraw
+@first:
+  NEED 0
+  CALL first_part
+redraw:
+  TEXT window
+  INT WINDOW_REDRAW
+  GOTO loop
+
+early_end:
+  .RES PART_AREA - early_end ; An error here means that the start is too long
+
+;---------------------------------- Part 0 ------------------------------------
+
+  .ORG PART_AREA
+first_part:
+  PUT2 shown, text_first
+  RTS
+
+;------------------------------- Always there ---------------------------------
+
+  .ORG PART_AREA + PART_SIZE
+draw: ; The system calls this
+  LDI X, 3
+  LDI Y, 10
+  INT SET_CURSOR
+  LOAD2 shown
+  INT DRAW_TEXT
+  RTS
+
+.INC "parts.A08"
+.INC "words.A08"
+
+window: WINDOW 5, 50, 30, 80, FLAG_CLOSE, window_title, draw, controls
+controls:
+  CONTROL CONTROL_BUTTON, 3, 40, 10, text_button_1
+  CONTROL CONTROL_BUTTON, 15, 40, 10, text_button_2
+  .DEF CONTROL_END
+window_title:  .DEF "`", 0
+text_button_1: .DEF "Part 0", 0
+text_button_2: .DEF "Part 1", 0
+text_start:    .DEF "Both buttons need a part.", 0
+text_first:    .DEF "This was part 0.", 0
+text_second:   .DEF "This was part 1.", 0
+
+shown: .RES 2 ; Address of the text
+
+program_end:
+  .RES line_bits - program_end ; An error here means that it is too long
+  .ORG program_end ; Only needed at the start
+.INC "chain.A08"
+.INC "parts_start.A08"
+
+;---------------------------------- Part 1 ------------------------------------
+
+  PART 1
+second_part:
+  PUT2 shown, text_second
+  RTS
+
+  .ORG APP_END + (PARTS - 1) * PART_SIZE - 1 ; The file has all of the last part
+  .RUN PART_AREA
+  .DEF 0

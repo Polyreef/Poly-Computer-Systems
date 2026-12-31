@@ -3,28 +3,67 @@
 stub_code:
   .RUN STUB
   GOTO stub_go
-stub_ended: ; The app returns here at its end
-  .DEF BREAK, BREAK, 0
+stub_ended: ; The program returns here at its end
+  .DEF BREAK, BREAK
 stub_back: ; A routine or a service returns here if the debugger waits for it
   .DEF BREAK, BREAK
 
-; Instead of WAIT_EVENT: Control and Alt together stop the app
-stub_wait:
-  LOAD X, KEY_MODS
-  IFEQ X, KEYS_BREAK, stub_keys
-  CALL stub_poll_old
-  IFEQ X, 0, stub_wait
-  RTS
+  STUB_HOOKS
 
-stub_poll: ; Instead of POLL_EVENT
+; Every frame: Control and Alt together stop the program, also if it never waits. All
+; registers have to be the same for the handler of the system.
+stub_frame:
+  PSH X ; The place for an address
+  PSH X
+  PSH X
+  PSH M
+  PSH N
+  PSH O
+  LDI O, 0
   LOAD X, KEY_MODS
-  IFEQ X, KEYS_BREAK, stub_keys
-stub_poll_old:
-  GOTO 0 ; Patched: the service of the system
+  IFEQ X, KEYS_BREAK, stub_frame_keys
+stub_go_on:
+  LDR M, S
+  LDR N, T
+  ADI N, 4
+stub_old_frame:
+  LDI X, 0 ; Patched: the low byte of the old handler
+  STM X
+  ADI N, 1
+  LDI X, 0 ; And the high one
+  STM X
+  POP O
+  POP N
+  POP M
+  POP X
+  RTS
+stub_frame_keys: ; Only in the program itself, a service must not be stopped
+  LDR M, S
+  LDR N, T
+  ADI N, 7
+  LDM X
+  IFLT X, MEMORY_START >> 8, stub_go_on
+  IFLT X, MEMORY_END >> 8, @stop
+  GOTO stub_go_on
+@stop:
+  PUT stub_reason, REASON_KEYS
+  LDR M, S
+  LDR N, T
+  ADI N, 4
+  LDI X, stub_trap & $FF
+  STM X
+  ADI N, 1
+  LDI X, stub_trap >> 8
+  STM X
+  POP O
+  POP N
+  POP M
+  POP X
+  RTI ; To stub_trap
 
 stub_keys:
-  PUT stub_reason, 1
-; INT 0: the app stops
+  PUT stub_reason, REASON_WAIT
+; INT 0: the program stops
 stub_trap:
   PSH M
   PSH N
@@ -33,46 +72,31 @@ stub_trap:
   PSH Y
   PSH Z
   LDI O, 0
-  INT DRAW_BEGIN
+  PAUSE_APP
   GIR X
   STORE app_irq, X
   LDI X, $80 ; No interrupts
   SIR X
-  LDR X, S
-  STORE app_s, X
-  LDR X, T
-  STORE app_t, X
-  LDI S, (STUB_STACK >> 8) - 1
-  LDI T, STUB_STACK & $FF
-  COPY app_bank, SYS_BANK
-  COPY app_screen, GPU_BANK
-  LDI Z, 0
-@io: ; The debugger uses the disks too
-  GET X, IO_DRIVE, Z
-  SET app_io, Z, X
-  ADI Z, 1
-  IFLT Z, 5, @io
+  STACK_TO_STUB app_s
+  LDI Y, app_devices & $FF
+  CALL stub_keep
   LDI X, 2 ; Write
   LDI Y, BLOCK_APP
-  LDI Z, 0
-  CALL stub_memory
-  LDI X, 2
+  CALL stub_all
   CALL stub_screen
   LDI X, 1 ; Read
   LDI Y, BLOCK_OWN
-  LDI Z, 0
-  CALL stub_memory
-  LOAD X, own_s
-  LDR S, X
-  LOAD X, own_t
-  LDR T, X
+  CALL stub_all
+  LDI Y, own_devices & $FF
+  CALL stub_use
+  STACK_FROM own_s
   LOAD X, own_irq
   SIR X
   INT DRAW_END
   RTS
 
-; The debugger calls this: X = 1: the app goes on, 0: it starts, it is the open
-; file. It returns when the app stops.
+; The debugger calls this: X = 1: the program goes on, 0: it starts. It returns when the
+; program stops.
 stub_go:
   STORE stub_new, X
   INT DRAW_BEGIN
@@ -80,12 +104,9 @@ stub_go:
   STORE own_irq, X
   LDI X, $80
   SIR X
-  LDR X, S
-  STORE own_s, X
-  LDR X, T
-  STORE own_t, X
-  LDI S, (STUB_STACK >> 8) - 1
-  LDI T, STUB_STACK & $FF
+  STACK_TO_STUB own_s
+  LDI Y, own_devices & $FF
+  CALL stub_keep
   LDI X, 2
   LDI Y, BLOCK_OWN
   LOAD Z, stub_skip
@@ -94,25 +115,14 @@ stub_go:
   IFEQ X, 0, @start
   LDI X, 1
   LDI Y, BLOCK_APP
-  LDI Z, 0
-  CALL stub_memory
-  LDI X, 1
+  CALL stub_all
   CALL stub_screen
-  LDI Z, 0
-@io:
-  GET X, app_io, Z
-  SET IO_DRIVE, Z, X
-  ADI Z, 1
-  IFLT Z, 5, @io
-  COPY SYS_BANK, app_bank
-  COPY GPU_BANK, app_screen
-  LOAD X, app_s
-  LDR S, X
-  LOAD X, app_t
-  LDR T, X
+  LDI Y, app_devices & $FF
+  CALL stub_use
+  STACK_FROM app_s
   LOAD X, app_irq
   SIR X
-  INT DRAW_END
+  CONTINUE_APP
   POP Z
   POP Y
   POP X
@@ -125,36 +135,81 @@ stub_go:
   LDI T, STACK & $FF
   LOAD X, own_irq
   SIR X
-  INT DRAW_END
-  TEXT stub_name
-  INT RUN
+  RUN_APP
+
+; The registers of the devices -> the bytes at Y in the page of app_devices
+stub_keep:
+  LDI Z, 0
+@next:
+  CALL stub_device
+  LDM X
+  LDI M, app_devices >> 8
+  LDR N, Y
+  STM X
+  ADI Y, 1
+  IFLT Z, DEVICES * 2, @next
   RTS
 
-; X = command, Y = first block: the app area without its first Z blocks, and the
-; data of the system
+stub_use: ; The other way
+  LDI Z, 0
+@next:
+  LDI M, app_devices >> 8
+  LDR N, Y
+  LDM X
+  PSH X
+  CALL stub_device
+  POP X
+  STM X
+  ADI Y, 1
+  IFLT Z, DEVICES * 2, @next
+  RTS
+
+stub_device: ; M:N = the register at Z in stub_devices, Z = the next one
+  GET X, stub_devices, Z
+  ADI Z, 1
+  PSH X
+  GET X, stub_devices, Z
+  ADI Z, 1
+  LDR N, X
+  POP M
+  RTS
+
+; X = command, Y = first block: everything in RANGES, without the first Z blocks
+stub_all:
+  LDI Z, 0
 stub_memory:
   STORE stub_command, X
-  PSH Y
-  ADD Y, Z
   STORE stub_block, Y
+  LDI X, 0
+@range:
+  STORE stub_range, X
+  GET Y, stub_ranges, X
+  IFEQ Y, 0, @end
+  STORE stub_page, Y
+  ADI X, 1
+  GET X, stub_ranges, X
+  STORE stub_count, X
+  LOAD X, stub_block ; Without the blocks to skip
+  ADD X, Z
+  STORE stub_block, X
   SHL Z
   SHL Z
-  LDI X, APP_SECTORS
+  LOAD X, stub_count
   SUB X, Z
   STORE stub_count, X
   SHL Z
-  ADI Z, APP_START >> 8
-  STORE stub_page, Z
+  LOAD X, stub_page
+  ADD X, Z
+  STORE stub_page, X
   CALL stub_transfer
-  POP Y
-  ADI Y, BLOCK_SYSTEM - BLOCK_APP
-  STORE stub_block, Y
-  PUT stub_page, $F2
-  PUT stub_count, SYSTEM_SECTORS
-  GOTO stub_transfer
+  LDI Z, 0
+  LOAD X, stub_range
+  ADI X, 2
+  GOTO @range
+@end:
+  RTS
 
-stub_screen: ; X = command, 2 or 4 banks with 4K
-  STORE stub_command, X
+stub_screen: ; stub_command, 2 or 4 banks with 4K
   PUT stub_block, BLOCK_SCREEN
   LDI X, 0
 @bank:
@@ -171,13 +226,13 @@ stub_screen: ; X = command, 2 or 4 banks with 4K
   RTS
 
 ; stub_count sectors from stub_page, they start at stub_block. POP and PSH are the
-; fastest way, so S:T is the place in the memory until the end.
+; fastest way, so S:T is the place in the memory until the end. A new block starts after them.
 stub_transfer:
   COPY DISK_DRIVE, stub_drive
   LDR X, S
   STORE stub_s, X
   LDR X, T
-  STORE stub_t, X
+  STORE stub_s + 1, X
   LDI Z, 0 ; Sector in the block
 @sector:
   LOAD X, stub_block
@@ -240,37 +295,52 @@ stub_transfer:
 @same_block:
   DEC stub_count
   IFNZ X, @sector
-  LOAD X, stub_s
-  LDR S, X
-  LOAD X, stub_t
-  LDR T, X
+  STACK_FROM stub_s
+  IFEQ Z, 0, @complete
+  INC stub_block
+@complete:
   RTS
 
-stub_name: .DEF "Debug app.G08", 0
+stub_ranges:
+  RANGES
 
-app_s:      .RES 1
-app_t:      .RES 1
-app_irq:    .RES 1
-app_bank:   .RES 1
-app_screen: .RES 1
-own_s:      .RES 1
-own_t:      .RES 1
-own_irq:    .RES 1
+stub_devices: ; In the order of DEVICE_...
+  WORD SYS_BANK
+  WORD GPU_BANK
+  WORD GPU_CTRL
+  WORD GPU_MODE
+  WORD GPU_FONT
+  WORD GPU_SCROLL
+  WORD GPU_PAL2
+  WORD GPU_PAL4A
+  WORD GPU_PAL4B
+  WORD MOUSE_CTRL
+  WORD IO_DRIVE ; The debugger uses the disks too
+  WORD IO_SECTOR_H
+  WORD IO_SECTOR_L
+  WORD IO_ADDR_H
+  WORD IO_ADDR_L
 
-app_io:     .RES 5 ; IO_DRIVE...
+app_devices: .RES DEVICES ; In one page with the next one
+own_devices: .RES DEVICES
 
-stub_reason:  .RES 1 ; 1 if the keys have stopped it
+app_s:   .RES 2 ; S and T
+own_s:   .RES 2
+app_irq: .RES 1
+own_irq: .RES 1
+
+stub_reason:  .RES 1 ; REASON_...
 stub_skip:    .RES 1 ; Blocks of the debugger that are in the file, and never change
-stub_s:       .RES 1
-stub_t:       .RES 1
+stub_s:       .RES 2
 stub_new:     .RES 1
 stub_command: .RES 1
 stub_block:   .RES 1
 stub_page:    .RES 1
 stub_count:   .RES 1
+stub_range:   .RES 1
 stub_banks:   .RES 1 ; Of the screen
 stub_drive:   .RES 1
 stub_sectors: .RES STUB_BLOCKS * 2 ; The first one of each block
 
 stub_end:
-  .RES STUB_STACK - 24 - stub_end ; An error here means that it is too long
+  .RES STUB_STACK - STACK_BYTES - stub_end ; An error here means that it is too long

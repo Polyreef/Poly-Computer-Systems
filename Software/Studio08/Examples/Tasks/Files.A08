@@ -1,0 +1,109 @@
+; Tasks - Part 1: opening and saving. The file menu itself is in the library.
+
+new_file:
+  LDI X, 0
+  STORE count, X
+  STORE cursor, X
+  STORE top, X
+file_used: ; filemenu.A08 calls this, but there is nothing to remember
+  RTS
+
+; Every line is a task. A line of another text, without a box, is one too.
+load_data:
+  CALL read_start
+@task:
+  LOAD X, count
+  IFEQ X, MAX_TASKS, @end
+  CALL task_place
+  LDR M, Y
+  LDR N, Z
+  LDI X, 0
+  STM X
+  LDI X, 1
+  CALL add2
+  STOREW to
+  PUT letter, 0
+@letter:
+  CALL read_byte
+  IFNZ Y, @last
+  IFEQ X, '\n', @line_end
+  LOAD Y, letter
+  IFEQ Y, TASK_TEXT + 4, @letter ; It is too long
+  LDR Z, Y
+  SET line, Z, X
+  INC letter
+  GOTO @letter
+@line_end:
+  CALL take_line
+  GOTO @task
+@last:
+  LOAD X, letter
+  IFEQ X, 0, @end
+  CALL take_line
+@end:
+  LOAD X, file_error
+  IFNZ X, set_message
+  RTS
+
+take_line: ; line -> the task at to
+  LOAD Y, letter
+  LDI X, 0
+  SET line, Y, X
+  IFEQ Y, 0, @end ; An empty line
+  LDI Z, 0
+  LOAD X, line
+  IFEQ X, '[', @box
+  GOTO @copy
+@box:
+  LDI Z, 4 ; After "[x] "
+  IFLT Y, 5, @end
+  LOAD X, line + 1
+  IFEQ X, ' ', @copy
+  PSH Z
+  LOAD X, count
+  CALL task_place
+  LDR M, Y
+  LDR N, Z
+  LDI X, 1
+  STM X
+  POP Z
+@copy:
+  LDI Y, TASK_TEXT ; At most
+@byte:
+  GET X, line, Z
+  IFNZ Y, @there
+  LDI X, 0
+@there:
+  PSH Y
+  PSH Z
+  PSH X
+  LOADW to
+  POP X
+  LDR M, Y
+  LDR N, Z
+  STM X
+  PSH X
+  INC2 to
+  POP X
+  POP Z
+  POP Y
+  SUI Y, 1
+  ADI Z, 1
+  IFNZ X, @byte
+  INC count
+@end:
+  RTS
+
+write_data: ; X = FILE_...
+  CALL write_start
+  CALL first_letter
+@next:
+  CALL next_letter
+  IFEQ X, 0, write_end
+  CALL write_byte
+  GOTO @next
+
+line: .RES TASK_TEXT + 5 ; Only this part needs it
+
+.INC "stream.A08"
+.INC "filemenu.A08"

@@ -19,9 +19,16 @@ prepare:
   SET bytes, Z, X
   ADI Z, 1
   IFLT Z, 116, @clear
+  LDI Z, 0
+@watch:
+  SET watch_data, Z, X
+  ADI Z, 1
+  IFNZ Z, @watch
   STORE known, X
   STORE draw_all, X
   STORE state, X
+  STORE panel, X
+  STORE stop_at, X
   STORE text_end, X
   STORE index, X
   PUT info_now, $FF
@@ -29,7 +36,7 @@ prepare:
   PUT2 cursor, 0
   PUT2 top, 0
   PUT2 now_line, 0
-  PUT2 memory_at, APP_START
+  PUT2 memory_at, MEMORY_START
 
   CALL studio_folder
   IFNZ X, @no_debug
@@ -74,10 +81,8 @@ prepare:
   ADI Z, 1
   IFLT Z, NAME_BYTES, @compare
 @same:
-  LOAD X, info + 32
-  IFEQ X, APP_START >> 8, @app
-  TEXT text_only_apps
-  RTS
+  LOAD X, info + INFO_ADDRESS
+  IFEQ X, MEMORY_START >> 8, @app
 @no_debug:
   TEXT text_no_debug
   RTS
@@ -85,28 +90,45 @@ prepare:
   TEXT text_no_space
   RTS
 @app:
-  COPY line_pages, info + 34
+  COPY line_pages, info + INFO_PAGES
+  COPY part_place, info + INFO_PART
+  COPY part_place + 1, info + INFO_PART + 1
+  LOAD X, info + INFO_COUNT ; 8 files are in a sector
+  STORE file_count, X
+  ADI X, 7
+  SHR X
+  SHR X
+  SHR X
+  ADI X, INFO_FILES
+  STORE line_sector, X
+  LOAD Y, line_pages
+  LDI Z, 1
+  AND Z, Y
+  STORE names_half, Z
+  SHR Y
+  ADD X, Y
+  STORE names_sector, X
   LDI X, 0
 @page: ; The first address of each page
   LOAD Y, line_pages
-  IFLESS X, Y, @start
-  GOTO @memory
-@start:
+  IFSAME X, Y, @memory
   STORE record_page, X
   PUT record_low, 0
   CALL this_record
   LDR M, Y
   LDR N, Z
+  LDI O, 5
+  LDM Y
   LDI O, 1
   LDM Z
   LDI O, 0
+  PSH Y
   LDR Y, X
   LOAD X, record_page
-  SHL X
-  SET page_starts, X, Y
-  ADI X, 1
-  SET page_starts, X, Z
-  LOAD X, record_page
+  SET page_high, X, Y
+  SET page_low, X, Z
+  POP Y
+  SET page_part, X, Y
   ADI X, 1
   GOTO @page
 
@@ -117,7 +139,12 @@ prepare:
   IFEQ X, FILE_NOT_FOUND, @create
   IFNZ X, @no_space
   LOAD X, FILE_SIZE
-  IFEQ X, 1, @opened
+  IFEQ X, 0, @too_small
+  LOAD X, FILE_SIZE + 1
+  LDI Y, (STUB_BLOCKS * 8) & $FF ; Pages after the first 64K
+  IFLESS X, Y, @too_small
+  GOTO @opened
+@too_small:
   INT FILE_CLOSE ; Not complete
   TEXT name_memory
   INT FILE_DELETE
@@ -125,7 +152,7 @@ prepare:
   TEXT name_memory
   INT FILE_CREATE
   IFNZ X, @no_space
-  LDI X, 8 ; 8K at a time, what is in it does not matter
+  LDI X, STUB_BLOCKS / 4 ; 8K at a time, what is in it does not matter
 @write:
   STORE chain_count, X
   PUT IO_ADDR_H, $20
@@ -151,25 +178,14 @@ prepare:
   CALL read_chain
   INT FILE_CLOSE
 
-  LOAD2 IVT + POLL_EVENT * 2
-  STORE stub_poll_old + 1, Y
-  STORE stub_poll_old + 3, Z
-  LDI X, 0
-  STORE stub_skip, X
-  STORE stub_reason, X
   LDI X, 4
   LOAD Y, SYS_BANKS
   IFNZ Y, @banks
-  LOAD2 IVT + KEEP_VECTOR * 2 ; Menus must not use the memory of the stub
-  LDR M, Y
-  LDR N, Z
-  LDI O, 1
-  LDI X, (STUB >> 8) - 1
-  STM X
-  LDI O, 0
   LDI X, 2
 @banks:
   STORE stub_banks, X
+  SYSTEM_PREPARE
+
   LDI Y, 0
   RTS
 
@@ -222,3 +238,12 @@ stub_drive_copy: .RES 1
 
 .INC "../../Library/Files/chain.A08"
 .INC "../Shared/code_start.A08"
+
+stub_image:
+.INC "stub_code.A08"
+  .ORG stub_image + STUB_STACK - STACK_BYTES - STUB
+
+name_debug:    .DEF "Debug.N08", 0
+name_memory:   .DEF "Debug memory.W08", 0
+text_no_debug: .DEF "There is nothing to debug,\nbuild it again.", 0
+text_no_space: .DEF "There is not enough space\non drive C.", 0

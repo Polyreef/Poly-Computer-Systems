@@ -1,0 +1,52 @@
+; Studio - Texts of part 3
+
+template_window:
+  WINDOW 7, 30, 26, 154, FLAG_CLOSE + FLAG_MODAL, text_template, 0, template_controls
+template_controls:
+  CONTROL CONTROL_BUTTON, 3, 6, 20, text_template_1
+  CONTROL CONTROL_BUTTON, 3, 25, 20, text_template_2
+  CONTROL CONTROL_BUTTON, 3, 44, 20, text_template_3
+  CONTROL CONTROL_BUTTON, 3, 63, 20, text_template_4
+  CONTROL CONTROL_BUTTON, 3, 82, 20, text_template_5
+  CONTROL CONTROL_BUTTON, 3, 101, 20, text_template_6
+  CONTROL CONTROL_BUTTON, 3, 120, 20, text_template_7
+  .DEF CONTROL_END
+
+text_template:   .DEF "New project", 0
+text_template_1: .DEF "App with a window", 0
+text_template_2: .DEF "App with files", 0
+text_template_3: .DEF "App with documents", 0
+text_template_4: .DEF "App with parts", 0
+text_template_5: .DEF "Game", 0
+text_template_6: .DEF "DOS program", 0
+text_template_7: .DEF "Empty app", 0
+
+template_names:
+  .DEF "Window.A08", 0, "Files.A08", 0, "Document.A08", 0
+  .DEF "Parts.A08", 0, "Game.A08", 0, "DOS.A08", 0, "Empty.A08", 0
+
+project_path: .DEF "Desk08", 0, "Projects", 0
+project_path_end:
+
+name_session:   .DEF "Session.Z08", 0
+name_projects:  .DEF "Projects", 0
+folder_templates: .DEF "Templates", 0
+name_builder:   .DEF "Builder.G08", 0
+name_checker:   .DEF "Checker.G08", 0
+name_designer:  .DEF "Designer.G08", 0
+name_icons:     .DEF "Icon editor.G08", 0
+name_sounds:    .DEF "Sound editor.G08", 0
+name_tunes:     .DEF "Tune editor.G08", 0
+name_viewer:    .DEF "Viewer.G08", 0
+name_profiler:  .DEF "Profiler.G08", 0
+name_maker:     .DEF "Disk maker.G08", 0
+name_help:      .DEF "Help.G08", 0
+name_extension: .DEF ".A08", 0
+
+text_source_name:  .DEF "Name of the new file:", 0
+text_no_source:    .DEF "The file cannot be made.\nIs its name already used?", 0
+text_project_name: .DEF "Name of the project:", 0
+text_no_project:   .DEF "The project cannot be made.\nIs its name already used?", 0
+text_no_file:      .DEF "The disk may be full.", 0
+text_main_ready:   .DEF "Build and Run will use\nthis file from now on.", 0
+text_no_tool:      .DEF "This tool is not installed.", 0

@@ -1,0 +1,5 @@
+; The bigger tables of the assembler, the program includes this at the start of a
+; page
+
+source: .RES 512
+words_used: .RES 512 ; See word_place

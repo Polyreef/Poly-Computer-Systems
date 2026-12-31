@@ -1,0 +1,96 @@
+; Opening the files of the project after each other. make_files makes their list first, then
+; scan_files is results_count, and scan_number goes from 0. This uses line_bits.
+
+; one_result = file scan_number of the list, X is not 0 if there are no more
+listed_file:
+  LOAD X, scan_number
+  LOAD Y, scan_files
+  IFLESS X, Y, @there
+@none:
+  LDI X, 1
+  RTS
+@there:
+  CALL studio_folder
+  IFNZ X, @none
+  TEXT name_list
+  INT FILE_OPEN
+  IFNZ X, @none
+  LOAD X, scan_number ; The first sector is something else, then each has 4 files
+  SHR X
+  SHR X
+  ADI X, 2
+@sector:
+  STORE scan_sector, X
+  PUT IO_ADDR_H, line_bits >> 8
+  PUT IO_ADDR_L, 0
+  LDI X, 1
+  INT FILE_READ
+  IFNZ X, @none
+  LOAD X, scan_sector
+  SUI X, 1
+  IFNZ X, @sector
+  LOAD X, scan_number
+  LDI Y, line_bits >> 8
+  LDI Z, 2
+  AND Z, X
+  IFEQ Z, 0, @page
+  ADI Y, 1
+@page:
+  STORE @letter + 1, Y
+  LDI Y, 1
+  AND X, Y
+  LDI Z, 0
+  IFEQ X, 0, @half
+  LDI Z, RESULT_BYTES
+@half:
+  LDI Y, 0
+@letter:
+  LDI M, 0 ; Patched
+  LDR N, Z
+  LDM X
+  SET one_result, Y, X
+  ADI Y, 1
+  ADI Z, 1
+  IFLT Y, RESULT_BYTES, @letter
+  LDI X, 0
+  RTS
+
+; Opens the file of one_result in the project, X = FILE_...
+open_result:
+  CALL document_folder
+  IFNZ X, @end
+  LDI Z, 0
+@letter:
+  GET X, one_result + RESULT_PATH, Z
+  IFEQ X, 0, @no_folder
+  IFEQ X, '/', @folder
+  ADI Z, 1
+  GOTO @letter
+@no_folder:
+  TEXT one_result + RESULT_PATH
+  INT FILE_OPEN
+  RTS
+@folder:
+  PSH Z
+  LDI X, 0
+  SET one_result + RESULT_PATH, Z, X
+  TEXT one_result + RESULT_PATH
+  INT FOLDER_OPEN
+  POP Z
+  PSH X
+  LDI X, '/'
+  SET one_result + RESULT_PATH, Z, X
+  POP X
+  IFNZ X, @end
+  LDR X, Z
+  ADI X, 1
+  LDI Y, (one_result + RESULT_PATH) >> 8
+  LDI Z, (one_result + RESULT_PATH) & $FF
+  CALL add2
+  INT FILE_OPEN
+@end:
+  RTS
+
+scan_number: .RES 1
+scan_files:  .RES 1
+scan_sector: .RES 1

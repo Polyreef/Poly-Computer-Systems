@@ -1,0 +1,313 @@
+; Checker - Finding the macros of the project, and what they do
+
+PARAM_BYTES = 16
+
+find_macro: ; Step 1, for each line
+  LOAD X, in_macro
+  IFNZ X, macro_line
+  LDI Z, 0
+  CALL take_word
+  TEXT text_mac
+  CALL word_is
+  IFNZ X, @start
+  RTS
+@start:
+  LDI Z, 0
+  CALL take_word
+  CALL take_word ; Its name
+  PSH Z
+  LDI Z, 0
+@name:
+  GET X, word, Z
+  SET macro_name, Z, X
+  ADI Z, 1
+  IFNZ X, @name
+  POP Z
+  CALL take_args
+  COPY param_count, arg_count
+  LDI X, 0
+@param: ; Keeps the names of the parameters
+  STORE param_now, X
+  LOAD Y, param_count
+  IFSAME X, Y, @ready
+  CALL arg_word
+  LOAD X, param_now
+  CALL param_place
+  LDI Y, 0
+@letter:
+  GET X, word, Y
+  SET param_names, Z, X
+  ADI Z, 1
+  ADI Y, 1
+  IFLT Y, PARAM_BYTES, @letter
+  LOAD Y, param_now
+  LDI X, 'v'
+  SET param_use, Y, X
+  LDR X, Y
+  ADI X, 1
+  GOTO @param
+@ready:
+  LDI X, 0
+  STORE changes_count, X
+  STORE macro_data, X
+  ADI X, 1
+  STORE in_macro, X
+  RTS
+
+param_place: ; Z = place of the name of parameter X
+  LDR Z, X
+  SHL Z
+  SHL Z
+  SHL Z
+  SHL Z
+  RTS
+
+macro_line:
+  CALL take_label
+  IFEQ X, '=', @end
+  CALL take_word
+  STORE args_at, Z
+  TEXT text_cam
+  CALL word_is
+  IFNZ X, macro_end
+  TEXT text_def
+  CALL word_is
+  IFNZ X, @data
+  TEXT text_org
+  CALL word_is
+  IFNZ X, @address
+  CALL load_code
+  IFEQ X, 0, @end
+  LOAD X, code
+  IFEQ X, 'S', @end
+  IFEQ X, 'D', @data
+  LOAD Z, args_at
+  CALL take_args
+  LDI X, 0
+@arg:
+  STORE param_now, X
+  LOAD Y, arg_count
+  IFSAME X, Y, @flags
+  GET X, code + 1, X
+  IFEQ X, '-', @flags
+  IFEQ X, 'v', @next
+  STORE arg_use, X
+  CALL use_arg
+@next:
+  LOAD X, param_now
+  ADI X, 1
+  GOTO @arg
+@data:
+  PUT macro_data, 1
+@end:
+  RTS
+@address:
+  LDI X, 'e'
+  GOTO add_change
+
+@flags:
+  LOAD Z, flags_from
+@flag:
+  GET X, code, Z
+  IFEQ X, 0, @end
+  STORE args_at, Z
+  IFEQ X, 'o', @sets_o
+  IFLT X, 'm', @put
+  IFEQ X, 'm', @capital
+  IFEQ X, 'n', @capital
+  IFLT X, 'x', @put
+@capital: ; The result of that one is not the result of this one
+  SUI X, 32
+  GOTO @put
+@sets_o:
+  CALL add_sets_o
+  GOTO @flag_next
+@put:
+  IFLT X, '1', @flag_next
+  IFLT X, '4', @reads
+  CALL add_change
+@flag_next:
+  LOAD Z, args_at
+  ADI Z, 1
+  GOTO @flag
+@reads:
+  ADI X, 'X' - '1'
+  CALL add_need
+  GOTO @flag_next
+
+; The macro uses parameter param_now of this line like arg_use: r, w or b. It can be a
+; register, or a parameter of the macro.
+use_arg:
+  LOAD X, param_now
+  CALL arg_word
+  LDI X, 0
+@param:
+  STORE param_other, X
+  LOAD Y, param_count
+  IFSAME X, Y, @register
+  CALL param_place
+  LDR X, Z
+  LDI Y, param_names >> 8
+  LDI Z, param_names & $FF
+  CALL add2
+  CALL word_is
+  IFNZ X, @found
+  LOAD X, param_other
+  ADI X, 1
+  GOTO @param
+@found:
+  LOAD Y, param_other
+  GET X, param_use, Y
+  LOAD Z, arg_use
+  IFEQ X, 'v', @first
+  IFEQ X, 'r', @read
+  RTS
+@read: ; b if this one writes it
+  IFEQ Z, 'r', @end
+  LDI Z, 'b'
+@first:
+  SET param_use, Y, Z
+@end:
+  RTS
+
+@register:
+  LOAD X, param_now
+  CALL arg_register
+  IFEQ X, 0, @end
+  IFEQ X, 'O', @is_o
+  STORE arg_letter, X
+  LOAD Y, arg_use
+  IFEQ Y, 'w', @writes
+  CALL add_need
+  LOAD Y, arg_use
+  IFEQ Y, 'r', @end
+@writes:
+  LOAD X, arg_letter
+  GOTO add_change
+@is_o:
+  LOAD Y, arg_use
+  IFEQ Y, 'w', add_sets_o
+  RTS
+
+; O is set in the macro. That is only useful before something needs it.
+add_sets_o:
+  LDI X, 'a'
+  CALL has_change
+  IFNZ X, @end
+  LDI X, 'c'
+  CALL has_change
+  IFNZ X, @end
+  LDI X, 'j'
+  CALL has_change
+  IFNZ X, @end
+  LDI X, 'i'
+  CALL has_change
+  IFNZ X, @end
+  LDI X, 'o'
+  GOTO add_change
+@end:
+  RTS
+
+add_need: ; Register X is needed, if the macro has not changed it before
+  IFLT X, 'X', @end
+  PSH X
+  CALL has_change
+  POP Y
+  IFNZ X, @end
+  LDR X, Y
+  SUI X, 'X' - '1'
+  GOTO add_change
+@end:
+  RTS
+
+add_change: ; X, if it is not there
+  STORE change_new, X
+  CALL has_change
+  IFNZ X, @end
+  LOAD Y, changes_count
+  IFEQ Y, CODE_BYTES - MAX_PARAMS - 3, @end
+  LOAD X, change_new
+  SET changes, Y, X
+  ADI Y, 1
+  STORE changes_count, Y
+@end:
+  RTS
+
+has_change: ; X is not 0 if X is in changes
+  LDI Z, 0
+@next:
+  LOAD Y, changes_count
+  IFSAME Y, Z, @no
+  GET Y, changes, Z
+  IFSAME X, Y, @end
+  ADI Z, 1
+  GOTO @next
+@no:
+  LDI X, 0
+@end:
+  RTS
+
+macro_end: ; .CAM: its code is ready
+  PUT in_macro, 0
+  LDI Z, 0
+@name:
+  GET X, macro_name, Z
+  SET word, Z, X
+  ADI Z, 1
+  IFNZ X, @name
+  LDI Z, 1
+  LDI X, 'D'
+  LOAD Y, macro_data
+  IFNZ Y, @first
+  LDI X, 'M'
+@first:
+  STORE code, X
+  IFNZ Y, @end
+  LDI Y, 0
+@param:
+  LOAD X, param_count
+  IFSAME X, Y, @flags
+  GET X, param_use, Y
+  SET code, Z, X
+  ADI Y, 1
+  ADI Z, 1
+  GOTO @param
+@flags:
+  LDI X, '-'
+  SET code, Z, X
+  ADI Z, 1
+  LDI Y, 0
+@flag:
+  LOAD X, changes_count
+  IFSAME X, Y, @end
+  GET X, changes, Y
+  SET code, Z, X
+  ADI Y, 1
+  ADI Z, 1
+  GOTO @flag
+@end:
+  LDI X, 0
+  SET code, Z, X
+  GOTO add_code
+
+text_mac: .DEF ".MAC", 0
+text_cam: .DEF ".CAM", 0
+text_def: .DEF ".DEF", 0
+text_res: .DEF ".RES", 0
+text_org: .DEF ".ORG", 0
+text_inc: .DEF ".INC", 0
+
+in_macro:      .RES 1
+macro_name:    .RES WORD_BYTES
+macro_data:    .RES 1 ; 1: it makes data
+param_count:   .RES 1
+param_now:     .RES 1
+param_other:   .RES 1
+param_use:     .RES MAX_PARAMS
+arg_use:       .RES 1
+arg_letter:    .RES 1
+args_at:       .RES 1
+change_new:    .RES 1
+changes_count: .RES 1
+changes:       .RES CODE_BYTES
+param_names:   .RES MAX_PARAMS * PARAM_BYTES

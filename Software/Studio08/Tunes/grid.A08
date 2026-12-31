@@ -1,0 +1,595 @@
+; Tunes - The window: a row for each note, a column for each step
+
+draw: ; Everything
+  CALL draw_head
+  CALL draw_keys
+  CALL read_cells
+  LDI X, 0
+@row:
+  STORE next_row, X
+  CALL draw_next_row
+  LOAD X, next_row
+  IFLT X, ROWS, @row
+  CALL draw_labels
+  CALL clear_marker
+  GOTO draw_bar
+
+; After a command: the cursor has to be visible, and the rows that are different are
+; drawn. The rest of them is drawn by loop.
+update:
+  LOAD2 cursor
+  CALL set_view
+  INT DRAW_BEGIN
+  CALL draw_head
+  CALL draw_bar
+  LOAD X, new_rows
+  IFEQ X, 0, @same_rows
+  CALL draw_keys
+  CALL draw_labels
+@same_rows:
+  PUT new_rows, 0
+  CALL read_cells
+  LOAD X, shown_note ; Where the cursor was, and where it is now
+  CALL draw_note_row
+  LOAD X, cursor_note
+  STORE shown_note, X
+  CALL draw_note_row
+  INT DRAW_END
+  PUT next_row, 0
+  RTS
+
+; Step Y:Z has to be visible. A view starts at a half page.
+set_view:
+  STOREW to_place
+  LOAD2 view
+  STOREW limit
+  LOADW to_place
+  IFLESS2 limit, @before
+  LOADW limit
+  LDI X, COLUMNS
+  CALL add2
+  STOREW limit
+  LOADW to_place
+  IFLESS2 limit, @end
+  LOAD X, playing ; Playing goes to the next page
+  IFNZ X, @page
+  LDI X, COLUMNS / 2
+  CALL sub2
+@before:
+  LOAD X, playing
+  IFNZ X, @page
+  LDI X, $100 - COLUMNS / 2
+  GOTO @mask
+@page:
+  LDI X, $100 - COLUMNS
+@mask:
+  AND Z, X
+  STORE2 view
+  PUT next_row, 0
+  GOTO read_cells
+@end:
+  RTS
+
+; cells = the notes that are audible in each column, column_marks = 1 where a bar starts,
+; and 2 at the end of the tune
+read_cells:
+  LDI X, 0
+@voice:
+  STORE voice, X
+  LOAD2 view
+  LDI X, 0
+@before: ; A note can come from before the view
+  STORE sounding, X
+  CALL code_at
+  IFNZ X, @start
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @start
+  LDI X, 1
+  CALL sub2
+  CALL code_at
+  IFEQ X, HOLD, @before
+  IFEQ X, REST, @start
+  STORE sounding, X
+@start:
+  LOAD X, voice
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  STORE many, X
+  PUT column, 0
+  LOAD2 view
+@column:
+  LDI X, 0
+  IFEQ Y, (MAX_STEPS >> 8) + 1, @put
+  CALL code_at
+  IFEQ X, HOLD, @hold
+  IFEQ X, REST, @rest
+  STORE sounding, X
+  PSH Y
+  LDI Y, STARTS
+  IOR X, Y
+  POP Y
+  GOTO @put
+@rest:
+  LDI X, 0
+  STORE sounding, X
+  GOTO @put
+@hold:
+  LOAD X, sounding
+@put:
+  PSH Y
+  LOAD Y, many
+  SET cells, Y, X
+  ADI Y, 1
+  STORE many, Y
+  POP Y
+  LDI X, 1
+  CALL add2
+  INC column
+  IFLT X, COLUMNS, @column
+  LOAD X, voice
+  ADI X, 1
+  IFLT X, VOICES, @voice
+
+  LOAD2 view ; The bars
+  CALL find_bar
+  LOAD2 view
+  LOAD X, bar_place + 1
+  CALL sub2
+  LDI X, 1
+  IFEQ Z, 0, @first ; Is the first step the start of a bar?
+  LDI X, 0
+@first:
+  STORE column_marks, X
+  LOAD X, bar_size
+  SUB X, Z
+  STORE counted, X
+  LDI Z, 1
+@mark:
+  DEC counted
+  LDI Y, 0
+  IFNZ X, @no_bar
+  COPY counted, bar_steps
+  LDI Y, 1
+@no_bar:
+  SET column_marks, Z, Y
+  ADI Z, 1
+  IFLT Z, COLUMNS, @mark
+  LOAD2 length ; The end
+  STOREW limit
+  LOAD2 view
+  IFLESS2 limit, @after
+  LDR X, Z ; Is it exactly here?
+  LOAD Z, length + 1
+  EOR X, Z
+  LOAD Z, length
+  EOR Y, Z
+  IOR X, Y
+  IFNZ X, @ready
+  PUT column_marks, 2
+  RTS
+@after:
+  LOADW limit
+  LOAD X, view + 1
+  CALL sub2
+  LOAD X, view
+  SUB Y, X
+  IFNZ Y, @ready
+  IFLT Z, COLUMNS, @end
+@ready:
+  RTS
+@end:
+  LDI X, 2
+  SET column_marks, Z, X
+  RTS
+
+draw_next_row:
+  LOAD X, next_row
+  STORE row, X
+  INC next_row
+  GOTO draw_row
+
+draw_note_row: ; Of note X, if it is visible
+  LOAD Y, top_note
+  SUB Y, X
+  STORE row, Y
+  IFLT Y, ROWS, draw_row
+  RTS
+
+; A cell has 6 lines: line_edge, line_side, line_middle, line_side, line_edge and
+; line_last, that is between the rows
+draw_row:
+  LOAD X, top_note
+  LOAD Y, row
+  SUB X, Y
+  STORE row_note, X
+  LDI Y, COLUMNS
+  STORE cursor_column, Y
+  LOAD Y, cursor_note
+  IFSAME X, Y, @cursor
+  GOTO @place
+@cursor:
+  LOAD2 cursor
+  LOAD X, view + 1
+  CALL sub2
+  LOAD X, view
+  SUB Y, X
+  IFNZ Y, @place
+  STORE cursor_column, Z
+@place:
+  LOAD X, row_note
+@octave:
+  IFLT X, 12, @found
+  SUI X, 12
+  GOTO @octave
+@found: ; A black key is a grey row, and an octave ends with a line
+  LDI Y, $55
+  IFNZ X, @not_c
+  LDI Y, $FF
+@not_c:
+  STORE back_last, Y
+  GET Y, note_sharps, X
+  IFEQ Y, 0, @white
+  LDI Y, $22
+@white:
+  STORE back_side, Y
+
+  LDI Z, 0
+@column:
+  GET X, column_marks, Z
+  LDI Y, 0
+  IFEQ X, 0, @mark
+  LDI Y, $80
+  IFEQ X, 1, @mark
+  LDI Y, $E0
+@mark:
+  STORE line_edge, Y
+  STORE line_middle, Y
+  LOAD X, back_side
+  IOR X, Y
+  STORE line_side, X
+  LOAD X, back_last
+  IOR X, Y
+  STORE line_last, X
+  LDR X, Z ; Is there a note of a voice?
+  STORE column, Z
+  LDI Y, 0
+@voice:
+  STORE voice, Y
+  GET Y, cells, X
+  IFEQ Y, 0, @next_voice
+  STORE sounding, Y
+  PSH X
+  LDR X, Y
+  LDI Y, STARTS - 1
+  AND X, Y
+  LOAD Y, row_note
+  IFSAME X, Y, @this_note
+  POP X
+  GOTO @next_voice
+@this_note:
+  LOAD X, voice
+  LOAD Y, chosen
+  IFSAME X, Y, @black
+  LDI X, $AA ; Another voice is grey
+  STORE line_side, X
+  LDI X, $55
+  STORE line_middle, X
+  GOTO @noted
+@black:
+  LDI X, $FF
+  STORE line_edge, X
+  STORE line_side, X
+  STORE line_middle, X
+@noted:
+  LOAD X, sounding
+  IFLT X, STARTS, @long
+  LDI Y, $3F ; There is a gap before a new note
+  LOAD X, line_edge
+  AND X, Y
+  STORE line_edge, X
+  LOAD X, line_side
+  AND X, Y
+  STORE line_side, X
+  LOAD X, line_middle
+  AND X, Y
+  STORE line_middle, X
+@long:
+  POP X
+@next_voice:
+  ADI X, COLUMNS
+  LOAD Y, voice
+  ADI Y, 1
+  IFLT Y, VOICES, @voice
+  LOAD Z, column
+
+  LOAD X, cursor_column
+  IFSAME X, Z, @invert
+@write:
+  LOAD X, line_edge
+  SET row_picture, Z, X
+  SET row_picture + COLUMNS * 4, Z, X
+  LOAD X, line_side
+  SET row_picture + COLUMNS, Z, X
+  SET row_picture + COLUMNS * 3, Z, X
+  LOAD X, line_middle
+  SET row_picture + COLUMNS * 2, Z, X
+  LOAD X, line_last
+  SET row_picture + COLUMNS * 5, Z, X
+  ADI Z, 1
+  IFLT Z, COLUMNS, @column
+  LOAD X, row
+  CALL row_pixel
+  STORE box_row, X
+  PUT box_col, GRID_COL
+  PUT box_w, COLUMNS
+  PUT box_h, CELL_ROWS
+  TEXT row_picture
+  INT DRAW_PICTURE
+  RTS
+@invert: ; A frame, the note is visible in it
+  LDI Y, $81
+  LOAD X, line_middle
+  EOR X, Y
+  STORE line_middle, X
+  LOAD X, line_side
+  EOR X, Y
+  STORE line_side, X
+  LOAD X, line_edge
+  LDI Y, $FF
+  EOR X, Y
+  STORE line_edge, X
+  GOTO @write
+
+row_pixel: ; X = the first pixel row of row X
+  LDR Y, X
+  SHL X
+  ADD X, Y
+  SHL X
+  ADI X, GRID_ROW
+  RTS
+
+; The keys of a piano on the left side
+draw_keys:
+  LDI X, 0
+@row:
+  STORE row, X
+  LOAD Y, top_note
+  SUB Y, X
+  LDR X, Y
+@octave:
+  IFLT X, 12, @found
+  SUI X, 12
+  GOTO @octave
+@found:
+  GET Y, note_sharps, X
+  LDI X, FILL_WHITE
+  IFEQ Y, 0, @fill
+  LDI X, FILL_BLACK
+@fill:
+  PSH X
+  LOAD X, row
+  CALL row_pixel
+  STORE box_row, X
+  PUT box_col, GRID_COL - 1
+  PUT box_w, 1
+  PUT box_h, CELL_ROWS
+  POP X
+  INT DRAW_FILL
+  LOAD X, row
+  ADI X, 1
+  IFLT X, ROWS, @row
+  RTS
+
+; The names of the octaves
+draw_labels:
+  BOX 1, GRID_ROW - 2, 2, ROWS * CELL_ROWS + 4
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+  LDI X, 0
+@row:
+  STORE row, X
+  LOAD Y, top_note
+  SUB Y, X
+  LDR X, Y
+  CALL note_name
+  IFEQ X, 'C', @c
+  GOTO @next
+@c:
+  IFEQ Y, '#', @next
+  PSH Z
+  LOAD X, row
+  CALL row_pixel
+  LDR Y, X
+  SUI Y, 1
+  LDI X, 1
+  INT SET_CURSOR
+  LDI X, 'C'
+  INT DRAW_CHAR
+  POP X
+  INT DRAW_CHAR
+@next:
+  LOAD X, row
+  ADI X, 1
+  IFLT X, ROWS, @row
+  RTS
+
+; The voices, the sound of the chosen one, and where the cursor is
+draw_head:
+  LDI X, 0
+@voice:
+  STORE voice, X
+  CALL @box
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+  LOAD X, voice
+  SHL X
+  ADI X, 1
+  LDI Y, 4
+  INT SET_CURSOR
+  LDI X, ' '
+  INT DRAW_CHAR
+  LOAD X, voice
+  ADI X, '1'
+  INT DRAW_CHAR
+  CALL @box
+  LOAD X, voice
+  LOAD Y, chosen
+  IFSAME X, Y, @chosen
+  INT DRAW_FRAME
+  GOTO @next
+@chosen:
+  INT DRAW_INVERT
+@next:
+  LOAD X, voice
+  ADI X, 1
+  IFLT X, VOICES, @voice
+  BOX 8, 3, 32, 10
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+  LDI X, 8
+  LDI Y, 4
+  INT SET_CURSOR
+  LOAD Z, chosen
+  GET X, waves, Z
+  ADI X, VOICES
+  SHL X
+  GET Y, item_marks, X
+  ADI X, 1
+  GET Z, item_marks, X
+  LDI X, 1 ; After its mark
+  CALL add2
+  INT DRAW_TEXT
+  WRITE 16, 4, text_volume
+  LOAD Z, chosen
+  GET Z, volumes, Z
+  LDI Y, 0
+  INT DRAW_NUMBER
+  WRITE 24, 4, text_fade
+  LOAD Z, chosen
+  GET Z, fades, Z
+  LDI Y, 0
+  INT DRAW_NUMBER
+  LOAD2 cursor
+  CALL find_bar
+  WRITE 30, 4, text_bar
+  LDI Y, 0
+  LOAD Z, bar_number
+  INT DRAW_NUMBER
+  LDI X, 37
+  LDI Y, 4
+  INT SET_CURSOR
+  LOAD X, cursor_note
+  CALL note_name
+  PSH Z
+  PSH Y
+  INT DRAW_CHAR
+  POP X
+  IFEQ X, ' ', @no_sharp
+  INT DRAW_CHAR
+@no_sharp:
+  POP X
+  INT DRAW_CHAR
+  RTS
+@box:
+  LOAD X, voice
+  SHL X
+  ADI X, 1
+  STORE box_col, X
+  PUT box_row, 2
+  PUT box_w, 2
+  PUT box_h, 12
+  RTS
+
+; The step that is played: a small box under its column
+draw_marker:
+  CALL clear_marker
+  LOAD2 place
+  LOAD X, view + 1
+  SUB Z, X
+  STORE marker, Z
+  LDR X, Z
+  ADI X, GRID_COL
+  STORE box_col, X
+  PUT box_w, 1
+  PUT box_row, PLACE_ROW
+  PUT box_h, 4
+  LDI X, FILL_BLACK
+  INT DRAW_FILL
+  RTS
+clear_marker:
+  BOX GRID_COL, PLACE_ROW, COLUMNS, 4
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+  RTS
+
+; The whole tune, and the part that is visible
+draw_bar:
+  BOX GRID_COL, BAR_ROW, COLUMNS, 7
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+  CALL bar_scale
+  LOAD2 view
+  LDI X, 0
+@start: ; view / scale
+  STORE column, X
+  IFNZ Y, @more
+  LOAD X, scale
+  IFLESS Z, X, @found
+@more:
+  LOAD X, scale
+  CALL sub2
+  LOAD X, column
+  ADI X, 1
+  IFLT X, COLUMNS - 1, @start
+  STORE column, X
+@found:
+  LDI X, 0 ; COLUMNS / scale, at least 1
+  LDI Z, COLUMNS
+  LOAD Y, scale
+@width:
+  IFLESS Z, Y, @divided
+  SUB Z, Y
+  ADI X, 1
+  GOTO @width
+@divided:
+  IFNZ X, @visible
+  LDI X, 1
+@visible: ; Not after the end
+  LOAD Y, column
+  LDI Z, COLUMNS
+  SUB Z, Y
+  IFLESS X, Z, @fits
+  LDR X, Z
+@fits:
+  STORE box_w, X
+  ADI Y, GRID_COL
+  STORE box_col, Y
+  PUT box_row, BAR_ROW
+  PUT box_h, 7
+  LDI X, FILL_GREY
+  INT DRAW_FILL
+  BOX GRID_COL, BAR_ROW, COLUMNS, 7
+  INT DRAW_FRAME
+  RTS
+
+; scale = steps for a column of the bar: length / COLUMNS + 1
+bar_scale:
+  LOAD2 length
+  LDI X, 3 ; Y * 8 + Z / 32
+@next:
+  SHL Y
+  SUI X, 1
+  IFNZ X, @next
+  LDI X, 5
+@low:
+  SHR Z
+  SUI X, 1
+  IFNZ X, @low
+  ADD Y, Z
+  ADI Y, 1
+  STORE scale, Y
+  RTS

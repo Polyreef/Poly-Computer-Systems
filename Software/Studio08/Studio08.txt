@@ -9,15 +9,18 @@ Studio08 - Development on the P08
 Installing:
 
     Desk08 has to be on the hard drive first. Then start the setup of Studio08
-    from DOS, with its disk (Studio08.K08) in drive A:
+    from DOS, with its first disk (Studio08.K08) in drive A:
 
         A:
         INSTALL
 
+    Setup asks for the second one (Studio08 library.K08) later: the library, the
+    templates and the help are there.
+
     Studio and Builder are always installed. The other parts can be selected:
-    Debugger, Editors, Disk maker, Help and the examples. If Studio08 is already
-    there, Setup can upgrade it, change its parts, or remove it. It never
-    removes the projects.
+    Debugger and tools, Editors, Disk maker, Help and the examples. If Studio08
+    is already there, Setup can upgrade it, change its parts, or remove it. It
+    never removes the projects.
 
     Setup checks the version of Desk08, and stops if it is too old. It never
     changes the system.
@@ -38,10 +41,15 @@ Apps:
     +---------------+--------------------------------------------------------+
     | Studio        | Projects and the source editor. Colours on model 2.    |
     | Builder       | The assembler, shows the errors                        |
-    | Debugger      | Steps, breakpoints, registers, memory                  |
+    | Checker       | Finds typical mistakes in the source                   |
+    | Debugger      | Steps, breakpoints, watches, for apps                  |
+    | DOS debugger  | The same for programs of DOS                           |
+    | Program       | Names, free memory and instructions of a program       |
+    | Profile       | Where an app spends its time                           |
     | Designer      | "Windows": windows, buttons, texts and menus           |
     | Icon editor   | Icons of apps and other pictures                       |
     | Sound editor  | Sounds for PLAY_SOUND                                  |
+    | Tune editor   | Tunes (.Q08) for Music and for programs                |
     | Disk maker    | A floppy disk with the program and its setup           |
     | Help          | Tutorials, and a page for every name and instruction   |
     +---------------+--------------------------------------------------------+
@@ -55,33 +63,63 @@ Projects:
     the main one. Builder makes the program next to it, with the same name:
     .G08 for Desk08, .E08 for DOS08, or .M08 if it has no header.
 
-    .INC looks for a file in the folder of the project, then in the library.
-    Folders in the name do not count: "../../API/desk08.A08" is desk08.A08. So
-    the source files of this repository can be built without a change.
+    .INC "lines.A08" looks for the file in the folder of the file that includes
+    it, then in the project, then in the library. .INC "../Shared/lines.A08"
+    looks in the folder Shared of the project first, then in the library, then
+    in the project itself. Only the last folder counts. So the source files of
+    this repository can be built without a change.
 
 Builder:
 
-    It makes exactly the same bytes as PolyASM, the tests compare them. The only
-    difference in the language is that .OPT does nothing.
+    It makes exactly the same bytes as PolyASM, with .OPT too. It can build all
+    the programs in this repository: AUTO, the systems, all the apps, and
+    itself. The tests compare some of them.
 
-    The names and the macros are in the high memory on model 2. Model 1 keeps
-    them on the hard drive, so it is slower. In emulated time:
+    It works in three steps:
+
+    1.  It reads every source file once, and writes what they mean to a work
+        file (Build.W08). The names and macros of the library are kept in
+        Studio\Library.W08, if desk08.A08 or another library file is the first
+        thing in the program. They are read again after the library has changed.
+    2.  It goes through the work file until no address changes. This is where
+        .OPT leaves out instructions.
+    3.  It writes the program, and the file for the debugger.
+
+    A program can have 127 source files, 8 of them inside each other. The names
+    and the macros have 56K, together with their values: in the high memory on
+    model 2. Model 1 keeps them on the hard drive, so it is slower. In emulated
+    time, when the names of the library are there from the last time:
 
     +-----------------------------+-----------+----------+----------+
     | PROGRAM                     | SIZE      | MODEL 1  | MODEL 2  |
     +-----------------------------+-----------+----------+----------+
-    | Hello (DOS)                 | 512 bytes | 6 s      | 5 s      |
-    | Snake                       | 1.7K      | 25 s     | 12 s     |
-    | Calculator                  | 2.7K      | 34 s     | 16 s     |
-    | Files                       | 8.3K      | 138 s    | 35 s     |
-    | Notepad                     | 8.6K      | 168 s    | 44 s     |
+    | Hello (without a system)    | 512 bytes | 7 s      | 6 s      |
+    | Snake                       | 1.7K      | 26 s     | 13 s     |
+    | Calculator                  | 2.8K      | 31 s     | 17 s     |
+    | Notepad                     | 8.7K      | 105 s    | 47 s     |
+    | Files                       | 27K       | 185 s    | 77 s     |
+    | Builder itself              | 31K       | 443 s    | 149 s    |
+    | Write                       | 39K       | 503 s    | 176 s    |
+    | Sheet: 77 files             | 47K       | 745 s    | 233 s    |
     +-----------------------------+-----------+----------+----------+
+
+    The first time after a change of the library needs 3 - 10 seconds more.
 
 Debugger:
 
-    It only works with apps of Desk08. The app and the debugger are never in the
-    memory at the same time: a small part (stub.A08, $4E00 - $51FF) stays there,
-    and exchanges them through the hard drive.
+    There are two, made from the same source: debugger.A08 with target_app.A08
+    is for apps of Desk08, dos_debugger.A08 with target_dos.A08 for programs of
+    DOS. The program and the debugger are never in the memory at the same time:
+    a small part (stub.A08, $4E00 - $51FF for apps) stays there, and exchanges
+    them through the hard drive. That needs about a second for each direction.
+
+    A program of DOS has to be shorter than $7600 bytes, and cannot use high
+    memory or $9600 - $99FF, because the debugger needs these.
+
+    There are at most 8 breakpoints and 8 watches, they are kept in Debug.Z08.
+    The first two conditions of the simplest kind (a register or byte, compared
+    with a number) are checked by a routine next to the program, see fast.A08.
+    The others stop the program each time, and the debugger checks them.
 
     A breakpoint replaces 2 bytes of the program, or 3 if the instruction there
     has only 1. Do not put one where these bytes also belong to something else,
@@ -94,13 +132,61 @@ Debugger:
     +---------------------+--------------------------------------------------+
     | Name of the program | 32 bytes                                         |
     | Its first address   | 2 bytes                                          |
-    | Pages of lines      | 1 byte, then 0 until 512 bytes                   |
-    | Source files        | 16 names with 32 bytes                           |
-    | Lines               | 256 bytes in a page, 51 lines: address (2),      |
-    |                     | line (2), file (1). An empty one is 0.           |
-    | Names               | Value (2), 1 for a label (1), length (1),        |
-    |                     | letters. Only the ones without @.                |
+    | Pages of lines      | 1 byte                                           |
+    | Source files        | 1 byte                                           |
+    | part_now            | 2 bytes: the address where an app keeps which of |
+    |                     | its parts is in the memory, or 0                 |
+    | End                 | 2 bytes: the address after the program, with its |
+    |                     | variables. 0 until 512 bytes.                    |
+    | Source files        | 64 bytes each: the path, the last byte is 1 if   |
+    |                     | it is in the library. Complete sectors.          |
+    | Lines               | 256 bytes in a page, 42 lines: address (2),      |
+    |                     | line (2), file (1), part (1). An empty one is 0. |
+    |                     | A page has only one part, and the addresses in   |
+    |                     | it are ascending.                                |
+    | Names               | Value (2), kind (1), length (1), letters. Bit 0  |
+    |                     | of the kind is a label, the high 4 bits are its  |
+    |                     | part. Only the names without @. 4 zeros after    |
+    |                     | them.                                            |
     +---------------------+--------------------------------------------------+
+
+Checker:
+
+    It reads every source file of the project, and follows what the registers
+    have from one label to the next one. What each instruction, macro and
+    service does is in Library\Codes.X08. Checker/names.sh makes that from the
+    API, the library and the manual, and Names.X08 for completing and explaining
+    names in Studio. The formats of both are described there.
+
+    A project like Cards needs 75 seconds, a small one less than 20.
+
+Program (Viewer):
+
+    It reads the program and Debug.N08. A program from somewhere else can be
+    opened too, only without names. The size of a name is until the next one.
+    An app with parts has no variables after them, so its free memory is counted
+    from its last name.
+
+Profile (Profiler):
+
+    A small part (stub.A08, $4E00 - $51FF) stays next to the app. It interrupts
+    the app every 10 ms with the timer, and notes the address, the service and
+    the part. If the system was running, the stack shows which service was
+    called and from where. Waiting for the user is only counted.
+
+    The file Studio\Profile.W08 has the samples: 4 bytes each (address, service,
+    part), 63 in a sector, byte 252 is how many bytes are used. There are 63
+    sectors, for 40 seconds of work. The last one has the folder of the project.
+
+    An app that uses the interrupt of the timer cannot be measured, and programs
+    of DOS neither.
+
+Lists of places:
+
+    Errors, what was found, files and routines are the same kind of list, see
+    Shared/results.A08. Results.W08 has the errors or what was found, List.W08
+    the files or the routines. There can be 255 results, Builder stops after 16
+    errors.
 
 Disk maker:
 
@@ -135,35 +221,55 @@ Help:
 Source files:
 
     +----------------+---------------------------------------------------------+
-    | Studio         | studio.A08 with studio_projects, studio_keys,           |
-    |                | studio_lines, studio_view, studio_drawing,              |
-    |                | studio_files, and studio_tools                          |
+    | Studio         | studio.A08 with its modules. Its parts are files,       |
+    |                | commands, searching, projects, places, routines and     |
+    |                | naming.                                                 |
     +----------------+---------------------------------------------------------+
     | Builder        | builder.A08 with builder_end.A08, and the assembler:    |
-    |                | assemble.A08 with its modules (assemble_...)            |
+    |                | assemble.A08 with its modules in the folder Assembler   |
     +----------------+---------------------------------------------------------+
-    | Debugger       | debugger.A08 with its modules (debugger_...). stub.A08  |
-    |                | is the part that stays in the memory, its code is       |
-    |                | stub_code.A08.                                          |
+    | Checker        | checker.A08 with its modules, names.sh makes its tables |
     +----------------+---------------------------------------------------------+
-    | Editors        | designer.A08 (Windows) with its modules (designer_...), |
-    |                | icons.A08, sounds.A08                                   |
+    | Debugger       | debugger.A08 and dos_debugger.A08, the rest is the same |
+    |                | for both. stub.A08 is the part that stays in the        |
+    |                | memory, its code is stub_code.A08.                      |
+    +----------------+---------------------------------------------------------+
+    | Viewer         | Program: viewer.A08, names (sizes), map (the first      |
+    |                | rows), code (instructions and bytes), opcodes           |
+    +----------------+---------------------------------------------------------+
+    | Profiler       | Profile: profiler.A08, stub, stub_code, samples,        |
+    |                | services (their names)                                  |
+    +----------------+---------------------------------------------------------+
+    | Designer       | Windows: designer.A08 with its modules                  |
+    +----------------+---------------------------------------------------------+
+    | Icons, Sounds, | The editors of pictures, sounds and tunes               |
+    | Tunes          |                                                         |
     +----------------+---------------------------------------------------------+
     | Maker          | Disk maker. app_setup.A08 is the setup on its disks.    |
     +----------------+---------------------------------------------------------+
-    | Help           | help.A08, and the texts in Manual                       |
+    | Help           | help.A08, Manual has the texts of the manual, Tools the |
+    |                | topics for the Help of Desk08                           |
     +----------------+---------------------------------------------------------+
     | Shared         | What more than one app uses:                            |
     |  studio08.A08  | Names                                                   |
     |  return.A08    | Coming back to Studio                                   |
     |  code.A08      | Shows source lines, code_start.A08 prepares it          |
     |  splice.A08    | Changes a part of a source file                         |
+    |  history.A08   | Undo and Redo for the smaller editors                   |
+    |  results.A08   | Lists of places in the source files                     |
+    |  listed.A08    | Opens all files of the project, project_files.A08 makes |
+    |                | their list                                              |
+    |  folders.A08   | The folders of Studio08 and of the project              |
+    |  debug_info    | Reads Debug.N08 for Program and Profile, labels.A08     |
+    |                | sorts its labels                                        |
     +----------------+---------------------------------------------------------+
     | Setup          | INSTALL on the disk                                     |
     +----------------+---------------------------------------------------------+
     | Templates      | New projects                                            |
     +----------------+---------------------------------------------------------+
-    | Examples       | Project files of the examples                           |
+    | Examples       | Project files of the examples, and the source of Tasks: |
+    |                | an app with parts                                       |
     +----------------+---------------------------------------------------------+
-    | Studio08.L08   | The list of what is on the disk                         |
+    | Studio08.L08   | The list of what is on the first disk, "Studio08        |
+    |                | library.L08" is for the second one                      |
     +----------------+---------------------------------------------------------+

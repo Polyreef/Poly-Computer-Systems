@@ -1,0 +1,86 @@
+= Tutorial 6: Finding a mistake
+This app should count the clicks in its window.
+It has three mistakes. Make a project with an
+empty app, and replace what is after APP_BEGIN:
+
+|  PUT clicks, 0
+|  TEXT window
+|  INT WINDOW_OPEN
+|loop:
+|  INT WAIT_EVENT
+|  IFEQ X, EVENT_CLICK, click
+|  IFEQ X, EVENT_CLOSE, quit
+|  GOTO loop
+|quit:
+|  RTS
+
+|click:
+|  LOAD X, clicks
+|  PUT box_col, 1
+|  ADI X, 1
+|  STORE clicks, X
+|  TEXT window
+|  INT WINDOW_REDRAW
+|draw:
+|  LDI X, 2
+|  LDI Y, 20
+|  INT SET_CURSOR
+|  LOAD Z, clicks
+|  LDI Y, 0
+|  INT DRAW_NUMBER
+|  TEXT text_clicks
+|  INT DRAW_TEXT
+|  RTS
+
+|window:
+|  WINDOW 10,60,20,50,FLAG_CLOSE,title,draw,0
+|title:       .DEF "Clicks", 0
+|text_clicks: .DEF " clicks"
+|clicks:      .RES 1
+
+= 1. Ask Checker
+Before looking for it yourself, press Ctrl + U.
+It finds two of them:
+
+- PUT has changed X: it uses X for its value, so
+  clicks is always 2. The box is not needed
+  here, delete that line.
+- The text has no 0 at its end. Write it there.
+
+= 2. Look at it
+Press F9 and click in the window. The number is
+right, but the app ends after one click. Why?
+
+= 3. Stop there
+Press F5. Go to the line INT WINDOW_REDRAW with
+the arrows, press F2: a breakpoint. Press F9,
+and click in the window of the app.
+
+The debugger stops there. Now press F8 a few
+times and look where the program goes: after
+WINDOW_REDRAW it goes on into draw. At its end
+RTS returns, but nobody has called it. So it
+returns from the app itself.
+
+Ctrl + K shows it too: the list has only the
+place where it is now, and no call before it.
+
+= 4. Correct it
+Esc or Ctrl + Q goes back to Studio. After INT
+WINDOW_REDRAW, this line is missing:
+
+|  GOTO loop
+
+= What helped
+- Checker knows the usual mistakes. Ask it
+  first.
+- A breakpoint shortly before the place where it
+  goes wrong, then single steps.
+- A watch (Ctrl + W) for a variable that has a
+  wrong value: look when it changes.
+- A condition (Ctrl + B) if it goes wrong only
+  the 50th time: clicks = 50
+
+> Debugging
+> Checker
+> Mistakes

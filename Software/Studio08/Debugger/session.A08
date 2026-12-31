@@ -1,0 +1,170 @@
+; Debugger - The breakpoints and the watches are kept for the next time, in the file
+; "Debug.Z08" in the folder of Studio08
+
+SESSION_BREAKS = old_bytes - break_high ; What is known about them, except the conditions
+
+; In its first sector, then break_data and watch_data are the second one
+SESSION_COUNT = NAME_BYTES     ; Number of source files
+SESSION_PANEL = NAME_BYTES + 1
+SESSION_DATA  = NAME_BYTES + 2
+
+save_session:
+  CALL studio_folder
+  IFNZ X, @end
+  TEXT name_session
+  INT FILE_DELETE
+  TEXT name_session
+  INT FILE_CREATE
+  IFNZ X, @end
+  LDI Z, 0
+@name:
+  GET X, app_name, Z
+  SET line_bits, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @name
+  COPY line_bits + SESSION_COUNT, file_count
+  COPY line_bits + SESSION_PANEL, panel
+  LDI Z, 0
+@break:
+  GET X, break_high, Z
+  SET line_bits + SESSION_DATA, Z, X
+  ADI Z, 1
+  IFLT Z, SESSION_BREAKS, @break
+  PUT IO_ADDR_H, line_bits >> 8
+  PUT IO_ADDR_L, 0
+  LDI Y, 2
+  LDI Z, 0
+  INT FILE_WRITE
+  IFNZ X, @end
+  PUT IO_ADDR_H, break_data >> 8
+  PUT IO_ADDR_L, 0
+  LDI Y, 2
+  LDI Z, 0
+  INT FILE_WRITE
+  INT FILE_CLOSE
+@end:
+  RTS
+
+; The program can be another version now, so their addresses are found again
+load_session:
+  PUT info_now, $FF
+  CALL studio_folder
+  IFNZ X, @none
+  TEXT name_session
+  INT FILE_OPEN
+  IFNZ X, @none
+  PUT IO_ADDR_H, line_bits >> 8
+  PUT IO_ADDR_L, 0
+  LDI X, 1
+  INT FILE_READ
+  IFNZ X, @none
+  LDI Z, 0
+@name:
+  GET X, line_bits, Z
+  GET Y, app_name, Z
+  IFSAME X, Y, @same
+@none:
+  RTS
+@same:
+  ADI Z, 1
+  IFNZ X, @name
+  LOAD X, line_bits + SESSION_COUNT
+  LOAD Y, file_count
+  IFSAME X, Y, @right
+  RTS
+@right:
+  COPY panel, line_bits + SESSION_PANEL
+  LDI Z, 0
+@break:
+  GET X, line_bits + SESSION_DATA, Z
+  SET break_high, Z, X
+  ADI Z, 1
+  IFLT Z, SESSION_BREAKS, @break
+  PUT IO_ADDR_H, break_data >> 8
+  PUT IO_ADDR_L, 0
+  LDI X, 1
+  INT FILE_READ
+  IFNZ X, @lost
+
+  LDI X, 0
+@next:
+  STORE break_number, X
+  GET Y, break_high, X
+  IFEQ Y, 0, @not_used
+  GET Y, break_line_high, X
+  GET Z, break_line_low, X
+  STOREW cursor
+  GET Y, break_file, X
+  STORE view_file, Y
+  LDI Y, 0
+  SET break_high, X, Y
+  CALL cursor_address
+  IFEQ X, 0, @not_used
+  LOAD X, break_number
+  LOADW found_at
+  SET break_high, X, Y
+  SET break_low, X, Z
+  LOADW place
+  SET break_line_high, X, Y
+  SET break_line_low, X, Z
+  CALL break_entry
+  LDI Y, 0
+  SET break_data + BREAK_OP, X, Y
+  ADI X, BREAK_TEXT
+  LDI Y, break_data >> 8
+  CALL @input
+  CALL read_condition
+@not_used:
+  LOAD X, break_number
+  ADI X, 1
+  IFLT X, MAX_BREAKS, @next
+
+  LDI X, 0
+@watch:
+  STORE watch_index, X
+  CALL watch_entry
+  GET Y, watch_data + WATCH_KIND, X
+  IFEQ Y, 0, @no_watch
+  LDI Y, 0
+  SET watch_data + WATCH_KIND, X, Y
+  ADI X, WATCH_TEXT
+  LDI Y, watch_data >> 8
+  CALL @input
+  CALL read_watch
+@no_watch:
+  LOAD X, watch_index
+  ADI X, 1
+  IFLT X, MAX_WATCHES, @watch
+  LDI X, 0
+  STORE view_file, X
+  STORE text_end, X ; show_stop loads the right one
+  RTS
+
+@lost:
+  LDI X, 0
+  LDI Z, 0
+@clear:
+  SET watch_data + WATCH_KIND, Z, X
+  ADI Z, 32
+  IFNZ Z, @clear
+  LDI Z, 0
+@clear_break:
+  SET break_high, Z, X
+  ADI Z, 1
+  IFLT Z, MAX_BREAKS, @clear_break
+  RTS
+
+@input: ; input_text = the text in the page Y, from X
+  STORE @from + 1, Y
+  LDI Z, 0
+@from:
+  LDI M, 0 ; Patched
+  LDR N, X
+  LDM Y
+  SET input_text, Z, Y
+  ADI X, 1
+  ADI Z, 1
+  IFNZ Y, @from
+  RTS
+
+name_session: .DEF "Debug.Z08", 0

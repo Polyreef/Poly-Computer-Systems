@@ -1,0 +1,247 @@
+; Checker - The table of the names
+;
+; Each name has 2 bytes: the address of the next one with the same hash, or 0. Then the
+; name, 0, its code, and 0. A new one is before the old ones, so a macro of the project can
+; replace another one.
+
+WORD_BYTES  = 32
+HASH_HEADS  = 128
+CODES_LIMIT = (results_sector >> 8) - 1
+
+; Reads the names of the system, X is not 0 if that did not work
+read_codes:
+  LDI Z, 0
+  LDI X, 0
+@clear:
+  SET codes_head, Z, X
+  ADI Z, 1
+  IFNZ Z, @clear
+  PUT2 codes_end, codes
+  CALL studio_folder
+  IFNZ X, @end
+  TEXT name_library
+  INT FOLDER_OPEN
+  IFNZ X, @end
+  TEXT name_codes
+  INT FILE_OPEN
+  IFNZ X, @end
+  CALL start_reading
+@line: ; NAME CODE
+  CALL read_line
+  IFNZ X, @ready
+  LDI Z, 0
+  CALL take_word
+  CALL skip_spaces
+  LDI Y, 0
+@code:
+  GET X, line, Z
+  SET code, Y, X
+  ADI Z, 1
+  ADI Y, 1
+  IFNZ X, @code
+  CALL add_code
+  GOTO @line
+@ready:
+  LDI X, 0
+@end:
+  RTS
+
+hash_word: ; Z = where the list of word starts in codes_head
+  LDI Y, 0
+  LDI Z, 0
+@next:
+  GET X, word, Y
+  IFEQ X, 0, @end
+  ADD Z, X
+  SHL X
+  SHL X
+  ADD Z, X
+  ADD Z, Y
+  ADI Y, 1
+  GOTO @next
+@end:
+  SHL Z
+  RTS
+
+; Adds word with the code in code
+add_code:
+  LOAD X, word
+  IFEQ X, 0, @end
+  LOAD Y, codes_end
+  IFLT Y, CODES_LIMIT, @fits
+@end:
+  RTS
+@fits:
+  CALL hash_word
+  GET X, codes_head, Z
+  STORE next_code, X
+  GET X, codes_head + 1, Z
+  STORE next_code + 1, X
+  LOAD X, codes_end
+  SET codes_head, Z, X
+  LOAD X, codes_end + 1
+  SET codes_head + 1, Z, X
+  LOAD X, next_code
+  CALL @put
+  LOAD X, next_code + 1
+  CALL @put
+  LDI Z, 0
+@name:
+  GET X, word, Z
+  CALL @put
+  ADI Z, 1
+  IFNZ X, @name
+  LDI Z, 0
+@code:
+  GET X, code, Z
+  CALL @put
+  ADI Z, 1
+  IFNZ X, @code
+  RTS
+@put: ; X, it does not change
+  PSH X
+  PSH X
+  PSH Z
+  LOAD2 codes_end
+  LDR M, Y
+  LDR N, Z
+  POP Z
+  POP X
+  STM X
+  PSH Z
+  INC2 codes_end
+  POP Z
+  POP X
+  RTS
+
+; Y:Z = the code of word, X is 0 if it does not have one
+find_code:
+  CALL hash_word
+  GET Y, codes_head, Z
+  GET Z, codes_head + 1, Z
+@entry:
+  IFEQ Y, 0, @no
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE next_code, X
+  LDI X, 1
+  CALL add2
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE next_code + 1, X
+  PUT word_at, 0
+@letter:
+  LDI X, 1
+  CALL add2
+  LOAD X, word_at
+  GET X, word, X
+  LDR M, Y
+  LDR N, Z
+  LDM M
+  EOR X, M
+  IFNZ X, @different
+  INC word_at
+  SUI X, 1
+  GET X, word, X
+  IFNZ X, @letter
+  LDI X, 1
+  CALL add2
+  LDI X, 1
+@no:
+  LDR X, Y
+  RTS
+@different:
+  LOAD2 next_code
+  GOTO @entry
+
+; code = the one of word, X is 0 if it does not have one
+load_code:
+  CALL find_code
+  IFEQ X, 0, @end
+  STORE @from + 1, Y
+  STORE @from + 3, Z
+  LDI Y, 0
+@from:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Y
+  LDM X
+  LDI O, 0
+  SET code, Y, X
+  ADI Y, 1
+  IFNZ X, @from
+  CALL find_flags
+  LDI X, 1
+@end:
+  RTS
+
+; flags_from = the place after the - in code
+find_flags:
+  LDI Z, 0
+@next:
+  GET X, code, Z
+  IFEQ X, 0, @end
+  ADI Z, 1
+  IFEQ X, '-', @end
+  GOTO @next
+@end:
+  STORE flags_from, Z
+  RTS
+
+; X is not 0 if letter X is one of the flags in code. Y and Z do not change.
+has_flag:
+  STORE flag_wanted, X
+  PSH Z
+  PSH Y
+  LOAD Y, flag_wanted
+  LOAD Z, flags_from
+@next:
+  GET X, code, Z
+  IFEQ X, 0, @end
+  ADI Z, 1
+  IFSAME X, Y, @end
+  GOTO @next
+@end:
+  POP Y
+  POP Z
+  RTS
+
+; X is not 0 if word is the text at Y:Z
+word_is:
+  PUT word_at, 0
+@next:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  PSH X
+  LOAD X, word_at
+  GET X, word, X
+  POP M
+  PSH M
+  EOR X, M
+  IFNZ X, @no
+  POP X
+  IFEQ X, 0, @yes
+  INC word_at
+  LDI X, 1
+  CALL add2
+  GOTO @next
+@no:
+  POP X
+  LDI X, 0
+  RTS
+@yes:
+  LDI X, 1
+  RTS
+
+CODE_BYTES = 32
+
+codes_end:   .RES 2
+next_code:   .RES 2
+word_at:     .RES 1
+flags_from:  .RES 1
+flag_wanted: .RES 1
+word:        .RES WORD_BYTES
+code:        .RES CODE_BYTES

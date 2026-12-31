@@ -1,0 +1,853 @@
+; Viewer - Shows how a program uses the memory, and its instructions, a part of Studio08
+;
+;   viewer.A08  The start, the menus, moving
+;   names.A08   The names of the program, and their sizes
+;   map.A08     The list of the names, and the free memory
+;   code.A08    Instructions and bytes
+;   opcodes.A08 The instructions as a text
+
+.INC "../Shared/studio08.A08"
+
+DOCUMENT_TYPE   = TYPE_APP
+DOCUMENT_TYPE_2 = TYPE_PROGRAM
+FIRST_PART = (APP_END - APP_START) / 512 ; Sector of part 1 in the file
+
+VIEW_SIZES = 0 ; The biggest names
+VIEW_MAP   = 1 ; In the order of the addresses
+VIEW_CODE  = 2
+VIEW_BYTES = 3
+
+FIRST_ROW  = 25
+ROWS       = 16
+ROW_STEP   = 9
+SCROLL_ROW   = FIRST_ROW
+SCROLL_ROWS  = ROWS * ROW_STEP
+SCROLL_LIMIT = 128
+MAX_LABELS = 1200
+BIGGEST    = 200
+WAYS       = 8 ; Back to where a jump was
+
+top_at   = words ; First name or address of the view
+row_at   = words + 2
+place    = words + 4
+limit    = words + 6
+from     = words + 8
+to       = words + 10
+next_at  = words + 12
+gap      = words + 14
+end_at   = words + 16
+
+  APP KIND_TOOL, APP_NO_FILES
+  .DEF %00000000, %00000000, %00000000
+  .DEF %01111111, %11111111, %11100000
+  .DEF %01000000, %00000000, %00100000
+  .DEF %01011101, %11011100, %00100000
+  .DEF %01000000, %00000000, %00100000
+  .DEF %01011101, %10111111, %00100000
+  .DEF %01000000, %11000000, %11000000
+  .DEF %01011101, %00000000, %00100000
+  .DEF %01000010, %00000000, %00010000
+  .DEF %01011010, %00000000, %00010000
+  .DEF %01000010, %00000000, %00010000
+  .DEF %01011101, %00000000, %00100000
+  .DEF %01000000, %11000000, %11000000
+  .DEF %01011101, %10111111, %11100000
+  .DEF %01000000, %00000000, %01110000
+  .DEF %01011101, %11011100, %00111000
+  .DEF %01000000, %00000000, %00111100
+  .DEF %01111111, %11111111, %11101000
+  .DEF %00000000, %00000000, %00000000
+  .DEF %00000000, %00000000, %00000000
+  APP_BEGIN
+
+  LDI X, FONT_NARROW
+  INT SET_FONT
+  LDI X, 0
+  STORE part, X
+  STORE view, X
+  STORE document, X
+  STORE file_type, X
+  STORE ways, X
+  LDI Y, 0
+  LDI Z, 0
+  STORE2 label_count
+  STOREW top_at
+  STORE program_name, X
+  CALL find_project ; The program is in its folder
+  CALL open_debug
+  STORE no_names, X
+  IFNZ X, @open
+  LDI Z, 0
+@name:
+  GET X, program_name, Z
+  SET input_text, Z, X
+  ADI Z, 1
+  IFLT Z, NAME_BYTES, @name
+  CALL open_program
+@open:
+  TEXT menus
+  INT SET_MENUS
+  CALL show_ticks
+  TEXT window
+  INT WINDOW_OPEN
+  LOAD X, file_type
+  IFNZ X, loop
+  TEXT text_no_program
+  LDI X, 0
+  INT ASK
+
+loop:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_KEY, key
+  IFEQ X, EVENT_MENU, menu
+  IFEQ X, EVENT_CLICK, click
+  IFEQ X, EVENT_CLOSE, quit
+  GOTO loop
+
+quit:
+  PUT document, 0
+  RTS
+
+menu: ; Menu Y, item Z
+  IFEQ Y, 0, @file
+  IFEQ Y, 1, @view
+  IFEQ Z, 0, go_to
+  IFEQ Z, 1, follow
+  IFEQ Z, 2, go_back
+  GOTO next_part
+@file:
+  IFEQ Z, 0, open
+  GOTO quit
+@view:
+  STORE view, Z
+  CALL show_ticks
+  LOAD Y, view
+  IFLT Y, VIEW_CODE, @list
+  LOAD Y, address_view
+  IFNZ Y, redraw
+  PUT address_view, 1
+  CALL first_code
+  GOTO start_view
+@list:
+  LDI Y, 0
+  LDI Z, 0
+  STORE address_view, Y
+start_view: ; At Y:Z
+  STOREW top_at
+  PUT cursor_row, 0
+redraw:
+  TEXT window
+  INT WINDOW_REDRAW
+  GOTO loop
+
+show_ticks:
+  LDI X, 0
+@next:
+  STORE index, X
+  LOAD Y, view
+  LDI Z, MENU_NORMAL
+  IFSAME X, Y, @tick
+  GOTO @set
+@tick:
+  LDI Z, MENU_CHECKED
+@set:
+  PSH Z
+  SHL X
+  GET Y, view_items, X
+  ADI X, 1
+  GET Z, view_items, X
+  POP X
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LOAD X, index
+  ADI X, 1
+  IFLT X, 4, @next
+  RTS
+
+open: ; Another program
+  LDI X, 0
+  CALL pick
+  IFEQ X, 0, loop
+  CALL open_program
+  LOAD X, file_type
+  IFNZ X, @view
+  TEXT text_cannot_open
+  LDI X, 0
+  INT ASK
+@view:
+  PUT ways, 0
+  LOAD X, view
+  IFLT X, VIEW_CODE, @list
+  CALL first_code
+  GOTO start_view
+@list:
+  LDI Y, 0
+  LDI Z, 0
+  GOTO start_view
+
+; The program with the name in input_text. file_type is 0 if it is not possible.
+open_program:
+  LDI X, 0
+  STORE file_type, X
+  STORE part, X
+  CALL document_folder
+  IFNZ X, @end
+  TEXT input_text
+  CALL get_type
+  PSH X
+  TEXT input_text
+  INT FILE_OPEN
+  POP Y
+  IFNZ X, @end
+  PSH Y
+  LOAD2 FILE_SIZE + 1
+  STORE2 program_size
+  LDI Z, program_sectors & $FF
+  CALL find_sectors
+  POP Y
+  IFNZ X, @end
+  STORE file_type, Y
+  PUT program_now, $FF
+  STORE own_names, X
+  LDI Z, 0
+@name: ; Do the names belong to this one?
+  GET X, input_text, Z
+  SET open_name, Z, X
+  GET Y, program_name, Z
+  EOR Y, X
+  IFNZ Y, @other
+  ADI Z, 1
+  IFNZ X, @name
+  LOAD X, no_names
+  IFNZ X, @other
+  PUT own_names, 1
+@other:
+  LDI X, 1 ; How many parts it has
+  LOAD Y, file_type
+  IFEQ Y, TYPE_PROGRAM, @parts
+  LOAD2 program_size
+  IFLT Y, (APP_END - APP_START) >> 8, @parts
+  SUI Y, (APP_END - APP_START) >> 8
+  ADI Y, 15 ; A part has 16 pages
+  LDR X, Y
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  ADI X, 1
+@parts:
+  STORE part_count, X
+  GOTO read_labels
+@end:
+  RTS
+
+next_part:
+  LOAD X, part
+  ADI X, 1
+  LOAD Y, part_count
+  IFLESS X, Y, @set
+  LDI X, 0
+@set:
+  STORE part, X
+  CALL read_labels
+  LOAD X, view
+  IFLT X, VIEW_CODE, @list
+  LDI Y, PART_AREA >> 8
+  LDI Z, 0
+  GOTO start_view
+@list:
+  LDI Y, 0
+  LDI Z, 0
+  GOTO start_view
+
+; Y:Z = the first instruction
+first_code:
+  LDI Y, APP_CODE >> 8
+  LDI Z, APP_CODE & $FF
+  LOAD X, file_type
+  IFEQ X, TYPE_APP, @end
+  LDI Y, MAIN_RAM >> 8
+  LDI Z, 8 ; After its header
+@end:
+  RTS
+
+;----------------------------------- Moving -----------------------------------
+
+key: ; Y = key
+  LOAD X, file_type
+  IFNZ X, @possible
+  IFEQ Y, KEY_ESCAPE, quit
+  GOTO loop
+@possible:
+  IFEQ Y, KEY_UP, @up
+  IFEQ Y, KEY_DOWN, @down
+  IFEQ Y, KEY_PAGE_UP, @page_up
+  IFEQ Y, KEY_PAGE_DOWN, @page_down
+  IFEQ Y, KEY_HOME, @home
+  IFEQ Y, KEY_END, @end
+  IFEQ Y, KEY_ENTER, follow
+  IFEQ Y, KEY_BACKSPACE, go_back
+  IFEQ Y, KEY_ESCAPE, quit
+  GOTO loop
+@up:
+  LOAD X, cursor_row
+  IFEQ X, 0, @scroll_up
+  SUI X, 1
+  GOTO set_cursor
+@scroll_up:
+  LDI X, 1
+  CALL rows_up
+  GOTO show_rows
+@down:
+  LOAD X, cursor_row
+  ADI X, 1
+  LOAD Y, shown_rows
+  IFLESS X, Y, set_cursor
+  LDI X, 1
+  CALL rows_down
+  GOTO show_rows
+@page_up:
+  LDI X, ROWS - 1
+  CALL rows_up
+  GOTO show_rows
+@page_down:
+  LDI X, ROWS - 1
+  CALL rows_down
+  GOTO show_rows
+@home:
+  LDI Y, 0
+  LDI Z, 0
+  LOAD X, view
+  IFLT X, VIEW_CODE, start_view
+  CALL first_code
+  GOTO start_view
+@end:
+  CALL last_top
+  GOTO start_view
+
+set_cursor: ; X
+  PSH X
+  INT DRAW_BEGIN
+  CALL invert_cursor
+  POP X
+  STORE cursor_row, X
+  CALL invert_cursor
+  INT DRAW_END
+  GOTO loop
+
+show_rows:
+  INT DRAW_BEGIN
+  CALL draw_rows
+  INT DRAW_END
+  GOTO loop
+
+; X rows up or down, not over the ends
+rows_up:
+  STORE index, X
+@next:
+  LOAD X, view
+  IFLT X, VIEW_CODE, @list
+  CALL address_up
+  GOTO @moved
+@list:
+  LOADW top_at
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @end
+  LDI X, 1
+  CALL sub2
+  STOREW top_at
+@moved:
+  DEC index
+  IFNZ X, @next
+@end:
+  RTS
+
+rows_down:
+  STORE index, X
+@next:
+  LOAD X, view
+  IFLT X, VIEW_CODE, @list
+  CALL last_address
+  STOREW limit
+  LOADW top_at
+  CALL row_length
+  CALL add2
+  IFLESS2 limit, @moved
+  RTS
+@list: ; The last page stays full
+  CALL last_top
+  STOREW limit
+  LOADW top_at
+  IFLESS2 limit, @one
+  RTS
+@one:
+  LDI X, 1
+  CALL add2
+@moved:
+  STOREW top_at
+  DEC index
+  IFNZ X, @next
+  RTS
+
+; Y:Z = top_at at the end
+last_top:
+  LOAD X, view
+  IFLT X, VIEW_CODE, @list
+  CALL last_address
+  LDI X, ROWS
+  GOTO sub2
+@list:
+  CALL list_length
+  IFNZ Y, @long
+  IFLT Z, ROWS + 1, @all
+@long:
+  LDI X, ROWS
+  GOTO sub2
+@all:
+  LDI Y, 0
+  LDI Z, 0
+  RTS
+
+list_length: ; Y:Z
+  LOAD2 label_count
+  LOAD X, view
+  IFEQ X, VIEW_MAP, @end
+  LDI Y, 0
+  LOAD Z, biggest_count
+@end:
+  RTS
+
+click: ; Column Y, row Z
+  IFLT Z, FIRST_ROW, loop
+  IFLT Z, FIRST_ROW + ROWS * ROW_STEP, @inside
+  GOTO loop
+@inside:
+  IFEQ Y, SCROLL_COL, @scroll
+  SUI Z, FIRST_ROW
+  LDI X, 0
+@row:
+  IFLT Z, ROW_STEP, @found
+  SUI Z, ROW_STEP
+  ADI X, 1
+  GOTO @row
+@found:
+  LOAD Y, shown_rows
+  IFLESS X, Y, @there
+  GOTO loop
+@there:
+  LOAD Y, cursor_row ; The second click goes there
+  IFSAME X, Y, @again
+  PSH X
+  COPY click_time, ticks
+  POP X
+  GOTO set_cursor
+@again:
+  LOAD X, ticks
+  LOAD Y, click_time
+  STORE click_time, X
+  SUB X, Y
+  IFLT X, 30, follow
+  GOTO loop
+@scroll:
+  CALL scroll_click
+  GOTO loop
+
+scroll_step: ; X = SCROLL_..., for scroll_use.A08
+  IFEQ X, SCROLL_UP, @up
+  IFEQ X, SCROLL_DOWN, @down
+  IFEQ X, SCROLL_PAGE_UP, @page_up
+  LDI X, ROWS - 1
+  CALL rows_down
+  GOTO show_scrolled
+@page_up:
+  LDI X, ROWS - 1
+  GOTO @go_up
+@up:
+  LDI X, 1
+@go_up:
+  CALL rows_up
+  GOTO show_scrolled
+@down:
+  LDI X, 1
+  CALL rows_down
+  GOTO show_scrolled
+
+show_scrolled:
+  INT DRAW_BEGIN
+  CALL draw_rows
+  INT DRAW_END
+  RTS
+
+scroll_to: ; The place X / SCROLL_LIMIT of the whole
+  STORE scroll_value, X
+  CALL scroll_range
+  STOREW from ; Its length
+  LDI Y, 0
+  LDI Z, 0
+  STOREW to
+  PUT index, 7
+@bit: ; to = value * length / 128
+  LOADW from
+  LDI X, 1
+  AND X, Y
+  SHR Y
+  SHR Z
+  IFEQ X, 0, @half
+  LDI X, $80
+  IOR Z, X
+@half:
+  STOREW from
+  LOAD X, scroll_value
+  SHL X
+  STORE scroll_value, X
+  IFLT X, $80, @no
+  LOADW to
+  LOAD X, from + 1
+  CALL add2
+  LOAD X, from
+  ADD Y, X
+  STOREW to
+@no:
+  DEC index
+  IFNZ X, @bit
+  LOADW to
+  LOAD X, view
+  IFLT X, VIEW_CODE, @set
+  LOAD X, base
+  ADD Y, X
+@set:
+  STOREW top_at
+  GOTO show_scrolled
+
+; Y:Z = the biggest value of the bar: names, or bytes
+scroll_range:
+  LOAD X, view
+  IFLT X, VIEW_CODE, last_top
+  CALL last_address
+  LOAD X, base
+  SUB Y, X
+  RTS
+
+; The place of top_at on the bar
+show_scroll:
+  CALL scroll_range
+  STOREW from
+  LOADW top_at
+  LOAD X, view
+  IFLT X, VIEW_CODE, @value
+  LOAD X, base
+  SUB Y, X
+@value:
+  STOREW to
+  PUT scroll_value, 0
+  PUT index, 7
+@bit: ; to * 128 / from
+  LOADW to
+  SHL Y
+  IFLT Z, $80, @no_carry
+  ADI Y, 1
+@no_carry:
+  SHL Z
+  STOREW to
+  LOAD X, scroll_value
+  SHL X
+  STORE scroll_value, X
+  LOADW from
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @next
+  LOADW to
+  IFLESS2 from, @next
+  LOAD X, from + 1
+  CALL sub2
+  LOAD X, from
+  SUB Y, X
+  STOREW to
+  INC scroll_value
+@next:
+  DEC index
+  IFNZ X, @bit
+  LOAD X, scroll_value
+  IFLT X, SCROLL_LIMIT + 1, @show
+  LDI X, SCROLL_LIMIT
+@show:
+  GOTO scroll_show
+
+;---------------------------------- Going there --------------------------------
+
+go_to: ; An address like $5300, or a name
+  PUT input_text, 0
+  TEXT text_go_to
+  INT INPUT
+  IFEQ X, 0, loop
+  CALL find_text
+  IFEQ X, 0, @wrong
+  CALL keep_way
+  LOAD2 found
+  GOTO show_code
+@wrong:
+  TEXT text_not_found
+  LDI X, 0
+  INT ASK
+  GOTO loop
+
+; Enter: a name in the list, or the address that is used in the row
+follow:
+  LOAD X, file_type
+  IFEQ X, 0, loop
+  LOAD X, shown_rows
+  IFEQ X, 0, loop
+  LOAD X, view
+  IFLT X, VIEW_CODE, @list
+  IFEQ X, VIEW_BYTES, loop
+  LOAD X, cursor_row
+  CALL row_target
+  IFEQ X, 0, loop
+  GOTO @go
+@list:
+  LOADW top_at
+  LOAD X, cursor_row
+  CALL add2
+  CALL list_label
+  CALL label_address
+@go:
+  STORE2 found
+  CALL keep_way
+  LOAD2 found
+show_code: ; At address Y:Z
+  PSH Y
+  PSH Z
+  PUT address_view, 1
+  LOAD X, view
+  IFEQ X, VIEW_BYTES, @view
+  PUT view, VIEW_CODE
+@view:
+  CALL show_ticks
+  POP Z
+  POP Y
+  GOTO start_view
+
+keep_way: ; The view and its place
+  LOAD X, ways
+  IFLT X, WAYS, @free
+  LDI Z, 0 ; The oldest one is lost
+@move:
+  GET X, way_list + 3, Z
+  SET way_list, Z, X
+  ADI Z, 1
+  IFLT Z, WAYS * 3 - 3, @move
+  LDI X, WAYS - 1
+  STORE ways, X
+@free:
+  LDR Z, X
+  SHL Z
+  ADD Z, X
+  LOAD X, view
+  SET way_list, Z, X
+  ADI Z, 1
+  LOAD X, top_at
+  SET way_list, Z, X
+  ADI Z, 1
+  LOAD X, top_at + 1
+  SET way_list, Z, X
+  INC ways
+  RTS
+
+go_back:
+  LOAD X, ways
+  IFEQ X, 0, loop
+  SUI X, 1
+  STORE ways, X
+  LDR Z, X
+  SHL Z
+  ADD Z, X
+  GET X, way_list, Z
+  STORE view, X
+  PSH Z
+  LDI Y, 0
+  IFLT X, VIEW_CODE, @list
+  LDI Y, 1
+@list:
+  STORE address_view, Y
+  CALL show_ticks
+  POP Z
+  ADI Z, 1
+  GET Y, way_list, Z
+  ADI Z, 1
+  GET Z, way_list, Z
+  GOTO start_view
+
+;----------------------------------- Drawing ----------------------------------
+
+draw:
+  LOAD X, file_type
+  IFNZ X, @open
+  WRITE 2, 20, text_nothing
+  RTS
+@open:
+  CALL draw_head
+  CALL scroll_draw
+draw_rows:
+  BOX 0, FIRST_ROW - 1, 39, ROWS * ROW_STEP + 1
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+  LDI X, 0
+  STORE shown_rows, X
+  LOADW top_at
+  STOREW row_at
+@row:
+  CALL draw_one ; X is not 0 if there are no more
+  IFNZ X, @rows_ready
+  INC shown_rows
+  IFLT X, ROWS, @row
+@rows_ready:
+  LOAD X, shown_rows
+  IFEQ X, 0, show_scroll
+  LOAD Y, cursor_row
+  IFLESS Y, X, @cursor
+  SUI X, 1
+  STORE cursor_row, X
+@cursor:
+  CALL invert_cursor
+  GOTO show_scroll
+
+draw_one:
+  LOAD X, view
+  IFLT X, VIEW_CODE, draw_label
+  IFEQ X, VIEW_CODE, draw_code
+  GOTO draw_bytes
+
+row_start: ; The cursor is in column X of row shown_rows
+  PSH X
+  LOAD X, shown_rows
+  CALL row_pixel
+  LDR Y, X
+  POP X
+  INT SET_CURSOR
+  RTS
+
+row_pixel: ; X = the first pixel row of row X
+  LDR Y, X
+  SHL X
+  SHL X
+  SHL X
+  ADD X, Y
+  ADI X, FIRST_ROW
+  RTS
+
+invert_cursor:
+  LOAD X, shown_rows
+  IFEQ X, 0, @end
+  LOAD X, cursor_row
+  CALL row_pixel
+  SUI X, 1
+  STORE box_row, X
+  PUT box_col, 0
+  PUT box_w, 39
+  PUT box_h, ROW_STEP
+  INT DRAW_INVERT
+@end:
+  RTS
+
+draw_hex2: ; Y:Z with 4 digits
+  PSH Z
+  LDR X, Y
+  CALL draw_hex
+  POP X
+draw_hex: ; X
+  PSH X
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  CALL @digit
+  POP X
+  LDI Y, $0F
+  AND X, Y
+@digit:
+  GET X, hex_digits, X
+  INT DRAW_CHAR
+  RTS
+hex_digits: .DEF "0123456789ABCDEF"
+
+.INC "names.A08"
+.INC "map.A08"
+.INC "code.A08"
+.INC "opcodes.A08"
+
+.INC "../Shared/debug_info.A08"
+.INC "../Shared/labels.A08"
+.INC "../Shared/folders.A08"
+.INC "../../Library/Files/chain.A08"
+.INC "../../Library/Desk08/document.A08"
+.INC "../../Library/Desk08/pick.A08"
+.INC "../../Library/General/types.A08"
+.INC "../../Library/Desk08/scroll.A08"
+.INC "../../Library/Desk08/scroll_use.A08"
+.INC "../../Library/General/words.A08"
+
+;------------------------------------ Texts -----------------------------------
+
+window: WINDOW 0, 12, 40, 188, FLAG_CLOSE, text_title, draw, 0
+
+menus:
+  .DEF "File", 0, "Open...", MENU_KEY, 'O', 0, "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF "View", 0
+item_sizes: .DEF MENU_NORMAL, "Biggest names", 0
+item_map:   .DEF MENU_NORMAL, "All names", 0
+item_code:  .DEF MENU_NORMAL, "Instructions", 0
+item_bytes: .DEF MENU_NORMAL, "Bytes", 0
+  .DEF 0
+  .DEF "Go", 0, "Go to...", MENU_KEY, 'G', 0, "Go in  Enter", 0
+  .DEF "Back", 0, "Next part", MENU_KEY, KEY_F1 + 3, 0, 0
+  .DEF 0
+
+view_items:
+  WORD item_sizes
+  WORD item_map
+  WORD item_code
+  WORD item_bytes
+
+text_title:       .DEF "Program", 0
+text_nothing:     .DEF "Open a program (.G08 or .E08).", 0
+text_no_program:  .DEF "Build the project first,\nor open a program.", 0
+text_cannot_open: .DEF "Only programs on drive C\ncan be opened.", 0
+text_go_to:       .DEF "Go to ($5300 or a name):", 0
+text_not_found:   .DEF "It was not found.", 0
+
+;------------------------------------ Data ------------------------------------
+
+file_type:    .RES 1 ; TYPE_..., 0 if there is no program
+open_name:    .RES NAME_BYTES
+program_size: .RES 2
+own_names:    .RES 1 ; 1 if the debug file is about this program
+no_names:     .RES 1
+part:         .RES 1
+part_count:   .RES 1
+view:         .RES 1
+address_view: .RES 1
+cursor_row:   .RES 1
+shown_rows:   .RES 1
+click_time:   .RES 1
+scroll_value: .RES 1
+index:        .RES 1
+base:         .RES 1 ; First page of the program
+found:        .RES 2
+ways:         .RES 1
+way_list:     .RES WAYS * 3
+biggest_count: .RES 1
+last_used:    .RES 2 ; The first address after the program
+file_state:   .RES DESKTOP_STATE_BYTES
+scroll_shown: .RES 1
+
+pages:
+  .ORG ((pages + $FF) >> 8) * $100
+debug_sectors:   .RES 128
+program_sectors: .RES 128
+debug_buffer:    .RES 512
+program_buffer:  .RES 512
+biggest:         .RES 512 ; 2 bytes for each: number of the name
+labels: ; 4 bytes for each: address, place of its name
+  .RES line_bits - labels - MAX_LABELS * 4 ; An error here means that it is too long

@@ -1,13 +1,18 @@
 = Debugger
-Runs a program step by step.
+Runs an app or a program for DOS step by step.
 
 F7         One instruction
 F8         The same, but a CALL is one step
 F9         Go, until a breakpoint
 F4         Go until the selected line
-F2         Breakpoint on or off
+F2         Breakpoint on or off, Ctrl B gives it
+           a condition
 F3         The screen of the program
 F5         Start again
+Ctrl O     Until the end of the routine
+Ctrl W     Watch: always shows a value
+Ctrl E     Change a value
+Ctrl K     The calls that led here
 
 Ctrl and Alt together stop the program while it
 is running.

@@ -27,13 +27,17 @@ while read -r name; do
 done < "$folder/names"
 
 # The library is next to the programs, the same way as in Studio08
-for file in API/versions API/common08 API/system08 API/desk08 API/dos08 Library/Desk08/document Library/General/types; do
+for file in API/versions API/common08 API/system08 API/desk08 API/dos08 Library/Desk08/document Library/General/types \
+  Library/Desk08/macros08 Library/General/decimal_names; do
   sed -E 's|\.INC ".*/|.INC "|' "Software/$file.A08" > "$folder/$(basename $file).A08"
 done
 for topic in Software/Studio08/Help/Manual/*.H08; do
   name=$(basename "$topic" .H08)
-  if [[ $name == Tutorial* ]]; then
-    sed -n 's/^|//p' "$topic" > "$folder/tutorial.A08"
+  # Tutorial 5 is about a template, and 6 continues one
+  if [[ $name == Tutorial* && $name != "Tutorial 5" ]]; then
+    : > "$folder/tutorial.A08"
+    [[ $name == "Tutorial 6" ]] && sed '/APP_BEGIN/q' Software/Studio08/Templates/Empty.A08 > "$folder/tutorial.A08"
+    sed -n 's/^|//p' "$topic" >> "$folder/tutorial.A08"
     build/Release/Tools/polyasm "$folder/tutorial.A08" -o "$folder/tutorial.M08" > "$folder/log" 2>&1 ||
       { cat "$folder/log"; fail "$name"; }
     continue
@@ -49,7 +53,7 @@ for topic in Software/Studio08/Help/Manual/*.H08; do
     if grep -qE '^\.INC "(desk|dos)' "$part"; then
       cp "$part" "$folder/example.A08"
     else
-      { echo '.INC "desk08.A08"'; echo '.ORG $5200'; echo 'before_example:'; cat "$part"; } > "$folder/example.A08"
+      { echo '.INC "macros08.A08"'; echo '.ORG $5200'; echo 'before_example:'; cat "$part"; } > "$folder/example.A08"
     fi
     build/Release/Tools/polyasm "$folder/example.A08" -o "$folder/example.M08" 2>&1 |
       grep "error: " | grep -v "unknown name" > "$folder/log"

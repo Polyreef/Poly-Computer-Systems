@@ -346,7 +346,7 @@ text_wrong:      .DEF "These are not slides.", 0
 recent_file:     .DEF "Last slides.Z08", 0
 name_temporary:  .DEF "Slides new.W08", 0
 
-.INC "../Shared/recent.A08"
+.INC "../../Library/Desk08/recent.A08"
 .INC "../../Library/Desk08/filemenu.A08"
 .INC "../../Library/Files/stream_read.A08"
 

@@ -1,0 +1,703 @@
+; Checker - What can be wrong in a line
+;
+; For each register it knows if the program has given it a value, and if something else
+; has changed it after that. It is only sure until the next label, so it does not know
+; anything there.
+
+; Of each register: M, N, X, Y, Z
+UNKNOWN = 0
+GIVEN   = 1 ; The program has set it
+LOST    = 2 ; Then a macro or a service has changed it
+
+check_line: ; Step 2, for each line
+  LOAD X, line
+  IFEQ X, 0, @end
+  LOAD X, in_macro
+  IFNZ X, @in_macro
+  CALL take_label
+  IFEQ X, '=', @end
+  IFEQ X, 0, @word
+  PSH Z
+  CALL end_text
+  CALL forget_all
+  POP Z
+  CALL skip_spaces
+  IFEQ X, 0, @end
+@word:
+  CALL take_word
+  STORE args_at, Z
+  LOAD X, word
+  IFEQ X, 0, @end
+  IFEQ X, '.', check_directive
+  CALL load_code
+  IFEQ X, 0, @not_known
+  LOAD X, code
+  IFEQ X, 'D', no_flow
+  CALL end_text
+  LOAD X, code
+  IFEQ X, 'S', @no_int
+  GOTO check_code
+@not_known: ; Builder will say that
+  CALL forget_all
+  GOTO no_flow
+@no_int:
+  PUT flows, 1
+  LDI X, WARN_SERVICE
+  GOTO warn
+@in_macro:
+  LDI Z, 0
+  CALL take_word
+  TEXT text_cam
+  CALL word_is
+  IFEQ X, 0, @end
+  PUT in_macro, 0
+@end:
+  RTS
+
+no_flow: ; Data can be here
+  LDI X, 0
+  STORE flows, X
+  STORE text_line, X
+  STORE text_line + 1, X
+  RTS
+
+; The text before this did not have a 0 at its end
+end_text:
+  LOAD X, text_line
+  LOAD Y, text_line + 1
+  IOR X, Y
+  IFNZ X, @warn
+  RTS
+@warn:
+  LOAD2 line_number
+  PSH Y
+  PSH Z
+  COPY2 line_number, text_line
+  LDI X, WARN_TEXT
+  CALL warn
+  POP Z
+  POP Y
+  STORE2 line_number
+  LDI X, 0
+  STORE text_line, X
+  STORE text_line + 1, X
+  RTS
+
+check_directive:
+  TEXT text_mac
+  CALL word_is
+  IFNZ X, @macro
+  TEXT text_def
+  CALL word_is
+  IFNZ X, @bytes
+  TEXT text_res
+  CALL word_is
+  IFNZ X, @reserved
+  TEXT text_org
+  CALL word_is
+  IFNZ X, no_flow
+  TEXT text_inc
+  CALL word_is
+  IFNZ X, no_flow
+@end:
+  RTS
+@macro:
+  PUT in_macro, 1
+  RTS
+@reserved:
+  CALL @runs_into
+  GOTO no_flow
+@bytes:
+  CALL @runs_into
+  CALL no_flow
+  LOAD Z, args_at
+  CALL take_args
+  LOAD X, arg_count ; Is the last one a text with more than one letter?
+  IFEQ X, 0, @end
+  SUI X, 1
+  GET Z, arg_from, X
+  GET Y, arg_to, X
+  GET X, line, Z
+  IFEQ X, '"', @text
+  RTS
+@text:
+  LDR X, Y
+  SUB X, Z
+  IFLT X, 4, @end
+  SUI Y, 2 ; A space or a new line at the end: another text continues it
+  GET X, line, Y
+  IFEQ X, ' ', @end
+  IFEQ X, 'n', @new_line
+@no_end:
+  COPY2 text_line, line_number
+  RTS
+@new_line:
+  SUI Y, 1
+  GET X, line, Y
+  IFEQ X, '\\', @end
+  GOTO @no_end
+@runs_into:
+  LOAD X, flows
+  IFEQ X, 0, @end
+  LDI X, WARN_DATA
+  GOTO warn
+
+; An instruction or a macro, its code is in code
+check_code:
+  PUT flows, 1
+  LOAD Z, args_at
+  CALL take_args
+  LDI Z, 0
+@name:
+  GET X, word, Z
+  SET line_word, Z, X
+  ADI Z, 1
+  IFNZ X, @name
+
+  ; What the services are
+  PUT service, 0
+  LDI X, 'c'
+  CALL has_flag
+  IFNZ X, @called
+  LDI X, 'i'
+  CALL has_flag
+  IFNZ X, @called
+  TEXT text_goto
+  CALL word_is
+  IFEQ X, 0, @no_service
+@called:
+  LDI X, 0
+  CALL arg_word
+  CALL find_code
+  IFEQ X, 0, @no_service
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 'S', @service
+  GOTO @no_service
+@service:
+  PUT service, 1
+  LDI X, 0
+@service_letter:
+  STORE service_at, X
+  LDR M, Y
+  LDR N, Z
+  LDR O, X
+  LDM X
+  LDI O, 0
+  PSH Y
+  LOAD Y, service_at
+  SET service_code, Y, X
+  POP Y
+  IFEQ X, 0, @no_service
+  LOAD X, service_at
+  ADI X, 1
+  GOTO @service_letter
+@no_service:
+  CALL line_word_back
+  LOAD X, service
+  IFEQ X, 0, @not_called
+  TEXT text_call
+  CALL word_is
+  IFNZ X, @warn_service
+  TEXT text_goto
+  CALL word_is
+  IFEQ X, 0, @not_called
+@warn_service:
+  LDI X, WARN_SERVICE
+  CALL warn
+@not_called:
+  TEXT text_iflt ; Nothing is less than 0
+  CALL word_is
+  IFEQ X, 0, @check_o
+  LDI X, 1
+  CALL arg_word
+  LOAD X, word
+  LOAD Y, word + 1
+  IFNZ Y, @check_o
+  IFEQ X, '0', @never
+  GOTO @check_o
+@never:
+  LDI X, WARN_NEVER
+  CALL warn
+
+@check_o:
+  LDI X, 'o'
+  CALL has_flag
+  IFEQ X, 0, @needs_o
+  PUT o_set, 0
+@needs_o:
+  LOAD X, o_set
+  IFEQ X, 0, @needs
+  LDI X, 'c'
+  CALL has_flag
+  IFNZ X, @warn_o
+  LDI X, 'j'
+  CALL has_flag
+  IFNZ X, @warn_o
+  LDI X, 'i'
+  CALL has_flag
+  IFNZ X, @warn_o
+  LOAD X, code
+  IFEQ X, 'I', @needs ; LDM and STM can use it
+  LDI X, 'a'
+  CALL has_flag
+  IFEQ X, 0, @needs
+@warn_o:
+  PUT o_set, 0
+  LDI X, WARN_O
+  CALL warn
+
+  ; The registers that it needs: parameters, then the others
+@needs:
+  CALL is_storing
+  LDI X, 0
+@param:
+  STORE param_now, X
+  LOAD Y, arg_count
+  IFSAME X, Y, @fixed
+  GET X, code + 1, X
+  IFEQ X, '-', @fixed
+  IFEQ X, 'r', @read
+  IFEQ X, 'b', @read
+@next_param:
+  LOAD X, param_now
+  ADI X, 1
+  GOTO @param
+@read:
+  LOAD X, param_now
+  CALL arg_register
+  IFLT X, 'X', @next_param
+  CALL needed
+  GOTO @next_param
+@fixed:
+  LDI X, '1'
+  CALL has_flag
+  IFEQ X, 0, @not_x
+  LDI X, 'X'
+  CALL needed
+@not_x:
+  LDI X, '2'
+  CALL has_flag
+  IFEQ X, 0, @not_y
+  LDI X, 'Y'
+  CALL needed
+@not_y:
+  LDI X, '3'
+  CALL has_flag
+  IFEQ X, 0, @not_z
+  LDI X, 'Z'
+  CALL needed
+@not_z:
+  LOAD X, code
+  IFEQ X, 'M', change_registers
+  LDI X, 'a'
+  CALL has_flag
+  IFNZ X, @address
+  LDI X, 'j'
+  CALL has_flag
+  IFNZ X, @address
+  LDI X, 'c'
+  CALL has_flag
+  IFEQ X, 0, change_registers
+@address: ; An instruction that uses M:N
+  LDI X, 'M'
+  CALL needed
+  LDI X, 'N'
+  CALL needed
+
+; What it changes
+change_registers:
+  LDI X, 'c'
+  CALL has_flag
+  IFNZ X, @call
+  LDI X, 'i'
+  CALL has_flag
+  IFNZ X, @service
+
+  LOAD Z, flags_from
+@flag:
+  STORE service_at, Z
+  GET X, code, Z
+  IFEQ X, 0, @params
+  STORE arg_letter, X
+  IFLT X, 'Z' + 1, @capital
+  SUI X, 32 ; m, n, x, y, z: its result
+  CALL register_place
+  IFEQ X, NOT_REGISTER, @next_flag
+  LDI Y, GIVEN
+  CALL set_state
+  GOTO @next_flag
+@capital:
+  CALL register_place
+  IFEQ X, NOT_REGISTER, @next_flag
+  GET Y, reg_state, X
+  IFEQ Y, GIVEN, @was_given
+  GOTO @next_flag
+@was_given:
+  IFLT X, 2, @address
+@lost:
+  LDI Y, 0
+  STORE by_service, Y
+  LDI Y, LOST
+  CALL set_state
+@next_flag:
+  LOAD Z, service_at
+  ADI Z, 1
+  GOTO @flag
+@address: ; An address is only needed until something has used it
+  GET Y, reg_used, X
+  IFEQ Y, 0, @lost
+  GOTO @next_flag
+
+@params:
+  LDI X, 0
+@param:
+  STORE param_now, X
+  LOAD Y, arg_count
+  IFSAME X, Y, @end
+  GET X, code + 1, X
+  IFEQ X, '-', @end
+  IFEQ X, 'w', @written
+  IFEQ X, 'b', @written
+@next_param:
+  LOAD X, param_now
+  ADI X, 1
+  GOTO @param
+@written:
+  LOAD X, param_now
+  CALL arg_register
+  CALL register_place
+  IFEQ X, NOT_REGISTER, @next_param
+  LDI Y, GIVEN
+  CALL set_state
+  GOTO @next_param
+
+@call: ; Nobody knows what a routine does
+  CALL forget_registers
+  GOTO @end
+@service: ; Only its results are useful after it. Macros use services for something else.
+  LDI X, 0
+  STORE reg_state, X
+  STORE reg_state + 1, X
+  TEXT text_int
+  CALL line_word_is
+  IFEQ X, 0, @macro
+  LOAD X, service
+  IFEQ X, 0, @call ; A number
+  GOTO @known
+@macro:
+  LDI X, 0
+  STORE service_code + 1, X
+@known:
+  LDI X, 'X'
+  CALL has_result
+  LDI Y, 2
+  CALL @result
+  LDI X, 'Y'
+  CALL has_result
+  LDI Y, 3
+  CALL @result
+  LDI X, 'Y'
+  CALL has_result
+  LDI Y, 4
+  CALL @result
+  LDI X, 'e'
+  CALL has_result
+  IFEQ X, 0, @end
+  PUT flows, 0
+  GOTO @end
+@result: ; X is not 0 if register Y has one
+  IFNZ X, @not_known
+  GET X, reg_state, Y
+  IFEQ X, GIVEN, @given
+@not_known:
+  LDI X, UNKNOWN
+  SET reg_state, Y, X
+  RTS
+@given:
+  LDI X, 1
+  STORE by_service, X
+  LDR X, Y
+  LDI Y, LOST
+  GOTO set_state
+
+@end:
+  LDI X, 'e'
+  CALL has_flag
+  IFEQ X, 0, @flows
+  PUT flows, 0
+  CALL forget_registers
+@flows: ; Is O changed? It has to be the first parameter.
+  LDI X, 0
+  CALL arg_register
+  IFEQ X, 'O', @o
+@same:
+  RTS
+@o:
+  LOAD X, code + 1
+  IFEQ X, 'w', @o_written
+  IFEQ X, 'b', @o_written
+  RTS
+@o_written:
+  PUT o_set, 1
+  TEXT text_ldi
+  CALL line_word_is
+  IFEQ X, 0, @same
+  LDI X, 1
+  CALL arg_word
+  LOAD X, word
+  LOAD Y, word + 1
+  IFNZ Y, @same
+  IFEQ X, '0', @o_clear
+  RTS
+@o_clear:
+  PUT o_set, 0
+  RTS
+
+; storing = 1 if it only writes a value to the memory
+is_storing:
+  PUT storing, 0
+  LOAD X, code
+  IFEQ X, 'M', @macro
+  TEXT text_stm
+  CALL line_word_is
+  STORE storing, X
+  RTS
+@macro:
+  LDI X, 'j'
+  CALL has_flag
+  IFNZ X, @end
+  LDI X, 'a'
+  CALL has_flag
+  IFEQ X, 0, @end
+  PUT storing, 1
+@end:
+  RTS
+
+line_word_is: ; Like word_is for the first word
+  STORE2 name_kept
+  CALL line_word_back
+  LOAD2 name_kept
+  GOTO word_is
+
+line_word_back:
+  LDI Z, 0
+@next:
+  GET X, line_word, Z
+  SET word, Z, X
+  ADI Z, 1
+  IFNZ X, @next
+  RTS
+
+has_result: ; X is not 0 if letter X is in the code of the service
+  LDI Z, 1
+@next:
+  GET Y, service_code, Z
+  IFEQ Y, 0, @no
+  IFSAME X, Y, @end
+  ADI Z, 1
+  GOTO @next
+@no:
+  LDI X, 0
+@end:
+  RTS
+
+;---------------------------------- Registers ---------------------------------
+
+NOT_REGISTER = $FF
+
+register_place: ; X = place of register X, or NOT_REGISTER
+  IFEQ X, 'M', @m
+  IFEQ X, 'N', @n
+  IFLT X, 'X', @no
+  IFLT X, 'Z' + 1, @x
+@no:
+  LDI X, NOT_REGISTER
+  RTS
+@m:
+  LDI X, 0
+  RTS
+@n:
+  LDI X, 1
+  RTS
+@x:
+  SUI X, 'X' - 2
+  RTS
+
+forget_all: ; At a label
+  PUT o_set, 0
+forget_registers:
+  LDI X, UNKNOWN
+  STORE reg_state, X
+  STORE reg_state + 1, X
+  STORE reg_state + 2, X
+  STORE reg_state + 3, X
+  STORE reg_state + 4, X
+  RTS
+
+; The state of register X is Y, because of the first word of this line
+set_state:
+  SET reg_state, X, Y
+  LDI Y, 0
+  SET reg_used, X, Y
+  LOAD Y, line_number
+  SET reg_line_h, X, Y
+  LOAD Y, line_number + 1
+  SET reg_line_l, X, Y
+  LDR Y, X ; 32 bytes for each
+  SHL Y
+  SHL Y
+  SHL Y
+  SHL Y
+  SHL Y
+  LDI Z, 0
+@letter:
+  GET X, line_word, Z
+  SET reg_word, Y, X
+  ADI Y, 1
+  ADI Z, 1
+  IFNZ X, @letter
+  RTS
+
+; The program needs register X
+needed:
+  STORE arg_letter, X
+  CALL register_place
+  STORE reg_now, X
+  GET Y, reg_state, X
+  IFEQ Y, LOST, @lost
+@used:
+  LOAD X, reg_now
+  LDI Y, 1
+  SET reg_used, X, Y
+  RTS
+@lost:
+  LDI Y, UNKNOWN
+  SET reg_state, X, Y
+  LOAD X, storing ; "PUT a, 0" then "STORE b, X" is a way of writing 0 to both
+  IFEQ X, 0, @warn
+  LOAD X, arg_letter
+  IFEQ X, 'X', @maybe
+@warn:
+  LDI X, WARN_LOST
+  CALL warn
+  GOTO @used
+@maybe:
+  LOAD X, by_service
+  IFNZ X, @warn
+  GOTO @used
+
+;----------------------------------- Messages ---------------------------------
+
+WARN_LOST    = 0
+WARN_O       = 1
+WARN_DATA    = 2
+WARN_TEXT    = 3
+WARN_SERVICE = 4
+WARN_NEVER   = 5
+
+; Adds message X about this line to the list
+warn:
+  PSH X
+  COPY2 one_result + RESULT_LINE, line_number
+  POP X
+  IFEQ X, WARN_LOST, @lost
+  SHL X
+  LDR Z, X
+  GET Y, warn_texts, Z
+  GET Z, warn_texts + 1, Z
+  PUT text_at, 0
+  CALL @text
+@ready:
+  GOTO results_add
+
+@lost: ; "PUT in line 12 has changed X"
+  LOAD X, reg_now
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  LDI Y, reg_word >> 8
+  LDI Z, reg_word & $FF
+  CALL add2
+  PUT text_at, 0
+  CALL @text
+  TEXT text_in_line
+  CALL @text
+  LOAD Z, reg_now
+  GET Y, reg_line_h, Z
+  GET Z, reg_line_l, Z
+  CALL put_number
+  TEXT text_has_changed
+  CALL @text
+  LOAD X, arg_letter
+  CALL put_letter
+  LDI X, 0
+  CALL put_letter
+  GOTO @ready
+
+@text: ; Y:Z, and the 0 after it
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  PSH Y
+  CALL put_letter
+  POP Y
+  IFEQ X, 0, @text_end
+  LDI X, 1
+  CALL add2
+  GOTO @text
+@text_end: ; The next one replaces the 0
+  LOAD X, text_at
+  SUI X, 1
+  STORE text_at, X
+  RTS
+put_letter: ; X, it does not change
+  LOAD Y, text_at
+  SET one_result + RESULT_TEXT, Y, X
+  ADI Y, 1
+  STORE text_at, Y
+  RTS
+
+warn_texts:
+  WORD text_never ; Not used, see @lost
+  WORD text_o
+  WORD text_data
+  WORD text_no_end
+  WORD text_service
+  WORD text_never
+
+text_o:           .DEF "O must be 0 here", 0
+text_data:        .DEF "The program runs into this data", 0
+text_no_end:      .DEF "This text has no 0 at its end", 0
+text_service:     .DEF "This is a service, it needs INT", 0
+text_never:       .DEF "Nothing is less than 0", 0
+text_in_line:     .DEF " in line ", 0
+text_has_changed: .DEF " has changed ", 0
+
+text_call: .DEF "CALL", 0
+text_goto: .DEF "GOTO", 0
+text_iflt: .DEF "IFLT", 0
+text_int:  .DEF "INT", 0
+text_ldi:  .DEF "LDI", 0
+text_stm:  .DEF "STM", 0
+
+flows:        .RES 1 ; 1: the program continues here
+text_line:    .RES 2 ; Line of a text without 0, or 0
+o_set:        .RES 1 ; 1: O may not be 0
+storing:      .RES 1
+service:      .RES 1 ; 1: the first parameter is a service, service_code is its code
+service_at:   .RES 1
+service_code: .RES CODE_BYTES
+line_word:    .RES WORD_BYTES ; The instruction or the macro
+name_kept:    .RES 2
+text_at:      .RES 1
+reg_now:      .RES 1
+by_service:   .RES 1 ; 1: a service has changed the last lost one
+reg_state:    .RES 5
+reg_used:     .RES 5
+reg_line_h:   .RES 5
+reg_line_l:   .RES 5
+reg_word:     .RES 5 * WORD_BYTES ; What has set or changed it

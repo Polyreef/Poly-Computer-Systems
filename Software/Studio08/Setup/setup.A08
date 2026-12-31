@@ -179,6 +179,9 @@ install:
   IFNZ X, failed
   PUT bar, BAR_WIDTH
   CALL draw_bar
+  CALL second_disk
+  IFEQ X, 0, leave
+  IFNZ Y, failed
 
   TEXT text_ready
   CALL screen
@@ -189,6 +192,51 @@ install:
   IFEQ X, 0, start_desk08
   INT CLEAR
   SAY text_later
+  RTS
+
+; Copies the disk "Studio08 library" too. X is 0 if the user does not want to continue,
+; Y = FILE_...
+second_disk:
+  TEXT text_second
+  CALL screen
+  TEXT keys_welcome
+  CALL status
+@key:
+  CALL get_key
+  IFEQ X, KEY_ENTER, @look
+  IFEQ X, KEY_ESCAPE, @stop
+  GOTO @key
+@stop:
+  LDI X, 0
+  RTS
+@look:
+  INT DOS_HOME
+  IFNZ X, second_disk
+  TEXT name_desk08
+  INT FOLDER_OPEN
+  IFNZ X, second_disk
+  TEXT name_studio
+  INT FOLDER_OPEN
+  IFNZ X, second_disk
+  TEXT name_library
+  INT FOLDER_OPEN
+  IFNZ X, second_disk
+  TEXT text_installing
+  CALL screen
+  TEXT keys_copying
+  CALL status
+  CALL count_steps
+  IFNZ X, @end
+  CALL start_bar
+  TEXT name_desk08
+  CALL copy_folder
+  IFNZ X, @end
+  PUT bar, BAR_WIDTH
+  CALL draw_bar
+  LDI X, 0
+@end:
+  LDR Y, X
+  LDI X, 1
   RTS
 
 ;----------------------------------- Removing ---------------------------------
@@ -256,8 +304,9 @@ text_welcome:
   .DEF "    programs for DOS, on this computer:\n\n"
   .DEF "        Studio       Projects and the source editor\n"
   .DEF "        Builder      Makes a program from the source\n"
-  .DEF "        Debugger     Shows a program step by step\n"
-  .DEF "        Editors      For windows, icons and sounds\n"
+  .DEF "        Debugger     Shows a program step by step, Program its memory, and\n"
+  .DEF "                     Profile where it spends its time\n"
+  .DEF "        Editors      For windows, icons, sounds and tunes\n"
   .DEF "        Disk maker   Your own disks with a setup\n"
   .DEF "        Help         Tutorials, and help for every word\n\n"
   .DEF "    To continue, press Enter. To go back to DOS, press Esc.\n", 0
@@ -283,10 +332,15 @@ text_summary:
   .DEF "        Parts            Studio, Builder", 0
 text_size:
   .DEF "\n"
+  .DEF "        Disks            Studio08, Studio08 library\n"
   .DEF "        Size             ", 0
 text_installing:
   .DEF "\n    Setup is installing Studio08 on the hard drive.\n\n"
   .DEF "    This takes about a minute.\n", 0
+text_second:
+  .DEF "\n    Insert the disk \"Studio08 library\" in drive A.\n\n"
+  .DEF "    It contains the library for your programs, the help and the examples.\n\n"
+  .DEF "    Then press Enter.\n", 0
 text_ready:
   .DEF "\n    Studio08 is installed.\n\n"
   .DEF "    Open Studio on the desktop of Desk08. For the first steps, press F1\n"
@@ -325,11 +379,11 @@ text_later:
 
 option_upgrade:  .DEF " Upgrade Studio08 ", 0
 option_remove:   .DEF " Remove Studio08 ", 0
-option_debugger: .DEF " Debugger ", 0
-option_editors:  .DEF " Editors for windows, icons and sounds ", 0
+option_debugger: .DEF " Debugger, Program and Profile ", 0
+option_editors:  .DEF " Editors for windows, icons, sounds, tunes ", 0
 option_maker:    .DEF " Disk maker ", 0
 option_help:     .DEF " Help: tutorials and every word ", 0
-option_examples: .DEF " Examples: a game, a calculator and more ", 0
+option_examples: .DEF " Examples: a game, a calculator, a list and more ", 0
 option_install:  .DEF " Install Studio08 now ", 0
 option_yes:      .DEF " Yes, remove Studio08 ", 0
 
@@ -349,12 +403,17 @@ part_examples: .DEF "\n                         Examples", 0
 name_studio:   .DEF "Studio", 0
 name_program:  .DEF "Studio.G08", 0
 name_debugger: .DEF "Debugger.G08", 0
+name_debugger_2: .DEF "DOS debugger.G08", 0
+name_viewer:   .DEF "Viewer.G08", 0
+name_profiler: .DEF "Profiler.G08", 0
 name_designer: .DEF "Designer.G08", 0
 name_icons:    .DEF "Icon editor.G08", 0
 name_sounds:   .DEF "Sound editor.G08", 0
+name_tunes:    .DEF "Tune editor.G08", 0
 name_maker:    .DEF "Disk maker.G08", 0
 name_setup:    .DEF "App setup.E08", 0
 name_help:     .DEF "Help.G08", 0
+name_library:  .DEF "Library", 0
 name_topics:   .DEF "Topics", 0
 name_projects: .DEF "Projects", 0
 
@@ -365,6 +424,9 @@ topics: ; For Help of Desk08
   WORD topic_4
   WORD topic_5
   WORD topic_6
+  WORD topic_7
+  WORD topic_8
+  WORD topic_9
   WORD 0
 topic_1: .DEF "Studio.H08", 0
 topic_2: .DEF "Debugger.H08", 0
@@ -372,18 +434,29 @@ topic_3: .DEF "Designer.H08", 0
 topic_4: .DEF "Icon editor.H08", 0
 topic_5: .DEF "Sound editor.H08", 0
 topic_6: .DEF "Disk maker.H08", 0
+topic_7: .DEF "Tune editor.H08", 0
+topic_8: .DEF "Program.H08", 0
+topic_9: .DEF "Profile.H08", 0
 
 ; The files and folders that belong to a part, others are always copied. The help
 ; topics must have other names.
-PART_FILES = 9
+PART_FILES = 13
 part_files:
   WORD name_debugger
+  .DEF PART_DEBUGGER
+  WORD name_debugger_2
+  .DEF PART_DEBUGGER
+  WORD name_viewer
+  .DEF PART_DEBUGGER
+  WORD name_profiler
   .DEF PART_DEBUGGER
   WORD name_designer
   .DEF PART_EDITORS
   WORD name_icons
   .DEF PART_EDITORS
   WORD name_sounds
+  .DEF PART_EDITORS
+  WORD name_tunes
   .DEF PART_EDITORS
   WORD name_maker
   .DEF PART_MAKER

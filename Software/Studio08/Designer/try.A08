@@ -1,0 +1,349 @@
+; Designer - Trying the window: with its real controls and menus. The panel shows the
+; events that the app would get.
+
+try_design:
+  LOAD X, is_open
+  IFEQ X, 0, @closed
+  TEXT design
+  INT WINDOW_CLOSE
+  PUT is_open, 0
+@closed:
+  CALL build_controls
+  CALL build_menus
+  LDI Z, 0
+@copy:
+  GET X, design, Z
+  SET try_window, Z, X
+  ADI Z, 1
+  IFLT Z, WINDOW_BYTES, @copy
+  PUT2 try_window + WINDOW_DRAW, 0
+  PUT2 try_window + WINDOW_CONTROLS, try_controls
+  PUT trying, 1
+  PUT event, 0
+  TEXT try_menus
+  INT SET_MENUS
+  TEXT window
+  INT WINDOW_REDRAW
+  TEXT try_window
+  INT WINDOW_OPEN
+@loop:
+  INT WAIT_EVENT
+  STORE event, X
+  STORE event_y, Y
+  STORE event_z, Z
+  IFEQ X, EVENT_CLOSE, @end
+  IFEQ X, EVENT_KEY, @key
+@show:
+  TEXT window
+  INT WINDOW_REDRAW
+  GOTO @loop
+@key:
+  IFEQ Y, KEY_ESCAPE, @end
+  GOTO @show
+@end:
+  TEXT try_window
+  INT WINDOW_CLOSE
+  TEXT menus
+  INT SET_MENUS
+  PUT trying, 0
+  PUT changed, 1
+  GOTO loop
+
+draw_event: ; In the panel
+  WRITE 1, 3, text_trying
+  LOAD X, event
+  IFEQ X, 0, @hint
+  LDI X, 1
+  LDI Y, 14
+  INT SET_CURSOR
+  LOAD X, event
+  SHL X
+  GET Y, event_names, X
+  GET Z, event_names + 1, X
+  INT DRAW_TEXT
+  TEXT text_y
+  LOAD X, event_y
+  CALL draw_value
+  TEXT text_z
+  LOAD X, event_z
+  CALL draw_value
+@hint:
+  WRITE 1, 25, text_escape
+  RTS
+
+; X = line of a list -> its text
+try_line:
+  ADI X, 1
+  LDI Z, 5
+  LDI Y, 100
+  CALL @digit
+  LDI Y, 10
+  CALL @digit
+  ADI X, '0'
+  SET line_text, Z, X
+  LDI X, 0
+  SET line_text + 1, Z, X
+  TEXT line_text
+  LDI X, 0
+  RTS
+@digit:
+  PSH Z
+  LDI Z, 0
+@count:
+  IFLESS X, Y, @counted
+  SUB X, Y
+  ADI Z, 1
+  GOTO @count
+@counted:
+  LDR Y, Z
+  POP Z
+  IFEQ Z, 5, @first
+@write:
+  ADI Y, '0'
+  SET line_text, Z, Y
+  ADI Z, 1
+  RTS
+@first: ; No 0 at the start
+  IFNZ Y, @write
+  RTS
+
+build_controls: ; items -> try_controls
+  PUT2 put_at, try_controls
+  PUT2 data_at, try_data
+  PUT field_count, 0
+  LDI X, 0
+@next:
+  STORE item_index, X
+  LOAD Y, items
+  IFSAME X, Y, @end
+  CALL load_item
+  LDI Z, 0
+@place:
+  GET X, item, Z
+  CALL put_byte
+  ADI Z, 1
+  IFLT Z, 4, @place
+  LOAD X, item + ITEM_TYPE
+  IFLT X, CONTROL_FIELD, @text
+  LOAD X, data_at ; The address of its data
+  CALL put_byte
+  LOAD X, data_at + 1
+  CALL put_byte
+  LOAD2 put_at
+  PSH Y
+  PSH Z
+  LOAD2 data_at
+  STORE2 put_at
+  LOAD X, item + ITEM_A
+  CALL put_byte
+  LOAD X, item + ITEM_TYPE
+  IFEQ X, CONTROL_FIELD, @field
+  LOAD X, item + ITEM_B
+  CALL put_byte
+  LOAD X, item + ITEM_TYPE
+  IFEQ X, CONTROL_LIST, @list
+  LOAD X, item + ITEM_C
+  CALL put_byte
+  GOTO @data_end
+@list:
+  LDI X, 0
+  CALL put_byte
+  CALL put_byte
+  LDI X, try_line >> 8
+  CALL put_byte
+  LDI X, try_line & $FF
+  CALL put_byte
+  GOTO @data_end
+@field: ; Its text is in the buffer for reading files, there is no other one now
+  LOAD X, item + ITEM_A
+  IFLT X, TRY_BYTES, @limit
+  LDI X, TRY_BYTES - 1
+  LOAD2 data_at
+  LDR M, Y
+  LDR N, Z
+  STM X
+@limit:
+  LDI X, 0
+  CALL put_byte
+  LOAD X, field_count
+  LDR Y, X
+  SHR Y
+  SHR Y
+  SHR Y
+  ADI Y, source >> 8
+  LDI Z, 7
+  AND X, Z
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  LDR Z, X
+  STORE2 field_text
+  LDR X, Y
+  CALL put_byte
+  LOAD X, field_text + 1
+  CALL put_byte
+  LDI X, 0
+@letter:
+  STORE index, X
+  GET X, item + ITEM_TEXT, X
+  LOAD Y, field_text
+  LOAD Z, field_text + 1
+  LOAD M, index
+  LDR O, M
+  LDR M, Y
+  LDR N, Z
+  STM X
+  LDI O, 0
+  LOAD X, index
+  ADI X, 1
+  IFLT X, TEXT_BYTES, @letter
+  INC field_count
+@data_end:
+  LOAD2 put_at
+  STORE2 data_at
+  POP Z
+  POP Y
+  STORE2 put_at
+  GOTO @item_end
+@text: ; The text is the one in the record
+  LOAD X, item_index
+  CALL item_place
+  LDI X, ITEM_TEXT
+  CALL add2
+  PSH Z
+  LDR X, Y
+  CALL put_byte
+  POP X
+  CALL put_byte
+@item_end:
+  LOAD X, item_index
+  ADI X, 1
+  GOTO @next
+@end:
+  LDI X, CONTROL_END
+
+put_byte: ; X at put_at, only Y changes
+  PSH Z
+  LOAD2 put_at
+  LDR M, Y
+  LDR N, Z
+  STM X
+  PSH X
+  LDI X, 1
+  CALL add2
+  STORE2 put_at
+  POP X
+  POP Z
+  RTS
+
+build_menus: ; entries -> try_menus
+  PUT2 put_at, try_menus
+  LDI X, 0
+@next:
+  STORE item_index, X
+  LOAD Y, entries
+  IFSAME X, Y, @end
+  CALL load_entry
+  LOAD X, label + MENU_LEVEL
+  IFEQ X, 0, @item
+  LOAD X, item_index
+  IFEQ X, 0, @text ; The first one has none before it
+  CALL @zero
+  GOTO @text
+@item:
+  LOAD X, label + MENU_MARK
+  IFEQ X, 0, @text
+  CALL put_byte
+@text:
+  LDI Z, 0
+@letter:
+  GET X, label + MENU_TEXT, Z
+  IFEQ X, 0, @text_end
+  IFEQ X, '^', @maybe
+@put:
+  CALL put_byte
+  ADI Z, 1
+  GOTO @letter
+@maybe: ; At the start or at the end it belongs to the text
+  IFEQ Z, 0, @put
+  GET Y, label + MENU_TEXT + 1, Z
+  IFEQ Y, 0, @put
+  LDI X, MENU_KEY
+  CALL put_byte
+  CALL label_key
+  CALL put_byte
+@text_end:
+  CALL @zero
+  LOAD X, item_index
+  ADI X, 1
+  GOTO @next
+@end:
+  LOAD X, entries
+  IFEQ X, 0, @zero
+  CALL @zero
+@zero:
+  LDI X, 0
+  GOTO put_byte
+
+; X = the key after the ^ at Z in label
+label_key:
+  GET X, label + MENU_TEXT + 1, Z
+  LDR Y, X
+  GET X, label + MENU_TEXT + 2, Z
+  SUI X, '0'
+  IFLT X, 10, @function
+  LDR X, Y
+  IFLT X, 'a', @end
+  IFLT X, 'z' + 1, @small
+@end:
+  RTS
+@small:
+  SUI X, 'a' - 'A'
+  RTS
+@function: ; F1 - F12
+  LDR Y, X
+  GET X, label + MENU_TEXT + 3, Z
+  SUI X, '0'
+  IFLT X, 10, @two
+  LDR X, Y
+  ADI X, KEY_F1 - 1
+  RTS
+@two:
+  ADI X, KEY_F1 + 9
+  RTS
+
+TRY_BYTES = 32 ; For the text of a field
+try_menus = line_bits ; No file is open. It needs MAX_ENTRIES * (LABEL_BYTES + 4) + 2 bytes.
+
+text_trying: .DEF "Try it, this shows the events:", 0
+text_escape: .DEF "Esc ends it", 0
+text_y:      .DEF "  Y = ", 0
+text_z:      .DEF "  Z = ", 0
+line_text:   .DEF "Line 100", 0
+event_names:
+  WORD text_nothing
+  WORD event_key
+  WORD event_menu
+  WORD event_control
+  WORD event_click
+  WORD text_nothing
+  WORD event_desktop
+  WORD text_nothing
+  WORD event_size
+event_key:     .DEF "EVENT_KEY", 0
+event_menu:    .DEF "EVENT_MENU", 0
+event_control: .DEF "EVENT_CONTROL", 0
+event_click:   .DEF "EVENT_CLICK", 0
+event_desktop: .DEF "EVENT_DESKTOP", 0
+event_size:    .DEF "EVENT_SIZE", 0
+
+trying:      .RES 1
+event:       .RES 1
+event_y:     .RES 1
+event_z:     .RES 1
+field_count: .RES 1
+put_at:      .RES 2
+data_at:     .RES 2
+field_text:  .RES 2

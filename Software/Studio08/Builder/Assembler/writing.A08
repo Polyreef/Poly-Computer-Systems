@@ -1,0 +1,556 @@
+; Builder, assembler - Step 3: writing the program and the file for the debugger
+
+MODE_CHECK = 0 ; There are errors, it only looks for more
+MODE_WRITE = 1
+MODE_DEBUG = 2
+
+LINE_BYTES_N08 = 6  ; For a line in Debug.N08
+PAGE_LINES     = 42 ; In a page
+
+check_program:
+  STORE run_t, T
+  LDI X, MODE_CHECK
+  CALL write_run
+  RTS
+
+; The new program has another name until it is complete
+write_program:
+  STORE run_t, T
+  LDI X, 0
+  STORE output_type, X
+  STORE debug_pages, X
+  STORE piece_count, X
+  PUT folder_now, 0
+  LDI X, 1
+  CALL select_folder
+  TEXT output_temporary
+  INT FILE_DELETE
+  TEXT output_temporary
+  INT FILE_CREATE
+  IFNZ X, work_error
+  INT FILE_SWAP
+  CALL work_start
+  LDI X, MODE_WRITE
+  CALL write_run
+  LOAD X, error_count
+  IFEQ X, 0, @complete
+  RTS
+@complete:
+  COPY last_here, here + 1
+  COPY last_here + 1, here + 2
+  LOAD X, page_line ; The last page is not full
+  IFEQ X, 0, @counted
+  CALL debug_count
+@counted:
+  LOAD X, gap
+  IFNZ X, @end_known
+  CALL set_end
+@end_known:
+  CALL piece_end
+  CALL work_finish
+  IFNZ X, work_error
+  RTS
+
+; Goes through the records, X = MODE_...
+write_run:
+  STORE mode, X
+  LDI X, 0
+  STORE file_now, X
+  STORE line_number, X
+  STORE line_number + 1, X
+  STORE work_lines, X
+  STORE work_lines + 1, X
+  STORE emitted, X
+  STORE page_line, X
+  TEXT work_name
+  CALL start_run
+@next:
+  CALL take
+  IFLT X, $80, @bytes
+  IFLT X, OP_LINE, @record
+  SUI X, OP_LINE
+  LOAD Y, line_number + 1
+  ADD Y, X
+  STM Y
+  IFLESS Y, X, @carry
+@line:
+  CALL line_done
+  GOTO @next
+@carry:
+  INC line_number
+  GOTO @line
+@record:
+  IFEQ X, OP_END, line_done
+  CALL @do
+  GOTO @next
+@do:
+  SHL X ; The highest bit is lost
+  LDI M, write_table >> 8
+  LDR N, X
+  ADI N, write_table & $FF
+  LDM Y
+  ADI N, 1
+  LDM N
+  LDR M, Y
+  JMP
+
+@bytes:
+  IFEQ X, 0, @next ; An empty one at the end of a sector
+  LDR Y, X
+  CALL emit_start
+  LOAD X, mode
+  IFEQ X, MODE_WRITE, @copy
+  LDR X, Y
+  CALL skip
+  LDR X, Y
+  CALL add_here
+  GOTO @next
+@copy:
+  PSH Y
+@byte:
+  CALL take
+  CALL work_put
+  SUI Y, 1
+  IFNZ Y, @byte
+  POP X
+  CALL add_here
+  GOTO @next
+
+write_file:
+  CALL take
+  STORE file_now, X
+  CALL take
+  STORE line_number, X
+  CALL take
+  STORE line_number + 1, X
+
+; A new line of the source starts
+line_done:
+  PSH Z
+  LOAD X, emitted
+  IFEQ X, 0, @end
+  PUT emitted, 0
+  CALL debug_line ; The one before this
+@end:
+  INC2 work_lines
+  COPY2 done_line, line_number
+  COPY done_file, file_now
+  POP Z
+  RTS
+
+write_label:
+  LOAD X, mode
+  IFEQ X, MODE_DEBUG, @part
+  LDI X, 2
+  GOTO skip
+@part: ; The debugger needs to know that it is a label, and where
+  CALL take_slot
+  CALL part_here
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  ADI X, SYMBOL_LABEL
+  PSH Z
+  PSH X
+  LOAD2 slot
+  ADI Z, 3
+  CALL store_read
+  POP M
+  IOR X, M
+  CALL store_write
+  POP Z
+  RTS
+
+write_assign:
+  LOAD X, mode
+  IFEQ X, MODE_DEBUG, @skip
+  CALL take_slot
+  CALL take_sum
+  IFEQ X, 0, value_unknown
+  RTS
+@skip:
+  LDI X, 7
+  GOTO skip
+
+write_calc:
+  LOAD X, mode
+  IFEQ X, MODE_DEBUG, @skip
+  CALL take_calc
+  IFEQ X, 0, value_unknown
+  CALL do_calc
+  LOAD X, failed
+  IFEQ X, 0, @end
+  LOAD X, error_code
+  GOTO value_error
+@end:
+  RTS
+@skip:
+  LDI X, 13
+  GOTO skip
+
+write_ref:
+  SUI X, (OP_REF - $80) * 2
+  CALL take_byte_value
+emit: ; The next byte of the program is X
+  PSH X
+  CALL emit_start
+  LOAD X, mode
+  IFEQ X, MODE_WRITE, @write
+  POP X
+@size:
+  LDI X, 1
+  GOTO add_here
+@write:
+  POP X
+  CALL work_put
+  GOTO @size
+
+write_nlow:
+  SUI X, (OP_NLOW - $80) * 2
+  IFEQ X, 0, @short
+  LDI X, 6
+@short:
+  ADI X, 4 ; The form of a low byte
+  CALL take_byte_value
+  PSH X
+  LDI X, LDI_CODE * 8 + 1
+  CALL emit
+  POP X
+  GOTO emit
+
+write_cand:
+  PSH X
+  PSH Z
+  LOAD2 cand_at
+  CALL store_next
+  STORE2 cand_at
+  LDR Y, X
+  POP Z
+  POP X
+  SUI X, (OP_CAND - $80) * 2
+  IFEQ Y, 1, skip_value_symbol
+load_byte: ; LDI M with that byte
+  CALL take_byte_value
+  PSH X
+  LDI X, LDI_CODE * 8
+  CALL emit
+  POP X
+  GOTO emit
+
+write_mload:
+  SUI X, (OP_MLOAD - $80) * 2
+  GOTO load_byte
+
+write_setm:
+  GOTO take
+
+; X = the byte of the symbol at Z, X was the number of its form * 2
+take_byte_value:
+  LOAD Y, mode
+  IFEQ Y, MODE_DEBUG, skip_value_symbol
+  CALL take_ref
+  IFEQ Y, 0, value_unknown
+  LOAD Y, ref_form
+  IFEQ Y, 4, @end ; A low byte always fits
+  PSH X
+  LOAD Y, value
+  IFEQ Y, 0, @positive
+  IFLT X, $80, @wrong
+  IFLT Y, $FF, @wrong
+  LOAD Y, ref_form
+  IFEQ Y, 2, @right
+  LOAD Y, value + 1
+  IFEQ Y, $FF, @right
+@wrong:
+  LDI X, ERROR_BYTE
+  CALL value_error
+  POP X
+@end:
+  RTS
+@positive:
+  LOAD Y, ref_form
+  IFEQ Y, 2, @right
+  LOAD Y, value + 1
+  IFNZ Y, @wrong
+@right:
+  POP X
+  RTS
+
+skip_value_symbol: ; X = the number of its form * 2
+  IFLT X, 6, @short
+  LDI X, 5
+  GOTO skip
+@short:
+  LDI X, 2
+  GOTO skip
+
+; Notes that the name of unknown_symbol has no value
+value_unknown:
+  PSH Y
+  PSH Z
+  LDI X, 0
+@list:
+  STORE take_place, X
+  LDI M, heads >> 8
+  LDR N, X
+  LDM Y
+  ADI M, 1
+  LDM Z
+@entry:
+  IFEQ Y, 0, @next_list
+  CALL store_at
+  LDI O, ENTRY_KIND
+  LDM X
+  LDI O, 0
+  IFEQ X, WORD_DEFINED, @name
+  IFEQ X, WORD_NAME, @name
+  IFEQ X, WORD_LOCAL, @name
+@next:
+  CALL store_at
+  LDM Y
+  LDI O, 1
+  LDM Z
+  LDI O, 0
+  GOTO @entry
+@name:
+  PSH Y
+  PSH Z
+  ADI Z, ENTRY_VALUE
+  CALL store_next
+  LOAD M, unknown_symbol
+  EOR X, M
+  IFNZ X, @other
+  CALL store_next
+  LOAD M, unknown_symbol + 1
+  EOR X, M
+  IFEQ X, 0, @found
+@other:
+  POP Z
+  POP Y
+  GOTO @next
+@next_list:
+  LOAD X, take_place
+  ADI X, 1
+  IFNZ X, @list
+  GOTO @end ; It is a part of an expression, and that has an error already
+@found:
+  CALL store_next ; The third byte of its value
+  CALL store_next
+  STORE name_length, X
+  LDI X, 0
+@letter:
+  STORE take_place, X
+  CALL store_next
+  PSH Y
+  LOAD Y, take_place
+  SET name_text, Y, X
+  POP Y
+  INC take_place
+  LOAD M, name_length
+  EOR X, M
+  IFEQ X, 0, @complete
+  LOAD X, take_place
+  GOTO @letter
+@complete:
+  POP Z
+  POP Y
+  LDI X, ERROR_UNKNOWN_NAME
+  CALL report
+@end:
+  POP Z
+  POP Y
+  RTS
+
+value_error: ; Error X without a name
+  PSH Y
+  PSH Z
+  LDI Y, 0
+  STORE name_length, Y
+  CALL report
+  POP Z
+  POP Y
+  RTS
+
+report:
+  CALL note_error
+  PUT mode, MODE_CHECK ; There is no need to write more of it
+  RTS
+
+; Before the next bytes of the program: Y and Z do not change
+emit_start:
+  LOAD X, emitted
+  IFNZ X, @marked
+  PUT emitted, 1
+  COPY2 line_address, here + 1
+  LOAD X, mode
+  IFEQ X, MODE_DEBUG, @part
+@marked:
+  LOAD X, gap
+  IFNZ X, @gap
+  RTS
+@part:
+  CALL part_here
+  STORE line_part, X
+  RTS
+
+@gap:
+  PSH Y
+  PSH Z
+  PUT gap, 0
+  LOAD X, here
+  IFEQ X, 0, @fits
+  LDI X, ERROR_MEMORY
+  CALL value_error
+@fits:
+  LOAD X, mode
+  IFEQ X, MODE_WRITE, @place
+@ready:
+  POP Z
+  POP Y
+  RTS
+@place:
+  LOAD X, piece_count
+  IFEQ X, 0, @new
+  CALL place_here ; How far it is from the last byte: -(output_end - it)
+  CALL negate
+  COPY left, output_end
+  COPY left + 1, output_end + 1
+  COPY left + 2, output_end + 2
+  CALL add_values
+  CALL negate
+  LOAD X, value
+  IFNZ X, @new
+  LOAD Y, value + 1
+  IFLT Y, 2, @near
+@new: ; Far from it, or before it: a new piece
+  LOAD X, piece_count
+  IFEQ X, MAX_PIECES, @many
+  IFEQ X, 0, @first
+  CALL piece_end
+@first:
+  CALL place_here
+  LOAD X, piece_count
+  CALL piece_place
+  LDI X, 0
+@byte:
+  GET Y, value, X
+  CALL piece_put
+  ADI X, 1
+  IFLT X, 3, @byte
+  ADI Z, 3
+  LOAD Y, file_now ; For an error
+  CALL piece_put
+  LOAD Y, line_number
+  CALL piece_put
+  LOAD Y, line_number + 1
+  CALL piece_put
+  LOAD Y, work_lines
+  CALL piece_put
+  LOAD Y, work_lines + 1
+  CALL piece_put
+  ADI Z, PIECE_USED - 11
+  LDI Y, 0
+  CALL piece_put
+  INC piece_count
+  GOTO @ready
+@near:
+  LOAD Z, value + 2
+  LDI X, 0
+@zero:
+  IFNZ Z, @put
+  IFEQ Y, 0, @ready
+  SUI Y, 1
+@put:
+  CALL work_put
+  SUI Z, 1
+  GOTO @zero
+@many:
+  LDI X, ERROR_MEMORY
+  CALL value_error
+  GOTO @ready
+
+debug_run:
+  STORE run_t, T
+  LDI X, MODE_DEBUG
+  CALL write_run
+  LOAD X, page_line
+  IFNZ X, debug_fill
+  RTS
+
+; Adds the line that ends to the file for the debugger, or only counts it. All the lines
+; in a page are from the same part, and their addresses are ascending.
+debug_line:
+  LOAD X, page_line
+  IFEQ X, 0, @new
+  LOAD X, line_part
+  LOAD Y, page_part
+  IFSAME X, Y, @address
+@full:
+  CALL debug_fill
+@new:
+  COPY page_part, line_part
+  GOTO @put
+@address:
+  LOAD X, page_address
+  LOAD Y, line_address
+  IFLESS X, Y, @put
+  IFLESS Y, X, @full
+  LOAD X, page_address + 1
+  LOAD Y, line_address + 1
+  IFLESS Y, X, @full
+@put:
+  COPY2 page_address, line_address
+  LOAD X, mode
+  IFEQ X, MODE_DEBUG, @write
+  INC page_line
+  IFEQ X, PAGE_LINES, debug_count
+  RTS
+@write:
+  LOAD X, debug_pages
+  IFNZ X, @possible
+  RTS ; There are too many
+@possible:
+  LDI Y, 0
+@byte:
+  GET X, line_address, Y
+  CALL work_put
+  ADI Y, 1
+  IFLT Y, LINE_BYTES_N08, @byte
+; After each line: 4 bytes are left at the end of a page
+debug_page_end:
+  INC page_line
+  IFLT X, PAGE_LINES, @end
+  LDI X, 0
+  STORE page_line, X
+  CALL work_put
+  CALL work_put
+  CALL work_put
+  CALL work_put
+  DEC debug_pages
+@end:
+  RTS
+
+; The rest of the page is empty
+debug_fill:
+  LOAD X, mode
+  IFEQ X, MODE_DEBUG, debug_fill_line
+debug_count:
+  PUT page_line, 0
+  LOAD X, debug_pages
+  IFEQ X, 255, @end
+  ADI X, 1
+  STORE debug_pages, X
+@end:
+  RTS
+debug_fill_line:
+  LDI Y, LINE_BYTES_N08
+  LDI X, 0
+@byte:
+  CALL work_put
+  SUI Y, 1
+  IFNZ Y, @byte
+  CALL debug_page_end
+  LOAD X, page_line
+  IFNZ X, debug_fill_line
+  RTS

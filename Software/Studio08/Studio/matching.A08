@@ -1,0 +1,111 @@
+; Studio - Matching: is the text in searched in a line? It is always in the memory,
+; because looking for it in one file and in all of them are different parts.
+
+; In fetched, with shown_length letters
+match_fetched:
+  LDI X, fetched >> 8
+  LDI Z, 0
+match_from: ; In the page X
+  STORE match_page, X
+
+; X is not 0 if searched is in the line from place Z, Y = its place
+match_line:
+  LOAD X, match_page
+  STORE @first + 1, X
+  STORE @character + 1, X
+  LOAD X, search_names
+  IFNZ X, @name
+@next:
+  LOAD X, shown_length
+  IFLESS Z, X, @possible
+  LDI X, 0
+  RTS
+@possible: ; Most places are wrong because of the first letter
+  LOAD Y, searched
+@first:
+  LDI M, 0 ; Patched
+  LDR N, Z
+  LDM X
+  EOR X, Y
+  LDI Y, $DF ; The size of the letters does not matter
+  AND X, Y
+  IFEQ X, 0, @try
+  ADI Z, 1
+  GOTO @next
+@try:
+  CALL @compare
+  IFNZ X, @end
+  ADI Z, 1
+  GOTO @next
+@end:
+  LDR Y, Z
+  RTS
+
+@name: ; Only at the start of the line, or after .MAC
+  IFNZ Z, @no
+  CALL @compare
+  IFNZ X, @whole
+  CALL @character
+  IFEQ X, '.', @macro
+@no:
+  LDI X, 0
+  RTS
+@macro:
+  LDI Z, 1
+  CALL @character
+  LDI Y, $DF
+  AND X, Y
+  IFEQ X, 'M', @maybe
+  GOTO @no
+@maybe:
+  LDI Z, 5
+  CALL @compare
+  IFEQ X, 0, @no
+@whole: ; Y = the place after it
+  LOAD X, shown_length
+  IFSAME X, Y, @end
+  PSH Z
+  LDR Z, Y
+  CALL @character
+  POP Z
+  CALL is_name
+  IFNZ X, @no
+  LDI X, 1
+  GOTO @end
+
+@compare: ; X is not 0 if it is at Z, Y = the place after it
+  LDI Y, 0
+  PSH Z
+@letter:
+  GET X, searched, Y
+  IFEQ X, 0, @same
+  LOAD X, shown_length
+  IFSAME X, Z, @different
+  CALL @character
+  CALL small
+  STORE match_letter, X
+  GET X, searched, Y
+  LOAD M, match_letter
+  EOR X, M
+  IFNZ X, @different
+  ADI Y, 1
+  ADI Z, 1
+  GOTO @letter
+@same:
+  LDR Y, Z
+  POP Z
+  LDI X, 1
+  RTS
+@different:
+  POP Z
+  LDI X, 0
+  RTS
+@character:
+  LDI M, 0 ; Patched
+  LDR N, Z
+  LDM X
+  RTS
+
+search_names: .RES 1 ; 1: only lines that define a name
+match_page:   .RES 1
+match_letter: .RES 1

@@ -1,0 +1,478 @@
+; Windows - Designs a window with its buttons, texts and menus, a part of Studio08
+;
+; The window is a real one, it can be moved in the usual way. The panel under it
+; shows what is selected. The result is a part of a source file between two
+; comments, it is written and read by this app (see splice.A08).
+
+.INC "../Shared/studio08.A08"
+
+DOCUMENT_TYPE   = TYPE_SOURCE
+DOCUMENT_TYPE_2 = TYPE_SOURCE
+DOCUMENT_SAVE   = DOCUMENT_TYPE
+
+MAX_ITEMS   = 24
+ITEM_BYTES  = 32
+ITEM_TYPE   = 0
+ITEM_COL    = 1
+ITEM_ROW    = 2
+ITEM_WIDTH  = 3
+ITEM_TEXT   = 4
+TEXT_BYTES  = 24 ; With the 0
+ITEM_A      = 28 ; See items.A08
+ITEM_B      = 29
+ITEM_C      = 30
+MAX_LETTERS = 200 ; In a field
+
+MAX_ENTRIES = 24 ; Of the menus
+MENU_BYTES  = 32
+MENU_LEVEL = 0  ; 1: name of a menu, 0: item
+MENU_TEXT  = 1
+LABEL_BYTES = 17 ; Of a menu
+MENU_MARK  = 18 ; Or 0, MENU_GREY, MENU_CHECKED, MENU_NORMAL
+
+NAME_SIZE   = 14 ; Name of the window in the source
+NONE        = $FF ; The window itself is selected
+
+MENU_ROWS   = 11 ; In the window for the menus
+
+from   = words
+to     = words + 2
+
+  APP KIND_TOOL, APP_NO_FILES
+  .DEF %00000000, %00000000, %00000000
+  .DEF %01111111, %11111111, %11111110
+  .DEF %01001000, %00000000, %00000010
+  .DEF %01111111, %11111111, %11111110
+  .DEF %01000000, %00000000, %00000010
+  .DEF %01011110, %11110110, %00000010
+  .DEF %01000000, %00000000, %00000010
+  .DEF %01000000, %00000000, %00000010
+  .DEF %01000111, %11111100, %00000010
+  .DEF %01000100, %00000100, %00000010
+  .DEF %01000101, %11110110, %00000010
+  .DEF %01000100, %00000101, %00000010
+  .DEF %01000111, %11111100, %10000010
+  .DEF %01000000, %00000100, %01000010
+  .DEF %01000000, %00000100, %00100010
+  .DEF %01000000, %00000100, %11110010
+  .DEF %01111111, %11111101, %10011110
+  .DEF %00000000, %00000111, %00000000
+  .DEF %00000000, %00000110, %00000000
+  .DEF %00000000, %00000000, %00000000
+  APP_BEGIN
+
+  LDI X, FONT_NARROW
+  INT SET_FONT
+
+  PUT is_open, 0
+  CALL start_files
+  PUT changed, 1
+
+loop:
+  LOAD X, changed
+  IFEQ X, 0, @same
+  CALL show_design
+@same:
+  INT WAIT_EVENT
+  CALL look_moved
+  IFEQ X, EVENT_KEY, key
+  IFEQ X, EVENT_MENU, menu
+  IFEQ X, EVENT_CLICK, click
+  IFEQ X, EVENT_CLOSE, @close
+  GOTO loop
+@close: ; That of the design does nothing
+  CALL design_is_top
+  IFNZ X, loop
+  GOTO quit
+
+look_moved: ; The system moves the window alone. X, Y and Z do not change.
+  PSH X
+  PSH Y
+  PSH Z
+  LOAD X, design + WINDOW_COL
+  LOAD Y, last_col
+  EOR X, Y
+  LOAD Y, design + WINDOW_ROW
+  LOAD Z, last_row
+  EOR Y, Z
+  IOR X, Y
+  IFEQ X, 0, @end
+  PUT modified, 1
+  CALL show_panel
+@end:
+  POP Z
+  POP Y
+  POP X
+  RTS
+
+menu: ; Menu Y, item Z
+  IFEQ Y, 1, add_menu
+  IFEQ Y, 2, change_menu
+  IFEQ Y, 3, edit_menus
+  IFEQ Y, 4, try_design
+  GOTO file_menu
+
+key: ; Y = key
+  IFEQ Y, KEY_ENTER, change_text
+  IFEQ Y, KEY_DELETE, delete_item
+  IFEQ Y, KEY_ESCAPE, @window
+  IFEQ Y, KEY_PAGE_DOWN, @next
+  IFEQ Y, KEY_PAGE_UP, @previous
+  LDI X, 0
+  LDI Z, 1
+  IFEQ Y, KEY_RIGHT, move
+  LDI Z, $FF
+  IFEQ Y, KEY_LEFT, move
+  LDI X, 1
+  IFEQ Y, KEY_UP, move
+  LDI Z, 1
+  IFEQ Y, KEY_DOWN, move
+  GOTO loop
+@window:
+  LDI X, NONE
+  GOTO select
+@next:
+  LOAD X, chosen
+  ADI X, 1
+  LOAD Y, items
+  IFLESS X, Y, select
+  LDI X, NONE
+  GOTO select
+@previous:
+  LOAD X, chosen
+  IFEQ X, 0, @window
+  IFLT X, NONE, @before
+  LOAD X, items
+  IFEQ X, 0, loop
+@before:
+  SUI X, 1
+select: ; Item X
+  STORE chosen, X
+refresh: ; Draws the inside of the window again
+  TEXT design
+  INT WINDOW_REDRAW
+  CALL show_panel
+  GOTO loop
+
+; Moves what is selected: X = 0: columns, 1: pixel rows, by Z. With Shift, its size
+; changes.
+move:
+  STORE axis, X
+  STORE step, Z
+  LOAD X, KEY_MODS
+  LDI Y, 1
+  AND X, Y
+  STORE sizing, X
+  LOAD X, chosen
+  IFEQ X, NONE, @window
+  CALL load_item
+  LDI Z, ITEM_COL
+  LOAD X, sizing
+  IFEQ X, 0, @place
+  LOAD X, axis
+  CALL can_size
+  IFEQ X, 0, loop
+  LDI Z, ITEM_WIDTH
+  LOAD X, axis
+  IFEQ X, 0, @change
+  LDI Z, ITEM_A
+  GOTO @change
+@place:
+  LOAD X, axis
+  ADD Z, X
+@change:
+  GET X, item, Z
+  LOAD Y, step
+  ADD X, Y
+  SET item, Z, X
+  CALL check_item
+  PUT modified, 1
+  GOTO refresh
+
+@window:
+  LOAD X, sizing
+  SHL X
+  LOAD Y, axis
+  ADD X, Y ; Its place in the WINDOW: column, row, width, height
+  GET Y, design, X
+  LOAD Z, step
+  ADD Y, Z
+  SET design, X, Y
+  CALL window_inside
+  PUT modified, 1
+  PUT changed, 1
+  GOTO loop
+
+; The window has to be on the screen
+window_inside:
+  LOAD X, design + WINDOW_WIDTH
+  IFLT X, 6, @narrow
+  IFLT X, 41, @width
+  LDI X, 40
+  GOTO @width
+@narrow:
+  LDI X, 6
+@width:
+  STORE design + WINDOW_WIDTH, X
+  LDI Y, 40
+  SUB Y, X
+  LOAD X, design + WINDOW_COL
+  IFLT X, 128, @column
+  LDI X, 0
+@column:
+  IFLESS X, Y, @column_ready
+  LDR X, Y
+@column_ready:
+  STORE design + WINDOW_COL, X
+  LOAD X, design + WINDOW_HEIGHT
+  IFLT X, 26, @low
+  IFLT X, 189, @height
+  LDI X, 188
+  GOTO @height
+@low:
+  LDI X, 26
+@height:
+  STORE design + WINDOW_HEIGHT, X
+  LDI Y, 200
+  SUB Y, X
+  LOAD X, design + WINDOW_ROW
+  IFLT X, 12, @top
+  IFLESS X, Y, @row_ready
+  LDR X, Y
+  GOTO @row_ready
+@top:
+  LDI X, 12
+@row_ready:
+  STORE design + WINDOW_ROW, X
+  RTS
+
+.INC "items.A08"
+.INC "values.A08"
+.INC "mouse.A08"
+.INC "change.A08"
+.INC "menus.A08"
+.INC "drawing.A08"
+.INC "files.A08"
+.INC "try.A08"
+
+.INC "../Shared/splice.A08"
+
+file_used: ; For filemenu.A08
+  RTS
+
+.INC "../../Library/Desk08/filemenu.A08"
+.INC "../../Library/Desk08/filedata.A08"
+.INC "../../Library/Files/stream.A08"
+.INC "../../Library/General/words.A08"
+
+;------------------------------------ Texts -----------------------------------
+
+window: WINDOW 0, 152, 40, 48, FLAG_CLOSE, text_new, draw, 0
+
+menu_window: WINDOW 6, 22, 28, 166, FLAG_CLOSE + FLAG_MODAL, title_menus, draw_menus, menu_controls
+menu_controls:
+  CONTROL CONTROL_BUTTON, 1, 119, 7, text_add_menu
+  CONTROL CONTROL_BUTTON, 9, 119, 7, text_add_item
+  CONTROL CONTROL_BUTTON, 17, 119, 8, text_change
+  CONTROL CONTROL_BUTTON, 1, 128 + 7, 8, text_delete
+  CONTROL CONTROL_BUTTON, 10, 128 + 7, 6, text_mark
+  CONTROL CONTROL_BUTTON, 17, 128 + 7, 8, text_ok
+  .DEF CONTROL_END
+
+menus:
+  .DEF "File", 0, "New", MENU_KEY, 'N', 0, "Open...", MENU_KEY, 'O', 0
+  .DEF "Save", MENU_KEY, 'S', 0, "Save as...", 0, "-", 0
+  .DEF "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF "Add", 0, "Button", 0, "Text", 0, "Checkbox", 0, "Radio button", 0
+  .DEF "Text field", 0, "List", 0, "Scroll bar", 0, 0
+  .DEF "Change", 0, "Text...   Enter", 0, "Values...", MENU_KEY, 'E', 0
+  .DEF "Duplicate", MENU_KEY, 'D', 0, "Delete      Del", 0, "-", 0
+  .DEF "Window name...", 0
+menu_flags: ; The first byte is a tick or not
+  .DEF MENU_NORMAL, "Close box", 0
+menu_size:
+  .DEF MENU_NORMAL, "Size box", 0
+menu_modal:
+  .DEF MENU_NORMAL, "Only this window", 0
+menu_draw:
+  .DEF MENU_NORMAL, "Draw routine", 0, 0
+  .DEF "Menus", 0, "Change...", MENU_KEY, 'M', 0, 0
+  .DEF "Test", 0, "Try it", MENU_KEY, KEY_F1 + 8, 0, 0
+  .DEF 0
+
+text_new:      .DEF "Windows", 0
+title_menus:   .DEF "Menus", 0
+text_add_menu: .DEF "Menu", 0
+text_add_item: .DEF "Item", 0
+text_change:   .DEF "Text", 0
+text_delete:   .DEF "Delete", 0
+text_mark:     .DEF "Mark", 0
+text_ok:       .DEF "OK", 0
+text_text:     .DEF "Text:", 0
+text_name:     .DEF "Name in the source:", 0
+text_menu:     .DEF "Text (- is a line),\nand its key: Quit^Q", 0
+text_full:     .DEF "There are too many controls.", 0
+text_discard:  .DEF "The changes are not saved.\nContinue without them?", 0
+name_temporary: .DEF "Studio new.W08", 0
+
+text_routine:  .DEF "Routine that gives the\ntext of a line:", 0
+text_letters:  .DEF "Most letters (1 - 200):", 0
+text_lines:    .DEF "Lines when it opens:", 0
+text_value:    .DEF "Value and biggest value:", 0
+text_no_values: .DEF "Only a text belongs to\nthis, Enter changes it.", 0
+
+text_button:   .DEF "Button", 0
+text_label:    .DEF "Text", 0
+text_checkbox: .DEF "Checkbox", 0
+text_radio:    .DEF "Choice", 0
+text_list:     .DEF "list_line", 0
+text_nothing:  .DEF 0
+type_names:
+  .DEF 0, 0
+  WORD type_label
+  WORD type_button
+  WORD type_checkbox
+  WORD type_radio
+  WORD type_field
+  WORD type_list
+  WORD type_scroll
+type_label:    .DEF ", text: ", 0
+type_button:   .DEF ", button: ", 0
+type_checkbox: .DEF ", checkbox: ", 0
+type_radio:    .DEF ", radio button: ", 0
+type_field:    .DEF ", text field: ", 0
+type_list:     .DEF ", list, routine ", 0
+type_scroll:   .DEF ", scroll bar", 0
+text_number:   .DEF "Control ", 0
+text_chosen:   .DEF "  chosen", 0
+text_limit:    .DEF "  Letters ", 0
+text_rows:     .DEF "  Rows ", 0
+text_count:    .DEF "  Lines ", 0
+text_now:      .DEF "  Value ", 0
+text_most:     .DEF " of ", 0
+text_column:   .DEF "Col ", 0
+text_row:      .DEF "  Row ", 0
+text_width:    .DEF "  Width ", 0
+text_height:   .DEF "  Height ", 0
+text_window:   .DEF "Window: ", 0
+text_has_draw: .DEF "The routine draw is called.", 0
+text_hint:     .DEF "Arrows move, with Shift: size", 0
+
+text_start:   .DEF "; Made with Windows, change it there:", 0
+text_end:     .DEF "; End of Windows", 0
+text_window_macro: .DEF ": WINDOW ", 0
+text_text_macro: .DEF ": .DEF ", 0
+text_control: .DEF "CONTROL ", 0
+text_def:     .DEF ".DEF ", 0
+text_menus:   .DEF "menus:", 0
+flag_values: .DEF FLAG_CLOSE, FLAG_SIZE, FLAG_MODAL
+flag_words:
+  WORD flag_close
+  WORD flag_size
+  WORD flag_modal
+flag_close:   .DEF "FLAG_CLOSE", 0
+flag_size:    .DEF "FLAG_SIZE", 0
+flag_modal:   .DEF "FLAG_MODAL", 0
+mark_words:
+  WORD text_nothing
+  WORD mark_grey
+  WORD mark_checked
+  WORD mark_normal
+mark_grey:    .DEF "MENU_GREY, ", 0
+mark_checked: .DEF "MENU_CHECKED, ", 0
+mark_normal:  .DEF "MENU_NORMAL, ", 0
+mark_names: ; In the window for the menus
+  WORD text_nothing
+  WORD name_grey
+  WORD name_checked
+  WORD name_normal
+name_grey:    .DEF " (grey)", 0
+name_checked: .DEF " (tick)", 0
+name_normal:  .DEF " (can change)", 0
+text_draw_name: .DEF "draw", 0
+text_title_name: .DEF "_title", 0
+text_controls_name: .DEF "_controls", 0
+text_text_name: .DEF "_text_", 0
+text_data_name: .DEF "_data_", 0
+text_field_data: .DEF ": FIELD_DATA ", 0
+text_list_data: .DEF ": LIST_DATA ", 0
+text_scroll_data: .DEF ": SCROLL_DATA ", 0
+text_res:     .DEF "  .RES ", 0
+text_zero:    .DEF ", 0", 0
+text_menu_key:  .DEF "MENU_KEY", 0
+text_comma_key: .DEF ", MENU_KEY, ", 0
+text_key_f1:    .DEF "KEY_F1", 0
+text_plus:      .DEF " + ", 0
+text_control_end: .DEF "  .DEF CONTROL_END", 0
+text_last:    .DEF "  .DEF 0", 0
+text_spaces:  .DEF "  ", 0
+type_words:
+  .DEF 0, 0
+  WORD text_type_label
+  WORD text_type_button
+  WORD text_type_checkbox
+  WORD text_type_radio
+  WORD text_type_field
+  WORD text_type_list
+  WORD text_type_scroll
+text_type_label:    .DEF "CONTROL_LABEL, ", 0
+text_type_button:   .DEF "CONTROL_BUTTON, ", 0
+text_type_checkbox: .DEF "CONTROL_CHECKBOX, ", 0
+text_type_radio:    .DEF "CONTROL_RADIO, ", 0
+text_type_field:    .DEF "CONTROL_FIELD, ", 0
+text_type_list:     .DEF "CONTROL_LIST, ", 0
+text_type_scroll:   .DEF "CONTROL_SCROLL, ", 0
+
+text_new_name:  .DEF "window", 0
+text_new_title: .DEF "Window", 0
+  .RES INPUT_LENGTH - 6
+new_design: WINDOW 8, 40, 24, 90, FLAG_CLOSE, design_title, draw_design, 0
+
+;------------------------------------ Data ------------------------------------
+
+design:       .RES WINDOW_BYTES
+design_name:  .RES NAME_SIZE
+design_title: .RES INPUT_LENGTH + 1
+
+is_open:   .RES 1 ; The design
+changed:   .RES 1 ; It has to be opened again
+last_col:  .RES 1
+last_row:  .RES 1
+has_draw:  .RES 1
+items:     .RES 1
+chosen:    .RES 1 ; Item, or NONE
+entries:   .RES 1
+entry:     .RES 1
+menu_top:  .RES 1
+new_level: .RES 1
+axis:      .RES 1
+step:      .RES 1
+sizing:    .RES 1
+new_value: .RES 1
+new_col:   .RES 1
+old_col:   .RES 1
+old_row:   .RES 1
+hit_col:   .RES 1
+hit_row:   .RES 1
+index:     .RES 1
+item_index: .RES 1
+letter:    .RES 1
+inside_height: .RES 1
+menu_state: .RES 1
+block_ended: .RES 1
+scratch:   .RES 32
+item:      .RES ITEM_BYTES
+label:     .RES MENU_BYTES
+try_window: .RES WINDOW_BYTES
+try_controls: .RES MAX_ITEMS * CONTROL_BYTES + 1
+try_data:  .RES MAX_ITEMS * 6
+
+item_list: .RES MAX_ITEMS * ITEM_BYTES
+entry_list: .RES (MAX_ENTRIES + 1) * MENU_BYTES
+
+pages:
+  .ORG ((pages + $FF) >> 8) * $100
+source:    .RES 512
+text_line: .RES 256
+memory_end:
+  .RES line_bits - memory_end ; An error here means that it is too long

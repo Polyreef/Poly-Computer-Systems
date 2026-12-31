@@ -1,0 +1,190 @@
+; Studio - Finding the text in searched in every file of the project
+
+FOUND_LETTERS = 60
+
+find_files:
+  LOAD X, name
+  LOAD Y, modified
+  IOR X, Y
+  IFEQ X, 0, @saved
+  CALL save_first
+  IFEQ X, 0, loop
+@saved:
+  CALL make_files
+  COPY scan_files, results_count
+  CALL find_project
+  LDI X, LIST_FOUND
+  TEXT name_results
+  CALL results_start
+  LDI X, 0
+@file:
+  STORE scan_number, X
+  CALL listed_file
+  IFNZ X, @end
+  CALL show_file
+  CALL open_result
+  IFNZ X, @next
+  CALL scan_file
+  LOAD X, results_count
+  IFEQ X, 255, @end ; Enough
+  LOAD Y, search_names
+  IFEQ Y, 0, @next
+  IFNZ X, @end ; A name is only defined once
+@next:
+  LOAD X, scan_number
+  ADI X, 1
+  GOTO @file
+
+@end:
+  CALL results_end
+  CALL file_folder
+  PUT note_on, 0
+  PUT shown_line, $FF
+  PUT shown_column, $FF
+  LOAD X, results_count
+  IFEQ X, 0, @nothing
+  LDI X, 0
+  STORE place_index, X
+  STORE chosen_place, X
+  GOTO found_ready
+@nothing:
+  CALL show_not_found
+  GOTO loop
+
+show_file: ; Its name is under the text
+  LDI Z, 0
+@letter:
+  GET X, one_result + RESULT_PATH, Z
+  SET note, Z, X
+  ADI Z, 1
+  IFLT Z, PATH_LENGTH + 1, @letter
+  GOTO draw_note
+
+; The lines of the open file that have the text are added to the list
+scan_file:
+  PUT2 first, 0
+  PUT scan_end, 0
+  CALL @sector
+  IFNZ X, @done
+@line:
+  INC2 first
+  LDI Y, 0
+@from: ; Letters -> fetched, Y = how many
+  LDI M, 0 ; Patched
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @end_of_file
+  ADI Z, 1
+  IFEQ X, '\n', @line_end
+  LDI M, fetched >> 8
+  LDR N, Y
+  STM X
+  ADI Y, 1
+  IFNZ Z, @from
+  CALL @page
+  IFEQ X, 0, @from
+@end_of_file:
+  PUT scan_end, 1
+@line_end:
+  STORE shown_length, Y
+  PSH Z
+  CALL match_fetched
+  IFEQ X, 0, @no
+  CALL @found
+@no:
+  POP Z
+  LOAD X, scan_end
+  IFNZ X, @done
+  IFNZ Z, @line
+  CALL @page
+  IFEQ X, 0, @line
+@done:
+  RTS
+
+@page: ; X is not 0 at the end, Z = 0 and Y does not change
+  LDI Z, 0
+  LOAD X, @from + 1
+  IFEQ X, line_bits >> 8, @second
+@sector:
+  LDI Z, 0
+  LOAD X, FILE_LEFT + 1
+  LOAD M, FILE_LEFT + 2
+  IOR X, M
+  LOAD M, FILE_LEFT
+  IOR X, M
+  IFEQ X, 0, @nothing
+  PUT IO_ADDR_H, line_bits >> 8
+  PUT IO_ADDR_L, 0
+  PSH Y
+  LDI X, 1
+  INT FILE_READ
+  LDI Z, 0
+  POP Y
+  IFNZ X, @end
+  PUT @from + 1, line_bits >> 8
+  LOAD X, FILE_LEFT + 1 ; A 0 is after the last byte
+  LOAD M, FILE_LEFT + 2
+  IOR X, M
+  LOAD M, FILE_LEFT
+  IOR X, M
+  IFNZ X, @more
+  PSH Y
+  LOAD X, FILE_SIZE + 1
+  LDI Y, 1
+  AND Y, X
+  ADI Y, line_bits >> 8
+  LOAD Z, FILE_SIZE + 2
+  LDR X, Y
+  SUI X, line_bits >> 8
+  IOR X, Z
+  IFEQ X, 0, @whole
+  LDR M, Y
+  LDR N, Z
+  LDI X, 0
+  STM X
+@whole:
+  LDI Z, 0
+  POP Y
+@more:
+  LDI X, 0
+@end:
+  RTS
+@second:
+  INC @from + 1
+  LDI X, 0
+  RTS
+@nothing:
+  LDI X, 1
+  RTS
+
+@found:
+  LOADW first
+; Adds line Y:Z, it is in fetched
+add_line:
+  STORE2 one_result + RESULT_LINE
+  LDI Z, 0
+@space: ; Without the spaces before it
+  LOAD X, shown_length
+  IFSAME X, Z, @text
+  GET X, fetched, Z
+  IFEQ X, ' ', @skip
+  GOTO @text
+@skip:
+  ADI Z, 1
+  GOTO @space
+@text:
+  LDI Y, 0
+@letter:
+  LOAD X, shown_length
+  IFSAME X, Z, @text_end
+  GET X, fetched, Z
+  SET one_result + RESULT_TEXT, Y, X
+  ADI Y, 1
+  ADI Z, 1
+  IFLT Y, FOUND_LETTERS, @letter
+@text_end:
+  LDI X, 0
+  SET one_result + RESULT_TEXT, Y, X
+  GOTO results_add
+
+scan_end:    .RES 1

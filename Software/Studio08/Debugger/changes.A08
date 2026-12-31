@@ -1,0 +1,116 @@
+; Debugger - Changing registers and memory, and going to places
+
+; X = 5, score = 10, place, 2 = $6400, $6400 = 1, 2, 3 or title = "Hi"
+change_value:
+  CALL is_stopped
+  IFEQ X, 0, loop
+  TEXT text_change
+  CALL ask
+  IFEQ X, 0, loop
+  CALL read_operand
+  IFEQ X, 0, wrong_text
+  COPY change_kind, op_kind
+  COPY2 change_at, op_value
+  CALL peek
+  IFEQ X, '=', @value
+  GOTO wrong_text
+@value:
+  CALL skip
+  CALL peek
+  IFEQ X, '"', @text
+  CALL read_expression
+  IFEQ X, 0, wrong_text
+  LOAD2 op_value
+  LOAD X, op_kind
+  CALL operand_value
+  STORE2 op_value
+  LOAD X, change_kind
+  IFEQ X, OPERAND_REGISTER, @register
+  IFEQ X, OPERAND_WORD, @word
+@low:
+  LOAD X, op_value + 1
+  CALL @write
+  CALL peek
+  IFEQ X, ',', @value
+  IFNZ X, wrong_text
+@changed:
+  CALL draw_registers
+  GOTO panel_loop
+@word:
+  LOAD X, op_value
+  CALL @write
+  GOTO @low
+@register:
+  LOAD X, change_at + 1
+  LOAD Y, op_value + 1
+  SET app_regs, X, Y
+  GOTO @changed
+@text:
+  LOAD X, change_kind
+  IFEQ X, OPERAND_REGISTER, wrong_text
+@letter:
+  CALL skip
+  LOAD Z, parse_at
+  GET X, input_text, Z
+  IFEQ X, '"', @text_end
+  CALL @write
+  IFNZ X, @letter
+  GOTO @changed
+@text_end:
+  LDI X, 0
+  CALL @write
+  GOTO @changed
+@write: ; X at change_at, which is the next one after it
+  PSH X
+  LOAD2 change_at
+  INC2 change_at
+  POP X
+  GOTO app_write
+
+show_address: ; Shows the memory at an address
+  TEXT text_address
+  CALL ask
+  IFEQ X, 0, loop
+  CALL read_expression
+  IFEQ X, 0, wrong_text
+  LOAD2 op_value
+  LOAD X, op_kind
+  CALL operand_value
+  STOREW memory_at
+  LDI Z, 0
+@name:
+  GET X, input_text, Z
+  SET memory_name, Z, X
+  ADI Z, 1
+  IFLT Z, 31, @name
+  PUT panel, 0
+  GOTO panel_loop
+
+show_source: ; Shows the line of a routine
+  TEXT text_source
+  CALL ask
+  IFEQ X, 0, loop
+  CALL read_expression
+  IFEQ X, 0, wrong_text
+  LOAD2 op_value
+
+; Shows the line of the address Y:Z
+go_to_address:
+  CALL line_of
+  IFEQ X, 0, @none
+  COPY2 cursor, line_there
+  LOAD X, file_there
+  GOTO go_to_line
+@none:
+  TEXT text_no_source
+  LDI X, 0
+  INT ASK
+  GOTO loop
+
+text_change:    .DEF "Change, for example score = 5", 0
+text_address:   .DEF "Memory at a name or address:", 0
+text_source:    .DEF "Source of the routine:", 0
+text_no_source: .DEF "There is no source for this.", 0
+
+change_kind: .RES 1
+change_at:   .RES 2

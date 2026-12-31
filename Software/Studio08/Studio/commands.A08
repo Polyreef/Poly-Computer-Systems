@@ -1,0 +1,21 @@
+; Part 1 of Studio: the menu Edit and the mouse
+
+edit_menu: ; Z = item
+  LDR X, Z
+  IFLT X, 2, undo_command
+  IFEQ Z, 3, cut
+  IFEQ Z, 4, copy
+  IFEQ Z, 5, paste
+  IFEQ Z, 6, select_all
+  SUI X, 8
+  GOTO change_lines
+
+.INC "editing.A08"
+.INC "clipboard.A08"
+.INC "mouse.A08"
+.INC "../../Library/General/clipboard.A08"
+.INC "../../Library/Desk08/undo_run.A08"
+.INC "../../Library/Desk08/scroll_use.A08"
+
+part_1_end:
+  .RES PART_AREA + PART_SIZE - part_1_end ; An error here means that it is too long

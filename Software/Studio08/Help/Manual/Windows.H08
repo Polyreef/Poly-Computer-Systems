@@ -16,16 +16,21 @@ select it, drag it to move it.
 
 Arrows          Move
 Shift + arrows  Size
+Ctrl + E        Its other values
+Ctrl + D        The same control again
 Enter           Text of the control or the title
 Delete          Delete the control
 Page up, down   Other control
+F9              Try the window, Esc ends it
 Esc             Select the window
 Ctrl + S        Save
 Ctrl + N, O     New, open
 
-Add        A button, a text or a checkbox
-Change     Name of the window, close box, and
-           whether the routine draw is called
+Add        Button, text, checkbox, radio button,
+           text field, list, scroll bar
+Change     Name of the window, its close and
+           size box, and whether the routine
+           draw is called
 Menus      The menus of the app. The text "-" is
            a line between the items. The key of
            an item is after ^ : "Quit^Q" is Ctrl
@@ -44,5 +49,9 @@ in Change. Each window can have at most 16
 controls. The number in EVENT_CONTROL is their
 order in the source, from 0. Texts count too.
 
+A list calls a routine of the app for the text
+of each line, its name is the text of the list.
+
 > Windows & menus
+> Controls
 > Events

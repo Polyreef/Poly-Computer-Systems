@@ -1,0 +1,185 @@
+; Moving bytes inside the document memory, a part of store.A08
+
+; Copies move_size bytes from move_from to move_to, the two can overlap. These
+; are changed.
+store_move:
+  PUT move_most, 128
+  LOADW move_from
+  IFLESS2 move_to, @from_end
+@up:
+  CALL move_part
+  IFEQ X, 0, @end
+  LOAD Y, move_from + 1 ; Only until the end of the page
+  LOAD Z, move_to + 1
+  IFLESS Y, Z, @later
+  LDR Z, Y
+@later: ; The place that is closer to the end of its page
+  LDI Y, 0
+  SUB Y, Z
+  CALL move_limit
+  CALL move_run
+  LOAD X, move_count
+  LOADW move_from
+  CALL add2
+  STOREW move_from
+  LOADW move_to
+  CALL add2
+  STOREW move_to
+  GOTO @up
+@end:
+  RTS
+
+@from_end: ; From the last byte. One part is not longer than the distance.
+  LOADW move_to
+  LOAD X, move_from + 1
+  CALL sub2
+  LOAD X, move_from
+  SUB Y, X
+  IFNZ Y, @far
+  IFLT Z, 128, @near
+@far:
+  LDI Z, 128
+@near:
+  STORE move_most, Z
+  LOADW move_size
+  LOAD X, move_from + 1
+  CALL add2
+  LOAD X, move_from
+  ADD Y, X
+  STOREW move_from
+  LOADW move_size
+  LOAD X, move_to + 1
+  CALL add2
+  LOAD X, move_to
+  ADD Y, X
+  STOREW move_to
+@down:
+  CALL move_part
+  IFEQ X, 0, @end
+  LOAD Y, move_from + 1
+  CALL move_limit
+  LOAD Y, move_to + 1
+  CALL move_limit
+  LOAD X, move_count
+  LOADW move_from
+  CALL sub2
+  STOREW move_from
+  LOAD X, move_count
+  LOADW move_to
+  CALL sub2
+  STOREW move_to
+  CALL move_run
+  GOTO @down
+
+; move_count = move_most bytes at most, X is 0 if there is nothing left
+move_part:
+  LOAD Y, move_most
+  LOAD X, move_size
+  IFNZ X, @store
+  LOAD X, move_size + 1
+  POINT @last
+  JLR X, Y
+  GOTO @store
+@last:
+  LDR Y, X
+@store:
+  STORE move_count, Y
+  LDR X, Y
+  RTS
+
+; move_count is not more than Y, but 0 means 256
+move_limit:
+  IFEQ Y, 0, @end
+  LOAD X, move_count
+  IFLESS X, Y, @end
+  STORE move_count, Y
+@end:
+  RTS
+
+; Copies move_count bytes, nothing crosses a page. If the two are in different
+; banks, the bytes are in line_bits between them.
+move_run:
+  LOAD X, SYS_BANKS
+  IFEQ X, 0, @direct ; Model 1 has both parts in the memory
+  LOAD X, move_from
+  LOAD Y, move_to
+  EOR X, Y
+  IFLT X, $20, @direct
+  GOTO @other_bank
+@direct:
+  LOADW move_from
+  CALL store_at
+  LDR X, M
+  LDR Y, N
+  STORE @source + 1, X
+  STORE @source + 3, Y
+  LOADW move_to
+  CALL store_at
+  LDR X, M
+  LDR Y, N
+  STORE @target + 1, X
+  STORE @target + 3, Y
+  LOAD Y, move_count
+  LDI Z, 0
+@source:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Z
+  LDM X
+@target:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLESS Z, Y, @source
+  GOTO @end
+
+@other_bank:
+  LOADW move_from
+  CALL store_at
+  LDR X, M
+  LDR Y, N
+  STORE @from + 1, X
+  STORE @from + 3, Y
+  LOAD Y, move_count
+  LDI Z, 0
+@from:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  LDR O, Z
+  LDM X
+  POINT line_bits
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLESS Z, Y, @from
+  LOADW move_to
+  CALL store_at
+  LDR X, M
+  LDR Y, N
+  STORE @to + 1, X
+  STORE @to + 3, Y
+  LOAD Y, move_count
+  LDI Z, 0
+@next:
+  POINT line_bits
+  LDR O, Z
+  LDM X
+@to:
+  LDI M, 0 ; Patched
+  LDI N, 0
+  STM X
+  LDI O, 0
+  ADI Z, 1
+  IFLESS Z, Y, @next
+@end:
+  PUT store_dirty, 1
+  LOADW move_size
+  LOAD X, move_count
+  CALL sub2
+  STOREW move_size
+  RTS
+
+move_count: .RES 1
+move_most:  .RES 1

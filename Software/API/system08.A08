@@ -71,12 +71,14 @@ dos_drive     = $E0C5 ; Current drive
 dos_paths     = $E0C6 ; Current folder of each drive: "Folder\Folder", then 0
 dos_arguments = dos_paths + DOS_PATH_BYTES * 3 ; What was written after the name
 dos_result    = dos_arguments + DOS_LINE_BYTES ; Of the last command, see DOS_RESULT
+dos_swapped   = dos_result + 1 ; Only Desk08: 1: what DOS needs next to a program is on the disk, 2: it is lost
 dos_output    = dos_result + 2 ; Not 0 if the text goes to a file, so nobody reads it now
 dos_variables = $F700 ; "NAME=value" with a 0 after each, then 0. Not in Desk08.
 dos_home      = $EFFD ; 3 bytes: drive and first block of the program's folder
 
 ;----------------------------------- Macros -----------------------------------
 
+; The 2 bytes of addr as data
 .MAC WORD addr
   .DEF (addr) >> 8, (addr) & $FF
 .CAM

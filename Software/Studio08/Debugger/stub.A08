@@ -1,17 +1,28 @@
-; The part of the debugger that stays in the memory while the app is running, at
-; $4E00 - $51FF. The app and the debugger are never in the memory at the same
-; time: this part exchanges them through the file "Debug memory".
+; The part of the debugger that stays in the memory while the program is running, from
+; STUB. The program and the debugger are never in the memory at the same time: this part
+; exchanges them through the file "Debug memory".
 ;
 ; The debugger copies it there, and fills in what is at its end.
 
-STUB       = $4E00
 BREAK      = $80 ; INT 0, twice: 2 of them are also right if the second is the first
-STUB_BLOCKS = 8 + 10 + 2 + 10 + 2 ; 4 sectors each
-BLOCK_SCREEN = 0  ; The screen of the app
-BLOCK_APP    = 8  ; Its memory, $5200 - $9FFF
-BLOCK_SYSTEM = 18 ; The data of the system and the stack, $F200 - $FFFF
-BLOCK_OWN    = 20 ; The same for the debugger
-BLOCK_OWN_SYSTEM = 30
+STUB_STACK = STUB + $400
+STACK_BYTES = 6 ; stub_use needs the most
+
+; The blocks of the file, 4 sectors each
+BLOCK_SCREEN = 0 ; The screen of the program
+BLOCK_APP    = 8 ; Its memory: RANGES
+BLOCK_OWN    = BLOCK_APP + RANGE_BLOCKS ; The same of the debugger
+STUB_BLOCKS  = BLOCK_OWN + RANGE_BLOCKS
+
+; Why the program has stopped
+REASON_NONE = 0
+REASON_WAIT = 1 ; Control and Alt, while it waited for something
+REASON_KEYS = 2 ; The same while it was running
+
+DEVICES       = 15 ; Registers of the devices, see stub_devices
+DEVICE_BANK   = 0  ; Their places there
+DEVICE_SCREEN = 1
+DEVICE_FRAMES = 2
 
 ; Two bytes from the disk to S:T - 2, which is the next place after that
 .MAC TWO_BYTES
@@ -32,6 +43,19 @@ BLOCK_OWN_SYSTEM = 30
   IFLT X, 2, addr
 .CAM
 
-APP_SECTORS    = (APP_END - APP_START) / 512
-SYSTEM_SECTORS = (0 - SYSTEM_RAM & $FFFF) / 512
-STUB_STACK = STUB + $400
+; Keeps S:T at to, and uses the stack of the stub
+.MAC STACK_TO_STUB to
+  LDR X, S
+  STORE to, X
+  LDR X, T
+  STORE to + 1, X
+  LDI S, (STUB_STACK >> 8) - 1
+  LDI T, STUB_STACK & $FF
+.CAM
+
+.MAC STACK_FROM from
+  LOAD X, from
+  LDR S, X
+  LOAD X, from + 1
+  LDR T, X
+.CAM

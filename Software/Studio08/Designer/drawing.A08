@@ -1,0 +1,318 @@
+; Designer - Drawing
+
+show_design: ; Opens it at its place, over the panel
+  LOAD X, is_open
+  IFEQ X, 0, @closed
+  TEXT design
+  INT WINDOW_CLOSE
+@closed:
+  TEXT design
+  INT WINDOW_OPEN
+  PUT is_open, 1
+  PUT changed, 0
+
+show_panel:
+  CALL show_marks
+  LOAD X, design + WINDOW_COL
+  STORE last_col, X
+  LOAD X, design + WINDOW_ROW
+  STORE last_row, X
+  TEXT window
+  INT WINDOW_REDRAW
+  RTS
+
+draw_design: ; What is in the window
+  LDI X, 0
+@item:
+  STORE item_index, X
+  LOAD Y, items
+  IFSAME X, Y, @grip
+  CALL draw_item
+  LOAD X, item_index
+  LOAD Y, chosen
+  IFSAME X, Y, @chosen
+@next:
+  LOAD X, item_index
+  ADI X, 1
+  GOTO @item
+@chosen:
+  CALL item_box
+  INT DRAW_INVERT
+  GOTO @next
+@grip: ; Its corner is for changing the size
+  LOAD X, design + WINDOW_WIDTH
+  SUI X, 2
+  STORE box_col, X
+  LOAD X, design + WINDOW_HEIGHT
+  SUI X, TITLE_HEIGHT + 9
+  STORE box_row, X
+  PUT box_w, 1
+  PUT box_h, 7
+  LDI X, FILL_GREY
+  INT DRAW_FILL
+  RTS
+
+draw_item: ; Item X, as the system does
+  CALL item_box
+  LOAD X, item + ITEM_TYPE
+  IFEQ X, CONTROL_BUTTON, @button
+  IFEQ X, CONTROL_FIELD, @field
+  IFEQ X, CONTROL_LIST, @list
+  IFEQ X, CONTROL_SCROLL, draw_bar
+  LOAD X, item + ITEM_COL
+  LOAD Y, item + ITEM_ROW
+  INT SET_CURSOR
+  LOAD X, item + ITEM_TYPE
+  IFEQ X, CONTROL_LABEL, @text
+  LDI Y, CHAR_UNCHECKED
+  IFEQ X, CONTROL_CHECKBOX, @sign
+  LDI Y, CHAR_RADIO
+@sign: ; The next character is the chosen one
+  LOAD X, item + ITEM_WIDTH
+  ADD Y, X
+  PSH Y
+  LDI X, FONT_WIDE ; Only this has them
+  INT SET_FONT
+  POP X
+  INT DRAW_CHAR
+  LDI X, FONT_NARROW
+  INT SET_FONT
+  LOAD X, item + ITEM_COL
+  ADI X, 2
+  LOAD Y, item + ITEM_ROW
+  INT SET_CURSOR
+@text:
+  TEXT item + ITEM_TEXT
+  INT DRAW_TEXT
+  RTS
+@button:
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+  LOAD X, item_index
+  CALL item_box
+  INT DRAW_RAISED
+  CALL text_length ; In letters with 6 pixels
+  LDR Y, X
+  SHL X
+  ADD X, Y
+  SHR X
+  SHR X
+  LOAD Y, item + ITEM_WIDTH
+  SUB Y, X
+  SHR Y
+  LOAD X, item + ITEM_COL
+  ADD X, Y
+@row:
+  LOAD Y, item + ITEM_ROW
+  ADI Y, 3
+  INT SET_CURSOR
+  GOTO @text
+@field:
+  CALL @empty
+  LOAD X, item + ITEM_COL
+  ADI X, 1
+  GOTO @row
+@empty: ; A white box with a frame
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+  LOAD X, item_index
+  CALL item_box
+  INT DRAW_FRAME
+  RTS
+@list:
+  CALL @empty
+  LDI X, 0
+@line:
+  STORE index_2, X
+  LOAD Y, item + ITEM_A
+  IFSAME X, Y, @list_bar
+  LOAD Y, item + ITEM_B
+  IFSAME X, Y, @list_bar
+  LDR Y, X ; * 10
+  SHL Y
+  SHL Y
+  ADD Y, X
+  SHL Y
+  LOAD X, item + ITEM_ROW
+  ADD Y, X
+  ADI Y, 2
+  LOAD X, item + ITEM_COL
+  ADI X, 1
+  INT SET_CURSOR
+  LOAD X, index_2
+  CALL try_line
+  INT DRAW_TEXT
+  LOAD X, index_2
+  ADI X, 1
+  GOTO @line
+@list_bar: ; At its right side
+  LOAD X, item + ITEM_COL
+  LOAD Y, item + ITEM_WIDTH
+  ADD X, Y
+  SUI X, 1
+  GOTO bar_at
+
+draw_bar: ; The scroll bar of item
+  LOAD X, item + ITEM_COL
+bar_at: ; In column X
+  STORE bar_col, X
+  LOAD X, item + ITEM_ROW
+  STORE bar_row, X
+  CALL item_height
+  STORE bar_h, X
+  LDI X, 0
+  LOAD Z, bar_h
+  CALL bar_part
+  LDI X, FILL_GREY
+  INT DRAW_FILL
+  LDI X, 0
+  LOAD Z, bar_h
+  CALL bar_part
+  INT DRAW_FRAME
+  LDI X, 0 ; Its arrows
+  LDI Y, CHAR_UP
+  CALL @arrow
+  LOAD X, bar_h
+  SUI X, 10
+  LDI Y, CHAR_DOWN
+@arrow: ; Y in row X of it
+  PSH X
+  PSH Y
+  LOAD Y, bar_row
+  ADD Y, X
+  ADI Y, 1
+  PSH Y
+  LDI Z, 10
+  CALL bar_part
+  LDI X, FILL_WHITE
+  INT DRAW_FILL
+  LDI X, FONT_WIDE
+  INT SET_FONT
+  POP Y
+  LOAD X, bar_col
+  INT SET_CURSOR
+  POP X
+  INT DRAW_CHAR
+  LDI X, FONT_NARROW
+  INT SET_FONT
+  POP X
+  LDI Z, 10
+  CALL bar_part
+  INT DRAW_FRAME
+  RTS
+
+bar_part: ; The BOX = Z rows from row X of the bar
+  LOAD Y, bar_row
+  ADD X, Y
+  STORE box_row, X
+  STORE box_h, Z
+  LOAD X, bar_col
+  STORE box_col, X
+  PUT box_w, 1
+  RTS
+
+draw: ; The panel
+  LOAD X, trying
+  IFNZ X, draw_event
+  LOAD X, chosen
+  IFEQ X, NONE, @window
+  WRITE 1, 3, text_number
+  LDI Y, 0
+  LOAD Z, chosen
+  INT DRAW_NUMBER
+  LOAD X, chosen
+  CALL load_item
+  LOAD X, item + ITEM_TYPE
+  SHL X
+  GET Y, type_names, X
+  GET Z, type_names + 1, X
+  INT DRAW_TEXT
+  TEXT item + ITEM_TEXT
+  INT DRAW_TEXT
+  LDI X, 1
+  LDI Y, 14
+  INT SET_CURSOR
+  TEXT text_column
+  LOAD X, item + ITEM_COL
+  CALL draw_value
+  TEXT text_row
+  LOAD X, item + ITEM_ROW
+  CALL draw_value
+  LOAD X, item + ITEM_TYPE
+  IFEQ X, CONTROL_LABEL, @hint
+  IFEQ X, CONTROL_CHECKBOX, @sign
+  IFEQ X, CONTROL_RADIO, @sign
+  IFEQ X, CONTROL_SCROLL, @scroll
+  TEXT text_width
+  LOAD X, item + ITEM_WIDTH
+  CALL draw_value
+  LOAD X, item + ITEM_TYPE
+  IFEQ X, CONTROL_BUTTON, @hint
+  IFEQ X, CONTROL_FIELD, @field
+  TEXT text_rows
+  LOAD X, item + ITEM_A
+  CALL draw_value
+  TEXT text_count
+  LOAD X, item + ITEM_B
+  CALL draw_value
+  GOTO @hint
+@field:
+  TEXT text_limit
+  LOAD X, item + ITEM_A
+  CALL draw_value
+  GOTO @hint
+@sign:
+  LOAD X, item + ITEM_WIDTH
+  IFEQ X, 0, @hint
+  TEXT text_chosen
+  INT DRAW_TEXT
+  GOTO @hint
+@scroll:
+  TEXT text_height
+  LOAD X, item + ITEM_A
+  CALL draw_value
+  TEXT text_now
+  LOAD X, item + ITEM_B
+  CALL draw_value
+  TEXT text_most
+  LOAD X, item + ITEM_C
+  CALL draw_value
+@hint:
+  WRITE 1, 25, text_hint
+  RTS
+@window:
+  WRITE 1, 3, text_window
+  TEXT design_name
+  INT DRAW_TEXT
+  LDI X, 1
+  LDI Y, 14
+  INT SET_CURSOR
+  TEXT text_column
+  LOAD X, design + WINDOW_COL
+  CALL draw_value
+  TEXT text_row
+  LOAD X, design + WINDOW_ROW
+  CALL draw_value
+  TEXT text_width
+  LOAD X, design + WINDOW_WIDTH
+  CALL draw_value
+  TEXT text_height
+  LOAD X, design + WINDOW_HEIGHT
+  CALL draw_value
+  LOAD X, has_draw
+  IFEQ X, 0, @hint
+  WRITE 1, 25, text_has_draw
+  RTS
+
+draw_value: ; Text Y:Z, then the number X
+  PSH X
+  INT DRAW_TEXT
+  POP Z
+  LDI Y, 0
+  INT DRAW_NUMBER
+  RTS
+
+index_2: .RES 1
+bar_col: .RES 1
+bar_row: .RES 1
+bar_h:   .RES 1

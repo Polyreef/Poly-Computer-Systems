@@ -602,7 +602,7 @@ shift_records:
 .INC "columns.A08"
 .INC "permute.A08"
 .INC "undo_commands.A08"
-.INC "../Shared/undo_run.A08"
+.INC "../../Library/Desk08/undo_run.A08"
 
 commands_end:
   .RES PART_AREA + PART_SIZE - commands_end ; An error here means that it is too long

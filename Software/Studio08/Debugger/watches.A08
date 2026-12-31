@@ -1,0 +1,172 @@
+; Debugger - Adding watches and conditions
+
+add_watch:
+  TEXT text_watch
+  CALL ask
+  IFEQ X, 0, loop
+  LDI X, 0
+@free:
+  STORE watch_index, X
+  CALL watch_entry
+  GET Y, watch_data + WATCH_KIND, X
+  IFEQ Y, 0, @here
+  LOAD X, watch_index
+  ADI X, 1
+  IFLT X, MAX_WATCHES, @free
+  TEXT text_too_many
+  LDI X, 0
+  INT ASK
+  GOTO loop
+@here:
+  CALL read_watch
+  IFEQ X, 0, wrong_text
+  PUT panel, 1
+  GOTO panel_loop
+
+; Watch watch_index = the one in input_text, X is 0 if it is wrong
+read_watch:
+  CALL expression_start
+  CALL read_operand
+  IFEQ X, 0, @end
+  CALL peek
+  IFNZ X, @wrong
+  LOAD Y, op_kind
+  IFEQ Y, OPERAND_REGISTER, @wrong ; They are always visible
+  IFNZ Y, @kind
+  LDI Y, OPERAND_BYTE ; A number is an address
+@kind:
+  PSH Y
+  LOAD X, watch_index
+  CALL watch_entry
+  POP Y
+  SET watch_data + WATCH_KIND, X, Y
+  LOAD Y, op_value
+  SET watch_data + WATCH_AT, X, Y
+  LOAD Y, op_value + 1
+  SET watch_data + WATCH_AT + 1, X, Y
+  LDR Z, X
+  ADI Z, WATCH_TEXT
+  LDI Y, watch_data >> 8
+  LDI X, 32 - WATCH_TEXT
+  CALL copy_input
+  LOAD X, state
+  IFEQ X, NOT_STARTED, @right
+  CALL keep_watches ; Nothing has changed yet
+@right:
+  LDI X, 1
+@end:
+  RTS
+@wrong:
+  LDI X, 0
+  RTS
+
+; The condition of the breakpoint at the cursor
+set_condition:
+  CALL cursor_address
+  IFEQ X, 0, loop
+  COPY2 cursor, place
+  CALL find_break
+  IFNZ X, @there
+  TEXT text_no_break
+  LDI X, 0
+  INT ASK
+  GOTO loop
+@there:
+  LOAD X, index
+  STORE break_number, X
+  CALL break_entry
+  LDI Y, 0
+@old: ; The old one can be changed
+  GET Z, break_data + BREAK_TEXT, X
+  SET input_text, Y, Z
+  ADI X, 1
+  ADI Y, 1
+  IFNZ Z, @old
+  TEXT text_condition
+  INT INPUT
+  IFEQ X, 0, @maybe_empty
+@read:
+  CALL read_condition
+  IFEQ X, 0, wrong_text
+@show:
+  PUT draw_all, 1
+  CALL draw_source
+  GOTO loop
+@maybe_empty: ; An empty one removes it
+  LOAD X, input_text
+  IFEQ X, 0, @read
+  GOTO loop
+
+; The condition of breakpoint break_number = the one in input_text, X is 0 if it is wrong
+read_condition:
+  CALL expression_start
+  PUT condition_op, 0
+  CALL peek
+  IFEQ X, 0, @keep
+  CALL read_operand
+  IFEQ X, 0, @end
+  LDI Y, 0
+@left:
+  GET X, op_kind, Y
+  SET condition_left, Y, X
+  ADI Y, 1
+  IFLT Y, 3, @left
+@operator:
+  CALL peek
+  LDI Y, 1
+  IFEQ X, '<', @bit
+  LDI Y, 2
+  IFEQ X, '=', @bit
+  LDI Y, 4
+  IFEQ X, '>', @bit
+  LOAD X, condition_op
+  IFEQ X, 0, @end
+  CALL read_operand
+  IFEQ X, 0, @end
+  LOAD X, op_kind
+  IFEQ X, OPERAND_TEXT, @wrong
+  LOAD X, condition_left
+  IFEQ X, OPERAND_TEXT, @wrong
+  CALL peek
+  IFNZ X, @wrong
+@keep:
+  LOAD X, break_number
+  CALL break_entry
+  LOAD Y, condition_op
+  SET break_data + BREAK_OP, X, Y
+  PSH X
+  LDI Z, 0
+@operands:
+  GET Y, condition_left, Z
+  SET break_data + BREAK_LEFT, X, Y
+  GET Y, op_kind, Z
+  SET break_data + BREAK_RIGHT, X, Y
+  ADI X, 1
+  ADI Z, 1
+  IFLT Z, 3, @operands
+  POP Z
+  ADI Z, BREAK_TEXT
+  LDI Y, break_data >> 8
+  LDI X, CONDITION_LETTERS + 1
+  CALL copy_input
+  LDI X, 1
+@end:
+  RTS
+@bit:
+  LOAD X, condition_op
+  IOR X, Y
+  STORE condition_op, X
+  CALL skip
+  GOTO @operator
+@wrong:
+  LDI X, 0
+  RTS
+
+text_watch:     .DEF "Watch, for example score", 0
+text_condition: .DEF "Stop only if, like score = 5", 0
+text_too_many:  .DEF "There are too many watches.", 0
+text_no_break:  .DEF "There is no breakpoint here.\nF2 makes one.", 0
+
+condition_op:   .RES 1
+condition_left: .RES 3
+break_number:   .RES 1

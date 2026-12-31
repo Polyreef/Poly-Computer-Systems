@@ -1,6 +1,6 @@
 ; Debugger - Files
 
-; Makes the file "Debug app.G08": the same app, but it stops at its start. X is not 0
+; Makes the file "Debug app": the same program, but it stops at its start. X is not 0
 ; if there is a problem.
 copy_app:
   CALL studio_folder
@@ -37,15 +37,11 @@ copy_app:
   LOAD X, first_sector
   IFEQ X, 0, @write
   PUT first_sector, 0
-  LOAD X, SYS_BANKS
-  LOAD Y, line_bits + APP_BANKS
-  LDI Z, KIND_FIRST - 1
-  AND Y, Z
-  IFLESS X, Y, @no_banks
-  COPY first_bytes, line_bits + APP_HEADER
-  COPY first_bytes + 1, line_bits + APP_HEADER + 1
-  PUT line_bits + APP_HEADER, BREAK
-  PUT line_bits + APP_HEADER + 1, BREAK
+  CHECK_HEADER @not_possible
+  COPY first_bytes, line_bits + FIRST_CODE - MEMORY_START
+  COPY first_bytes + 1, line_bits + FIRST_CODE - MEMORY_START + 1
+  PUT line_bits + FIRST_CODE - MEMORY_START, BREAK
+  PUT line_bits + FIRST_CODE - MEMORY_START + 1, BREAK
 @write:
   LOADW place
   IFLT Y, 2, @last
@@ -75,6 +71,6 @@ copy_app:
   INT FILE_SWAP
   INT FILE_CLOSE
   RTS
-@no_banks:
-  LDI X, $FF
+@not_possible:
+  LDI X, NOT_POSSIBLE
   RTS

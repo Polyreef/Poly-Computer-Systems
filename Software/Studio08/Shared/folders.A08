@@ -1,0 +1,60 @@
+; The folders of Studio08 and of the project. It uses document.A08, and file_state: 
+; DESKTOP_STATE_BYTES of memory in one page.
+
+studio_folder: ; X = FILE_...
+  INT DOS_HOME
+  TEXT name_studio
+  INT FOLDER_OPEN
+  RTS
+
+; desktop_state = the folder of the project: this one, or one that it is in, with the
+; file Project.J08. That is open then, and X is 0. Without that, it is the same folder.
+; file_folder goes back to the folder of the file.
+find_project:
+  CALL keep_folder
+@try:
+  CALL document_folder
+  IFNZ X, @none
+  TEXT name_project
+  INT FILE_OPEN
+  IFEQ X, 0, @end
+  LDI Z, 1
+@name: ; The last name of the folder is removed
+  LDR Y, Z
+@letter:
+  GET X, desktop_state, Z
+  ADI Z, 1
+  IFNZ X, @letter
+  GET X, desktop_state, Z
+  IFNZ X, @name
+  GET X, desktop_state, Y
+  IFEQ X, 0, @none ; This is the root
+  LDI X, 0
+  SET desktop_state, Y, X
+  GOTO @try
+@none:
+  CALL file_folder
+  LDI X, 1
+@end:
+  RTS
+
+keep_folder:
+  LDI Z, 0
+@next:
+  GET X, desktop_state, Z
+  SET file_state, Z, X
+  ADI Z, 1
+  IFLT Z, DESKTOP_STATE_BYTES, @next
+  RTS
+
+file_folder:
+  LDI Z, 0
+@next:
+  GET X, file_state, Z
+  SET desktop_state, Z, X
+  ADI Z, 1
+  IFLT Z, DESKTOP_STATE_BYTES, @next
+  RTS
+
+name_studio:  .DEF "Studio", 0
+name_project: .DEF "Project.J08", 0

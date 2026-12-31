@@ -1,0 +1,90 @@
+; Builder, assembler - The steps
+
+assemble:
+  STORE assemble_t, T
+  STORE run_t, T
+  PUT pass, 1
+  CALL work_create
+  LOAD X, fatal
+  IFNZ X, @failed
+  CALL all_lines
+  NEED 2
+  LOAD X, fatal
+  IFNZ X, @close
+  CALL work_close
+  IFNZ X, @problem
+  CALL arrange
+  LOAD X, fatal
+  IFNZ X, @failed
+  PUT pass, 3
+  LOAD X, error_count ; Then it only looks for more errors
+  IFNZ X, @check
+  CALL write_program
+  LOAD X, error_count
+  IFNZ X, @delete
+  NEED 3
+  CALL join_program
+  LOAD X, error_count
+  IFNZ X, @delete
+  NEED 1 ; The file for the debugger
+  CALL debug_start
+  IFNZ X, @ready
+  NEED 2
+  CALL debug_run
+  NEED 1
+  CALL debug_end
+@ready:
+  LDI X, 0 ; The program is ready without that too
+  STORE error_count, X
+  STORE fatal, X
+@end:
+  PSH X
+  CALL work_delete
+  POP X
+  RTS
+@delete:
+  NEED 3
+  CALL delete_output
+  GOTO @failed
+@check:
+  CALL check_program
+  GOTO @failed
+@problem:
+  CALL work_error
+  GOTO @failed
+@close:
+  INT FILE_SWAP
+  INT FILE_CLOSE
+@failed:
+  LDI X, 1
+  GOTO @end
+
+assemble_stop:
+  LOAD T, assemble_t
+  NEED 3
+  CALL delete_output
+  CALL work_delete
+  LDI X, 2
+  RTS
+
+; Step 1: every line of the source
+all_lines:
+  STORE run_t, T
+  CALL open_main
+  COPY2 start_heap, heap
+
+next_line:
+  LOAD X, macro_depth
+  IFNZ X, @macro
+  CALL read_line
+  IFEQ X, 0, @file_end
+  LDI Z, 0
+  CALL assemble_line
+  GOTO next_line
+@macro:
+  CALL macro_line
+  GOTO next_line
+@file_end:
+  CALL close_source
+  IFNZ X, next_line
+  RTS

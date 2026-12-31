@@ -1,0 +1,155 @@
+; Debugger - What is only for programs of DOS. target_app.A08 is the same for apps.
+;
+; The debugger is an app of Desk08, so everything of Desk08 has to be kept on the disk
+; while the program is running. DOS starts it like every other program.
+
+STUB         = $9600
+MEMORY_START = $2000 ; PROGRAM and DOS_HEADER of dos08.A08
+MEMORY_END   = STUB
+FIRST_CODE   = MEMORY_START + 8
+TEXT_SIZE    = $0600
+FRAMES       = 3 ; Sectors of its memory that are here
+OWN_END      = STUB
+
+.MAC RANGES
+  .DEF MEMORY_START >> 8, (STUB - MEMORY_START) / 512
+  .DEF STUB_STACK >> 8, (APP_END - STUB_STACK) / 512
+  .DEF BOOT_AREA >> 8, 1 ; What DOS remembers
+  .DEF (dos_home >> 8) - 1, ($100 - (dos_home >> 8) + 1) / 2 ; Its folder, and the systems
+  .DEF 0
+.CAM
+RANGE_BLOCKS = 15 + 1 + 1 + 3
+SKIP_BLOCKS  = 0
+
+.MAC PAUSE_APP ; DOS has nothing on the screen
+.CAM
+.MAC CONTINUE_APP
+.CAM
+
+.MAC RUN_APP
+  INT DRAW_END
+  PUT dos_swapped, 2 ; DOS must not need its file again, Desk08 will
+  TEXT start_lines
+  INT DOS_RUN
+.CAM
+
+stub_hook_1 = GET_KEY * 2
+stub_hook_2 = DOS_EXIT * 2
+
+.MAC STUB_HOOKS
+stub_wait_1: ; Instead of GET_KEY
+  LOAD X, KEY_MODS
+  IFEQ X, KEYS_BREAK, stub_keys
+  LOAD X, KEY_STATUS
+  IFEQ X, 0, stub_wait_1
+stub_old_1:
+  GOTO 0 ; Patched
+stub_wait_2 = stub_ended ; Instead of DOS_EXIT
+.CAM
+
+; Before the program is loaded, fail = where to go with X = NOT_POSSIBLE. Its first sector
+; is in line_bits. The waiting apps of Desk08 are in the high memory.
+.MAC CHECK_HEADER fail
+  LOAD X, line_bits + 3
+  IFNZ X, fail
+  LOAD X, place
+  IFEQ X, (STUB - MEMORY_START) >> 8, fail
+  LDI Y, (STUB - MEMORY_START) >> 8
+  IFLESS Y, X, fail
+.CAM
+
+; What starting.A08 needs
+.MAC START_CODE
+; The lines for DOS: C:, CD to the folder of the project, and the program
+before_start:
+  PUT line_place, 0
+  LOAD X, desktop_state
+  ADI X, 'A' - 1
+  STORE start_1 + 1, X
+  TEXT start_1
+  CALL add_start
+  LDI X, 1 ; desktop_state: drive + 1, names with a 0 after each, 0
+@folder:
+  STORE folder_place, X
+  GET Y, desktop_state, X
+  IFNZ Y, @letter
+  GET Y, desktop_state + 1, X
+  IFEQ Y, 0, @end
+  IFEQ X, 1, @end
+  LDI Y, '\\'
+@letter:
+  LDR X, Y
+  CALL start_letter
+  LOAD X, folder_place
+  ADI X, 1
+  GOTO @folder
+@end:
+  TEXT start_2
+  CALL add_start
+  LOAD X, dos_home
+  ADI X, 'A'
+  CALL start_letter
+  TEXT start_3
+  CALL add_start
+  LDI X, 0
+
+start_letter: ; X
+  LOAD Y, line_place
+  SET start_lines, Y, X
+  ADI Y, 1
+  STORE line_place, Y
+  RTS
+
+add_start: ; The text at Y:Z
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  IFEQ X, 0, @added
+  PSH Y
+  CALL start_letter
+  POP Y
+  LDI X, 1
+  CALL add2
+  GOTO add_start
+@added:
+  RTS
+
+after_start:
+  LOAD2 old_1
+  STORE stub_old_1 + 1, Y
+  STORE stub_old_1 + 3, Z
+  PUT app_devices + DEVICE_FRAMES, 1 ; Control and Alt stop it
+  PUT app_irq, ONLY_FRAMES
+  CALL document_folder
+  LDI Z, 0
+@home: ; DOS_HOME is the folder of the project
+  GET X, FOLDER_NOW, Z
+  PSH Z
+  LDI Y, dos_home >> 8
+  ADI Z, dos_home & $FF
+  CALL app_write
+  POP Z
+  ADI Z, 1
+  IFLT Z, 3, @home
+  RTS
+
+ONLY_FRAMES = %00111111 ; Interrupts: 1 = off, see C080.txt
+
+stub_name: .DEF "Debug app.E08", 0
+start_1: .DEF "@C:\n@CD \"\\", 0
+start_2: .DEF "\"\n@\"", 0
+start_3: .DEF ":\\DESK08\\STUDIO\\Debug app\"\n", 0
+text_not_possible: .DEF "It is too long, or it needs\nthe high memory.", 0
+
+line_place:   .RES 1
+folder_place: .RES 1
+start_lines:  .RES 160
+.CAM
+
+; The menus of Desk08 do not use the memory of the stub, it is higher
+.MAC SYSTEM_PREPARE
+.CAM
+.MAC SYSTEM_BACK
+.CAM
+.MAC SYSTEM_CODE
+.CAM

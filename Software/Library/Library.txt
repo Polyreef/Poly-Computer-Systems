@@ -40,9 +40,17 @@ names of the systems and their services are in the folder API instead.
     |  rundos.A08    | Leaves Desk08 for a program of DOS                     |
     |  store.A08     | 56K memory for a document on both models: single bytes,|
     |                | or up to 255 at once with store_load and store_save,   |
-    |                | that is a lot faster                                   |
+    |                | that is a lot faster. store_bytes.A08 is the same      |
+    |                | without moving bytes inside it.                        |
     |  parts.A08     | Parts of an app that are not always in the memory      |
     |  macros08.A08  | Macros for bigger apps                                 |
+    |  bars.A08      | The bars at the edges of the window, with scroll.A08   |
+    |  scroll.A08    | The scroll bar, scroll_use.A08 is for using it         |
+    |  toolbar.A08   | The buttons under the title                            |
+    |  dialog.A08    | Windows with questions                                 |
+    |  recent.A08    | Recent documents, and opening templates                |
+    |  undo.A08      | The logs of Undo and Redo, undo_run.A08 uses them      |
+    |  tune.A08      | The format of a tune: Music and Studio08               |
     +----------------+--------------------------------------------------------+
     | tests          | test_file, and test_parts.sh: a part of an app cannot  |
     |                | use the names of another part                          |
@@ -59,8 +67,9 @@ names of the systems and their services are in the folder API instead.
 
 Rules:
 
-    - One part of an app starts another with go_part, or uses a routine of it
-      with call_part, see parts.A08.
+    - A part of an app cannot use NEED, because it would replace itself. Apps
+      where a part needs another one have a routine for that which is always in
+      the memory, for example go_part and call_part in Sheet/values.A08.
     - If filemenu.A08 is used, the app has a routine file_used. It is called
       after a document was opened or got a new name.
     - O is always 0, except inside a short piece of code. Every jump goes to

@@ -1,5 +1,6 @@
 = Mistakes
-What goes wrong the most:
+What goes wrong the most. Checker finds some of
+these: Project / Check in Studio.
 
 - O is not 0. After LDR O, X there has to be a
   LDI O, 0 before the next macro or INT.
@@ -39,5 +40,6 @@ What goes wrong the most:
 
 - Try it on both models.
 
+> Checker
 > Debugging
 > Tricks

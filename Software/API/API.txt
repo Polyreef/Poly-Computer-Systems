@@ -111,7 +111,8 @@ Information:
     system08.A08 has the names of DOS08: the open file (FILE_SIZE...), the disk
     (DISK_BLOCK...), the drives, the current folders, dos_arguments, the result
     of the last command, and the settings (dos_variables). dos_output is not 0
-    while the text of the program goes to a file.
+    while the text of the program goes to a file. Desk08 uses dos_swapped
+    to know whether the memory of DOS is on the disk.
 
     A DOS program that needs more memory starts with DOS_SYSTEM instead of
     DOS_PROGRAM. It can use DOS_MEMORY, DOS_MEMORY_BYTES long, where DOS has its

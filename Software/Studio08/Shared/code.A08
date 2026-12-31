@@ -3,14 +3,15 @@
 ;
 ; The program has to contain these:
 ;
+;   FIRST_ROW   Where the first line is in the window
 ;   ROWS        How many lines there are
 ;   row_widths  A byte for each of them: how much of it is not empty
-;   is_marked   X is not 0 if row has to be inverted
+;   is_marked   X is not 0 if row has to be inverted. It can change mark_from and
+;               mark_to, the columns, if that is only a part of it.
 
 COLUMNS    = 48
 GROUPS     = COLUMNS / 4 ; 4 letters are 3 bytes
 ROW_HEIGHT = 9
-FIRST_ROW  = 2
 FIRST_COL  = 2 ; There is a mark before the text
 
 TINT_WORD    = $55 ; Blue
@@ -21,6 +22,8 @@ TINT_COMMENT = $AA ; Grey
 draw_line:
   STORE @from + 1, X
   STORE text_page, X
+  PUT mark_from, 0
+  PUT mark_to, $FF ; Until the end of the window
   CALL is_marked
   STORE inverted, X
 
@@ -301,21 +304,90 @@ add_cursor:
   STM X
   RTS
 
+; Inverts the letters from mark_from until mark_to
 invert_line:
+  LDI X, 0
+  LDI Y, 0
+@clear:
+  SET marks, X, Y
+  ADI X, 1
+  IFLT X, GROUPS * 3 + 1, @clear
+  LOAD Y, left
+  LOAD Z, mark_to
+  IFEQ Z, $FF, @whole
+  IFLESS Y, Z, @visible
+  RTS
+@visible:
+  SUB Z, Y
+  IFLT Z, COLUMNS, @end_known
+@whole:
+  LDI Z, COLUMNS
+@end_known:
+  STORE cell, Z
+  LOAD X, mark_from
+  IFLESS X, Y, @from_left
+  SUB X, Y
+  GOTO @letter
+@from_left:
+  LDI X, 0
+@letter: ; X = cell, its pixels start in byte X * 3 / 4
+  LOAD Y, cell
+  IFLESS X, Y, @one
+  GOTO @known
+@one:
+  PSH X
+  LDI Y, 3
+  AND Y, X
+  LDR Z, X
+  SHR Z
+  SHR Z
+  SUB X, Z
+  IFEQ Y, 0, @first
+  SUI X, 1
+@first:
+  SHL Y
+  GET Z, @bits, Y
+  GET M, marks, X
+  IOR Z, M
+  SET marks, X, Z
+  ADI Y, 1
+  ADI X, 1
+  GET Z, @bits, Y
+  SET marks, X, Z
+  POP X
+  ADI X, 1
+  GOTO @letter
+
+@known: ; The same for each pixel row
+  PUT @bitmap + 1, line_bits >> 8
+  LDI Y, 0
   LDI Z, 0
 @next:
-  LDI M, line_bits >> 8
+  GET X, marks, Y
+@bitmap:
+  LDI M, 0 ; Patched
   LDR N, Z
-  LDM X
-  NOT X
+  LDM O
+  EOR X, O
+  LDI O, 0
   STM X
-  ADI M, 1
-  LDM X
-  NOT X
-  STM X
+  ADI Y, 1
+  IFLT Y, GROUPS * 3, @same_row
+  LDI Y, 0
+@same_row:
   ADI Z, 1
-  IFNZ Z, @next
+  IFEQ Z, 0, @page
+  IFEQ Z, (GROUPS * 3 * ROW_HEIGHT) & $FF, @last
+  GOTO @next
+@last:
+  LOAD X, @bitmap + 1
+  IFEQ X, line_bits >> 8, @next
   RTS
+@page:
+  INC @bitmap + 1
+  GOTO @next
+@bits:
+  .DEF $FC, $00, $03, $F0, $0F, $C0, $3F, $00
 
 ; The first word of the line will be blue, the comment grey. Letters with
 ; different colours are never in the same byte, there is a space between them.
@@ -443,6 +515,8 @@ with_cursor:  .RES 1
 shown_length: .RES 1
 
 inverted:   .RES 1
+mark_from:  .RES 1
+mark_to:    .RES 1
 text_page:  .RES 1
 stride:     .RES 1
 cell:       .RES 1
@@ -453,6 +527,7 @@ tint_on:    .RES 1 ; Not 0 if the line is a part of a program, only on model 2
 tint_bits:  .RES 1
 
 cells: .RES COLUMNS
+marks: .RES GROUPS * 3 + 1
 
 glyph_high: .RES 96 ; Address of each letter in the font
 glyph_low:  .RES 96

@@ -1,6 +1,6 @@
 ; Finds the sectors of the parts of the app, for parts.A08. This has to be the
 ; first one, because the file of the app is still known then. It uses
-; store_start.A08, and it is also after the end of the app.
+; chain.A08 of the folder Files, and it is also after the end of the app.
 
 FIRST_SECTORS = (APP_END - APP_START) / 512 ; The system loads these
 

@@ -1,0 +1,59 @@
+# The second disk of Studio08: what projects can include, and the help
+label	Studio08 lib
+folder	Desk08
+folder	Desk08/Studio
+folder	Desk08/Studio/Library
+folder	Desk08/Studio/Templates
+folder	Desk08/Studio/Topics
+
+# What projects can include
+file	../API/versions.A08	Desk08/Studio/Library/versions.A08
+file	../API/common08.A08	Desk08/Studio/Library/common08.A08
+file	../API/system08.A08	Desk08/Studio/Library/system08.A08
+file	../API/dos08.A08	Desk08/Studio/Library/dos08.A08
+file	../API/desk08.A08	Desk08/Studio/Library/desk08.A08
+file	../Library/Desk08/document.A08	Desk08/Studio/Library/document.A08
+file	../Library/Desk08/filemenu.A08	Desk08/Studio/Library/filemenu.A08
+file	../Library/Desk08/filedata.A08	Desk08/Studio/Library/filedata.A08
+file	../Library/Desk08/pick.A08	Desk08/Studio/Library/pick.A08
+file	../Library/Desk08/icons.A08	Desk08/Studio/Library/icons.A08
+file	../Library/Desk08/macros08.A08	Desk08/Studio/Library/macros08.A08
+file	../Library/Desk08/printing.A08	Desk08/Studio/Library/printing.A08
+file	../Library/Desk08/rundos.A08	Desk08/Studio/Library/rundos.A08
+file	../Library/Desk08/parts.A08	Desk08/Studio/Library/parts.A08
+file	../Library/Desk08/parts_start.A08	Desk08/Studio/Library/parts_start.A08
+file	../Library/Files/chain.A08	Desk08/Studio/Library/chain.A08
+file	../Library/General/clipboard.A08	Desk08/Studio/Library/clipboard.A08
+file	../Library/General/decimal_names.A08	Desk08/Studio/Library/decimal_names.A08
+file	../Library/General/edit08.A08	Desk08/Studio/Library/edit08.A08
+file	../Library/General/edit08_blocks.A08	Desk08/Studio/Library/edit08_blocks.A08
+file	../Library/General/random.A08	Desk08/Studio/Library/random.A08
+file	../Library/General/types.A08	Desk08/Studio/Library/types.A08
+file	../Library/General/words.A08	Desk08/Studio/Library/words.A08
+file	../Library/Desk08/store.A08	Desk08/Studio/Library/store.A08
+file	../Library/Desk08/store_bytes.A08	Desk08/Studio/Library/store_bytes.A08
+file	../Library/Desk08/store_move.A08	Desk08/Studio/Library/store_move.A08
+file	../Library/Desk08/store_start.A08	Desk08/Studio/Library/store_start.A08
+file	../Library/Desk08/undo.A08	Desk08/Studio/Library/undo.A08
+file	../Library/Desk08/undo_run.A08	Desk08/Studio/Library/undo_run.A08
+file	../Library/Desk08/toolbar.A08	Desk08/Studio/Library/toolbar.A08
+file	../Library/Desk08/scroll.A08	Desk08/Studio/Library/scroll.A08
+file	../Library/Desk08/scroll_use.A08	Desk08/Studio/Library/scroll_use.A08
+file	../Library/Desk08/bars.A08	Desk08/Studio/Library/bars.A08
+file	../Library/Desk08/dialog.A08	Desk08/Studio/Library/dialog.A08
+file	../Library/Desk08/recent.A08	Desk08/Studio/Library/recent.A08
+file	../Library/Files/stream.A08	Desk08/Studio/Library/stream.A08
+file	../Library/Files/stream_read.A08	Desk08/Studio/Library/stream_read.A08
+file	../Library/Files/stream_write.A08	Desk08/Studio/Library/stream_write.A08
+file	../Library/Files/copying.A08	Desk08/Studio/Library/copying.A08
+file	../Library/Files/deltree.A08	Desk08/Studio/Library/deltree.A08
+file	../Library/General/small_font.A08	Desk08/Studio/Library/small_font.A08
+file	../Library/General/text.A08	Desk08/Studio/Library/text.A08
+file	../Library/Console/console.A08	Desk08/Studio/Library/console.A08
+file	../Library/Console/menus.A08	Desk08/Studio/Library/menus.A08
+
+# About the names, for Studio and Checker
+file	@Studio08/Names.X08	Desk08/Studio/Library/Names.X08
+file	@Studio08/Codes.X08	Desk08/Studio/Library/Codes.X08
+files	Templates	Desk08/Studio/Templates
+files	@Studio08/Help	Desk08/Studio/Topics

@@ -25,7 +25,8 @@ read_info:
   RTS
 
 ; Goes through the lines: X = page, Z = 0 at the start. next_record goes to the
-; next one, X is 0 at the end. Y:Z = place of the record: address, line, file.
+; next one, X is 0 at the end. Y:Z = place of the record: address, line, file, part.
+; The rest of a page can be empty.
 first_record:
   PUT record_page, 0
   PUT record_low, 0
@@ -38,7 +39,8 @@ this_record:
   RTS
 @read:
   SHR X
-  ADI X, INFO_LINES
+  LOAD Y, line_sector
+  ADD X, Y
   CALL read_info
   LOAD X, record_page
   LDI Y, 1
@@ -49,14 +51,16 @@ this_record:
   LDR N, Z
   LDM X ; An address is never 0
   RTS
-next_record:
+next_record: ; X is 0 at the end of the page too, then record_low is 0
   LOAD X, record_low
-  ADI X, 5
+  ADI X, RECORD_BYTES
   STORE record_low, X
-  IFLT X, LINES_IN_PAGE * 5, this_record
+  IFLT X, LINES_IN_PAGE * RECORD_BYTES, this_record
+next_page:
   PUT record_low, 0
   INC record_page
-  GOTO this_record
+  LDI X, 0
+  RTS
 
 ; Finds the line of the address Y:Z: now_file, now_line, line_start and
 ; line_stop. X is 0 if it does not belong to a line.
@@ -64,10 +68,65 @@ find_line:
   STOREW wanted
   LDI X, 0
   STORE has_line, X
-  PUT2 line_stop, APP_END
-  CALL first_page ; The last page that starts before it
-@next:
+  STORE wanted_part, X
+  IFLT Y, MEMORY_START >> 8, @no ; The services are not in the program
+  IFLT Y, PART_AREA >> 8, @pages
+  IFLT Y, (PART_AREA >> 8) + 16, @part
+  IFLT Y, MEMORY_END >> 8, @pages
+@no:
+  LDI X, 0
+  RTS
+@part: ; Which one is there now?
+  LOAD2 part_place
+  IFEQ Y, 0, @pages
+  CALL app_read
+  STORE wanted_part, X
+
+; The page that has the last start before it, line_stop = the first start after it
+@pages:
+  PUT2 place, 0
+  PUT2 line_stop, MEMORY_END
+  LDI X, 0
+@page:
+  LOAD Y, line_pages
+  IFSAME X, Y, @found
+  STORE index, X
+  GET Y, page_part, X
+  LOAD Z, wanted_part
+  IFSAME Y, Z, @compare
+@next_page:
+  LOAD X, index
+  ADI X, 1
+  GOTO @page
+@compare:
+  GET Y, page_high, X
+  GET Z, page_low, X
+  IFLESS2 wanted, @before
+  LOAD X, wanted
+  EOR X, Y
+  IFNZ X, @after
+  LOAD X, wanted + 1
+  EOR X, Z
+  IFEQ X, 0, @before
+@after:
+  IFLESS2 line_stop, @closer
+  GOTO @next_page
+@closer:
+  STOREW line_stop
+  GOTO @next_page
+@before:
+  IFLESS2 place, @next_page
+  STOREW place
+  COPY record_page, index
+  PUT has_line, 1
+  GOTO @next_page
+
+@found:
+  LOAD X, has_line
+  IFEQ X, 0, @end
+  PUT record_low, 0
   CALL this_record
+@record: ; X = 0 after the last one
   IFEQ X, 0, @end
   STORE2 record
   LDR M, Y
@@ -78,8 +137,7 @@ find_line:
   LDR Y, X
   STOREW place
   LOADW wanted
-  IFLESS2 place, @after
-  PUT has_line, 1
+  IFLESS2 place, @stop
   COPY2 line_start, place
   LOAD2 record
   LDR M, Y
@@ -95,46 +153,12 @@ find_line:
   LDI X, 1
   CALL sub2
   STOREW now_line
-  LOAD X, record_low
-  ADI X, 5
-  STORE record_low, X
-  IFLT X, LINES_IN_PAGE * 5, @next
-  PUT record_low, 0
-  INC record_page
-  GOTO @next
-@after:
+  CALL next_record
+  GOTO @record
+@stop:
   COPY2 line_stop, place
 @end:
-  LOADW wanted ; The services are not in the app
   LOAD X, has_line
-  IFLT Y, APP_START >> 8, @no
-  IFLT Y, APP_END >> 8, @yes
-@no:
-  LDI X, 0
-@yes:
-  RTS
-
-first_page:
-  PUT record_low, 0
-  LDI X, 0
-@next:
-  STORE record_page, X
-  ADI X, 1
-  LOAD Y, line_pages
-  IFLESS X, Y, @maybe
-  RTS
-@maybe: ; Does the next one start before it?
-  SHL X
-  GET Y, page_starts, X
-  ADI X, 1
-  GET Z, page_starts, X
-  STOREW place
-  LOADW wanted
-  IFLESS2 place, @end
-  LOAD X, record_page
-  ADI X, 1
-  GOTO @next
-@end:
   RTS
 
 ; Y:Z = address of the line with the cursor, or of the next one that has one. X
@@ -143,7 +167,7 @@ cursor_address:
   PUT has_line, 0
   CALL first_record
 @next:
-  IFEQ X, 0, @end
+  IFEQ X, 0, @page
   STORE2 record
   LDR M, Y
   LDR N, Z
@@ -177,6 +201,16 @@ cursor_address:
   STOREW found_at
 @other:
   CALL next_record
+  GOTO @next
+@page: ; This one has no more
+  LOAD X, record_low
+  IFEQ X, 0, @ready
+  CALL next_page
+@ready:
+  LOAD X, record_page
+  LOAD Y, line_pages
+  IFSAME X, Y, @end
+  CALL this_record
   GOTO @next
 @end:
   LOADW found_at

@@ -1,0 +1,261 @@
+; Studio - Mouse
+
+click: ; Column Y, row Z
+  IFEQ Y, SCROLL_COL, @scroll
+  STORE mouse_at, Z
+  CALL undo_flush
+  COPY mods, KEY_MODS
+  CALL keep_mark
+  CALL go_to_mouse
+  LOAD X, selecting ; With Shift
+  IFNZ X, @far
+  CALL @twice
+  IFNZ X, @word
+  CALL mark_here
+
+@drag: ; Selects until the button is released
+  CALL draw_all
+  CALL scroll_held
+  IFEQ X, 0, drawn
+  LDI X, $80
+  SIR X
+  LOAD2 mouse_x
+  LDI X, 0
+  SIR X
+  LOAD X, click_x
+  EOR X, Y
+  IFNZ X, @moved
+  LOAD X, click_x + 1
+  EOR X, Z
+  IFNZ X, @moved
+  CALL scroll_mouse
+  LOAD X, mouse_at
+  EOR X, Z
+  IFNZ X, @moved
+  IFLT Z, FIRST_ROW, @moved ; Goes on while it is outside
+  IFLT Z, FIRST_ROW + ROWS * ROW_HEIGHT, @drag
+@moved:
+  LDI X, $80
+  SIR X
+  LOAD2 mouse_x
+  STORE2 click_x
+  LDI X, 0
+  SIR X
+  CALL scroll_mouse
+  STORE mouse_at, Z
+  CALL selection_dirty
+  CALL go_to_mouse
+  PUT selecting, 1
+  CALL selection_dirty
+  LOADW marked ; Is it the same place?
+  LOAD X, line_number
+  EOR Y, X
+  LOAD X, line_number + 1
+  EOR Z, X
+  IOR Z, Y
+  LOAD X, mark_column
+  LOAD Y, column
+  EOR X, Y
+  IOR X, Z
+  IFNZ X, @drag
+  PUT selecting, 0
+  GOTO @drag
+@far:
+  CALL all_dirty
+  GOTO moved
+@scroll:
+  CALL scroll_click
+  GOTO drawn
+@word: ; Two clicks select a word
+  LOAD Z, column
+@before:
+  IFEQ Z, 0, @start
+  SUI Z, 1
+  GET X, current, Z
+  CALL is_name
+  IFNZ X, @before
+  ADI Z, 1
+@start:
+  CALL mark_here
+  STORE mark_column, Z
+  LOAD Z, column
+@after:
+  LOAD X, current_length
+  IFSAME X, Z, @end
+  GET X, current, Z
+  CALL is_name
+  IFEQ X, 0, @end
+  ADI Z, 1
+  GOTO @after
+@end:
+  PUT selecting, 1
+  LDR X, Z
+  GOTO set_column
+
+@twice: ; X is not 0 if there was another click here a moment ago
+  LOAD Y, ticks_high
+  LOAD Z, ticks
+  LOAD X, click_time + 1
+  CALL sub2
+  LOAD X, click_time
+  SUB Y, X
+  IFNZ Y, @once
+  IFLT Z, 25, @soon
+@once:
+  LOAD Y, ticks_high
+  LOAD Z, ticks
+  STORE2 click_time
+  COPY2 click_line, line_number
+  COPY click_column, column
+  LDI X, 0
+  RTS
+@soon:
+  LOADW line_number
+  LOAD X, click_line
+  EOR Y, X
+  LOAD X, click_line + 1
+  EOR Z, X
+  IOR Z, Y
+  LOAD X, click_column
+  LOAD Y, column
+  EOR X, Y
+  IOR X, Z
+  IFNZ X, @once
+  LDI X, 1
+  RTS
+
+; The cursor goes to the letter at click_x in row mouse_at
+go_to_mouse:
+  LOAD Z, mouse_at
+  LDI X, 0
+  IFLT Z, FIRST_ROW, @above
+  SUI Z, FIRST_ROW
+@row:
+  IFLT Z, ROW_HEIGHT, @found
+  SUI Z, ROW_HEIGHT
+  ADI X, 1
+  IFLT X, ROWS, @row
+@found:
+  LOADW top
+  CALL add2
+  GOTO @go
+@above: ; Or the line before those that are visible
+  LOADW top
+  LDI X, 1
+  CALL subtract_lines
+@go:
+  CALL go_to_line
+  LOAD2 click_x ; Pixels -> characters
+  LDI X, FIRST_COL * 8
+  CALL sub2
+  IFLT Y, 2, @right
+  LDI Y, 0
+  LDI Z, 0
+@right:
+  LDI X, 0
+@divide:
+  PSH X
+  IFNZ Y, @more
+  IFLT Z, 6, @divided
+@more:
+  LDI X, 6
+  CALL sub2
+  POP X
+  ADI X, 1
+  GOTO @divide
+@divided:
+  POP X
+  LOAD Y, left
+  ADD X, Y
+  LOAD Y, current_length
+  IFLESS X, Y, @column
+  LDR X, Y
+@column:
+  STORE column, X
+  STORE wanted, X
+  CALL cursor_dirty
+  GOTO show_column
+
+;---------------------------------- Scroll bar ---------------------------------
+
+; scroll_use.A08 calls these
+scroll_step: ; X = SCROLL_...
+  LOADW top
+  IFEQ X, SCROLL_DOWN, @down
+  IFEQ X, SCROLL_PAGE_DOWN, @page_down
+  IFEQ X, SCROLL_UP, @up
+  LDI X, ROWS - 1
+  CALL subtract_lines
+  GOTO scroll_top
+@up:
+  LDI X, 1
+  CALL subtract_lines
+  GOTO scroll_top
+@down:
+  LDI X, 1
+  CALL add2
+  GOTO scroll_top
+@page_down:
+  LDI X, ROWS - 1
+  CALL add2
+  GOTO scroll_top
+
+scroll_to: ; Line line_count * X / SCROLL_LIMIT
+  STORE scroll_bits, X
+  LDI Y, 0
+  LDI Z, 0
+  COPY2 place, line_count
+  LDI X, SCROLL_LIMIT
+@bit:
+  STORE scroll_bit, X
+  LOAD M, scroll_bits
+  AND X, M
+  IFEQ X, 0, @next
+  LOAD X, place + 1
+  CALL add2
+  LOAD X, place
+  ADD Y, X
+@next:
+  PSH Y
+  PSH Z
+  LOADW place
+  CALL halve
+  STOREW place
+  POP Z
+  POP Y
+  LOAD X, scroll_bit
+  SHR X
+  IFNZ X, @bit
+
+; The first line in the window is Y:Z, the cursor stays in the window
+scroll_top:
+  STOREW top
+  LOADW line_count
+  LDI X, 1
+  CALL sub2
+  IFLESS2 top, @last
+  GOTO @known
+@last:
+  STOREW top
+@known:
+  CALL undo_flush
+  LOADW line_number
+  IFLESS2 top, @first
+  LOADW top
+  LDI X, ROWS - 1
+  CALL add2
+  IFLESS2 line_number, @other
+  LOADW line_number
+  GOTO @go
+@first:
+  LOADW top
+@other:
+  PUT selecting, 0
+@go:
+  CALL go_to_line
+  CALL all_dirty
+  GOTO draw_all
+
+mouse_at:    .RES 1
+scroll_bits: .RES 1
+scroll_bit:  .RES 1

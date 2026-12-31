@@ -1,0 +1,221 @@
+; Builder, assembler - The file for the debugger
+
+; Writes the file Debug.N08 in the folder of Studio08, see Studio08.txt. If that does
+; not work, the program is ready anyway.
+debug_start: ; X is not 0 if it does not work
+  STORE run_t, T ; A problem comes back from here
+  INT DOS_HOME
+  TEXT name_studio
+  INT FOLDER_OPEN
+  IFNZ X, @none
+  TEXT name_debug
+  INT FILE_DELETE
+  TEXT name_debug
+  INT FILE_CREATE
+  IFEQ X, 0, @start
+@none:
+  LDI X, 1
+  RTS
+
+@start:
+  INT FILE_SWAP
+  CALL work_start
+  LDI Y, 0 ; The name of the program, 32 bytes
+@program:
+  LDI X, 0
+  IFLT Y, NAME_BYTES, @letter
+  GOTO @put
+@letter:
+  GET X, output_name, Y
+@put:
+  CALL work_put
+  ADI Y, 1
+  IFLT Y, 32, @program
+  LOAD X, output_first + 1
+  CALL work_put
+  LOAD X, output_first + 2
+  CALL work_put
+  LOAD X, debug_pages
+  CALL work_put
+  LOAD X, file_count
+  CALL work_put
+  LDI X, 0 ; Where the program keeps which part is there, or 0
+  STORE new_value + 1, X
+  STORE new_value + 2, X
+  LDI Y, 0
+  STORE name_hash, Y
+@part_name:
+  GET X, name_part, Y
+  IFEQ X, 0, @part_look
+  CALL name_put
+  GOTO @part_name
+@part_look:
+  STORE name_length, Y
+  CALL find_name
+  IFEQ X, 0, @part_put
+  LOAD X, kind
+  IFEQ X, WORD_DEFINED, @part_found
+  GOTO @part_put
+@part_found:
+  LOAD2 value
+  CALL store_next
+  CALL store_next
+  STORE new_value + 1, X
+  CALL store_read
+  STORE new_value + 2, X
+@part_put:
+  LOAD X, new_value + 1
+  CALL work_put
+  LOAD X, new_value + 2
+  CALL work_put
+  LOAD X, last_here ; The first address after the program
+  CALL work_put
+  LOAD X, last_here + 1
+  CALL work_put
+  LDI X, 0 ; The rest of 512 bytes
+  LDI Y, 256 - 40
+@header:
+  CALL work_put
+  SUI Y, 1
+  IFNZ Y, @header
+@header_2:
+  CALL work_put
+  ADI Y, 1
+  IFNZ Y, @header_2
+
+  LDI X, 0 ; The files, 8 in a sector
+@file:
+  STORE index, X
+  LDI Y, 0
+  LOAD Y, file_count
+  IFLESS X, Y, @path
+  LDI X, 0
+  STORE path_text, X
+  STORE path_library, X
+  GOTO @path_ready
+@path:
+  CALL get_path
+  STORE path_library, X
+@path_ready:
+  LDI Y, 0
+@path_letter:
+  GET X, path_text, Y
+  CALL work_put
+  ADI Y, 1
+  IFNZ X, @path_letter
+@path_fill:
+  IFEQ Y, 63, @path_end
+  LDI X, 0
+  CALL work_put
+  ADI Y, 1
+  GOTO @path_fill
+@path_end:
+  LOAD X, path_library
+  CALL work_put
+  LOAD X, index
+  ADI X, 1
+  LOAD Y, file_count
+  IFLESS X, Y, @file
+  LDI Y, 7
+  AND Y, X
+  IFNZ Y, @file
+
+  LDI X, 0
+  STORE page_line, X
+  RTS
+
+; After the lines: the names. Value, kind and part, length, letters.
+debug_end:
+  STORE run_t, T
+  LDI X, 0
+@list:
+  STORE index, X
+  LDI M, heads >> 8
+  LDR N, X
+  LDM Y
+  ADI M, 1
+  LDM Z
+@name:
+  IFEQ Y, 0, @list_end
+  PSH Y
+  PSH Z
+  ADI Z, ENTRY_KIND
+  CALL store_next
+  IFEQ X, WORD_FINAL, @final
+  IFEQ X, WORD_DEFINED, @symbol
+  GOTO @next
+@final:
+  CALL store_next
+  CALL store_next
+  STORE new_value + 1, X
+  CALL store_next
+  STORE new_value + 2, X
+  LDI X, SYMBOL_KNOWN
+  GOTO @known
+@symbol:
+  CALL store_next
+  STORE slot, X
+  CALL store_next
+  STORE slot + 1, X
+  CALL store_next
+  PSH Y
+  PSH Z
+  LOAD2 slot
+  CALL store_next
+  CALL store_next
+  STORE new_value + 1, X
+  CALL store_next
+  STORE new_value + 2, X
+  CALL store_read
+  POP Z
+  POP Y
+@known:
+  STORE new_value, X
+  LDI M, SYMBOL_KNOWN
+  AND X, M
+  IFEQ X, 0, @next
+  LOAD X, new_value + 1
+  CALL work_put
+  LOAD X, new_value + 2
+  CALL work_put
+  LOAD X, new_value
+  PSH Y
+  LDI Y, SYMBOL_LABEL
+  AND Y, X
+  SHR Y ; 8 -> 1
+  SHR Y
+  SHR Y
+  LDI M, $F0
+  AND X, M
+  IOR X, Y
+  POP Y
+  CALL work_put
+  CALL store_next
+  STORE take_length, X
+  CALL work_put
+@name_letter:
+  CALL store_next
+  CALL work_put
+  DEC take_length
+  IFNZ X, @name_letter
+@next:
+  POP Z
+  POP Y
+  CALL store_next
+  PSH X
+  CALL store_read
+  LDR Z, X
+  POP Y
+  GOTO @name
+@list_end:
+  LOAD X, index
+  ADI X, 1
+  IFNZ X, @list
+  LDI X, 0
+  CALL work_put
+  CALL work_put
+  CALL work_put
+  CALL work_put
+  GOTO work_finish
+
+name_part: .DEF "part_now", 0

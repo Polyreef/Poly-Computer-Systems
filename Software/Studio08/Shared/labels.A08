@@ -1,0 +1,361 @@
+; The labels of a program, sorted by their address, and the ones with the most of
+; something. debug_info.A08 reads them. The app contains these:
+;
+;   MAX_LABELS     How many can be in the memory
+;   labels         4 bytes for each: address, place of its name
+;   BIGGEST        How many are in the list of the biggest ones, at most 256
+;   biggest        512 bytes: the numbers of these, the first one has the most
+;   biggest_count
+;   item_count     How many find_biggest looks at, find_labels: all of the labels
+;   label_wanted   X is not 0 if the name in label and name_kind has to be here
+;   label_weight   Y:Z = how much label Y:Z has
+
+find_labels:
+  LDI Y, 0
+  LDI Z, 0
+  STORE2 label_count
+  PUT biggest_count, 0
+  STORE too_many, Y
+  TEXT labels
+  STOREW to
+  PUT2 name_place, 0
+@next:
+  CALL next_name
+  IFEQ X, 0, sort_labels
+  LOAD X, name_kind
+  LDI Y, 1
+  AND Y, X
+  IFEQ Y, 0, @next
+  CALL label_wanted
+  IFEQ X, 0, @next
+  LOAD2 label_count
+  IFLT Y, MAX_LABELS >> 8, @store
+  IFLT Z, MAX_LABELS & $FF, @store
+  PUT too_many, 1
+  GOTO sort_labels
+@store:
+  LDI Z, 0
+@byte:
+  GET X, label, Z
+  CALL @put
+  ADI Z, 1
+  IFLT Z, 2, @byte
+  LOAD X, name_at
+  CALL @put
+  LOAD X, name_at + 1
+  CALL @put
+  INC2 label_count
+  GOTO @next
+@put:
+  PSH Z
+  PSH X
+  LOADW to
+  POP X
+  LDR M, Y
+  LDR N, Z
+  STM X
+  INC2 to
+  POP Z
+  RTS
+
+too_many:    .RES 1 ; 1 if there were more
+label_count: .RES 2
+item_count:  .RES 2
+
+label_place: ; Y:Z = the 4 bytes of label Y:Z
+  SHL Y
+  IFLT Z, $80, @first
+  ADI Y, 1
+@first:
+  SHL Z
+  SHL Y
+  IFLT Z, $80, @second
+  ADI Y, 1
+@second:
+  SHL Z
+  ADI Y, labels >> 8
+  LDI X, labels & $FF
+  GOTO add2
+
+label_address: ; Y:Z = the address of label Y:Z
+  CALL label_place
+load_address:
+  LDR M, Y
+  LDR N, Z
+  LDM Y
+  LDI O, 1
+  LDM Z
+  LDI O, 0
+  RTS
+
+; Shell sort: the names are in no order. entry = the one that is moved to its place.
+sort_labels:
+  COPY2 item_count, label_count
+  LDI X, 0
+@gap:
+  STORE gap_now, X
+  SHL X
+  GET Y, gaps, X
+  ADI X, 1
+  GET Z, gaps, X
+  STOREW gap ; In bytes
+  LOAD2 label_count ; Its end
+  CALL label_place
+  STOREW end_at
+  LOADW gap
+  LDI X, labels & $FF
+  CALL add2
+  ADI Y, labels >> 8
+@entry:
+  STOREW place
+  IFLESS2 end_at, @move
+  LOAD X, gap_now
+  ADI X, 1
+  IFLT X, GAPS, @gap
+  RTS
+@move:
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  STORE entry, X
+  LDR M, Y
+  LDR N, Z
+  LDI O, 1
+  LDM X
+  LDI O, 0
+  STORE entry + 1, X
+  LDR M, Y
+  LDR N, Z
+  LDI O, 2
+  LDM X
+  LDI O, 0
+  STORE entry + 2, X
+  LDR M, Y
+  LDR N, Z
+  LDI O, 3
+  LDM X
+  LDI O, 0
+  STORE entry + 3, X
+@compare: ; Y:Z = the free place
+  STOREW to
+  LOAD X, gap + 1
+  CALL sub2
+  LOAD X, gap
+  SUB Y, X
+  IFLT Y, labels >> 8, @there
+  IFLT Y, (labels >> 8) + 1, @first_page
+@inside:
+  STOREW from
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  LOAD Y, entry
+  IFLESS Y, X, @shift
+  IFLESS X, Y, @there
+  LOADW from
+  LDR M, Y
+  LDR N, Z
+  LDI O, 1
+  LDM X
+  LDI O, 0
+  LOAD Y, entry + 1
+  IFLESS Y, X, @shift
+@there: ; It is not less
+  LDI X, 0
+@put:
+  PSH X
+  GET X, entry, X
+  PSH X
+  LOADW to
+  POP X
+  LDR M, Y
+  LDR N, Z
+  STM X
+  INC2 to
+  POP X
+  ADI X, 1
+  IFLT X, 4, @put
+  LOADW place
+  LDI X, 4
+  CALL add2
+  GOTO @entry
+@first_page:
+  IFLT Z, labels & $FF, @there
+  GOTO @inside
+@shift:
+  LDI X, 4
+@byte:
+  STORE index, X
+  LOADW from
+  LDR M, Y
+  LDR N, Z
+  LDM X
+  PSH X
+  LOADW to
+  POP X
+  LDR M, Y
+  LDR N, Z
+  STM X
+  INC2 from
+  INC2 to
+  LOAD X, index
+  SUI X, 1
+  IFNZ X, @byte
+  LOADW from ; It was moved 4 bytes too
+  LDI X, 4
+  CALL sub2
+  GOTO @compare
+
+GAPS = 7
+gaps:
+  WORD 1093 * 4
+  WORD 364 * 4
+  WORD 121 * 4
+  WORD 40 * 4
+  WORD 13 * 4
+  WORD 4 * 4
+  WORD 4
+
+gap_now: .RES 1
+entry:   .RES 4
+
+; biggest = the numbers of the biggest ones, the first one is the biggest
+find_biggest:
+  PUT biggest_count, 0
+  LDI Y, 0
+  LDI Z, 0
+@label:
+  STORE2 number
+  LOAD2 item_count
+  STOREW limit
+  LOAD2 number
+  IFLESS2 limit, @more
+  RTS
+@more:
+  CALL label_weight
+  STOREW gap ; What it has
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @next
+  LOAD X, biggest_count
+  IFLT X, BIGGEST, @search
+  LDI X, BIGGEST - 1 ; It has to be bigger than the last one
+  CALL @is_bigger
+  IFEQ X, 0, @next
+  LDI X, BIGGEST - 1
+@search: ; From the last one
+  STORE index, X
+  IFEQ X, 0, @here
+  SUI X, 1
+  CALL @is_bigger
+  IFEQ X, 0, @here
+  LOAD Z, index ; That one moves down
+  SUI Z, 1
+  SHL Z
+  GET X, biggest, Z
+  GET Y, biggest + 1, Z
+  ADI Z, 2
+  CALL @store
+  LOAD X, index
+  SUI X, 1
+  GOTO @search
+@here:
+  LOAD Z, index
+  SHL Z
+  LOAD X, number
+  LOAD Y, number + 1
+  CALL @store
+  LOAD X, biggest_count
+  IFEQ X, BIGGEST, @next
+  INC biggest_count
+@next:
+  LOAD2 number
+  LDI X, 1
+  CALL add2
+  GOTO @label
+@store: ; X, Y at Z, all of them are in the first 512 bytes
+  SET biggest, Z, X
+  SET biggest + 1, Z, Y
+  RTS
+@is_bigger: ; X is not 0 if gap is more than what is at place X
+  SHL X
+  GET Y, biggest, X
+  ADI X, 1
+  GET Z, biggest, X
+  CALL label_weight
+  IFLESS2 gap, @yes
+  LDI X, 0
+  RTS
+@yes:
+  LDI X, 1
+  RTS
+
+number: .RES 2
+
+; The last label that is not after address Y:Z: Y:Z = its number, X is 0 if there is
+; none. label_distance = how far it is, 255 is also more.
+find_label:
+  STOREW from
+  LOAD2 label_count
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, @none
+  PUT2 low, 0
+  STORE2 high
+@half: ; It is from low, before high
+  LOAD2 low
+  LDI X, 1
+  CALL add2
+  STOREW to
+  LOAD2 high
+  STOREW end_at
+  LOADW to
+  IFLESS2 end_at, @more
+  LOAD2 low
+  CALL label_address
+  STOREW to
+  LOADW from
+  IFLESS2 to, @none
+  LOAD X, to + 1
+  CALL sub2
+  LOAD X, to
+  SUB Y, X
+  IFEQ Y, 0, @near
+  LDI Z, 255
+@near:
+  STORE label_distance, Z
+  LOAD2 low
+  LDI X, 1
+  RTS
+@none:
+  LDI X, 0
+  RTS
+@more: ; (low + high) / 2
+  LOAD2 low
+  LOAD X, high + 1
+  CALL add2
+  LOAD X, high
+  ADD Y, X
+  LDI X, 1
+  AND X, Y
+  SHR Y
+  SHR Z
+  IFEQ X, 0, @middle
+  LDI X, $80
+  IOR Z, X
+@middle:
+  STORE2 middle
+  CALL label_address
+  STOREW to
+  LOADW from
+  IFLESS2 to, @before
+  COPY2 low, middle
+  GOTO @half
+@before:
+  COPY2 high, middle
+  GOTO @half
+
+low:    .RES 2
+high:   .RES 2
+middle: .RES 2
+label_distance: .RES 1

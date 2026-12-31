@@ -1,0 +1,16 @@
+= Profile
+Finds out where an app spends its time. F9
+starts the one that was built last. Use it, then
+quit it: Profile comes back and shows its
+routines, the slowest first.
+
+View / Routines alone is without the services of
+the system that they use, View / Services shows
+only these.
+
+100 times in a second it looks where the app is.
+Waiting for the user does not count, and 40
+seconds of work are enough.
+
+> Program
+> Studio

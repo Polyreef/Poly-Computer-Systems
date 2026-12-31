@@ -1,0 +1,121 @@
+; Viewer - Which names are shown, and how long they are
+
+read_labels:
+  LDI Y, 0
+  LDI Z, 0
+  STORE2 label_count
+  PUT biggest_count, 0
+  PUT base, APP_START >> 8
+  LOAD X, file_type
+  IFEQ X, TYPE_APP, @app
+  PUT base, MAIN_RAM >> 8
+@app:
+  LOAD X, base ; Without names the program is what the file has
+  LOAD2 program_size
+  ADD Y, X
+  LOAD X, part_count
+  IFEQ X, 1, @size
+  LDI Y, APP_END >> 8
+  LDI Z, 0
+@size:
+  STORE2 last_used
+  LOAD X, part_count
+  IFLT X, 2, @named
+  CALL part_end
+@named:
+  LOAD X, own_names
+  IFNZ X, @read
+  RTS
+@read:
+  CALL find_labels
+  LOAD2 label_count
+  LDR X, Y
+  IOR X, Z
+  IFNZ X, @last
+  RTS
+@last: ; An app with parts has no variables after them, so its last name is the end
+  LDI X, 1
+  CALL sub2
+  CALL label_address
+  LOAD X, part_count
+  IFLT X, 2, @one
+  STORE2 last_used
+  GOTO find_biggest
+@one:
+  COPY2 last_used, program_end
+  GOTO find_biggest
+
+label_wanted: ; Only what is in the memory together with the part
+  LOAD X, name_kind
+  LOAD Y, label ; It has to be in the program
+  LOAD Z, base
+  IFLESS Y, Z, @no
+  IFLT Y, (APP_END >> 8) + 1, @possible
+@no:
+  LDI X, 0
+  RTS
+@possible:
+  SHR X
+  SHR X
+  SHR X
+  SHR X
+  IFLT Y, PART_AREA >> 8, @always
+  IFLT Y, (PART_AREA >> 8) + 16, @in_part
+@always:
+  IFNZ X, @no ; It is only at another place there
+@yes:
+  LDI X, 1
+  RTS
+@in_part:
+  LOAD Z, part
+  IFSAME X, Z, @yes
+  GOTO @no
+
+label_weight:
+; Y:Z = the bytes from label Y:Z until the next one
+label_size:
+  CALL label_place
+  STOREW from
+  LDI X, 4
+  CALL add2
+  STOREW to
+  LOAD2 label_count
+  CALL label_place
+  STOREW end_at
+  LOADW to
+  IFLESS2 end_at, @next_label
+  LOAD2 last_used
+  GOTO @subtract
+@next_label:
+  CALL load_address
+@subtract:
+  PSH Y
+  PSH Z
+  LOADW from
+  CALL load_address
+  STOREW from
+  POP Z
+  POP Y
+  LOAD X, part_count ; The last name of a part does not have its free space
+  IFLT X, 2, @known
+  IFLT Y, (PART_AREA >> 8) + 16, @known
+  LOAD X, from
+  IFLT X, PART_AREA >> 8, @known
+  IFLT X, (PART_AREA >> 8) + 16, @last_one
+  GOTO @known
+@last_one:
+  LOAD2 part_used
+  STOREW to
+  LOADW from
+  IFLESS2 to, @used
+  LDI Y, 0 ; There are only zeros
+  LDI Z, 1
+  RTS
+@used:
+  LOAD2 part_used
+@known:
+  LOAD X, from + 1
+  CALL sub2
+  LOAD X, from
+  SUB Y, X
+  RTS

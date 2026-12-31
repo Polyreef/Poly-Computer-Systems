@@ -2,7 +2,7 @@
 
 .INC "keys.A08"
 .INC "mouse.A08"
-.INC "../Shared/scroll_use.A08"
+.INC "../../Library/Desk08/scroll_use.A08"
 
 ; The whole window
 draw_window:

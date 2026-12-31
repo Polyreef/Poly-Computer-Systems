@@ -1,0 +1,295 @@
+; Studio - Keys
+
+key: ; Y = key
+  STORE pressed, Y
+  COPY mods, KEY_LAST
+  IFLT Y, ' ', @control
+  IFLT Y, KEY_DELETE, type_letter
+@control:
+  IFEQ Y, KEY_ENTER, enter
+  IFEQ Y, KEY_BACKSPACE, backspace
+  IFEQ Y, KEY_DELETE, delete
+  IFEQ Y, KEY_TAB, @tab
+  IFEQ Y, KEY_ESCAPE, @escape
+  IFLT Y, KEY_UP, loop
+  IFLT Y, KEY_PAGE_DOWN + 1, @move
+  GOTO loop
+@escape:
+  CALL stop_marking
+  GOTO loop
+@tab:
+  NEED 1
+  GOTO tab
+
+@move:
+  CALL undo_flush
+  CALL keep_mark
+  LOAD Y, pressed
+  IFEQ Y, KEY_LEFT, left_key
+  IFEQ Y, KEY_RIGHT, right_key
+  IFEQ Y, KEY_HOME, home
+  IFEQ Y, KEY_END, end_key
+  LDI X, 1
+  IFEQ Y, KEY_UP, @up
+  IFEQ Y, KEY_DOWN, @down
+  LDI X, ROWS - 1
+  IFEQ Y, KEY_PAGE_UP, @up
+@down:
+  LOADW line_number
+  CALL add2
+  GOTO @go
+@up:
+  LOADW line_number
+  CALL subtract_lines
+@go:
+  CALL go_to_line
+  LOAD Y, pressed
+  IFLT Y, KEY_PAGE_UP, moved
+  CALL selection_dirty
+  GOTO moved
+
+; Y:Z -= X, but not less than 0
+subtract_lines:
+  IFNZ Y, @far
+  IFLESS Z, X, @first
+@far:
+  GOTO sub2
+@first:
+  LDI Z, 0
+  RTS
+
+with_control: ; X is not 0 if Control was held down
+  LOAD X, mods
+  LDI Y, MOD_CONTROL
+  AND X, Y
+  RTS
+
+left_key:
+  LOAD Z, column
+  IFEQ Z, 0, @above
+  CALL with_control
+  IFNZ X, @not_name
+  SUI Z, 1
+  GOTO @there
+@not_name: ; To the start of the word before the cursor
+  IFEQ Z, 0, @there
+  SUI Z, 1
+  GET X, current, Z
+  CALL is_name
+  IFEQ X, 0, @not_name
+@name:
+  IFEQ Z, 0, @there
+  SUI Z, 1
+  GET X, current, Z
+  CALL is_name
+  IFNZ X, @name
+  ADI Z, 1
+@there:
+  LDR X, Z
+  GOTO set_column
+@above:
+  LOADW line_number
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, moved
+  LDI X, 1
+  CALL sub2
+  CALL go_to_line
+  LOAD X, current_length
+  GOTO set_column
+
+right_key:
+  LOAD Z, column
+  LOAD X, current_length
+  IFSAME X, Z, @below
+  CALL with_control
+  IFNZ X, @name
+  ADI Z, 1
+  GOTO @there
+@name: ; To the start of the next word
+  LOAD X, current_length
+  IFSAME X, Z, @there
+  GET X, current, Z
+  CALL is_name
+  IFEQ X, 0, @not_name
+  ADI Z, 1
+  GOTO @name
+@not_name:
+  LOAD X, current_length
+  IFSAME X, Z, @there
+  GET X, current, Z
+  CALL is_name
+  IFNZ X, @there
+  ADI Z, 1
+  GOTO @not_name
+@there:
+  LDR X, Z
+  GOTO set_column
+@below:
+  CALL is_last
+  IFNZ X, moved
+  LOADW line_number
+  LDI X, 1
+  CALL add2
+  CALL go_to_line
+  LDI X, 0
+  GOTO set_column
+
+home: ; The first character that is not a space, then the start
+  CALL with_control
+  IFNZ X, @file
+  LDI Z, 0
+@space:
+  LOAD X, current_length
+  IFSAME X, Z, @start
+  GET X, current, Z
+  IFEQ X, ' ', @next
+  LOAD X, column
+  IFSAME X, Z, @start
+  LDR X, Z
+  GOTO set_column
+@next:
+  ADI Z, 1
+  GOTO @space
+@file:
+  CALL selection_dirty
+  LDI Y, 0
+  LDI Z, 0
+  CALL go_to_line
+  CALL selection_dirty
+@start:
+  LDI X, 0
+  GOTO set_column
+
+end_key:
+  CALL with_control
+  IFEQ X, 0, @line
+  CALL selection_dirty
+  LOADW line_count
+  CALL go_to_line
+  CALL selection_dirty
+@line:
+  LOAD X, current_length
+
+set_column: ; X, then waits for the next event
+  STORE column, X
+  STORE wanted, X
+  CALL cursor_dirty
+  CALL show_column
+moved: ; Is something still selected?
+  LOAD X, selecting
+  IFEQ X, 0, loop
+  LOADW marked
+  LOAD X, line_number
+  EOR Y, X
+  LOAD X, line_number + 1
+  EOR Z, X
+  IOR Z, Y
+  LOAD X, mark_column
+  LOAD Y, column
+  EOR X, Y
+  IOR X, Z
+  IFNZ X, loop
+  PUT selecting, 0
+  GOTO loop
+
+type_letter:
+  CALL replace_selection
+  IFEQ X, 0, loop
+  LOAD Y, pressed
+  IFEQ Y, ' ', @space
+@type:
+  LDI X, CHANGE_TYPE
+  CALL changing
+  LOAD X, pressed
+  CALL insert
+  GOTO typed
+@space: ; Undo takes back single words
+  LOAD Z, column
+  IFEQ Z, 0, @type
+  SUI Z, 1
+  GET X, current, Z
+  IFEQ X, ' ', @type
+  CALL undo_flush
+  GOTO @type
+
+typed: ; The end of a change
+  PUT same_group, 0
+  LOAD X, column
+  GOTO set_column
+
+backspace:
+  LOAD X, selecting
+  IFNZ X, delete
+  LOAD X, column
+  IFEQ X, 0, @join
+  LDI X, CHANGE_ERASE
+  CALL changing
+  DEC column
+  CALL remove_letter
+  GOTO typed
+@join:
+  LOADW line_number
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, loop
+  LDI X, 1
+  CALL sub2
+  CALL go_to_line
+  COPY column, current_length
+
+delete:
+  LOAD X, selecting
+  IFNZ X, @selection
+  LOAD X, column
+  LOAD Y, current_length
+  IFSAME X, Y, @join
+  LDI X, CHANGE_ERASE
+  CALL changing
+  CALL remove_letter
+  GOTO typed
+@join: ; The next line continues this one
+  CALL is_last
+  IFNZ X, typed
+  LOADW line_number
+  LDI X, 1
+  CALL add2
+  STOREW marked
+  PUT mark_column, 0
+  PUT selecting, 1
+@selection:
+  CALL replace_selection
+  GOTO typed
+
+; The line is cut in two, the second one starts with the same spaces
+enter:
+  CALL replace_selection
+  IFEQ X, 0, loop
+  CALL is_full
+  IFNZ X, loop
+  LDI Z, 0 ; How many spaces
+@space:
+  LOAD X, column
+  IFSAME X, Z, @counted
+  GET X, current, Z
+  IFEQ X, ' ', @one
+  GOTO @counted
+@one:
+  ADI Z, 1
+  GOTO @space
+@counted:
+  STORE spaces, Z
+  CALL insert_start
+  LDI X, '\n'
+  CALL insert_byte
+@spaces:
+  LOAD X, spaces
+  IFEQ X, 0, @end
+  SUI X, 1
+  STORE spaces, X
+  LDI X, ' '
+  CALL insert_byte
+  GOTO @spaces
+@end:
+  CALL insert_end
+  GOTO typed

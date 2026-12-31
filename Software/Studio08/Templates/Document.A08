@@ -1,0 +1,235 @@
+; ` - An app with documents
+;
+; The library has the whole File menu: filemenu.A08 needs a few routines and
+; texts from the app, they are here. A document is a picture of squares, a click
+; changes one. In the file it is a text with 14 lines.
+
+.INC "desk08.A08"
+
+COLUMNS   = 20
+ROWS      = 14
+LINE      = COLUMNS + 1 ; Bytes, with the '\n'
+FIRST_COL = 1           ; Of the picture in the window
+FIRST_ROW = 4
+SIZE      = 10          ; Pixels of a square, it is 1 column wide
+
+DOCUMENT_TYPE   = TYPE_TEXT ; For filemenu.A08
+DOCUMENT_TYPE_2 = TYPE_TEXT
+DOCUMENT_SAVE   = TYPE_TEXT
+
+  APP 0, TYPE_TEXT
+  .DEF %00000000, %00000000, %00000000
+  .DEF %00001111, %11111111, %00000000
+  .DEF %00001000, %00000001, %10000000
+  .DEF %00001000, %00000001, %01000000
+  .DEF %00001000, %00000001, %11100000
+  .DEF %00001000, %00000000, %00100000
+  .DEF %00001001, %10011001, %10100000
+  .DEF %00001001, %10011001, %10100000
+  .DEF %00001000, %01100110, %00100000
+  .DEF %00001000, %01100110, %00100000
+  .DEF %00001001, %10011001, %10100000
+  .DEF %00001001, %10011001, %10100000
+  .DEF %00001000, %01100110, %00100000
+  .DEF %00001000, %01100110, %00100000
+  .DEF %00001001, %10011001, %10100000
+  .DEF %00001001, %10011001, %10100000
+  .DEF %00001000, %00000000, %00100000
+  .DEF %00001111, %11111111, %11100000
+  .DEF %00000000, %00000000, %00000000
+  .DEF %00000000, %00000000, %00000000
+  APP_BEGIN
+
+  LDI X, FONT_NARROW
+  INT SET_FONT
+  CALL start_files ; Opens the window too
+
+loop:
+  INT WAIT_EVENT
+  IFEQ X, EVENT_CLICK, click
+  IFEQ X, EVENT_MENU, menu
+  IFEQ X, EVENT_CLOSE, quit
+  GOTO loop
+
+menu: ; Menu Y, item Z
+  IFEQ Y, 0, file_menu
+  CALL new_file ; Picture / Clear
+  PUT modified, 1
+  GOTO redraw
+
+click: ; Column Y, row Z
+  IFLT Y, FIRST_COL, loop
+  SUI Y, FIRST_COL
+  IFLT Y, COLUMNS, @column
+  GOTO loop
+@column:
+  IFLT Z, FIRST_ROW, loop
+  SUI Z, FIRST_ROW
+  LDI X, 0
+@row:
+  IFLT Z, SIZE, @found
+  SUI Z, SIZE
+  ADI X, 1
+  IFLT X, ROWS, @row
+  GOTO loop
+@found:
+  STORE column, Y
+  STORE row, X
+  CALL square
+  LDM X
+  LDI O, 0
+  LDI Y, '.'
+  IFEQ X, '#', @set
+  LDI Y, '#'
+@set:
+  PSH Y
+  CALL square
+  POP Y
+  STM Y
+  LDI O, 0
+  PUT modified, 1
+  INT DRAW_BEGIN
+  CALL draw_square
+  INT DRAW_END
+  GOTO loop
+
+; M:N + O = the place of the square at column, row. O has to be 0 again after it.
+square:
+  TEXT board
+  LOAD X, row
+@next:
+  IFEQ X, 0, @found
+  SUI X, 1
+  ADI Z, LINE
+  IFLT Z, LINE, @carry
+  GOTO @next
+@carry:
+  ADI Y, 1
+  GOTO @next
+@found:
+  LOAD X, column
+  LDR M, Y
+  LDR N, Z
+  LDR O, X
+  RTS ; This can use O, it does not jump to M:N
+
+draw: ; The system calls this
+  LDI X, 0
+@row:
+  STORE row, X
+  LDI X, 0
+@column:
+  STORE column, X
+  CALL draw_square
+  LOAD X, column
+  ADI X, 1
+  IFLT X, COLUMNS, @column
+  LOAD X, row
+  ADI X, 1
+  IFLT X, ROWS, @row
+  RTS
+
+draw_square:
+  LOAD X, row ; row * 10 + FIRST_ROW
+  LDR Y, X
+  SHL X
+  SHL X
+  ADD X, Y
+  SHL X
+  ADI X, FIRST_ROW
+  STORE box_row, X
+  LOAD X, column
+  ADI X, FIRST_COL
+  STORE box_col, X
+  PUT box_w, 1
+  PUT box_h, SIZE
+  CALL square
+  LDM Y
+  LDI O, 0
+  LDI X, FILL_GREY
+  IFEQ Y, '.', @fill
+  LDI X, FILL_BLUE
+@fill:
+  INT DRAW_FILL
+  RTS
+
+;---------------------------------- Documents ---------------------------------
+
+new_file: ; Makes the document empty
+  LDI X, 0
+@row:
+  STORE row, X
+  LDI X, 0
+@column:
+  STORE column, X
+  LDI Y, '.'
+  IFLT X, COLUMNS, @letter
+  LDI Y, '\n'
+@letter:
+  PSH Y
+  CALL square
+  POP Y
+  STM Y
+  LDI O, 0
+  LOAD X, column
+  ADI X, 1
+  IFLT X, LINE, @column
+  LOAD X, row
+  ADI X, 1
+  IFLT X, ROWS, @row
+file_used: ; A file was opened or saved, there is nothing to do
+  RTS
+
+load_data: ; From the open file
+  LOAD X, FILE_SIZE
+  LOAD Y, FILE_SIZE + 1
+  IOR X, Y
+  LOAD Y, FILE_SIZE + 2
+  IFEQ X, (LINE * ROWS) >> 8, @size
+  GOTO @wrong
+@size:
+  IFEQ Y, (LINE * ROWS) & $FF, @right
+@wrong:
+  TEXT text_wrong
+  STORE2 message
+  RTS
+@right:
+  PUT IO_ADDR_H, board >> 8
+  PUT IO_ADDR_L, board & $FF
+  LDI X, 1 ; Sectors
+  INT FILE_READ
+  IFNZ X, set_message
+  RTS
+
+write_data: ; To the open file, X = FILE_...
+  PUT IO_ADDR_H, board >> 8
+  PUT IO_ADDR_L, board & $FF
+  LDI Y, (LINE * ROWS) >> 8
+  LDI Z, (LINE * ROWS) & $FF
+  INT FILE_WRITE
+  RTS
+
+.INC "filemenu.A08"
+.INC "filedata.A08"
+
+window: WINDOW 8, 20, 24, 162, FLAG_CLOSE, text_new, draw, 0
+
+menus:
+  .DEF "File", 0, "New", MENU_KEY, 'N', 0, "Open...", MENU_KEY, 'O', 0
+  .DEF "Save", MENU_KEY, 'S', 0, "Save as...", 0, "-", 0
+  .DEF "Quit", MENU_KEY, 'Q', 0, 0
+  .DEF "Picture", 0, "Clear", 0, 0
+  .DEF 0
+
+text_new:       .DEF "`", 0
+text_discard:   .DEF "The picture is not saved.\nLose the changes?", 0
+text_wrong:     .DEF "This is not a picture of\nthis app.", 0
+name_temporary: .DEF "` 1.W08", 0
+
+column: .RES 1
+row:    .RES 1
+
+free:
+  .ORG ((free + $FF) >> 8) * $100
+pick_memory: .RES PICK_BYTES ; It has to be at the start of a page
+board:       .RES 512

@@ -29,21 +29,15 @@ show_stop:
   INT DRAW_BEGIN
   CALL draw_source
   CALL draw_registers
-  CALL draw_memory
+  CALL draw_panel
   INT DRAW_END
 @message:
   LOAD X, state
   IFEQ X, ENDED, @ended
   RTS
 @ended:
-  TEXT text_ended
-  LDI X, 0
-  INT ASK
+  CALL is_stopped ; It shows that
   RTS
-
-show_now:
-  CALL show_stop
-  GOTO loop
 
 ; Loads what is needed, and moves the window
 show_cursor:
@@ -102,6 +96,7 @@ load_text:
   PUT text_whole, 1
   CALL open_view
   IFNZ X, @end
+  PUT info_now, $FF ; The file will be there instead
   LOAD2 FILE_SIZE + 1
   STOREW place
 @sector:
@@ -179,24 +174,38 @@ load_text:
 @end:
   RTS
 
-open_view: ; Opens the file view_file, X = FILE_...
-  LDI X, INFO_FILES
+; Y:Z = the path of file X in info, it has 64 bytes. The last one is 1 if it is in the
+; library.
+file_name:
+  PSH X
+  SHR X ; 8 of them are in a sector
+  SHR X
+  SHR X
+  ADI X, INFO_FILES
   CALL read_info
-  LOAD X, view_file
-  LDI Y, info >> 8
-  IFLT X, 8, @first_half
-  ADI Y, 1
-@first_half:
+  POP X
   LDR Z, X
   SHL Z
   SHL Z
   SHL Z
   SHL Z
   SHL Z
+  SHL Z
+  LDI Y, 4
+  AND X, Y
+  LDI Y, info >> 8
+  IFEQ X, 0, @end
+  ADI Y, 1
+@end:
+  RTS
+
+open_view: ; Opens the file view_file, X = FILE_...
+  LOAD X, view_file
+  CALL file_name
   STORE2 name_at
   LDR M, Y
   LDR N, Z
-  LDI O, 21 ; It belongs to Desk08
+  LDI O, 63 ; It is from the library
   LDM X
   LDI O, 0
   IFNZ X, @library
@@ -208,9 +217,34 @@ open_view: ; Opens the file view_file, X = FILE_...
   INT FOLDER_OPEN
 @open:
   IFNZ X, @end
-  LOAD2 name_at
+  LDI Z, 0 ; The path can start with a folder
+@letter:
+  LOAD X, name_at
+  LOAD Y, name_at + 1
+  ADD Y, Z
+  LDR M, X
+  LDR N, Y
+  LDM X
+  SET view_name, Z, X
+  ADI Z, 1
+  IFEQ X, '/', @folder
+  IFNZ X, @letter
+  TEXT view_name
   INT FILE_OPEN
 @end:
+  RTS
+@folder:
+  SUI Z, 1
+  LDI X, 0
+  SET view_name, Z, X
+  ADI Z, 1
+  LOAD X, name_at + 1
+  ADD X, Z
+  STORE name_at + 1, X
+  TEXT view_name
+  INT FOLDER_OPEN
+  LDI Z, 0
+  IFEQ X, 0, @letter
   RTS
 
 studio_folder:

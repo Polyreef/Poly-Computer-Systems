@@ -1,0 +1,27 @@
+= Tunes
+Tools / Tunes writes music with three voices. A
+tune is a file (.Q08), Music plays it too. A
+column is a step, a row is a note.
+
+Click          Put a note or take it away, drag
+               makes it longer
+A - G          That note, with Shift a sharp one
+-  .           Hold the last note, silence
+1 2 3          The voice
+Space          Play from here, or stop
+F9             Play all
+Ctrl + C, V    Copy, paste a bar of all voices
+Ctrl + B, K    Insert, delete a bar
+Ctrl + Z, Y    Undo, redo
+
+Voice has the volume and fade of the voice, Wave
+its sound, Tune the speed.
+
+= The file
+It is a text, so another editor can change it
+too. A tune can have 1023 steps here. Comments
+in the file are moved to its start when it is
+saved.
+
+> Playing sounds
+> Sounds

@@ -1,0 +1,265 @@
+; Tunes - Whole bars, always all three voices
+
+this_bar:
+  LOAD2 cursor
+  GOTO find_bar
+
+copy_bar:
+  CALL this_bar
+  LDI X, 0
+@voice:
+  STORE voice, X
+  PUT counted, 0
+@step:
+  CALL clip_place
+  LOAD2 bar_place
+  LOAD X, counted
+  CALL add2
+  CALL code_at
+  LOAD Z, many
+  SET clip, Z, X
+  INC counted
+  LOAD Y, bar_size
+  IFLESS X, Y, @step
+  LOAD X, voice
+  ADI X, 1
+  IFLT X, VOICES, @voice
+  COPY clip_steps, bar_size
+  GOTO loop
+
+clip_place: ; many = the place of step counted of voice in clip
+  LOAD X, voice
+  SHL X
+  SHL X
+  SHL X
+  SHL X
+  SHL X ; * MAX_BAR
+  LOAD Y, counted
+  ADD X, Y
+  STORE many, X
+  RTS
+
+; The copied bar replaces the one at the cursor
+paste_bar:
+  LOAD X, clip_steps
+  IFEQ X, 0, loop
+  CALL this_bar
+  LOAD2 bar_place
+  LOAD X, clip_steps
+  CALL add2
+  IFLT Y, (MAX_STEPS >> 8) + 1, @possible
+  GOTO too_long
+@possible:
+  CALL new_command
+  LDI X, 0
+@voice:
+  STORE voice, X
+  LOAD2 bar_place
+  LOAD X, clip_steps
+  CALL log_codes
+  PUT counted, 0
+@step:
+  CALL clip_place
+  LOAD2 bar_place
+  LOAD X, counted
+  CALL add2
+  LOAD X, many
+  GET X, clip, X
+  CALL store_code
+  INC counted
+  LOAD Y, clip_steps
+  IFLESS X, Y, @step
+  LOAD X, voice
+  ADI X, 1
+  IFLT X, VOICES, @voice
+  LOAD2 length ; It can be after the end
+  STOREW limit
+  LOAD2 bar_place
+  LOAD X, clip_steps
+  CALL add2
+  STORE2 cursor ; The next one can be after it
+  LDI X, 1
+  CALL sub2
+  IFLESS2 limit, @inside
+  LOAD2 cursor
+  CALL set_tune_length
+@inside:
+  LOAD2 cursor
+  CALL limit_step
+  STORE2 cursor
+  GOTO show_voice
+
+too_long:
+  TEXT text_long
+  LDI X, 0
+  INT ASK
+  GOTO loop
+
+insert_bar: ; A silent one before this one
+  CALL past_end
+  IFNZ X, loop
+  CALL this_bar
+  LOAD2 length
+  LOAD X, bar_size
+  CALL add2
+  IFLT Y, MAX_STEPS >> 8, @possible
+  GOTO too_long
+@possible:
+  CALL new_command
+  LOAD2 bar_place
+  LOAD X, bar_size
+  CALL insert_steps
+  GOTO show_voice
+
+delete_bar:
+  CALL past_end
+  IFNZ X, loop
+  CALL this_bar
+  CALL new_command
+  LOAD2 length ; The last one can be shorter
+  LOAD X, bar_place + 1
+  CALL sub2
+  LOAD X, bar_place
+  SUB Y, X
+  LOAD X, bar_size
+  IFNZ Y, @whole
+  IFLESS Z, X, @part
+  GOTO @whole
+@part:
+  LDR X, Z
+@whole:
+  LOAD2 bar_place
+  STORE2 cursor
+  CALL delete_steps
+  GOTO show_voice
+
+end_here: ; The step at the cursor is the first one that is not in the tune
+  CALL past_end
+  IFNZ X, loop
+  CALL new_command
+@next: ; Not more than fit into one record
+  LOAD2 length
+  LOAD X, cursor + 1
+  CALL sub2
+  LOAD X, cursor
+  SUB Y, X
+  LDR X, Y
+  IOR X, Z
+  IFEQ X, 0, show_voice
+  IFNZ Y, @many
+  IFLT Z, MAX_BAR + 1, @last
+@many:
+  LDI Z, MAX_BAR
+@last:
+  STORE used, Z
+  LOAD2 length
+  LOAD X, used
+  CALL sub2
+  LOAD X, used
+  CALL delete_steps
+  GOTO @next
+
+; X steps before step Y:Z, they are silent
+insert_steps:
+  CALL set_range
+  LDI X, UNDO_INSERTED
+  CALL log_range
+  LDI X, 0
+@voice:
+  STORE voice, X
+  LOAD2 length
+@next: ; From the last one
+  STOREW to_place
+  LOADW range_place
+  IFLESS2 to_place, @more
+  GOTO @clear
+@more:
+  LOADW to_place
+  LDI X, 1
+  CALL sub2
+  STOREW to_place
+  CALL code_at
+  PSH X
+  LOAD X, range_steps
+  CALL add2
+  POP X
+  CALL store_code
+  LOADW to_place
+  GOTO @next
+@clear:
+  LOADW range_place
+  CALL clear_steps
+  LOAD X, voice
+  ADI X, 1
+  IFLT X, VOICES, @voice
+  LOAD2 length
+  LOAD X, range_steps
+  CALL add2
+  STORE2 length
+  RTS
+
+; X steps from step Y:Z are lost, and the ones after them are there
+delete_steps:
+  CALL set_range
+  LDI X, 0
+@log:
+  STORE voice, X
+  LOADW range_place
+  LOAD X, range_steps
+  CALL log_codes
+  LOAD X, voice
+  ADI X, 1
+  IFLT X, VOICES, @log
+  LDI X, UNDO_DELETED
+  CALL log_range
+  LOAD2 length
+  LOAD X, range_steps
+  CALL sub2
+  STORE2 length
+  STOREW limit
+  LDI X, 0
+@voice:
+  STORE voice, X
+  LOADW range_place
+@next:
+  STOREW to_place
+  IFLESS2 limit, @more
+  GOTO @clear
+@more:
+  LOAD X, range_steps
+  CALL add2
+  CALL code_at
+  PSH X
+  LOADW to_place
+  POP X
+  CALL store_code
+  LDI X, 1
+  CALL add2
+  GOTO @next
+@clear:
+  LOADW limit
+  CALL clear_steps
+  LOAD X, voice
+  ADI X, 1
+  IFLT X, VOICES, @voice
+  RTS
+
+set_range:
+  STORE range_steps, X
+  STOREW range_place
+  RTS
+
+clear_steps: ; range_steps from Y:Z
+  LOAD X, range_steps
+@next:
+  STORE counted, X
+  LDI X, REST
+  CALL store_code
+  LDI X, 1
+  CALL add2
+  LOAD X, counted
+  SUI X, 1
+  IFNZ X, @next
+  RTS
+
+range_steps: .RES 1
